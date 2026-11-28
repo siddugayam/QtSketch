@@ -1,0 +1,421 @@
+#include "DtaReader.h"
+#include "MSFacade.h"
+#include "MgfReader.h"
+#include "MspReader.h"
+#include "MzmlReader.h"
+#include "MzmlWriter.h"
+#include "SpectrumIO.h"
+
+#include <QCryptographicHash>
+#include <QEventLoop>
+#include <QGuiApplication>
+#include <QTemporaryDir>
+#include <QTimer>
+#include <QUrl>
+#include <QtEndian>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+
+static int g_pass = 0;
+static int g_fail = 0;
+
+#define CHECK(cond, msg) do { \
+    if (cond) { \
+        ++g_pass; \
+        std::printf("[PASS] %s\n", msg); \
+    } else { \
+        ++g_fail; \
+        std::fprintf(stderr, "[FAIL] %s (line %d)\n", msg, __LINE__); \
+    } \
+} while (0)
+
+static QByteArray makeRawFloatBytes(const std::vector<double>& vals, bool f64, bool zlib) {
+    const qsizetype elemSize = f64 ? 8 : 4;
+    QByteArray raw(static_cast<qsizetype>(vals.size()) * elemSize, '\0');
+    uchar* dst = reinterpret_cast<uchar*>(raw.data());
+    for (size_t i = 0; i < vals.size(); ++i) {
+        if (f64) {
+            quint64 bits = 0;
+            const double v = vals[i];
+            std::memcpy(&bits, &v, 8);
+            qToLittleEndian<quint64>(bits, dst + i * 8);
+        } else {
+            quint32 bits = 0;
+            const float fv = static_cast<float>(vals[i]);
+            std::memcpy(&bits, &fv, 4);
+            qToLittleEndian<quint32>(bits, dst + i * 4);
+        }
+    }
+    if (zlib) {
+        QByteArray comp = qCompress(raw, 6).mid(4); // Pure RFC 1950 stream without Qt's 4-byte prefix
+        return comp.toBase64();
+    }
+    return raw.toBase64();
+}
+
+static void test_mzmlEncodingsAndRefParamGroups() {
+    std::printf("--- Test 1: mzML 1.1 32/64-bit + uncompressed/zlib + referenceableParamGroupRef ---\n");
+    const std::vector<double> mzs1 = {100.0508, 149.0233, 279.1591};
+    const std::vector<double> ints1 = {1250.0, 98500.0, 44200.0};
+
+    // Profile spectrum with 250 samples
+    std::vector<double> profMz(250);
+    std::vector<double> profInt(250);
+    for (size_t i = 0; i < 250; ++i) {
+        const double x = 150.0 + static_cast<double>(i) * 0.01;
+        profMz[i] = x;
+        const double d = (x - 151.25) / 0.05;
+        profInt[i] = 50000.0 * std::exp(-0.5 * d * d);
+    }
+
+    const QByteArray s0MzB64 = makeRawFloatBytes(profMz, true, true);   // 64-bit zlib via refGroup
+    const QByteArray s0IntB64 = makeRawFloatBytes(profInt, false, true); // 32-bit zlib
+    const QByteArray s1MzB64 = makeRawFloatBytes(mzs1, false, false);   // 32-bit uncompressed
+    const QByteArray s1IntB64 = makeRawFloatBytes(ints1, true, false);  // 64-bit uncompressed
+
+    const QByteArray xml = QByteArrayLiteral(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+        "<mzML xmlns=\"http://psi.hupo.org/ms/mzml\" id=\"openms_ref_test\" version=\"1.1.0\">\n"
+        "  <referenceableParamGroupList count=\"1\">\n"
+        "    <referenceableParamGroup id=\"mz64zlib\">\n"
+        "      <cvParam cvRef=\"MS\" accession=\"MS:1000523\" name=\"64-bit float\" value=\"\"/>\n"
+        "      <cvParam cvRef=\"MS\" accession=\"MS:1000574\" name=\"zlib compression\" value=\"\"/>\n"
+        "    </referenceableParamGroup>\n"
+        "  </referenceableParamGroupList>\n"
+        "  <softwareList count=\"1\">\n"
+        "    <software id=\"OpenMS\" version=\"3.1.0\">\n"
+        "      <cvParam cvRef=\"MS\" accession=\"MS:1000756\" name=\"FileConverter\" value=\"\"/>\n"
+        "    </software>\n"
+        "  </softwareList>\n"
+        "  <instrumentConfigurationList count=\"1\">\n"
+        "    <instrumentConfiguration id=\"IC1\">\n"
+        "      <cvParam cvRef=\"MS\" accession=\"MS:1001911\" name=\"Q Exactive\" value=\"\"/>\n"
+        "    </instrumentConfiguration>\n"
+        "  </instrumentConfigurationList>\n"
+        "  <run id=\"run1\" defaultInstrumentConfigurationRef=\"IC1\">\n"
+        "    <spectrumList count=\"2\" defaultDataProcessingRef=\"dp1\">\n"
+        "      <spectrum index=\"0\" id=\"controllerType=0 controllerNumber=1 scan=10\" defaultArrayLength=\"250\">\n"
+        "        <cvParam cvRef=\"MS\" accession=\"MS:1000511\" name=\"ms level\" value=\"1\"/>\n"
+        "        <cvParam cvRef=\"MS\" accession=\"MS:1000128\" name=\"profile spectrum\" value=\"\"/>\n"
+        "        <cvParam cvRef=\"MS\" accession=\"MS:1000130\" name=\"positive scan\" value=\"\"/>\n"
+        "        <scanList count=\"1\">\n"
+        "          <scan>\n"
+        "            <cvParam cvRef=\"MS\" accession=\"MS:1000016\" name=\"scan start time\" value=\"2.5\" unitCvRef=\"UO\" unitAccession=\"UO:0000031\" unitName=\"minute\"/>\n"
+        "          </scan>\n"
+        "        </scanList>\n"
+        "        <binaryDataArrayList count=\"2\">\n"
+        "          <binaryDataArray>\n"
+        "            <referenceableParamGroupRef ref=\"mz64zlib\"/>\n"
+        "            <cvParam cvRef=\"MS\" accession=\"MS:1000514\" name=\"m/z array\" value=\"\"/>\n"
+        "            <binary>") + s0MzB64 + QByteArrayLiteral("</binary>\n"
+        "          </binaryDataArray>\n"
+        "          <binaryDataArray>\n"
+        "            <cvParam cvRef=\"MS\" accession=\"MS:1000521\" name=\"32-bit float\" value=\"\"/>\n"
+        "            <cvParam cvRef=\"MS\" accession=\"MS:1000574\" name=\"zlib compression\" value=\"\"/>\n"
+        "            <cvParam cvRef=\"MS\" accession=\"MS:1000515\" name=\"intensity array\" value=\"\"/>\n"
+        "            <binary>") + s0IntB64 + QByteArrayLiteral("</binary>\n"
+        "          </binaryDataArray>\n"
+        "        </binaryDataArrayList>\n"
+        "      </spectrum>\n"
+        "      <spectrum index=\"1\" id=\"controllerType=0 controllerNumber=1 scan=11\" defaultArrayLength=\"3\">\n"
+        "        <cvParam cvRef=\"MS\" accession=\"MS:1000511\" name=\"ms level\" value=\"2\"/>\n"
+        "        <cvParam cvRef=\"MS\" accession=\"MS:1000127\" name=\"centroid spectrum\" value=\"\"/>\n"
+        "        <cvParam cvRef=\"MS\" accession=\"MS:1000129\" name=\"negative scan\" value=\"\"/>\n"
+        "        <cvParam cvRef=\"MS\" accession=\"MS:1000796\" name=\"spectrum title\" value=\"Phthalate MS2\"/>\n"
+        "        <scanList count=\"1\">\n"
+        "          <scan>\n"
+        "            <cvParam cvRef=\"MS\" accession=\"MS:1000016\" name=\"scan start time\" value=\"152.4\" unitCvRef=\"UO\" unitAccession=\"UO:0000010\" unitName=\"second\"/>\n"
+        "          </scan>\n"
+        "        </scanList>\n"
+        "        <precursorList count=\"1\">\n"
+        "          <precursor spectrumRef=\"controllerType=0 controllerNumber=1 scan=10\">\n"
+        "            <isolationWindow>\n"
+        "              <cvParam cvRef=\"MS\" accession=\"MS:1000827\" name=\"isolation window target m/z\" value=\"279.16\"/>\n"
+        "              <cvParam cvRef=\"MS\" accession=\"MS:1000828\" name=\"isolation window lower offset\" value=\"0.8\"/>\n"
+        "              <cvParam cvRef=\"MS\" accession=\"MS:1000829\" name=\"isolation window upper offset\" value=\"0.8\"/>\n"
+        "            </isolationWindow>\n"
+        "            <selectedIonList count=\"1\">\n"
+        "              <selectedIon>\n"
+        "                <cvParam cvRef=\"MS\" accession=\"MS:1000744\" name=\"selected ion m/z\" value=\"279.1591\"/>\n"
+        "                <cvParam cvRef=\"MS\" accession=\"MS:1000041\" name=\"charge state\" value=\"1\"/>\n"
+        "              </selectedIon>\n"
+        "            </selectedIonList>\n"
+        "            <activation>\n"
+        "              <cvParam cvRef=\"MS\" accession=\"MS:1000422\" name=\"beam-type collision-induced dissociation\" value=\"\"/>\n"
+        "              <cvParam cvRef=\"MS\" accession=\"MS:1000045\" name=\"collision energy\" value=\"35.0\" unitCvRef=\"UO\" unitAccession=\"UO:0000266\" unitName=\"electronvolt\"/>\n"
+        "            </activation>\n"
+        "          </precursor>\n"
+        "        </precursorList>\n"
+        "        <binaryDataArrayList count=\"2\">\n"
+        "          <binaryDataArray>\n"
+        "            <cvParam cvRef=\"MS\" accession=\"MS:1000521\" name=\"32-bit float\" value=\"\"/>\n"
+        "            <cvParam cvRef=\"MS\" accession=\"MS:1000576\" name=\"no compression\" value=\"\"/>\n"
+        "            <cvParam cvRef=\"MS\" accession=\"MS:1000514\" name=\"m/z array\" value=\"\"/>\n"
+        "            <binary>") + s1MzB64 + QByteArrayLiteral("</binary>\n"
+        "          </binaryDataArray>\n"
+        "          <binaryDataArray>\n"
+        "            <cvParam cvRef=\"MS\" accession=\"MS:1000523\" name=\"64-bit float\" value=\"\"/>\n"
+        "            <cvParam cvRef=\"MS\" accession=\"MS:1000576\" name=\"no compression\" value=\"\"/>\n"
+        "            <cvParam cvRef=\"MS\" accession=\"MS:1000515\" name=\"intensity array\" value=\"\"/>\n"
+        "            <binary>") + s1IntB64 + QByteArrayLiteral("</binary>\n"
+        "          </binaryDataArray>\n"
+        "        </binaryDataArrayList>\n"
+        "      </spectrum>\n"
+        "    </spectrumList>\n"
+        "  </run>\n"
+        "</mzML>\n");
+
+    const ms::MSIOResult r = ms::MzmlReader::readBytes(xml, QStringLiteral("fixture.mzML"));
+    CHECK(r.ok, "MzmlReader parses multi-scan mixed-encoding mzML");
+    CHECK(r.experiment.spectra.size() == 2, "two spectra parsed");
+    CHECK(r.experiment.instrumentModel == QLatin1String("Q Exactive"), "instrumentConfiguration parsed");
+    if (r.experiment.spectra.size() == 2) {
+        const auto& s0 = r.experiment.spectra[0];
+        const auto& s1 = r.experiment.spectra[1];
+        CHECK(s0.representation == ms::MSSpectrumRepresentation::Profile, "profile spectrum preserved as Profile");
+        CHECK(s0.polarity == ms::MSPolarity::Positive, "MS1 positive polarity parsed");
+        CHECK(s0.peaks.size() == 250, "250 profile points decoded via referenceableParamGroupRef + zlib");
+        CHECK(std::abs(s0.retentionTimeSeconds - 150.0) < 1e-6, "minute RT converted to 150.0 seconds");
+
+        CHECK(s1.msLevel == 2 && s1.representation == ms::MSSpectrumRepresentation::Centroid, "MS2 centroid parsed");
+        CHECK(s1.polarity == ms::MSPolarity::Negative, "MS2 negative polarity parsed");
+        CHECK(s1.precursors.size() == 1, "MS2 precursor parsed");
+        if (!s1.precursors.empty()) {
+            const auto& pr = s1.precursors[0];
+            CHECK(std::abs(pr.selectedIonMz - 279.1591) < 1e-4, "selectedIon m/z parsed");
+            CHECK(pr.hasChargeState && pr.chargeState == 1, "charge state parsed");
+            CHECK(pr.activationMethod == QLatin1String("HCD"), "HCD activation parsed");
+            CHECK(pr.hasCollisionEnergy && std::abs(pr.collisionEnergy - 35.0) < 1e-6, "collision energy 35 eV parsed");
+        }
+        CHECK(std::abs(s1.peaks[1].mz - 149.0233) < 1e-3 && std::abs(s1.peaks[1].intensity - 98500.0) < 1e-3,
+              "32-bit m/z + 64-bit intensity uncompressed decoded accurately");
+    }
+
+    // Semantic round-trip: both indexedmzML (zlib) and non-indexed mzML (uncompressed)
+    for (bool indexed : {true, false}) {
+        ms::MSExportOptions opts;
+        opts.indexed = indexed;
+        opts.zlibCompress = indexed;
+        opts.use64BitMz = true;
+        opts.use64BitIntensity = !indexed;
+
+        QByteArray outBytes;
+        const ms::MSExportResult wRes = ms::MzmlWriter::writeBytes(r.experiment, outBytes, opts);
+        CHECK(wRes.ok, indexed ? "MzmlWriter writes indexedmzML" : "MzmlWriter writes non-indexed mzML");
+        if (indexed) {
+            CHECK(outBytes.contains("<indexedmzML") && outBytes.contains("<fileChecksum>"),
+                  "indexedmzML wrapper + fileChecksum emitted");
+            const qsizetype csTag = outBytes.indexOf("<fileChecksum>");
+            const QByteArray expectedSha = QCryptographicHash::hash(outBytes.left(csTag + 14), QCryptographicHash::Sha1).toHex();
+            const QByteArray actualSha = outBytes.mid(csTag + 14, 40);
+            CHECK(expectedSha == actualSha, "indexedmzML SHA-1 fileChecksum matches byte prefix");
+        }
+
+        const ms::MSIOResult rt = ms::MzmlReader::readBytes(outBytes, QStringLiteral("roundtrip.mzML"));
+        CHECK(rt.ok && rt.experiment.spectra.size() == 2, "round-trip mzML parses cleanly");
+        if (rt.ok && rt.experiment.spectra.size() == 2) {
+            CHECK(rt.experiment.spectra[0].representation == ms::MSSpectrumRepresentation::Profile,
+                  "profile spectrum remains Profile after mzML round-trip");
+            CHECK(rt.experiment.spectra[0].peaks.size() == 250, "all 250 profile points survive round-trip");
+            CHECK(std::abs(rt.experiment.spectra[1].precursors[0].selectedIonMz - 279.1591) < 1e-4,
+                  "MS2 precursor m/z survives round-trip");
+            CHECK(rt.experiment.spectra[1].precursors[0].activationMethod == QLatin1String("HCD"),
+                  "MS2 activation survives round-trip");
+        }
+    }
+}
+
+static void test_mzmlStrictRejections() {
+    std::printf("--- Test 2: mzML strict rejection of unsupported encodings and malformed arrays ---\n");
+
+    // 1) MS-Numpress linear compression must be rejected
+    const QByteArray numpressXml = QByteArrayLiteral(
+        "<?xml version=\"1.0\"?><mzML><run><spectrumList count=\"1\">"
+        "<spectrum index=\"0\" id=\"scan=1\" defaultArrayLength=\"2\">"
+        "<cvParam accession=\"MS:1000511\" value=\"1\"/>"
+        "<binaryDataArrayList count=\"2\">"
+        "<binaryDataArray><cvParam accession=\"MS:1002312\" name=\"MS-Numpress linear prediction compression\"/>"
+        "<cvParam accession=\"MS:1000514\"/><binary>AAAA</binary></binaryDataArray>"
+        "</binaryDataArrayList></spectrum></spectrumList></run></mzML>");
+    const auto rNumpress = ms::MzmlReader::readBytes(numpressXml);
+    CHECK(!rNumpress.ok && rNumpress.error.contains(QLatin1String("Numpress")),
+          "MS-Numpress encoding explicitly rejected");
+
+    // 2) Missing intensity array when defaultArrayLength > 0
+    const QByteArray missingIntXml = QByteArrayLiteral(
+        "<?xml version=\"1.0\"?><mzML><run><spectrumList count=\"1\">"
+        "<spectrum index=\"0\" id=\"scan=1\" defaultArrayLength=\"1\">"
+        "<cvParam accession=\"MS:1000511\" value=\"1\"/>"
+        "<binaryDataArrayList count=\"1\">"
+        "<binaryDataArray><cvParam accession=\"MS:1000523\"/><cvParam accession=\"MS:1000576\"/>"
+        "<cvParam accession=\"MS:1000514\"/><binary>") + makeRawFloatBytes({100.0}, true, false) + QByteArrayLiteral("</binary></binaryDataArray>"
+        "</binaryDataArrayList></spectrum></spectrumList></run></mzML>");
+    CHECK(!ms::MzmlReader::readBytes(missingIntXml).ok,
+          "spectrum missing intensity array is rejected");
+
+    // 3) Corrupt zlib stream
+    const QByteArray badZlibXml = QByteArrayLiteral(
+        "<?xml version=\"1.0\"?><mzML><run><spectrumList count=\"1\">"
+        "<spectrum index=\"0\" id=\"scan=1\" defaultArrayLength=\"2\">"
+        "<cvParam accession=\"MS:1000511\" value=\"1\"/>"
+        "<binaryDataArrayList count=\"2\">"
+        "<binaryDataArray><cvParam accession=\"MS:1000523\"/><cvParam accession=\"MS:1000574\"/>"
+        "<cvParam accession=\"MS:1000514\"/><binary>eJxjYGBgAAAA//8=</binary></binaryDataArray>"
+        "<binaryDataArray><cvParam accession=\"MS:1000523\"/><cvParam accession=\"MS:1000574\"/>"
+        "<cvParam accession=\"MS:1000515\"/><binary>eJxjYGBgAAAA//8=</binary></binaryDataArray>"
+        "</binaryDataArrayList></spectrum></spectrumList></run></mzML>");
+    CHECK(!ms::MzmlReader::readBytes(badZlibXml).ok,
+          "truncated/mismatched zlib binaryDataArray is rejected");
+
+    // 4) Corrupt Base64
+    const QByteArray badB64Xml = QByteArrayLiteral(
+        "<?xml version=\"1.0\"?><mzML><run><spectrumList count=\"1\">"
+        "<spectrum index=\"0\" id=\"scan=1\" defaultArrayLength=\"1\">"
+        "<cvParam accession=\"MS:1000511\" value=\"1\"/>"
+        "<binaryDataArrayList count=\"2\">"
+        "<binaryDataArray><cvParam accession=\"MS:1000523\"/><cvParam accession=\"MS:1000576\"/>"
+        "<cvParam accession=\"MS:1000514\"/><binary>@@@NOT_BASE64@@@</binary></binaryDataArray>"
+        "</binaryDataArrayList></spectrum></spectrumList></run></mzML>");
+    CHECK(!ms::MzmlReader::readBytes(badB64Xml).ok,
+          "malformed Base64 binaryDataArray is rejected");
+}
+
+static void test_mgfDtaMspAndMetadataLoss() {
+    std::printf("--- Test 3: Native MGF, DTA, MSP readers + mzML export metadata-loss reporting ---\n");
+
+    // MGF multi-scan fixture (Pyteomics / Mascot compatible)
+    const QByteArray mgfBytes = QByteArrayLiteral(
+        "# Global header comment\n"
+        "CHARGE=2+\n"
+        "COM=Pyteomics compatible test run\n\n"
+        "BEGIN IONS\n"
+        "TITLE=Caffeine MS2 scan\n"
+        "SCANS=105\n"
+        "RTINSECONDS=241.8\n"
+        "PEPMASS=195.0877 84000.5\n"
+        "CHARGE=1+\n"
+        "ACTIVATION=HCD\n"
+        "CE=25.0\n"
+        "SMILES=Cn1cnc2c1c(=O)n(C)c(=O)n2C\n"
+        "110.0713 18200.0\n"
+        "138.0662\t99900.0\n"
+        "195.0877 31500.0\n"
+        "END IONS\n\n"
+        "BEGIN IONS\n"
+        "TITLE=Negative mode scan\n"
+        "PEPMASS=179.0561\n"
+        "CHARGE=1-\n"
+        "89.0244 4500.0\n"
+        "135.0452 21000.0\n"
+        "END IONS\n");
+    const auto mgfRes = ms::MgfReader::readBytes(mgfBytes, QStringLiteral("caffeine.mgf"));
+    CHECK(mgfRes.ok && mgfRes.experiment.spectra.size() == 2, "MGF multi-scan file parsed");
+    if (mgfRes.ok && mgfRes.experiment.spectra.size() == 2) {
+        const auto& s0 = mgfRes.experiment.spectra[0];
+        const auto& s1 = mgfRes.experiment.spectra[1];
+        CHECK(s0.scanNumber == 105 && s0.peaks.size() == 3, "MGF scan 105 and 3 peaks parsed");
+        CHECK(s0.polarity == ms::MSPolarity::Positive && s1.polarity == ms::MSPolarity::Negative,
+              "MGF 1+ and 1- polarities parsed");
+        CHECK(std::abs(s0.precursors[0].selectedIonMz - 195.0877) < 1e-4, "MGF PEPMASS m/z parsed");
+    }
+    CHECK(!ms::MgfReader::readBytes(QByteArrayLiteral("BEGIN IONS\n100.0 50.0\n")).ok,
+          "unclosed BEGIN IONS block is rejected");
+
+    // DTA fixture: MH+ = 1001.5000, z = 2 -> precursor m/z = (1001.5 + 1.007276466621) / 2
+    const QByteArray dtaBytes = QByteArrayLiteral(
+        "1001.5000 2\n"
+        "175.1190 420.5\n"
+        "501.2536 1980.0\n"
+        "827.3910 760.0\n");
+    const auto dtaRes = ms::DtaReader::readBytes(dtaBytes, QStringLiteral("peptide.dta"));
+    const double expectedDtaMz = (1001.5000 + ms::DtaReader::kProtonMassDa) / 2.0;
+    CHECK(dtaRes.ok && dtaRes.experiment.spectra.size() == 1, "DTA spectrum parsed");
+    if (dtaRes.ok) {
+        CHECK(std::abs(dtaRes.experiment.spectra[0].precursors[0].selectedIonMz - expectedDtaMz) < 1e-6,
+              "DTA precursor m/z computed accurately from MH+ and z=2");
+    }
+    CHECK(!ms::DtaReader::readBytes(QByteArrayLiteral("1001.5 0\n100.0 50.0\n")).ok,
+          "DTA with zero charge is rejected");
+
+    // MSP multi-record fixture (semicolon multi-peak lines + annotated single-peak lines)
+    const QByteArray mspBytes = QByteArrayLiteral(
+        "Name: Acetaminophen\n"
+        "Formula: C8H9NO2\n"
+        "InChIKey: RZVAJINKPMORJF-UHFFFAOYSA-N\n"
+        "PrecursorMZ: 152.0706\n"
+        "Ion_mode: Positive\n"
+        "Spectrum_type: MS2\n"
+        "Collision_energy: HCD 20 eV\n"
+        "Num Peaks: 4\n"
+        "65.0386 140; 93.0335 310; 110.0600 999\n"
+        "152.0706 420 \"[M+H]+\"\n\n"
+        "Name: Salicylic acid\n"
+        "Formula: C7H6O3\n"
+        "PrecursorMZ: 137.0244\n"
+        "Ion_mode: N\n"
+        "Spectrum_type: MS2\n"
+        "Num Peaks: 2\n"
+        "93.0346 999\n"
+        "137.0244 185\n");
+    const auto mspRes = ms::MspReader::readBytes(mspBytes, QStringLiteral("library.msp"));
+    CHECK(mspRes.ok && mspRes.experiment.spectra.size() == 2, "MSP 2-record library parsed");
+    if (mspRes.ok && mspRes.experiment.spectra.size() == 2) {
+        CHECK(mspRes.experiment.spectra[0].peaks.size() == 4, "MSP semicolon + quoted-annotation peaks parsed");
+        CHECK(mspRes.experiment.spectra[1].polarity == ms::MSPolarity::Negative, "MSP negative Ion_mode parsed");
+
+        // Export MSP experiment to mzML and verify metadata-loss warnings are reported!
+        QByteArray exportedMzml;
+        const auto expRes = ms::SpectrumIO::writeMzmlBytes(mspRes.experiment, exportedMzml);
+        CHECK(expRes.ok && !expRes.metadataLossWarnings.isEmpty(),
+              "mzML export of MSP library reports metadata-loss warnings for non-CV fields (Formula/InChIKey)");
+    }
+
+    // MSP wrong Num Peaks must fail
+    const QByteArray badMsp = QByteArrayLiteral("Name: Broken\nNum Peaks: 3\n100.0 999\n");
+    CHECK(!ms::MspReader::readBytes(badMsp).ok, "MSP record with fewer peaks than Num Peaks is rejected");
+}
+
+static void test_msFacadeAsyncAndPeakModel() {
+    std::printf("--- Test 4: MSFacade async worker import/export & MSPeakListModel ---\n");
+    QTemporaryDir dir;
+    const QString mgfPath = dir.filePath(QStringLiteral("async_test.mgf"));
+    {
+        QFile f(mgfPath);
+        if (f.open(QIODevice::WriteOnly)) {
+            f.write("BEGIN IONS\nTITLE=Async Scan\nPEPMASS=250.12\nCHARGE=1+\n"
+                    "100.05 100.0\n150.08 1000.0\n200.11 40.0\nEND IONS\n");
+            f.close();
+        }
+    }
+
+    MSFacade facade;
+    QEventLoop loop;
+    bool finishedOk = false;
+    QObject::connect(&facade, &MSFacade::importFinished, &loop, [&](bool ok, const QString&) {
+        finishedOk = ok;
+        loop.quit();
+    });
+    QTimer::singleShot(5000, &loop, &QEventLoop::quit);
+
+    facade.importFromUrl(QUrl::fromLocalFile(mgfPath));
+    loop.exec();
+
+    CHECK(finishedOk && facade.hasExperiment(), "MSFacade async importFromUrl succeeds");
+    CHECK(facade.peakModel()->totalPeakCount() == 3, "MSPeakListModel exposes 3 peaks");
+    facade.setPeakFilter(5.0, true, QString()); // >= 5% removes 40/1000 (4%), sorts 1000 then 100
+    CHECK(facade.peakModel()->filteredPeakCount() == 2, "MSPeakListModel >=5% filter retains 2 peaks");
+    CHECK(std::abs(facade.peakModel()->peakAtRow(0).value(QStringLiteral("mz")).toDouble() - 150.08) < 1e-6,
+          "MSPeakListModel descending intensity sort places base peak first");
+}
+
+int main(int argc, char** argv) {
+    QGuiApplication app(argc, argv);
+    test_mzmlEncodingsAndRefParamGroups();
+    test_mzmlStrictRejections();
+    test_mgfDtaMspAndMetadataLoss();
+    test_msFacadeAsyncAndPeakModel();
+
+    std::printf("\nSummary: %d passed, %d failed.\n", g_pass, g_fail);
+    return g_fail == 0 ? 0 : 1;
+}

@@ -13,6 +13,9 @@
 #include "app/PlacementEngines.h"
 #include "app/molecule/ProjectFile.h"
 
+class MSFacade;
+Q_MOC_INCLUDE("app/ms/MSFacade.h")
+
 class V8Process : public QObject {
     Q_OBJECT
     QML_NAMED_ELEMENT(Sketch)
@@ -25,6 +28,7 @@ class V8Process : public QObject {
     // changes, undo, redo, or a project load -- every one of those already funnels
     // through applyLocalState(), which emits bondLengthChanged().
     Q_PROPERTY(double bondLength READ bondLength NOTIFY bondLengthChanged)
+    Q_PROPERTY(MSFacade* ms READ ms CONSTANT)
 
 public:
     // Every document runs on DocumentState; there is no other engine.
@@ -40,6 +44,7 @@ public:
     QVariantMap overlayState() const { return m_overlayState; }
     void setOverlayState(const QVariantMap& state);
     double bondLength() const;
+    MSFacade* ms() const;
 
     Q_INVOKABLE void init();
     Q_INVOKABLE void loadMol(const QString& molfile);
@@ -220,5 +225,6 @@ private:
     QVariantMap m_primitives;
     QVariantMap m_selection;
     QVariantMap m_overlayState;
+    MSFacade* m_ms = nullptr;
     double getLargestEmptyAngle(const QVariant& atomId, const QVariantMap& primitives);
 };

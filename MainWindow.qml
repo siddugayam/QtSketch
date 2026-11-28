@@ -1929,6 +1929,44 @@ ApplicationWindow {
             }
         }
 
+        // Resizable splitter + per-document Mass Spectrometry docked viewer
+        Rectangle {
+            visible: window.msPanelVisible
+            Layout.fillWidth: true
+            Layout.preferredHeight: 5
+            color: msSplitterMouse.containsMouse || msSplitterMouse.pressed ? Theme.accent : Theme.outline
+
+            MouseArea {
+                id: msSplitterMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.SizeVerCursor
+                property real startGlobalY: 0
+                property real startHeight: 270
+                onPressed: function(mouse) {
+                    startGlobalY = mapToItem(null, 0, mouse.y).y
+                    startHeight = window.msPanelHeight
+                }
+                onPositionChanged: function(mouse) {
+                    if (!pressed) return
+                    const curY = mapToItem(null, 0, mouse.y).y
+                    const delta = startGlobalY - curY
+                    window.msPanelHeight = Math.max(170, Math.min(window.height * 0.65, startHeight + delta))
+                }
+            }
+        }
+
+        MSPanel {
+            id: msPanel
+            visible: window.msPanelVisible
+            Layout.fillWidth: true
+            Layout.preferredHeight: window.msPanelVisible ? window.msPanelHeight : 0
+            sketch: window.activeSketch
+            onImportRequested: fileDialogsGroup.msOpenDialog.open()
+            onExportRequested: fileDialogsGroup.msExportDialog.open()
+            onCloseRequested: window.msPanelVisible = false
+        }
+
     Window {
         id: floatingPropertyWindow
         title: "Properties"
@@ -2223,6 +2261,8 @@ ApplicationWindow {
     }
 
     property url pendingSdfBatchUrl: ""
+    property bool msPanelVisible: false
+    property real msPanelHeight: 270
     property string _pendingBatchAction: "scaffold"
     property var _pendingBatchLabels: []
     property var _pendingBatchGridMolfiles: []
@@ -2334,8 +2374,17 @@ ApplicationWindow {
     }
 
     function loadFromFile(fileUrl) {
-        if (refuseIfBusy()) return false
         const fileStrEarly = fileUrl.toString().toLowerCase()
+        if (fileStrEarly.endsWith(".mzml") || fileStrEarly.endsWith(".mgf") ||
+            fileStrEarly.endsWith(".dta") || fileStrEarly.endsWith(".msp")) {
+            window.msPanelVisible = true
+            if (activeSketch && activeSketch.ms) {
+                activeSketch.ms.importFromUrl(fileUrl)
+                return true
+            }
+            return false
+        }
+        if (refuseIfBusy()) return false
         if (fileStrEarly.endsWith(".rdf")) {
             pendingSdfBatchUrl = fileUrl
             window.isProcessing = true
@@ -2465,6 +2514,11 @@ ApplicationWindow {
     Shortcut {
         sequence: "Ctrl+B"
         onActivated: biopolymerDialog.open()
+    }
+
+    Shortcut {
+        sequence: "Ctrl+M"
+        onActivated: window.msPanelVisible = !window.msPanelVisible
     }
 
     Shortcut {

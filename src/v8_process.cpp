@@ -15,6 +15,7 @@
 #include "app/molecule/EditableMolecule.h"
 #include "app/PlacementEngines.h"
 #include "app/BondAngleSuggester.h"
+#include "app/ms/MSFacade.h"
 #define _USE_MATH_DEFINES
 #include <cmath>
 #include <algorithm>
@@ -25,12 +26,17 @@
 V8Process::V8Process(QObject *parent, TemplateLibrary* templateLibrary)
     : QObject(parent), m_templateLibrary(templateLibrary) {
     m_docState = std::make_unique<DocumentState>();
+    m_ms = new MSFacade(this);
 }
 
 V8Process::~V8Process() = default;
 
 double V8Process::bondLength() const {
     return m_docState->drawingStyle().bondLength;
+}
+
+MSFacade* V8Process::ms() const {
+    return m_ms;
 }
 
 void V8Process::applyLocalState(const QString &resultTag) {

@@ -112,7 +112,7 @@ set(IUPAC_NAMING_SOURCES
 set_source_files_properties(Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 set_source_files_properties(StyleSheets.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
-qt_add_executable(sketch src/app/main.cpp src/app/IndigoService.h src/app/IndigoService.cpp src/app/ImagoService.h src/app/ImagoService.cpp src/v8_process.h src/v8_process.cpp src/app/FileIO.h src/app/PlacementEngines.h src/app/PlacementEngines.cpp src/app/PlacementPreviewManager.h src/app/PlacementPreviewManager.cpp src/app/AppController.h src/app/AppController.cpp src/app/DocumentManager.h src/app/DocumentManager.cpp src/app/molecule/SettingsService.h src/app/molecule/SettingsService.cpp src/app/render/ExportManager.h src/app/render/ExportManager.cpp)
+qt_add_executable(sketch src/app/main.cpp src/app/IndigoService.h src/app/IndigoService.cpp src/app/ImagoService.h src/app/ImagoService.cpp src/v8_process.h src/v8_process.cpp src/app/FileIO.h src/app/PlacementEngines.h src/app/PlacementEngines.cpp src/app/PlacementPreviewManager.h src/app/PlacementPreviewManager.cpp src/app/AppController.h src/app/AppController.cpp src/app/DocumentManager.h src/app/DocumentManager.cpp src/app/molecule/SettingsService.h src/app/molecule/SettingsService.cpp src/app/render/ExportManager.h src/app/render/ExportManager.cpp src/app/ms/SpectrumPlotItem.h src/app/ms/SpectrumPlotItem.cpp src/app/ms/MSFacade.h src/app/ms/MSFacade.cpp)
 if (WIN32)
     target_sources(sketch PRIVATE src/app/app_icon.rc)
 endif()
@@ -173,6 +173,7 @@ qt_add_qml_module(sketch
         BiopolymerSequenceView.qml
         AtomPropertiesDialog.qml
         RGroupPanel.qml
+        MSPanel.qml
         SdfRecordPicker.qml
         SubstructureSearchPopup.qml
 
@@ -263,7 +264,7 @@ qt_add_qml_module(sketch
         icons/search.svg
 )
 
-target_link_libraries(sketch PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Concurrent Qt6::Svg Qt6::SvgWidgets molecule_model iupac_naming
+target_link_libraries(sketch PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Concurrent Qt6::Svg Qt6::SvgWidgets molecule_model iupac_naming ms_engine
 )
 
 # Shipped-binary runtime perf: -O2, scoped to only this target (test executables stay
@@ -292,6 +293,7 @@ target_include_directories(sketch PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src/app
     ${CMAKE_CURRENT_SOURCE_DIR}/src/app/molecule
     ${CMAKE_CURRENT_SOURCE_DIR}/src/app/render
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/app/ms
     ${CMAKE_CURRENT_SOURCE_DIR}/build/vcpkg_installed/x64-mingw-dynamic/include
     ${CMAKE_CURRENT_SOURCE_DIR}/indigo/api/c/indigo
     ${CMAKE_CURRENT_SOURCE_DIR}/indigo/api/c/indigo-inchi
@@ -667,4 +669,45 @@ add_test(NAME imago_service_stub_test COMMAND imago_service_stub_test)
 qt_add_executable(render_primitives_to_variant_test tests/render_primitives_to_variant_test.cpp)
 target_link_libraries(render_primitives_to_variant_test PRIVATE molecule_model)
 add_test(NAME render_primitives_to_variant_test COMMAND render_primitives_to_variant_test)
+
+add_library(ms_engine STATIC
+    src/app/ms/MSTypes.h
+    src/app/ms/MzmlReader.h
+    src/app/ms/MzmlReader.cpp
+    src/app/ms/MzmlWriter.h
+    src/app/ms/MzmlWriter.cpp
+    src/app/ms/MgfReader.h
+    src/app/ms/MgfReader.cpp
+    src/app/ms/DtaReader.h
+    src/app/ms/DtaReader.cpp
+    src/app/ms/MspReader.h
+    src/app/ms/MspReader.cpp
+    src/app/ms/SpectrumIO.h
+    src/app/ms/SpectrumIO.cpp
+)
+target_include_directories(ms_engine PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/app
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/app/ms
+)
+target_link_libraries(ms_engine PUBLIC Qt6::Core)
+target_compile_options(ms_engine PRIVATE
+    $<$<CXX_COMPILER_ID:MSVC>:$<$<NOT:$<CONFIG:Debug>>:/O2>>
+    $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-O2>
+)
+
+qt_add_executable(ms_spectrum_io_test
+    tests/ms_spectrum_io_test.cpp
+    src/app/ms/SpectrumPlotItem.h
+    src/app/ms/SpectrumPlotItem.cpp
+    src/app/ms/MSFacade.h
+    src/app/ms/MSFacade.cpp
+)
+target_include_directories(ms_spectrum_io_test PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/app
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/app/ms
+)
+target_link_libraries(ms_spectrum_io_test PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Concurrent Qt6::Test ms_engine)
+add_test(NAME ms_spectrum_io_test COMMAND ms_spectrum_io_test)
 

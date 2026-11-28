@@ -27,6 +27,8 @@ Item {
     property alias batchGridSaveDialog: batchGridSaveDialog
     property alias batchFileSaveDialog: batchFileSaveDialog
     property alias imageFileDialog: imageFileDialog
+    property alias msOpenDialog: msOpenDialog
+    property alias msExportDialog: msExportDialog
 
     FileDialog {
         id: openDialog
@@ -37,6 +39,7 @@ Item {
             "SDF (*.sdf)", "RDF (*.rdf)", "SMILES (*.smi *.smiles)",
             "CML (*.cml)", "CDX (*.cdx)", "Ketcher JSON (*.ket)",
             "FASTA (*.fasta *.fa)", "HELM (*.helm)", "IDT Oligo (*.idt)",
+            "Mass Spectra (*.mzML *.mzml *.mgf *.dta *.msp)",
             "All files (*)"
         ]
         onAccepted: win.loadFromFile(selectedFile)
@@ -189,6 +192,38 @@ Item {
             pendingFileUrl = selectedFile
             win.tagAsync("imago")
             win.imagoSvc.recognizeImage(selectedFile)
+        }
+    }
+
+    FileDialog {
+        id: msOpenDialog
+        title: "Import Mass Spectrum"
+        fileMode: FileDialog.OpenFile
+        nameFilters: [
+            "Mass Spectra (*.mzML *.mzml *.mgf *.dta *.msp)",
+            "mzML (*.mzML *.mzml)",
+            "Mascot Generic Format (*.mgf)",
+            "SEQUEST DTA (*.dta)",
+            "NIST MSP Library (*.msp)",
+            "All files (*)"
+        ]
+        onAccepted: {
+            win.msPanelVisible = true
+            if (win.activeSketch && win.activeSketch.ms) {
+                win.activeSketch.ms.importFromUrl(selectedFile)
+            }
+        }
+    }
+
+    FileDialog {
+        id: msExportDialog
+        title: "Export Spectrum as mzML"
+        fileMode: FileDialog.SaveFile
+        nameFilters: ["Indexed mzML 1.1 (*.mzML *.mzml)"]
+        onAccepted: {
+            if (win.activeSketch && win.activeSketch.ms) {
+                win.activeSketch.ms.exportMzmlToUrl(selectedFile, true, true, true)
+            }
         }
     }
 

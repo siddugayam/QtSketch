@@ -1,0 +1,308 @@
+#include "MgfReader.h"
+
+#include <QBuffer>
+#include <QFile>
+#include <QFileInfo>
+#include <QRegularExpression>
+#include <cmath>
+
+namespace ms {
+namespace {
+
+bool parseCNumber(const QByteArray& tok, double& out) {
+    if (tok.isEmpty()) return false;
+    bool ok = false;
+    const double v = tok.toDouble(&ok);
+    if (!ok || !std::isfinite(v)) return false;
+    out = v;
+    return true;
+}
+
+bool parseMgfCharge(const QString& raw, int& absCharge, MSPolarity& polarity) {
+    QString s = raw.trimmed();
+    if (s.isEmpty()) return false;
+    // Handle multi-charge strings like "2+ and 3+" by taking the primary first token
+    const qsizetype commaOrAnd = s.indexOf(QRegularExpression(QStringLiteral("(?:,|\\band\\b)"), QRegularExpression::CaseInsensitiveOption));
+    if (commaOrAnd > 0) {
+        s = s.left(commaOrAnd).trimmed();
+    }
+
+    MSPolarity pol = MSPolarity::Unknown;
+    if (s.endsWith('+')) {
+        pol = MSPolarity::Positive;
+        s.chop(1);
+    } else if (s.endsWith('-')) {
+        pol = MSPolarity::Negative;
+        s.chop(1);
+    } else if (s.startsWith('+')) {
+        pol = MSPolarity::Positive;
+        s.remove(0, 1);
+    } else if (s.startsWith('-')) {
+        pol = MSPolarity::Negative;
+        s.remove(0, 1);
+    }
+
+    bool ok = false;
+    const int z = s.trimmed().toInt(&ok);
+    if (!ok || z <= 0) return false;
+    absCharge = z;
+    polarity = (pol == MSPolarity::Unknown) ? MSPolarity::Positive : pol;
+    return true;
+}
+
+} // namespace
+
+MSIOResult MgfReader::readFile(const QString& filePath, const std::atomic<bool>* cancelFlag) {
+    QFile file(filePath);
+    if (!file.open(QIODevice::ReadOnly)) {
+        MSIOResult res;
+        res.error = QStringLiteral("Cannot open MGF file '%1': %2").arg(filePath, file.errorString());
+        return res;
+    }
+    return read(&file, filePath, cancelFlag);
+}
+
+MSIOResult MgfReader::readBytes(const QByteArray& bytes,
+                                const QString& sourceLabel,
+                                const std::atomic<bool>* cancelFlag) {
+    QBuffer buf;
+    buf.setData(bytes);
+    buf.open(QIODevice::ReadOnly);
+    return read(&buf, sourceLabel, cancelFlag);
+}
+
+MSIOResult MgfReader::read(QIODevice* device,
+                           const QString& sourceLabel,
+                           const std::atomic<bool>* cancelFlag) {
+    MSIOResult res;
+    if (!device || !device->isReadable()) {
+        res.error = QStringLiteral("MGF input stream is not readable");
+        return res;
+    }
+
+    MSExperiment exp;
+    exp.sourcePath = sourceLabel;
+    exp.sourceFormat = QStringLiteral("MGF");
+    exp.id = sourceLabel.isEmpty() ? QStringLiteral("mgf_import") : QFileInfo(sourceLabel).completeBaseName();
+
+    bool inIons = false;
+    bool sawPeakInBlock = false;
+    int defaultCharge = 0;
+    MSPolarity defaultPolarity = MSPolarity::Unknown;
+    MSSpectrum curSpec;
+    MSPrecursorInfo curPrec;
+    bool hasCurPrecursor = false;
+    qint64 nextPeakId = 1;
+    qint64 lineNum = 0;
+
+    while (!device->atEnd()) {
+        if (cancelFlag && cancelFlag->load(std::memory_order_relaxed)) {
+            res.error = QStringLiteral("Import cancelled");
+            return res;
+        }
+        QByteArray rawLine = device->readLine();
+        ++lineNum;
+        const QByteArray line = rawLine.trimmed();
+        if (line.isEmpty()) continue;
+
+        if (!inIons) {
+            const char c0 = line[0];
+            if (c0 == '#' || c0 == ';' || c0 == '!' || c0 == '/') continue;
+
+            if (line.compare("BEGIN IONS", Qt::CaseInsensitive) == 0) {
+                inIons = true;
+                sawPeakInBlock = false;
+                curSpec = MSSpectrum{};
+                curSpec.index = static_cast<int>(exp.spectra.size());
+                curSpec.scanNumber = curSpec.index + 1;
+                curSpec.id = QStringLiteral("index=%1").arg(curSpec.index);
+                curSpec.msLevel = 2;
+                curSpec.representation = MSSpectrumRepresentation::Centroid;
+                curSpec.polarity = defaultPolarity;
+
+                curPrec = MSPrecursorInfo{};
+                if (defaultCharge > 0) {
+                    curPrec.hasChargeState = true;
+                    curPrec.chargeState = defaultCharge;
+                }
+                hasCurPrecursor = false;
+                continue;
+            }
+
+            const qsizetype eq = line.indexOf('=');
+            if (eq > 0) {
+                const QString key = QString::fromUtf8(line.left(eq).trimmed()).toUpper();
+                const QString val = QString::fromUtf8(line.mid(eq + 1).trimmed());
+                if (key == QLatin1String("CHARGE")) {
+                    int z = 0;
+                    MSPolarity pol = MSPolarity::Unknown;
+                    if (!parseMgfCharge(val, z, pol)) {
+                        res.error = QStringLiteral("MGF line %1: invalid global CHARGE='%2'").arg(lineNum).arg(val);
+                        return res;
+                    }
+                    defaultCharge = z;
+                    defaultPolarity = pol;
+                } else if (key == QLatin1String("COM")) {
+                    exp.extraMetadata.insert(QStringLiteral("COM"), val);
+                } else {
+                    exp.extraMetadata.insert(key, val);
+                }
+                continue;
+            }
+
+            res.error = QStringLiteral("MGF line %1: unexpected content outside BEGIN IONS block: '%2'")
+                            .arg(lineNum)
+                            .arg(QString::fromUtf8(line.left(80)));
+            return res;
+        }
+
+        // Inside BEGIN IONS ... END IONS
+        if (line.compare("END IONS", Qt::CaseInsensitive) == 0) {
+            if (hasCurPrecursor || curPrec.hasChargeState || !curPrec.activationMethod.isEmpty()) {
+                curSpec.precursors.push_back(curPrec);
+            }
+            curSpec.recomputeSummaryMetrics();
+            exp.spectra.push_back(std::move(curSpec));
+            inIons = false;
+            continue;
+        }
+        if (line.compare("BEGIN IONS", Qt::CaseInsensitive) == 0) {
+            res.error = QStringLiteral("MGF line %1: nested BEGIN IONS without matching END IONS").arg(lineNum);
+            return res;
+        }
+        const char c0 = line[0];
+        if (c0 == '#' || c0 == ';' || c0 == '!') continue;
+
+        const qsizetype eq = line.indexOf('=');
+        if (eq > 0 && !sawPeakInBlock) {
+            const QString rawKey = QString::fromUtf8(line.left(eq).trimmed());
+            const QString key = rawKey.toUpper();
+            const QString val = QString::fromUtf8(line.mid(eq + 1).trimmed());
+
+            if (key == QLatin1String("TITLE")) {
+                curSpec.title = val;
+            } else if (key == QLatin1String("PEPMASS")) {
+                const QList<QByteArray> parts = line.mid(eq + 1).simplified().split(' ');
+                double pmz = 0.0;
+                if (parts.isEmpty() || !parseCNumber(parts[0], pmz) || pmz <= 0.0) {
+                    res.error = QStringLiteral("MGF line %1: invalid PEPMASS '%2'").arg(lineNum).arg(val);
+                    return res;
+                }
+                curPrec.hasSelectedIonMz = true;
+                curPrec.selectedIonMz = pmz;
+                curPrec.hasIsolationTargetMz = true;
+                curPrec.isolationTargetMz = pmz;
+                hasCurPrecursor = true;
+                if (parts.size() >= 2) {
+                    double pint = 0.0;
+                    if (!parseCNumber(parts[1], pint) || pint < 0.0) {
+                        res.error = QStringLiteral("MGF line %1: invalid PEPMASS intensity '%2'").arg(lineNum).arg(val);
+                        return res;
+                    }
+                    curPrec.hasPeakIntensity = true;
+                    curPrec.peakIntensity = pint;
+                }
+                if (parts.size() >= 3) {
+                    int z = 0;
+                    MSPolarity pol = MSPolarity::Unknown;
+                    if (parseMgfCharge(QString::fromUtf8(parts[2]), z, pol)) {
+                        curPrec.hasChargeState = true;
+                        curPrec.chargeState = z;
+                        curSpec.polarity = pol;
+                    }
+                }
+            } else if (key == QLatin1String("CHARGE")) {
+                int z = 0;
+                MSPolarity pol = MSPolarity::Unknown;
+                if (!parseMgfCharge(val, z, pol)) {
+                    res.error = QStringLiteral("MGF line %1: invalid CHARGE '%2'").arg(lineNum).arg(val);
+                    return res;
+                }
+                curPrec.hasChargeState = true;
+                curPrec.chargeState = z;
+                curSpec.polarity = pol;
+            } else if (key == QLatin1String("RTINSECONDS")) {
+                QString rtToken = val;
+                const qsizetype dash = rtToken.indexOf('-', 1);
+                if (dash > 0) rtToken = rtToken.left(dash);
+                double rt = 0.0;
+                if (!parseCNumber(rtToken.toUtf8(), rt)) {
+                    res.error = QStringLiteral("MGF line %1: invalid RTINSECONDS '%2'").arg(lineNum).arg(val);
+                    return res;
+                }
+                curSpec.hasRetentionTime = true;
+                curSpec.retentionTimeSeconds = rt;
+            } else if (key == QLatin1String("SCANS")) {
+                bool ok = false;
+                const int sc = val.section('-', 0, 0).trimmed().toInt(&ok);
+                if (ok && sc >= 0) {
+                    curSpec.scanNumber = sc;
+                    curSpec.id = QStringLiteral("scan=%1").arg(sc);
+                } else {
+                    curSpec.extraMetadata.insert(rawKey, val);
+                }
+            } else if (key == QLatin1String("MSLEVEL") || key == QLatin1String("MS_LEVEL")) {
+                bool ok = false;
+                const int lvl = val.toInt(&ok);
+                if (!ok || lvl < 1) {
+                    res.error = QStringLiteral("MGF line %1: invalid MSLEVEL '%2'").arg(lineNum).arg(val);
+                    return res;
+                }
+                curSpec.msLevel = lvl;
+            } else if (key == QLatin1String("ACTIVATION")) {
+                curPrec.activationMethod = val;
+            } else if (key == QLatin1String("COLLISION_ENERGY") || key == QLatin1String("CE")) {
+                double ce = 0.0;
+                if (parseCNumber(val.toUtf8(), ce)) {
+                    curPrec.hasCollisionEnergy = true;
+                    curPrec.collisionEnergy = ce;
+                    curPrec.collisionEnergyUnit = QStringLiteral("eV");
+                } else {
+                    curSpec.extraMetadata.insert(rawKey, val);
+                }
+            } else {
+                curSpec.extraMetadata.insert(rawKey, val);
+            }
+            continue;
+        }
+
+        // Peak line: <mz> <intensity> [optional fragment charge / annotation]
+        sawPeakInBlock = true;
+        const QByteArray norm = QByteArray(line).replace('\t', ' ').simplified();
+        const QList<QByteArray> cols = norm.split(' ');
+        if (cols.size() < 2) {
+            res.error = QStringLiteral("MGF line %1: malformed peak line '%2'")
+                            .arg(lineNum)
+                            .arg(QString::fromUtf8(line.left(80)));
+            return res;
+        }
+        double mz = 0.0;
+        double intensity = 0.0;
+        if (!parseCNumber(cols[0], mz) || !parseCNumber(cols[1], intensity) || mz < 0.0 || intensity < 0.0) {
+            res.error = QStringLiteral("MGF line %1: invalid peak m/z or intensity '%2'")
+                            .arg(lineNum)
+                            .arg(QString::fromUtf8(line.left(80)));
+            return res;
+        }
+        MSPeak pk;
+        pk.id = nextPeakId++;
+        pk.mz = mz;
+        pk.intensity = intensity;
+        curSpec.peaks.push_back(pk);
+    }
+
+    if (inIons) {
+        res.error = QStringLiteral("MGF file ended inside an unclosed BEGIN IONS block");
+        return res;
+    }
+    if (exp.spectra.empty()) {
+        res.error = QStringLiteral("MGF file contains no BEGIN IONS spectra");
+        return res;
+    }
+
+    res.ok = true;
+    res.experiment = std::move(exp);
+    return res;
+}
+
+} // namespace ms

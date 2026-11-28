@@ -279,6 +279,34 @@ AppMenuBar {
         }
     }
     AppMenuBarItem {
+        text: "Mass Spectrometry"
+        MenuItemRow {
+            text: (root.win.msPanelVisible ? "☑ " : "☐ ") + "Spectrum Viewer"
+            iconSource: "analyse.svg"
+            shortcutHint: "Ctrl+M"
+            onTriggered: root.win.msPanelVisible = !root.win.msPanelVisible
+        }
+        Rectangle { width: parent.width; height: 1; color: Theme.outline; opacity: 0.6 }
+        MenuItemRow {
+            text: "Import Spectrum (mzML / MGF / DTA / MSP)…"
+            iconSource: "open.svg"
+            onTriggered: root.win.fileDialogsGroup.msOpenDialog.open()
+        }
+        MenuItemRow {
+            text: "Export mzML…"
+            iconSource: "save.svg"
+            enabled: !!(root.win.activeSketch && root.win.activeSketch.ms && root.win.activeSketch.ms.hasExperiment && !root.win.activeSketch.ms.busy)
+            onTriggered: root.win.fileDialogsGroup.msExportDialog.open()
+        }
+        Rectangle { width: parent.width; height: 1; color: Theme.outline; opacity: 0.6 }
+        MenuItemRow {
+            text: "Clear Spectrum Data"
+            iconSource: "clear.svg"
+            enabled: !!(root.win.activeSketch && root.win.activeSketch.ms && root.win.activeSketch.ms.hasExperiment)
+            onTriggered: if (root.win.activeSketch && root.win.activeSketch.ms) root.win.activeSketch.ms.clearExperiment()
+        }
+    }
+    AppMenuBarItem {
         text: "Copy"
         MenuItemRow { text: "Copy SMILES"; onTriggered: if (root.win.activeSketch) root.win.activeSketch.requestSerialize("smiles") }
         MenuItemRow { text: "Copy Canonical SMILES"; onTriggered: if (root.win.activeSketch) root.win.activeSketch.requestSerialize("canonical_smiles") }
