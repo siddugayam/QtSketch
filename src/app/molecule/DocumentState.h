@@ -456,9 +456,13 @@ public:
 
     // Whole-document replace from a MOL-format string (50-reactions.js's sibling in
     // 40-serialize.js: deserializeMol via _applyLoadedStruct). No-ops (no history entry) on a
-    // parse failure. Extension data (name, texts, rxnArrows, etc.) is wiped on success, matching
-    // the real JS exactly -- it never carries anything across a document replace.
+    // parse failure. By default (preserveExtensions=false), extension data (name, texts,
+    // rxnArrows, AAM, reacting centers, etc.) and old E/Z intent are wiped on success, matching
+    // whole-document replacement of an unrelated structure. Passing preserveExtensions=true opts
+    // into retaining extension data and E/Z intent ONLY when the reloaded structure comes from a
+    // correspondent write-back of the current drawing (e.g. Clean 2D, Aromatize, Standardize).
     bool deserializeMol(const QString& data, bool centerOnPage = false, bool preserveExtensions = false);
+    bool replaceWithReaction(const QString& rxnfile);
     bool applyReactionResult(const QString& rxnfile);
     void centerStructure();
 

@@ -338,7 +338,8 @@ ApplicationWindow {
             const target = asyncTarget(kind, label)
             const preserveExt = (kind === "layout" || kind === "clean2d" || kind === "aromatize" ||
                                  kind === "dearomatize" || kind === "unfoldH" || kind === "foldH" ||
-                                 kind === "normalize" || kind === "standardize" || kind === "ionize")
+                                 kind === "normalize" || kind === "standardize" || kind === "ionize" ||
+                                 kind === "mapping")
             if (target && !target.loadMolfile(molfile, false, preserveExt))
                 problem = label + ": the result could not be loaded into the document."
         }
@@ -2549,7 +2550,7 @@ ApplicationWindow {
             else if (format === "IDT")      activeSketch.requestSerialize("bio_idt")
             else if (format === "AxoLabs")  activeSketch.requestSerialize("bio_axolabs")
             else if (format === "PDF")      { biopolymerDialog.close(); fileDialogsGroup.pdfSaveDialog.open() }
-            else if (format === "SVG")      { biopolymerDialog.close(); fileDialogsGroup.saveDialog.open() }
+            else if (format === "SVG")      { biopolymerDialog.close(); fileDialogsGroup.svgSaveDialog.open() }
         }
     }
 

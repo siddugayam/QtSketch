@@ -8,6 +8,7 @@
 #include <QFile>
 #include <QTemporaryDir>
 #include "app/molecule/ProjectFile.h"
+#include "app/molecule/BiopolymerState.h"
 #include "app/molecule/EditableMolecule.h"
 #include "app/molecule/DrawingStyle.h"
 #include "app/molecule/PageSettings.h"
@@ -291,27 +292,61 @@ static void test_emptyMolfileClearsPreexistingMoleculeAndRoundTripsMetadata() {
           && tContent == "Header Only",
           "annotation-only text survives reload");
 
-    // Verify AAM + AtomQueryList round-trip
+    // Verify AAM + AtomQueryList + BondReactingCenter round-trip
     QString metaPath = dir.filePath("meta.qtsketch");
     EditableMolecule metaMol;
     AtomId a1 = metaMol.addAtom("C", 0.0, 0.0);
     AtomId a2 = metaMol.addAtom("N", 1.5, 0.0);
-    metaMol.addBond(a1, a2, 1);
+    BondId b12 = metaMol.addBond(a1, a2, 1);
     metaMol.setAtomAAM(a1, 12);
     metaMol.setAtomQueryList(a2, "N,O", true);
+    metaMol.setBondReactingCenter(b12, 8);
     CHECK(ProjectFile::saveProject(metaPath, metaMol, style, page), "save metadata project");
 
     EditableMolecule metaLoaded;
     err = ProjectFile::loadProject(metaPath, metaLoaded, loadedStyle, loadedPage);
     CHECK(err.isEmpty(), "load metadata project succeeds");
     QList<AtomId> ordAtoms = metaLoaded.atomIdsInIndigoOrder();
-    CHECK(ordAtoms.size() == 2, "two atoms loaded");
-    if (ordAtoms.size() == 2) {
+    QList<BondId> ordBonds = metaLoaded.bondIdsInIndigoOrder();
+    CHECK(ordAtoms.size() == 2 && ordBonds.size() == 1, "two atoms and one bond loaded");
+    if (ordAtoms.size() == 2 && ordBonds.size() == 1) {
         CHECK(metaLoaded.atomAAM(ordAtoms[0]) == 12, "atomAAM round-trips across .qtsketch");
         CHECK(metaLoaded.hasAtomQueryList(ordAtoms[1]) && metaLoaded.atomQueryListIsNotList(ordAtoms[1])
               && metaLoaded.atomQueryListNumbers(ordAtoms[1]) == QList<int>({7, 8}),
               "atomQueryList round-trips across .qtsketch");
+        CHECK(metaLoaded.bondReactingCenter(ordBonds[0]) == 8, "bondReactingCenter round-trips across .qtsketch");
     }
+
+    // Legacy biopolymer atomIds=[1,2] loaded into a target that already allocated AtomId 1
+    QJsonObject legacyJson = ProjectFile::toJson(metaMol, style, page);
+    legacyJson["formatVersion"] = 2;
+    QJsonObject resObj;
+    resObj["id"] = 1;
+    resObj["symbol"] = "A";
+    resObj["alias"] = "Ala";
+    resObj["monomerClass"] = "AA";
+    resObj["ambiguous"] = false;
+    resObj["sequencePosition"] = 0;
+    resObj["atomIds"] = QJsonArray{1, 2};
+    QJsonObject chainObj;
+    chainObj["id"] = 1;
+    chainObj["name"] = "Chain1";
+    chainObj["polymerType"] = "PEPTIDE";
+    chainObj["residues"] = QJsonArray{resObj};
+    QJsonObject bioObj;
+    bioObj["chains"] = QJsonArray{chainObj};
+    legacyJson["biopolymer"] = bioObj;
+
+    EditableMolecule shiftedTarget;
+    AtomId burned = shiftedTarget.addAtom("O", 0.0, 0.0); // allocates AtomId 1
+    shiftedTarget.removeAtom(burned);                     // loaded atoms will receive [2, 3]
+    BiopolymerState loadedBio;
+    CHECK(ProjectFile::fromJsonWithBiopolymer(legacyJson, shiftedTarget, loadedStyle, loadedPage, loadedBio),
+          "legacy biopolymer atomIds=[1,2] loads consistently into shifted target");
+    const QList<AtomId> shiftedAtoms = shiftedTarget.atomIdsInIndigoOrder();
+    const QList<AtomId> resAtoms = loadedBio.atomsOwnedByResidue(1);
+    CHECK(shiftedAtoms.size() == 2 && resAtoms == shiftedAtoms,
+          "legacy atomIds=[1,2] resolves consistently by ordinal without colliding on live AtomId 2");
 }
 
 int main() {

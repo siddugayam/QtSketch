@@ -93,16 +93,34 @@ bool EditableMolecule::loadFrom(const QString& molfileOrSmiles, bool preserveEzI
 
     QList<AtomId> oldAtoms;
     QMap<int, int> preservedOrdAam;
+    QMap<int, int> preservedOrdRxnRoles;
     QMap<int, AtomQueryList> preservedOrdQueryLists;
+    struct PreservedBondRC { int ordA; int ordB; int rc; };
+    QList<PreservedBondRC> preservedBondRCs;
+    int oldBondCount = 0;
     QList<bool> preservedSgroupExpanded;
     QList<QString> preservedSgroupLabels;
     ExtensionData preservedExt;
     if (preserveExtensionData && m_mol >= 0) {
         oldAtoms = atomIdsInIndigoOrder();
+        QHash<AtomId, int> oldAtomToOrd;
         for (int ord = 0; ord < oldAtoms.size(); ++ord) {
             const AtomId aid = oldAtoms[ord];
+            oldAtomToOrd.insert(aid, ord);
             if (m_ext.atomAAM.contains(aid)) preservedOrdAam.insert(ord, m_ext.atomAAM.value(aid));
+            if (m_ext.atomRxnRoles.contains(aid)) preservedOrdRxnRoles.insert(ord, m_ext.atomRxnRoles.value(aid));
             if (m_ext.atomQueryLists.contains(aid)) preservedOrdQueryLists.insert(ord, m_ext.atomQueryLists.value(aid));
+        }
+        const QList<BondId> oldBonds = bondIdsInIndigoOrder();
+        oldBondCount = oldBonds.size();
+        for (BondId bid : oldBonds) {
+            const int rc = m_ext.bondReactingCenters.value(bid, 0);
+            if (rc != 0) {
+                AtomId ea = -1, eb = -1;
+                if (bondEndpoints(bid, ea, eb) && oldAtomToOrd.contains(ea) && oldAtomToOrd.contains(eb)) {
+                    preservedBondRCs.append({ oldAtomToOrd.value(ea), oldAtomToOrd.value(eb), rc });
+                }
+            }
         }
         for (SGroupId sid : sgroupIdsInIndigoOrder()) {
             preservedSgroupExpanded.append(sgroupExpanded(sid));
@@ -110,6 +128,7 @@ bool EditableMolecule::loadFrom(const QString& molfileOrSmiles, bool preserveEzI
         }
         preservedExt = m_ext;
         preservedExt.atomAAM.clear();
+        preservedExt.atomRxnRoles.clear();
         preservedExt.atomCheckWarnings.clear();
         preservedExt.atomCheckWarningTexts.clear();
         preservedExt.bondCheckWarningTexts.clear();
@@ -152,8 +171,19 @@ bool EditableMolecule::loadFrom(const QString& molfileOrSmiles, bool preserveEzI
             for (auto it = preservedOrdAam.constBegin(); it != preservedOrdAam.constEnd(); ++it) {
                 m_ext.atomAAM.insert(newAtoms[it.key()], it.value());
             }
+            for (auto it = preservedOrdRxnRoles.constBegin(); it != preservedOrdRxnRoles.constEnd(); ++it) {
+                m_ext.atomRxnRoles.insert(newAtoms[it.key()], it.value());
+            }
             for (auto it = preservedOrdQueryLists.constBegin(); it != preservedOrdQueryLists.constEnd(); ++it) {
                 setAtomQueryListFromNumbers(newAtoms[it.key()], it.value().atomicNumbers, it.value().notList);
+            }
+            if (bondCount() == oldBondCount) {
+                for (const PreservedBondRC& brc : preservedBondRCs) {
+                    const BondId newBid = findBond(newAtoms[brc.ordA], newAtoms[brc.ordB]);
+                    if (newBid >= 0) {
+                        m_ext.bondReactingCenters.insert(newBid, brc.rc);
+                    }
+                }
             }
         }
         const QList<SGroupId> newSgroups = sgroupIdsInIndigoOrder();
@@ -257,10 +287,9 @@ StringResult EditableMolecule::toMolfile() const {
     return r;
 }
 
-StringResult EditableMolecule::toRxnfile() const {
-    StringResult r;
-    if (m_mol < 0) { r.error = QStringLiteral("invalid molecule"); return r; }
-    if (m_ext.rxnArrows.isEmpty()) { r.error = QStringLiteral("no reaction arrow in document"); return r; }
+QList<EditableMolecule::ReactionComponentSlice> EditableMolecule::partitionReactionComponents() const {
+    QList<ReactionComponentSlice> slices;
+    if (m_mol < 0 || m_ext.rxnArrows.isEmpty()) return slices;
     activateSession();
 
     // Pick primary reaction arrow (first non-curved arrow in ascending ID order, else first arrow)
@@ -279,38 +308,57 @@ StringResult EditableMolecule::toRxnfile() const {
     const double alenSq = adx * adx + ady * ady;
     const double alen = std::sqrt(alenSq);
 
-    // Partition connected components in deterministic Indigo atom order
     const QList<AtomId> orderedAtoms = atomIdsInIndigoOrder();
     const QList<BondId> orderedBonds = bondIdsInIndigoOrder();
-    QList<int> compOrder;
-    QMap<int, QList<AtomId>> compAtoms;
+    QHash<int, int> fragToSlice;
+    QHash<AtomId, int> atomToSlice;
     for (AtomId aid : orderedAtoms) {
         const int fi = atomFragmentIndex(aid);
         if (fi < 0) continue;
-        if (!compAtoms.contains(fi)) compOrder.append(fi);
-        compAtoms[fi].append(aid);
+        int sIdx = fragToSlice.value(fi, -1);
+        if (sIdx < 0) {
+            sIdx = slices.size();
+            fragToSlice.insert(fi, sIdx);
+            slices.append(ReactionComponentSlice{});
+        }
+        slices[sIdx].atoms.append(aid);
+        atomToSlice.insert(aid, sIdx);
     }
 
-    int rxn = indigoCreateReaction();
-    if (rxn < 0) { r.error = QString::fromUtf8(indigoGetLastError()); return r; }
+    // Group bonds by component in one pass using the reverse Indigo-index-to-AtomId map
+    for (BondId bid : orderedBonds) {
+        const int bIdx = m_bondIdx.value(bid, -1);
+        if (bIdx < 0) continue;
+        int hb = indigoGetBond(m_mol, bIdx);
+        if (hb < 0) continue;
+        int src = indigoSource(hb);
+        int dst = indigoDestination(hb);
+        const AtomId ea = (src >= 0) ? m_idxToAtom.value(indigoIndex(src), -1) : -1;
+        const AtomId eb = (dst >= 0) ? m_idxToAtom.value(indigoIndex(dst), -1) : -1;
+        if (src >= 0) indigoFree(src);
+        if (dst >= 0) indigoFree(dst);
+        indigoFree(hb);
+        const int sa = atomToSlice.value(ea, -1);
+        if (sa >= 0 && sa == atomToSlice.value(eb, -2)) {
+            slices[sa].bonds.append(bid);
+        }
+    }
 
-    struct CompSlice {
-        QList<AtomId> atoms;
-        QList<BondId> bonds;
-        int role = 0; // 0=reactant, 1=product, 2=catalyst
-    };
-    QList<CompSlice> slices;
-
-    for (int fi : compOrder) {
-        CompSlice s;
-        s.atoms = compAtoms.value(fi);
-        const QSet<AtomId> aset(s.atoms.begin(), s.atoms.end());
-        for (BondId bid : orderedBonds) {
-            AtomId ea = -1, eb = -1;
-            if (bondEndpoints(bid, ea, eb) && aset.contains(ea) && aset.contains(eb)) {
-                s.bonds.append(bid);
+    for (ReactionComponentSlice& s : slices) {
+        int explicitRole = s.atoms.isEmpty() ? -1 : m_ext.atomRxnRoles.value(s.atoms.first(), -1);
+        if (explicitRole >= 0 && explicitRole <= 2) {
+            for (AtomId aid : s.atoms) {
+                if (m_ext.atomRxnRoles.value(aid, -1) != explicitRole) {
+                    explicitRole = -1;
+                    break;
+                }
             }
         }
+        if (explicitRole >= 0 && explicitRole <= 2) {
+            s.role = explicitRole;
+            continue;
+        }
+
         double sx = 0, sy = 0;
         int n = 0;
         for (AtomId aid : s.atoms) {
@@ -328,13 +376,24 @@ StringResult EditableMolecule::toRxnfile() const {
         } else {
             s.role = (cx <= ax1) ? 0 : 1;
         }
-        slices.append(s);
     }
+    return slices;
+}
+
+StringResult EditableMolecule::toRxnfile() const {
+    StringResult r;
+    if (m_mol < 0) { r.error = QStringLiteral("invalid molecule"); return r; }
+    if (m_ext.rxnArrows.isEmpty()) { r.error = QStringLiteral("no reaction arrow in document"); return r; }
+    const QList<ReactionComponentSlice> slices = partitionReactionComponents();
+    activateSession();
+
+    int rxn = indigoCreateReaction();
+    if (rxn < 0) { r.error = QString::fromUtf8(indigoGetLastError()); return r; }
 
     // Add reactants first, then products, then catalysts so indigoIterateReactants/Products/Catalysts
     // matches our deterministic component ordering 1-for-1.
     for (int targetRole = 0; targetRole <= 2; ++targetRole) {
-        for (const CompSlice& s : slices) {
+        for (const ReactionComponentSlice& s : slices) {
             if (s.role != targetRole) continue;
             // indigoCreateEdgeSubmolecule preserves the vertexIdx/edgeIdx order passed in.
             QList<int> vIdx, eIdx;
@@ -1810,6 +1869,16 @@ void EditableMolecule::setBondReactingCenter(BondId id, int rc) {
 
 int EditableMolecule::bondReactingCenter(BondId id) const {
     return m_ext.bondReactingCenters.value(id, 0);
+}
+
+void EditableMolecule::setAtomRxnRole(AtomId id, int role) {
+    if (!m_atomIdx.contains(id)) return;
+    if (role < 0 || role > 2) m_ext.atomRxnRoles.remove(id);
+    else m_ext.atomRxnRoles[id] = role;
+}
+
+int EditableMolecule::atomRxnRole(AtomId id) const {
+    return m_ext.atomRxnRoles.value(id, -1);
 }
 
 void EditableMolecule::setAtomCheckWarningText(AtomId id, const QString& text) {

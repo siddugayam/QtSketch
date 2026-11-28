@@ -332,6 +332,15 @@ public:
     QString bondStoredCipLabel(BondId id) const;
     void setBondReactingCenter(BondId id, int rc);
     int bondReactingCenter(BondId id) const;
+    void setAtomRxnRole(AtomId id, int role);
+    int atomRxnRole(AtomId id) const;
+
+    struct ReactionComponentSlice {
+        QList<AtomId> atoms;
+        QList<BondId> bonds;
+        int role = 0; // 0 = reactant, 1 = product, 2 = catalyst
+    };
+    QList<ReactionComponentSlice> partitionReactionComponents() const;
     void setAtomCheckWarningText(AtomId id, const QString& text);
     void setBondCheckWarningText(BondId id, const QString& text);
 

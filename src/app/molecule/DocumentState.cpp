@@ -179,6 +179,7 @@ void DocumentState::executeCommand(EditCommand cmd) {
         cmd.execute();
     }
     reconcileSelectionAfterCommand();
+    const bool affectsChem = cmd.affectsChemistry;
     m_history.push_back(std::move(cmd));
     ++m_historyPointer;
     if (static_cast<int>(m_history.size()) > kHistorySize) {
@@ -187,12 +188,13 @@ void DocumentState::executeCommand(EditCommand cmd) {
     }
     m_dirty = true;
     ++m_editRevision;
-    ++m_chemistryRevision;
+    if (affectsChem) ++m_chemistryRevision;
 }
 
 void DocumentState::undo() {
     if (m_inCommand) return;
     if (m_historyPointer < 0) return;
+    const bool affectsChem = m_history[m_historyPointer].affectsChemistry;
     {
         InCommandGuard guard(m_inCommand);
         m_history[m_historyPointer].invert();
@@ -202,13 +204,14 @@ void DocumentState::undo() {
     resetAllDragState();
     m_dirty = true;
     ++m_editRevision;
-    ++m_chemistryRevision;
+    if (affectsChem) ++m_chemistryRevision;
 }
 
 void DocumentState::redo() {
     if (m_inCommand) return;
     if (m_historyPointer >= static_cast<int>(m_history.size()) - 1) return;
     ++m_historyPointer;
+    const bool affectsChem = m_history[m_historyPointer].affectsChemistry;
     {
         InCommandGuard guard(m_inCommand);
         m_history[m_historyPointer].execute();
@@ -217,7 +220,7 @@ void DocumentState::redo() {
     resetAllDragState();
     m_dirty = true;
     ++m_editRevision;
-    ++m_chemistryRevision;
+    if (affectsChem) ++m_chemistryRevision;
 }
 
 void DocumentState::reconcileSelectionAfterCommand() {
@@ -307,8 +310,8 @@ void DocumentState::setDrawingStyle(const DrawingStyle& style) {
     }
 
     DrawingStyle oldStyle = m_drawingStyle;
-    const quint64 savedChemRev = m_chemistryRevision;
     EditCommand cmd;
+    cmd.affectsChemistry = false;
     cmd.execute = [this, newStyle]() {
         m_drawingStyle = newStyle;
     };
@@ -316,7 +319,6 @@ void DocumentState::setDrawingStyle(const DrawingStyle& style) {
         m_drawingStyle = oldStyle;
     };
     executeCommand(std::move(cmd));
-    m_chemistryRevision = savedChemRev;
 }
 
 void DocumentState::setDrawingStyleDirect(const DrawingStyle& style) {
@@ -391,8 +393,8 @@ void DocumentState::setPageSettings(const PageSettings& settings) {
 
     PageSettings oldSettings = m_pageSettings;
     PageSettings newSettings = settings;
-    const quint64 savedChemRev = m_chemistryRevision;
     EditCommand cmd;
+    cmd.affectsChemistry = false;
     cmd.execute = [this, newSettings]() {
         m_pageSettings = newSettings;
     };
@@ -400,7 +402,6 @@ void DocumentState::setPageSettings(const PageSettings& settings) {
         m_pageSettings = oldSettings;
     };
     executeCommand(std::move(cmd));
-    m_chemistryRevision = savedChemRev;
 }
 
 void DocumentState::setPageSettingsDirect(const PageSettings& settings) {
@@ -424,49 +425,49 @@ bool DocumentState::showExplicitH() const {
 }
 
 void DocumentState::selectAtom(AtomId id) {
-    resetMoveDragState();
+    commitMove();
     m_selection.clear();
     m_selection.atoms.insert(id);
 }
 void DocumentState::selectBond(BondId id) {
-    resetMoveDragState();
+    commitMove();
     m_selection.clear();
     m_selection.bonds.insert(id);
 }
 void DocumentState::selectRxnArrow(RxnArrowId id) {
-    resetMoveDragState();
+    commitMove();
     m_selection.clear();
     m_selection.rxnArrows.insert(id);
 }
 void DocumentState::selectRxnPlus(RxnPlusId id) {
-    resetMoveDragState();
+    commitMove();
     m_selection.clear();
     m_selection.rxnPluses.insert(id);
 }
 void DocumentState::selectMultitailArrow(MultitailArrowId id) {
-    resetMoveDragState();
+    commitMove();
     m_selection.clear();
     m_selection.multitailArrows.insert(id);
 }
 void DocumentState::clearSelection() {
-    resetMoveDragState();
+    commitMove();
     m_selection.clear();
 }
 
-void DocumentState::addAtomToSelection(AtomId id) { resetMoveDragState(); m_selection.atoms.insert(id); }
-void DocumentState::addBondToSelection(BondId id) { resetMoveDragState(); m_selection.bonds.insert(id); }
-void DocumentState::addRxnArrowToSelection(RxnArrowId id) { resetMoveDragState(); m_selection.rxnArrows.insert(id); }
-void DocumentState::addRxnPlusToSelection(RxnPlusId id) { resetMoveDragState(); m_selection.rxnPluses.insert(id); }
-void DocumentState::addMultitailArrowToSelection(MultitailArrowId id) { resetMoveDragState(); m_selection.multitailArrows.insert(id); }
+void DocumentState::addAtomToSelection(AtomId id) { commitMove(); m_selection.atoms.insert(id); }
+void DocumentState::addBondToSelection(BondId id) { commitMove(); m_selection.bonds.insert(id); }
+void DocumentState::addRxnArrowToSelection(RxnArrowId id) { commitMove(); m_selection.rxnArrows.insert(id); }
+void DocumentState::addRxnPlusToSelection(RxnPlusId id) { commitMove(); m_selection.rxnPluses.insert(id); }
+void DocumentState::addMultitailArrowToSelection(MultitailArrowId id) { commitMove(); m_selection.multitailArrows.insert(id); }
 
-void DocumentState::removeAtomFromSelection(AtomId id) { resetMoveDragState(); m_selection.atoms.remove(id); }
-void DocumentState::removeBondFromSelection(BondId id) { resetMoveDragState(); m_selection.bonds.remove(id); }
-void DocumentState::removeRxnArrowFromSelection(RxnArrowId id) { resetMoveDragState(); m_selection.rxnArrows.remove(id); }
-void DocumentState::removeRxnPlusFromSelection(RxnPlusId id) { resetMoveDragState(); m_selection.rxnPluses.remove(id); }
-void DocumentState::removeMultitailArrowFromSelection(MultitailArrowId id) { resetMoveDragState(); m_selection.multitailArrows.remove(id); }
+void DocumentState::removeAtomFromSelection(AtomId id) { commitMove(); m_selection.atoms.remove(id); }
+void DocumentState::removeBondFromSelection(BondId id) { commitMove(); m_selection.bonds.remove(id); }
+void DocumentState::removeRxnArrowFromSelection(RxnArrowId id) { commitMove(); m_selection.rxnArrows.remove(id); }
+void DocumentState::removeRxnPlusFromSelection(RxnPlusId id) { commitMove(); m_selection.rxnPluses.remove(id); }
+void DocumentState::removeMultitailArrowFromSelection(MultitailArrowId id) { commitMove(); m_selection.multitailArrows.remove(id); }
 
 void DocumentState::selectAll() {
-    resetMoveDragState();
+    commitMove();
     m_selection.clear();
     for (AtomId id : m_molecule.atomIds()) m_selection.atoms.insert(id);
     for (BondId id : m_molecule.bondIds()) m_selection.bonds.insert(id);
@@ -482,7 +483,7 @@ SelectionState& DocumentState::selection() {
 void DocumentState::selectByRect(double x1, double y1, double x2, double y2) {
     double minX = std::min(x1, x2), maxX = std::max(x1, x2);
     double minY = std::min(y1, y2), maxY = std::max(y1, y2);
-    resetMoveDragState();
+    commitMove();
     m_selection.clear();
 
     for (AtomId id : m_molecule.atomIds()) {
@@ -543,7 +544,7 @@ void DocumentState::addSelectionByRect(double x1, double y1, double x2, double y
 }
 
 void DocumentState::selectByLasso(const QList<QPointF>& points) {
-    resetMoveDragState();
+    commitMove();
     m_selection.clear();
     if (points.size() < 3) return;
 
@@ -1820,12 +1821,18 @@ void DocumentState::writeTransformPoint(EditableMolecule& mol, const TransformPo
 void DocumentState::rotateSelectionLive(double angleDelta) {
     if (m_rotateOrigPos.isEmpty()) {
         QList<TransformPoint> pts = snapshotSelectionPoints();
-        if (pts.size() < 2) return;   // matches the real pts.length < 2 guard
+        int pivotCount = 0;
         double cx = 0, cy = 0;
-        for (const TransformPoint& p : pts) { cx += p.x; cy += p.y; }
+        for (const TransformPoint& p : pts) {
+            if (p.kind == TransformPoint::Kind::RxnArrowCurvature) continue;
+            cx += p.x;
+            cy += p.y;
+            ++pivotCount;
+        }
+        if (pivotCount < 2) return;   // matches QML's endpoint/atom pivot guard
         m_rotateOrigPos = pts;
-        m_rotateCenterX = cx / pts.size();
-        m_rotateCenterY = cy / pts.size();
+        m_rotateCenterX = cx / pivotCount;
+        m_rotateCenterY = cy / pivotCount;
         m_rotateTotalAngle = 0.0;
     }
     const double cx = m_rotateCenterX, cy = m_rotateCenterY;
@@ -2753,10 +2760,16 @@ void DocumentState::insertStructureAt(const QString& sourceMolfile, double cx, d
 }
 
 namespace {
+struct FragmentBondRC {
+    int atomOrdA = -1;
+    int atomOrdB = -1;
+    int rc = 0;
+};
+
 struct Fragment {
     QString molfile;
     QList<int> atomAAMs;
-    QList<int> bondReactingCenters;
+    QList<FragmentBondRC> bondReactingCenters;
     double width = 0;
     double height = 0;
     double minX = 0;
@@ -2764,16 +2777,31 @@ struct Fragment {
     double minY = 0;
     double maxY = 0;
 };
-}
 
-bool DocumentState::importReaction(const QString& text) {
-    EditableMolecule& mol = m_molecule;
+struct ReactionLayoutPlan {
+    bool valid = false;
+    QList<Fragment> reactants;
+    QList<Fragment> products;
+    QList<Fragment> catalysts;
+    QList<double> reactantCenters;
+    QList<double> productCenters;
+    QList<double> catalystCenters;
+    double catalystYOffset = 0.0;
+    double arrowX1 = 0.0;
+    double arrowX2 = 0.0;
+};
+
+ReactionLayoutPlan buildReactionLayoutPlan(EditableMolecule& mol,
+                                           const QString& text,
+                                           double bondLength,
+                                           double pageMinX,
+                                           double pageMaxX) {
+    ReactionLayoutPlan plan;
     mol.ensureSession();
 
     int rxn = indigoLoadReactionFromString(text.toUtf8().constData());
-    if (rxn < 0) return false;
+    if (rxn < 0) return plan;
 
-    QList<Fragment> reactants, products, catalysts;
     auto collect = [&](int iterHandle, QList<Fragment>& out) {
         int comp;
         while ((comp = indigoNext(iterHandle)) > 0) {
@@ -2784,10 +2812,13 @@ bool DocumentState::importReaction(const QString& text) {
             f.molfile = QString::fromUtf8(mf);
             double minX = 0, maxX = 0, minY = 0, maxY = 0;
             bool any = false;
+            QHash<int, int> compIdxToOrd;
+            int atomOrd = 0;
             int aIter = indigoIterateAtoms(comp);
             if (aIter >= 0) {
                 int a;
                 while ((a = indigoNext(aIter)) > 0) {
+                    compIdxToOrd.insert(indigoIndex(a), atomOrd++);
                     float* xyz = indigoXYZ(a);
                     if (xyz) {
                         if (!any) { minX = maxX = xyz[0]; minY = maxY = xyz[1]; any = true; }
@@ -2810,13 +2841,23 @@ bool DocumentState::importReaction(const QString& text) {
                 while ((b = indigoNext(bIter)) > 0) {
                     int rc = 0;
                     indigoGetReactingCenter(rxn, b, &rc);
-                    f.bondReactingCenters.append(rc);
+                    if (rc != 0) {
+                        int src = indigoSource(b);
+                        int dst = indigoDestination(b);
+                        const int oa = (src >= 0) ? compIdxToOrd.value(indigoIndex(src), -1) : -1;
+                        const int ob = (dst >= 0) ? compIdxToOrd.value(indigoIndex(dst), -1) : -1;
+                        if (src >= 0) indigoFree(src);
+                        if (dst >= 0) indigoFree(dst);
+                        if (oa >= 0 && ob >= 0) {
+                            f.bondReactingCenters.append({ oa, ob, rc });
+                        }
+                    }
                     indigoFree(b);
                 }
                 indigoFree(bIter);
             }
             if (any) {
-                f.width = std::max(maxX - minX, m_drawingStyle.bondLength * 0.6);
+                f.width = std::max(maxX - minX, bondLength * 0.6);
                 f.height = maxY - minY;
                 f.minX = minX;
                 f.maxX = maxX;
@@ -2828,110 +2869,133 @@ bool DocumentState::importReaction(const QString& text) {
         }
     };
     int reactantsIter = indigoIterateReactants(rxn);
-    if (reactantsIter >= 0) { collect(reactantsIter, reactants); indigoFree(reactantsIter); }
+    if (reactantsIter >= 0) { collect(reactantsIter, plan.reactants); indigoFree(reactantsIter); }
     int productsIter = indigoIterateProducts(rxn);
-    if (productsIter >= 0) { collect(productsIter, products); indigoFree(productsIter); }
+    if (productsIter >= 0) { collect(productsIter, plan.products); indigoFree(productsIter); }
     int catalystsIter = indigoIterateCatalysts(rxn);
-    if (catalystsIter >= 0) { collect(catalystsIter, catalysts); indigoFree(catalystsIter); }
+    if (catalystsIter >= 0) { collect(catalystsIter, plan.catalysts); indigoFree(catalystsIter); }
     indigoFree(rxn);
 
-    if (reactants.isEmpty() && products.isEmpty()) return false;
+    if (plan.reactants.isEmpty() && plan.products.isEmpty()) return plan;
 
-
-    // Compute a left-to-right layout: reactants, a gap for the arrow, products. All fragments
-    // share one vertical center (y=0 here; insertStructureAt's own translate-to-center pattern
-    // means each fragment's own internal y-spread is what matters, not an absolute page
-    // position -- the whole assembly gets clamped/placed like any other paste).
-    const double gap = m_drawingStyle.bondLength;
-    const double arrowGap = m_drawingStyle.bondLength * 2.5;   // matches DocumentState::addRxnArrow's own default span
-    QList<double> reactantCenters, productCenters;
+    const double gap = bondLength;
+    const double arrowGap = bondLength * 2.5;
     double x = 0;
-    for (int i = 0; i < reactants.size(); ++i) {
+    for (int i = 0; i < plan.reactants.size(); ++i) {
         if (i > 0) x += gap;
-        x += reactants[i].width / 2.0;
-        reactantCenters.append(x);
-        x += reactants[i].width / 2.0;
+        x += plan.reactants[i].width / 2.0;
+        plan.reactantCenters.append(x);
+        x += plan.reactants[i].width / 2.0;
     }
-    double reactantBlockEnd = x;
-    double arrowX1 = reactantBlockEnd + gap / 2.0;
-    double arrowX2 = arrowX1 + arrowGap;
-    x = arrowX2 + gap / 2.0;
-    for (int i = 0; i < products.size(); ++i) {
+    const double reactantBlockEnd = x;
+    plan.arrowX1 = reactantBlockEnd + gap / 2.0;
+    plan.arrowX2 = plan.arrowX1 + arrowGap;
+    x = plan.arrowX2 + gap / 2.0;
+    for (int i = 0; i < plan.products.size(); ++i) {
         if (i > 0) x += gap;
-        x += products[i].width / 2.0;
-        productCenters.append(x);
-        x += products[i].width / 2.0;
+        x += plan.products[i].width / 2.0;
+        plan.productCenters.append(x);
+        x += plan.products[i].width / 2.0;
     }
 
-    // Catalysts (Indigo's own name for what reaction-SMILES syntax calls "agents" -- the middle
-    // A>agent>B component; confirmed this session that Indigo fully parses and retains this via
-    // indigoIterateCatalysts, contrary to an earlier assumption that Indigo had no such API) are
-    // laid out in their own left-to-right row, centered horizontally over the arrow's midpoint,
-    // offset above it vertically. Negative Y renders "up" on screen in this app: ChemCanvas.qml's
-    // offsetY = cy - chem.y * fNew has no sign flip, so increasing chem-space Y maps to increasing
-    // (downward) screen Y -- confirmed this session, not assumed. The offset also grows by the
-    // tallest catalyst fragment's own half-height (Fragment::height, already computed by collect()
-    // but previously unused) -- final review found the original fixed offset only worked by
-    // coincidence for the single-atom catalyst ([Pd], zero height) it was tested with; a
-    // realistic multi-atom catalyst/ligand extends far enough vertically to overlap the arrow and
-    // reactant/product row without this term. A later review pass found that fix was still
-    // one-sided: the reactant/product row is centered on y=0 but can itself extend upward (toward
-    // negative Y, toward the catalyst row) by up to its own tallest fragment's half-height, so a
-    // tall reactant/product fragment paired with an ordinary-height catalyst could still overlap
-    // even with the term above in place. The clearance below therefore also folds in the
-    // reactant/product row's own tallest half-height, so it accounts for BOTH rows' own vertical
-    // extent, not just the catalyst row's.
     double maxCatalystHalfHeight = 0.0;
-    for (const Fragment& f : catalysts) maxCatalystHalfHeight = std::max(maxCatalystHalfHeight, f.height / 2.0);
+    for (const Fragment& f : plan.catalysts) maxCatalystHalfHeight = std::max(maxCatalystHalfHeight, f.height / 2.0);
     double maxRowHalfHeight = 0.0;
-    for (const Fragment& f : reactants) maxRowHalfHeight = std::max(maxRowHalfHeight, f.height / 2.0);
-    for (const Fragment& f : products) maxRowHalfHeight = std::max(maxRowHalfHeight, f.height / 2.0);
-    const double catalystYOffset = -(m_drawingStyle.bondLength * 1.5) - maxCatalystHalfHeight - maxRowHalfHeight;
-    QList<double> catalystCenters;
+    for (const Fragment& f : plan.reactants) maxRowHalfHeight = std::max(maxRowHalfHeight, f.height / 2.0);
+    for (const Fragment& f : plan.products) maxRowHalfHeight = std::max(maxRowHalfHeight, f.height / 2.0);
+    plan.catalystYOffset = -(bondLength * 1.5) - maxCatalystHalfHeight - maxRowHalfHeight;
     {
         double catalystBlockWidth = 0;
-        for (int i = 0; i < catalysts.size(); ++i) {
+        for (int i = 0; i < plan.catalysts.size(); ++i) {
             if (i > 0) catalystBlockWidth += gap;
-            catalystBlockWidth += catalysts[i].width;
+            catalystBlockWidth += plan.catalysts[i].width;
         }
-        double arrowMidX = (arrowX1 + arrowX2) / 2.0;
+        const double arrowMidX = (plan.arrowX1 + plan.arrowX2) / 2.0;
         double cx = arrowMidX - catalystBlockWidth / 2.0;
-        for (int i = 0; i < catalysts.size(); ++i) {
+        for (int i = 0; i < plan.catalysts.size(); ++i) {
             if (i > 0) cx += gap;
-            cx += catalysts[i].width / 2.0;
-            catalystCenters.append(cx);
-            cx += catalysts[i].width / 2.0;
+            cx += plan.catalysts[i].width / 2.0;
+            plan.catalystCenters.append(cx);
+            cx += plan.catalysts[i].width / 2.0;
         }
     }
 
-    // Recenter the whole assembly's overall bounding box onto the page origin (0,0), using the
-    // same clamp-a-target-point pattern insertStructureAt uses for its own paste target. No
-    // caller of importReaction supplies a target position today (V8Process::importReaction is
-    // the only call site, and it always just passes the reaction text), so targetCx below always
-    // evaluates to a literal 0.0 -- the std::max(kPageMinX, std::min(kPageMaxX, ...)) clamp has
-    // no effect as currently called and exists only so a future caller-supplied target position
-    // would be honored without restructuring this block. This genuinely RECENTERS the assembly;
-    // it does NOT shrink or clamp an oversized assembly to fit within the page -- a reaction
-    // assembly wider than the page will still extend past both edges after recentering, just
-    // symmetrically around the origin instead of running off to one side starting at an
-    // arbitrary offset. Real shrink-to-fit clamping is a separate, out-of-scope feature.
-    double assemblyMinX = reactants.isEmpty() ? arrowX1 : (reactantCenters.first() - reactants.first().width / 2.0);
-    double assemblyMaxX = products.isEmpty() ? arrowX2 : (productCenters.last() + products.last().width / 2.0);
-    if (!catalysts.isEmpty()) {
-        double catalystMinX = catalystCenters.first() - catalysts.first().width / 2.0;
-        double catalystMaxX = catalystCenters.last() + catalysts.last().width / 2.0;
+    double assemblyMinX = plan.reactants.isEmpty() ? plan.arrowX1 : (plan.reactantCenters.first() - plan.reactants.first().width / 2.0);
+    double assemblyMaxX = plan.products.isEmpty() ? plan.arrowX2 : (plan.productCenters.last() + plan.products.last().width / 2.0);
+    if (!plan.catalysts.isEmpty()) {
+        const double catalystMinX = plan.catalystCenters.first() - plan.catalysts.first().width / 2.0;
+        const double catalystMaxX = plan.catalystCenters.last() + plan.catalysts.last().width / 2.0;
         assemblyMinX = std::min(assemblyMinX, catalystMinX);
         assemblyMaxX = std::max(assemblyMaxX, catalystMaxX);
     }
-    // No vertical page-bounds handling is done here: the reaction layout is always vertically
-    // centered on y=0 by construction, so there is nothing to recenter or clamp on that axis.
-    double targetCx = std::max(kPageMinX, std::min(kPageMaxX, 0.0));
-    double asmDx = targetCx - (assemblyMinX + assemblyMaxX) / 2.0;
+    const double targetCx = std::max(pageMinX, std::min(pageMaxX, 0.0));
+    const double asmDx = targetCx - (assemblyMinX + assemblyMaxX) / 2.0;
 
-    for (double& c : reactantCenters) c += asmDx;
-    for (double& c : productCenters) c += asmDx;
-    for (double& c : catalystCenters) c += asmDx;
-    arrowX1 += asmDx; arrowX2 += asmDx;
+    for (double& c : plan.reactantCenters) c += asmDx;
+    for (double& c : plan.productCenters) c += asmDx;
+    for (double& c : plan.catalystCenters) c += asmDx;
+    plan.arrowX1 += asmDx;
+    plan.arrowX2 += asmDx;
+    plan.valid = true;
+    return plan;
+}
+
+void placeReactionPlan(EditableMolecule& mol,
+                       const ReactionLayoutPlan& plan,
+                       QList<AtomId>* createdAtoms,
+                       QList<BondId>* createdBonds,
+                       QList<SGroupId>* createdSGroups,
+                       QList<RxnArrowId>* createdArrows,
+                       QList<RxnPlusId>* createdPluses) {
+    auto placeFragment = [&](const Fragment& f, int role, double cx, double cy = 0.0) {
+        const double centroidX = (f.minX + f.maxX) / 2.0;
+        const double centroidY = (f.minY + f.maxY) / 2.0;
+        const double dx = cx - centroidX;
+        const double dy = cy - centroidY;
+        EditableMolecule::InsertResult r = mol.insertStructure(f.molfile, [dx, dy](double ptX, double ptY) {
+            return QPointF(ptX + dx, ptY + dy);
+        });
+        for (AtomId aid : r.createdAtoms) {
+            mol.setAtomRxnRole(aid, role);
+        }
+        for (int k = 0; k < r.createdAtoms.size() && k < f.atomAAMs.size(); ++k) {
+            if (f.atomAAMs[k] > 0) mol.setAtomAAM(r.createdAtoms[k], f.atomAAMs[k]);
+        }
+        for (const FragmentBondRC& brc : f.bondReactingCenters) {
+            if (brc.atomOrdA >= 0 && brc.atomOrdA < r.createdAtoms.size() &&
+                brc.atomOrdB >= 0 && brc.atomOrdB < r.createdAtoms.size()) {
+                const BondId bid = mol.findBond(r.createdAtoms[brc.atomOrdA], r.createdAtoms[brc.atomOrdB]);
+                if (bid >= 0) mol.setBondReactingCenter(bid, brc.rc);
+            }
+        }
+        if (createdAtoms) *createdAtoms += r.createdAtoms;
+        if (createdBonds) *createdBonds += r.createdBonds;
+        if (createdSGroups) *createdSGroups += r.createdSGroups;
+    };
+    for (int i = 0; i < plan.reactants.size(); ++i) placeFragment(plan.reactants[i], 0, plan.reactantCenters[i]);
+    for (int i = 0; i < plan.products.size(); ++i) placeFragment(plan.products[i], 1, plan.productCenters[i]);
+    for (int i = 0; i < plan.catalysts.size(); ++i) placeFragment(plan.catalysts[i], 2, plan.catalystCenters[i], plan.catalystYOffset);
+    for (int i = 1; i < plan.reactantCenters.size(); ++i) {
+        const double leftEdge = plan.reactantCenters[i - 1] + plan.reactants[i - 1].width / 2.0;
+        const double rightEdge = plan.reactantCenters[i] - plan.reactants[i].width / 2.0;
+        const RxnPlusId pid = mol.addRxnPlus((leftEdge + rightEdge) / 2.0, 0);
+        if (createdPluses) createdPluses->append(pid);
+    }
+    for (int i = 1; i < plan.productCenters.size(); ++i) {
+        const double leftEdge = plan.productCenters[i - 1] + plan.products[i - 1].width / 2.0;
+        const double rightEdge = plan.productCenters[i] - plan.products[i].width / 2.0;
+        const RxnPlusId pid = mol.addRxnPlus((leftEdge + rightEdge) / 2.0, 0);
+        if (createdPluses) createdPluses->append(pid);
+    }
+    const RxnArrowId aid = mol.addRxnArrow(plan.arrowX1, 0, plan.arrowX2, 0);
+    if (createdArrows) createdArrows->append(aid);
+}
+} // namespace
+
+bool DocumentState::importReaction(const QString& text) {
+    EditableMolecule& mol = m_molecule;
+    const ReactionLayoutPlan plan = buildReactionLayoutPlan(mol, text, m_drawingStyle.bondLength, kPageMinX, kPageMaxX);
+    if (!plan.valid) return false;
 
     auto createdAtoms = std::make_shared<QList<AtomId>>();
     auto createdBonds = std::make_shared<QList<BondId>>();
@@ -2940,54 +3004,39 @@ bool DocumentState::importReaction(const QString& text) {
     auto createdPluses = std::make_shared<QList<RxnPlusId>>();
 
     EditCommand cmd;
-    cmd.execute = [&mol, reactants, products, catalysts, reactantCenters, productCenters, catalystCenters,
-                   catalystYOffset, arrowX1, arrowX2, gap,
-                   createdAtoms, createdBonds, createdSGroups, createdArrows, createdPluses]() {
-        auto placeFragment = [&](const Fragment& f, double cx, double cy = 0.0) {
-            double centroidX = (f.minX + f.maxX) / 2.0;
-            double centroidY = (f.minY + f.maxY) / 2.0;
-            double dx = cx - centroidX;
-            double dy = cy - centroidY;
-            EditableMolecule::InsertResult r = mol.insertStructure(f.molfile, [dx, dy](double ptX, double ptY) {
-                return QPointF(ptX + dx, ptY + dy);
-            });
-            for (int k = 0; k < r.createdAtoms.size() && k < f.atomAAMs.size(); ++k) {
-                if (f.atomAAMs[k] > 0) mol.setAtomAAM(r.createdAtoms[k], f.atomAAMs[k]);
-            }
-            for (int k = 0; k < r.createdBonds.size() && k < f.bondReactingCenters.size(); ++k) {
-                if (f.bondReactingCenters[k] != 0) mol.setBondReactingCenter(r.createdBonds[k], f.bondReactingCenters[k]);
-            }
-            *createdAtoms += r.createdAtoms;
-            *createdBonds += r.createdBonds;
-            *createdSGroups += r.createdSGroups;
-        };
-        for (int i = 0; i < reactants.size(); ++i) placeFragment(reactants[i], reactantCenters[i]);
-        for (int i = 0; i < products.size(); ++i) placeFragment(products[i], productCenters[i]);
-        for (int i = 0; i < catalysts.size(); ++i) placeFragment(catalysts[i], catalystCenters[i], catalystYOffset);
-        for (int i = 1; i < reactantCenters.size(); ++i) {
-            double leftEdge = reactantCenters[i-1] + reactants[i-1].width / 2.0;
-            double rightEdge = reactantCenters[i] - reactants[i].width / 2.0;
-            createdPluses->append(mol.addRxnPlus((leftEdge + rightEdge) / 2.0, 0));
-        }
-        for (int i = 1; i < productCenters.size(); ++i) {
-            double leftEdge = productCenters[i-1] + products[i-1].width / 2.0;
-            double rightEdge = productCenters[i] - products[i].width / 2.0;
-            createdPluses->append(mol.addRxnPlus((leftEdge + rightEdge) / 2.0, 0));
-        }
-        createdArrows->append(mol.addRxnArrow(arrowX1, 0, arrowX2, 0));
+    cmd.execute = [&mol, plan, createdAtoms, createdBonds, createdSGroups, createdArrows, createdPluses]() {
+        createdAtoms->clear();
+        createdBonds->clear();
+        createdSGroups->clear();
+        createdArrows->clear();
+        createdPluses->clear();
+        placeReactionPlan(mol, plan, createdAtoms.get(), createdBonds.get(), createdSGroups.get(),
+                          createdArrows.get(), createdPluses.get());
     };
-    // createdSGroups is intentionally never swept here either, for the same reason as
-    // insertFunctionalGroup's and insertStructureAt's cmd.invert (see those functions'
-    // comments) -- but note this function's own precondition is UNTESTED (unlike the other
-    // two): a reaction-SMILES import can never produce a superatom (SMILES has no such
-    // construct) so this path is moot in practice today, but a future .rxn-file import
-    // containing an SUP block would need the same "every member atom is in createdAtoms"
-    // property verified before relying on this comment's reasoning here specifically.
     cmd.invert = [&mol, createdArrows, createdPluses, createdBonds, createdAtoms]() {
         for (RxnArrowId a : *createdArrows) mol.removeRxnArrow(a);
         for (RxnPlusId p : *createdPluses) mol.removeRxnPlus(p);
         for (BondId b : *createdBonds) mol.removeBond(b);
         for (AtomId a : *createdAtoms) mol.removeAtom(a);
+    };
+    executeCommand(std::move(cmd));
+    return true;
+}
+
+bool DocumentState::replaceWithReaction(const QString& rxnfile) {
+    EditableMolecule& mol = m_molecule;
+    const ReactionLayoutPlan plan = buildReactionLayoutPlan(mol, rxnfile, m_drawingStyle.bondLength, kPageMinX, kPageMaxX);
+    if (!plan.valid) return false;
+
+    auto before = std::make_shared<MoleculeSnapshot>(mol.snapshot());
+    EditCommand cmd;
+    cmd.execute = [this, &mol, plan]() {
+        mol.loadFrom(QString(), false, false);
+        m_selection.clear();
+        placeReactionPlan(mol, plan, nullptr, nullptr, nullptr, nullptr, nullptr);
+    };
+    cmd.invert = [&mol, before]() {
+        mol.restore(*before);
     };
     executeCommand(std::move(cmd));
     return true;
@@ -3345,7 +3394,7 @@ bool DocumentState::deserializeMol(const QString& data, bool centerOnPage, bool 
     auto before = std::make_shared<MoleculeSnapshot>(mol.snapshot());
     EditCommand cmd;
     cmd.execute = [this, &mol, data, centerOnPage, preserveExtensions]() {
-        mol.loadFrom(data, centerOnPage || preserveExtensions, preserveExtensions);
+        mol.loadFrom(data, preserveExtensions, preserveExtensions);
         m_selection.clear();
         if (centerOnPage) centerMoleculeOnOrigin();
     };
@@ -3360,84 +3409,37 @@ bool DocumentState::applyReactionResult(const QString& rxnfile) {
     int rxn = indigoLoadReactionFromString(rxnfile.toUtf8().constData());
     if (rxn < 0) return false;
 
-    // Partition current molecule components in the exact same order EditableMolecule::toRxnfile() uses
+    // Partition current molecule components using the shared role-aware helper
     QList<AtomId> expectedAtoms;
     QList<BondId> expectedBonds;
-    if (mol.rxnArrowCount() > 0) {
-        QList<RxnArrowId> arrowIds = mol.rxnArrowIds();
-        std::sort(arrowIds.begin(), arrowIds.end());
-        RxnArrowId chosenArrowId = arrowIds.first();
-        for (RxnArrowId aid : arrowIds) {
-            if (mol.rxnArrowMode(aid) != QStringLiteral("curved-mechanism")) {
-                chosenArrowId = aid;
-                break;
-            }
-        }
-        double ax1 = 0, ay1 = 0, ax2 = 0, ay2 = 0;
-        mol.rxnArrowEndpoints(chosenArrowId, ax1, ay1, ax2, ay2);
-        const double adx = ax2 - ax1, ady = ay2 - ay1;
-        const double alenSq = adx * adx + ady * ady;
-        const double alen = std::sqrt(alenSq);
-
-        const QList<AtomId> orderedAtoms = mol.atomIdsInIndigoOrder();
-        const QList<BondId> orderedBonds = mol.bondIdsInIndigoOrder();
-        QList<int> compOrder;
-        QMap<int, QList<AtomId>> compAtoms;
-        for (AtomId aid : orderedAtoms) {
-            const int fi = mol.atomFragmentIndex(aid);
-            if (fi < 0) continue;
-            if (!compAtoms.contains(fi)) compOrder.append(fi);
-            compAtoms[fi].append(aid);
-        }
-        struct Slice { QList<AtomId> atoms; QList<BondId> bonds; int role = 0; };
-        QList<Slice> slices;
-        for (int fi : compOrder) {
-            Slice s;
-            s.atoms = compAtoms.value(fi);
-            const QSet<AtomId> aset(s.atoms.begin(), s.atoms.end());
-            for (BondId bid : orderedBonds) {
-                AtomId ea = -1, eb = -1;
-                if (mol.bondEndpoints(bid, ea, eb) && aset.contains(ea) && aset.contains(eb)) s.bonds.append(bid);
-            }
-            double sx = 0, sy = 0; int n = 0;
-            for (AtomId aid : s.atoms) {
-                double px = 0, py = 0;
-                if (mol.atomPos(aid, px, py)) { sx += px; sy += py; ++n; }
-            }
-            const double cx = n > 0 ? sx / n : 0.0;
-            const double cy = n > 0 ? sy / n : 0.0;
-            if (alenSq > 1e-9) {
-                const double t = ((cx - ax1) * adx + (cy - ay1) * ady) / alenSq;
-                const double perp = std::abs((cx - ax1) * (-ady) + (cy - ay1) * adx) / alen;
-                if (t >= 0.0 && t <= 1.0 && perp > 0.6) s.role = 2;
-                else if (t < 0.5) s.role = 0;
-                else s.role = 1;
-            } else {
-                s.role = (cx <= ax1) ? 0 : 1;
-            }
-            slices.append(s);
-        }
-        for (int targetRole = 0; targetRole <= 2; ++targetRole) {
-            for (const Slice& s : slices) {
-                if (s.role != targetRole) continue;
-                expectedAtoms += s.atoms;
-                expectedBonds += s.bonds;
-            }
+    const QList<EditableMolecule::ReactionComponentSlice> slices = mol.partitionReactionComponents();
+    for (int targetRole = 0; targetRole <= 2; ++targetRole) {
+        for (const EditableMolecule::ReactionComponentSlice& s : slices) {
+            if (s.role != targetRole) continue;
+            expectedAtoms += s.atoms;
+            expectedBonds += s.bonds;
         }
     }
 
     QList<int> rxnAAMs;
+    QList<QString> rxnAtomSymbols;
     QList<int> rxnRCs;
+    QList<int> rxnBondOrders;
+    QList<QPair<int, int>> rxnBondEndpointOrds;
     auto collectFromIter = [&](int iterHandle) {
         if (iterHandle < 0) return;
         int comp;
         while ((comp = indigoNext(iterHandle)) > 0) {
+            QHash<int, int> compIdxToGlobalOrd;
             int aIter = indigoIterateAtoms(comp);
             if (aIter >= 0) {
                 int a;
                 while ((a = indigoNext(aIter)) > 0) {
-                    int aam = indigoGetAtomMappingNumber(rxn, a);
+                    compIdxToGlobalOrd.insert(indigoIndex(a), rxnAAMs.size());
+                    const int aam = indigoGetAtomMappingNumber(rxn, a);
                     rxnAAMs.append(aam > 0 ? aam : 0);
+                    const char* sym = indigoSymbol(a);
+                    rxnAtomSymbols.append(sym ? QString::fromUtf8(sym) : QString());
                     indigoFree(a);
                 }
                 indigoFree(aIter);
@@ -3449,6 +3451,14 @@ bool DocumentState::applyReactionResult(const QString& rxnfile) {
                     int rc = 0;
                     indigoGetReactingCenter(rxn, b, &rc);
                     rxnRCs.append(rc);
+                    rxnBondOrders.append(indigoBondOrder(b));
+                    int src = indigoSource(b);
+                    int dst = indigoDestination(b);
+                    const int oa = (src >= 0) ? compIdxToGlobalOrd.value(indigoIndex(src), -1) : -1;
+                    const int ob = (dst >= 0) ? compIdxToGlobalOrd.value(indigoIndex(dst), -1) : -1;
+                    if (src >= 0) indigoFree(src);
+                    if (dst >= 0) indigoFree(dst);
+                    rxnBondEndpointOrds.append(qMakePair(std::min(oa, ob), std::max(oa, ob)));
                     indigoFree(b);
                 }
                 indigoFree(bIter);
@@ -3462,9 +3472,37 @@ bool DocumentState::applyReactionResult(const QString& rxnfile) {
     collectFromIter(indigoIterateCatalysts(rxn));
     indigoFree(rxn);
 
-    if (!expectedAtoms.isEmpty() &&
-        rxnAAMs.size() == expectedAtoms.size() &&
-        rxnRCs.size() == expectedBonds.size()) {
+    bool correspondent = !expectedAtoms.isEmpty() &&
+                         rxnAAMs.size() == expectedAtoms.size() &&
+                         rxnRCs.size() == expectedBonds.size();
+    if (correspondent) {
+        QHash<AtomId, int> expectedAtomToOrd;
+        for (int i = 0; i < expectedAtoms.size(); ++i) {
+            expectedAtomToOrd.insert(expectedAtoms[i], i);
+            if (mol.atomSymbol(expectedAtoms[i]) != rxnAtomSymbols[i]) {
+                correspondent = false;
+                break;
+            }
+        }
+        if (correspondent) {
+            for (int j = 0; j < expectedBonds.size(); ++j) {
+                AtomId ea = -1, eb = -1;
+                if (!mol.bondEndpoints(expectedBonds[j], ea, eb) ||
+                    mol.bondOrder(expectedBonds[j]) != rxnBondOrders[j]) {
+                    correspondent = false;
+                    break;
+                }
+                const int oa = expectedAtomToOrd.value(ea, -2);
+                const int ob = expectedAtomToOrd.value(eb, -2);
+                if (qMakePair(std::min(oa, ob), std::max(oa, ob)) != rxnBondEndpointOrds[j]) {
+                    correspondent = false;
+                    break;
+                }
+            }
+        }
+    }
+
+    if (correspondent) {
         auto before = std::make_shared<MoleculeSnapshot>(mol.snapshot());
         EditCommand cmd;
         cmd.execute = [&mol, expectedAtoms, expectedBonds, rxnAAMs, rxnRCs]() {
@@ -3480,14 +3518,8 @@ bool DocumentState::applyReactionResult(const QString& rxnfile) {
         return true;
     }
 
-    // Fallback when loading an external $RXN document with different topology
-    auto before = std::make_shared<MoleculeSnapshot>(mol.snapshot());
-    mol.loadFrom(QString(), false, false);
-    if (!importReaction(rxnfile)) {
-        mol.restore(*before);
-        return false;
-    }
-    return true;
+    // Non-correspondent reaction topology: replace document atomically in one undoable command
+    return replaceWithReaction(rxnfile);
 }
 
 void DocumentState::centerStructure() {

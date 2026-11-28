@@ -36,10 +36,10 @@ bool PdfExporter::exportToFile(const RenderScene& scene, const QString& filePath
     const double marginV = std::max(10.0, (ps.marginTopMm + ps.marginBottomMm) * 0.5);
 
     QSizeF pageSizeMm = m_pageSizeMm;
-    if (m_pageSizeMm == QSizeF(210, 297) && ps.widthMm > 0.0 && ps.heightMm > 0.0) {
+    if (!m_hasPageSizeOverride && ps.widthMm > 0.0 && ps.heightMm > 0.0) {
         pageSizeMm = QSizeF(ps.widthMm, ps.heightMm);
     }
-    if (m_landscape != (pageSizeMm.width() > pageSizeMm.height()) && m_landscape) {
+    if (m_hasOrientationOverride && m_landscape != (pageSizeMm.width() > pageSizeMm.height())) {
         pageSizeMm.transpose();
     }
 
@@ -119,17 +119,21 @@ QVariantMap PdfExporter::exportOptions() const {
 void PdfExporter::setExportOptions(const QVariantMap& options) {
     if (options.contains("pageWidthMm")) {
         m_pageSizeMm.setWidth(options["pageWidthMm"].toDouble());
+        m_hasPageSizeOverride = true;
     }
     if (options.contains("pageHeightMm")) {
         m_pageSizeMm.setHeight(options["pageHeightMm"].toDouble());
+        m_hasPageSizeOverride = true;
     }
     if (options.contains("landscape")) {
         m_landscape = options["landscape"].toBool();
+        m_hasOrientationOverride = true;
     }
 }
 
 void PdfExporter::setPageSize(const QSizeF& sizeMm) {
     m_pageSizeMm = sizeMm;
+    m_hasPageSizeOverride = true;
 }
 
 void PdfExporter::setMargins(const QMarginsF& marginsMm) {
@@ -138,6 +142,7 @@ void PdfExporter::setMargins(const QMarginsF& marginsMm) {
 
 void PdfExporter::setOrientation(bool landscape) {
     m_landscape = landscape;
+    m_hasOrientationOverride = true;
 }
 
 // ============================================================================

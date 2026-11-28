@@ -198,6 +198,17 @@ bool RenderScene::build(const RenderPrimitives& prims,
             const QSizeF sz = measureText(QString::number(atom.isotope));
             includeBox(atom.x - (halfLabelPt + sz.width() / 2) * ptToModelUnits, superY, sz);
         }
+        if (atom.radical > 0 && ptToModelUnits > 0.0) {
+            const double dotR = std::max(0.035, 1.5 * ptToModelUnits);
+            const double dotY = atom.y - (m_regularFontMetrics.height() * 0.5 + 2.0) * ptToModelUnits - dotR;
+            double halfSpan = dotR;
+            if (atom.radical == 101 || atom.radical == 2) {
+                halfSpan = dotR * 2.1;
+            } else if (atom.radical != 102 && atom.radical != 1) {
+                halfSpan = dotR * 3.0;
+            }
+            includeRect(atom.x - halfSpan, dotY - dotR, atom.x + halfSpan, dotY + dotR);
+        }
     }
     for (const SgroupPrim& sg : m_prims.sgroups) {
         const QSizeF labelModel = measureText(sg.label) * ptToModelUnits;

@@ -22,6 +22,7 @@ Item {
     property alias openDialog: openDialog
     property alias saveDialog: saveDialog
     property alias pdfSaveDialog: pdfSaveDialog
+    property alias svgSaveDialog: svgSaveDialog
     property alias gridSaveDialog: gridSaveDialog
     property alias batchGridSaveDialog: batchGridSaveDialog
     property alias batchFileSaveDialog: batchFileSaveDialog
@@ -104,10 +105,27 @@ Item {
         id: pdfSaveDialog
         title: "Export as PDF"
         fileMode: FileDialog.SaveFile
+        defaultSuffix: "pdf"
         nameFilters: ["PDF document (*.pdf)"]
         onAccepted: {
-            win.pendingRenderUrl = selectedFile
+            let targetUrl = selectedFile.toString()
+            if (!targetUrl.toLowerCase().endsWith(".pdf")) targetUrl += ".pdf"
+            win.pendingRenderUrl = targetUrl
             if (win.activeSketch) win.activeSketch.requestProjectSerialization("render_pdf")
+        }
+    }
+
+    FileDialog {
+        id: svgSaveDialog
+        title: "Export as SVG"
+        fileMode: FileDialog.SaveFile
+        defaultSuffix: "svg"
+        nameFilters: ["SVG image (*.svg)"]
+        onAccepted: {
+            let targetUrl = selectedFile.toString()
+            if (!targetUrl.toLowerCase().endsWith(".svg")) targetUrl += ".svg"
+            win.pendingRenderUrl = targetUrl
+            if (win.activeSketch) win.activeSketch.requestProjectSerialization("render_svg")
         }
     }
 

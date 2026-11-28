@@ -2329,6 +2329,9 @@ static void test_disjointSGroupAndAtomIdsAndReactionRxn() {
     CHECK(rxnMol.rxnArrowCurvature(arId, curX, curY), "setRxnArrowEndpoints preserves curvature");
 
     rxnMol.addTextAnnotation(0.0, 2.0, "Oxidation");
+    BondId rb1 = rxnMol.findBond(r1, r2);
+    CHECK(rb1 >= 0, "reactant bond found");
+    rxnMol.setBondReactingCenter(rb1, 4);
     StringResult rxnStr = rxnMol.toRxnfile();
     CHECK(rxnStr.success && rxnStr.value.startsWith("$RXN"), "toRxnfile serializes valid $RXN");
 
@@ -2337,6 +2340,9 @@ static void test_disjointSGroupAndAtomIdsAndReactionRxn() {
     CHECK(rxnMol.loadFrom(molStr.value, false, true), "loadFrom with preserveExtensionData succeeds");
     CHECK(rxnMol.rxnArrowCount() == 1 && rxnMol.textAnnotationCount() == 1,
           "preserveExtensionData keeps arrows and text");
+    const QList<BondId> reloadedBonds = rxnMol.bondIdsInIndigoOrder();
+    CHECK(!reloadedBonds.isEmpty() && rxnMol.bondReactingCenter(reloadedBonds.first()) == 4,
+          "preserveExtensionData preserves reacting-center flag on corresponding bond");
 }
 
 int main() {

@@ -88,7 +88,7 @@ TaskDialog {
                         Binding on text {
                             value: rgEntry ? rgEntry.range : ""
                             when: !rgRangeInput.activeFocus
-                            restoreMode: Binding.RestoreBindingOrValue
+                            restoreMode: Binding.RestoreNone
                         }
                     }
 

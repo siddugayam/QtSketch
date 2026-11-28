@@ -9942,6 +9942,7 @@ QString formatBranchStereoPrefix(
         int u = path[i];
         int v = path[i + 1];
         auto key = std::make_pair(std::min(u, v), std::max(u, v));
+        if (handledBranchBonds && handledBranchBonds->count(key)) continue;
         auto it = branchBondStereo.find(key);
         if (it != branchBondStereo.end()) {
             int locant = static_cast<int>(i + 1);
@@ -9981,6 +9982,9 @@ static QString spliceAcyclicBranchStereo(
     std::set<std::pair<int, int>> *handledBranchBonds)
 {
     if (subName.isEmpty() || (stereoByGraphId.empty() && branchBondStereo.empty())) return subName;
+    if (rootIdx < 0 || rootIdx >= static_cast<int>(g.nodes.size()) || g.nodes[rootIdx].atomicNumber != 6) {
+        return subName;
+    }
     for (const auto &r : allRings) {
         if (r.count(rootIdx)) return subName;
     }

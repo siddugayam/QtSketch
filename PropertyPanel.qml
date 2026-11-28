@@ -253,7 +253,7 @@ Rectangle {
                 Binding on text {
                     value: root.molName
                     when: !molNameInput.activeFocus
-                    restoreMode: Binding.RestoreBindingOrValue
+                    restoreMode: Binding.RestoreNone
                 }
             }
         }
@@ -660,7 +660,7 @@ Rectangle {
                 Binding on text {
                     value: root.selAtom ? root.selAtom.label : ""
                     when: !sgroupLabelInput.activeFocus
-                    restoreMode: Binding.RestoreBindingOrValue
+                    restoreMode: Binding.RestoreNone
                 }
             }
         }
@@ -694,7 +694,7 @@ Rectangle {
                 Binding on text {
                     value: root.selAtom ? root.selAtom.label : ""
                     when: !atomLabelInput.activeFocus
-                    restoreMode: Binding.RestoreBindingOrValue
+                    restoreMode: Binding.RestoreNone
                 }
             }
 
@@ -721,7 +721,7 @@ Rectangle {
                 Binding on text {
                     value: root.selAtom ? (root.selAtom.charge > 0 ? "+" + root.selAtom.charge : root.selAtom.charge.toString()) : "0"
                     when: !atomChargeInput.activeFocus
-                    restoreMode: Binding.RestoreBindingOrValue
+                    restoreMode: Binding.RestoreNone
                 }
             }
 
@@ -752,7 +752,7 @@ Rectangle {
                     Binding on text {
                         value: root.selAtom ? root.selAtom.atomListElements : ""
                         when: !atomListInput.activeFocus
-                        restoreMode: Binding.RestoreBindingOrValue
+                        restoreMode: Binding.RestoreNone
                     }
                 }
                 CheckBox {

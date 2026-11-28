@@ -153,8 +153,8 @@ public:
 
     // Worker clipboard → OS clipboard
     Q_INVOKABLE void requestClipboardKet();
-    // Import KET text as a paste at (cx, cy)
-    Q_INVOKABLE void importKetAtPosition(const QString& ket, double cx, double cy);
+    // Import KET text as a paste at (cx, cy); returns true when a structure was inserted.
+    Q_INVOKABLE bool importKetAtPosition(const QString& ket, double cx, double cy);
     
     // Project file serialization
     Q_INVOKABLE void requestProjectSerialization(const QString& reqId);

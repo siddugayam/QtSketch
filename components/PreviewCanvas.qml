@@ -8,6 +8,7 @@ Canvas {
     id: root
     
     property var primitives: null
+    property real currentBondLength: 1.5
     property real draftBondLength: 1.5
     property real draftLineWidth: 0.6
     property string draftFontFamily: "Arial"
@@ -31,8 +32,9 @@ Canvas {
         const centerX = width / 2
         const centerY = height / 2
         
-        // Normalize scale relative to draftBondLength (baseline 1.5)
-        const effScale = scale * (draftBondLength > 0 ? (draftBondLength / 1.5) : 1.0)
+        // Normalize scale relative to the bond length already baked into `primitives`
+        const baseBondLen = currentBondLength > 0 ? currentBondLength : 1.5
+        const effScale = scale * (draftBondLength > 0 ? (draftBondLength / baseBondLen) : 1.0)
 
         // Draw bonds
         for (let i = 0; i < primitives.bonds.length; i++) {
@@ -81,6 +83,7 @@ Canvas {
     onWidthChanged: requestPaint()
     onHeightChanged: requestPaint()
     onPrimitivesChanged: requestPaint()
+    onCurrentBondLengthChanged: requestPaint()
     onDraftBondLengthChanged: requestPaint()
     onDraftLineWidthChanged: requestPaint()
     onDraftFontFamilyChanged: requestPaint()

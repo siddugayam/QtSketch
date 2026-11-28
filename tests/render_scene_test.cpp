@@ -475,10 +475,18 @@ int main(int argc, char** argv) {
                 }
             }
         }
+        int midStemInkPixels = 0;
+        for (int y = img.height() / 3; y < (img.height() * 2) / 3; ++y) {
+            for (int x = img.width() / 4; x < (img.width() * 3) / 4; ++x) {
+                if (qGray(img.pixel(x, y)) < 200) ++midStemInkPixels;
+            }
+        }
         const int topSpan = topQuarterMaxX - topQuarterMinX;
         const int botSpan = botQuarterMaxX - botQuarterMinX;
         CHECK(topSpan > botSpan && botQuarterMaxX >= botQuarterMinX,
               "wide y=-2.0 bar renders at the top of PNG and collapsed superatom renders at the bottom");
+        CHECK(midStemInkPixels > 0,
+              "connecting stem bond between molecule and collapsed superatom renders ink in middle corridor");
     }
 
     std::printf("\nSummary: %d passed, %d failed.\n", g_pass, g_fail);

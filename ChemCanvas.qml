@@ -443,9 +443,11 @@ Item {
     function pasteSelection() {
         const pos = _pastePosition()
         const osText = sketch.getOsClipboardText()
+        let inserted = false
         if (osText && osText.length > 0 && (osText.indexOf('"root"') >= 0 || osText.indexOf('"atoms"') >= 0)) {
-            sketch.importKetAtPosition(osText, pos.x, pos.y)
-        } else {
+            inserted = sketch.importKetAtPosition(osText, pos.x, pos.y)
+        }
+        if (!inserted) {
             sketch.pasteSelection(pos.x, pos.y)
         }
         refresh()
@@ -469,6 +471,7 @@ Item {
     function loadStructure(fmt, data, centerOnPage, preserveExtensions) {
         _needsCentering = true
         const ok = sketch.loadStructure(fmt, data, !!centerOnPage, !!preserveExtensions)
+        if (!ok) _needsCentering = false
         refresh()
         return ok
     }
@@ -1030,12 +1033,7 @@ Item {
                             // clipboardPreview intentionally stays armed for Ctrl+V/right-
                             // click-Paste repeatability -- see ChemCanvas.qml clipboardPreview).
                             const pastePos = canvasToChem(m.x, m.y)
-                            const osText = sketch.getOsClipboardText()
-                            if (osText && osText.length > 0 && (osText.indexOf('"root"') >= 0 || osText.indexOf('"atoms"') >= 0)) {
-                                sketch.importKetAtPosition(osText, pastePos.x, pastePos.y)
-                            } else {
-                                sketch.pasteSelection(pastePos.x, pastePos.y)
-                            }
+                            sketch.pasteSelection(pastePos.x, pastePos.y)
                             clipboardPreview = null
                             refresh()
                             return

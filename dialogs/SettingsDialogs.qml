@@ -119,7 +119,7 @@ Item {
                                     Binding on text {
                                         value: SettingsService.draftBondLength.toFixed(2)
                                         when: !tfBondLength.activeFocus
-                                        restoreMode: Binding.RestoreBindingOrValue
+                                        restoreMode: Binding.RestoreNone
                                     }
                                 }
                                 Label { text: "model units" }
@@ -139,7 +139,7 @@ Item {
                                     Binding on text {
                                         value: SettingsService.draftLineWidth.toFixed(2)
                                         when: !tfLineWidth.activeFocus
-                                        restoreMode: Binding.RestoreBindingOrValue
+                                        restoreMode: Binding.RestoreNone
                                     }
                                 }
                                 Label { text: "pt" }
@@ -217,6 +217,7 @@ Item {
                             Layout.fillWidth: true
                             Layout.fillHeight: true
                             primitives: win.activeSketch ? win.activeSketch.primitives : null
+                            currentBondLength: win.activeSketch ? win.activeSketch.bondLength : 1.5
                             draftBondLength: SettingsService.draftBondLength
                             draftLineWidth: SettingsService.draftLineWidth
                             draftFontFamily: SettingsService.draftFontFamily
@@ -252,7 +253,7 @@ Item {
                                     Binding on text {
                                         value: SettingsService.draftPageWidth.toFixed(1)
                                         when: !tfPageWidth.activeFocus
-                                        restoreMode: Binding.RestoreBindingOrValue
+                                        restoreMode: Binding.RestoreNone
                                     }
                                 }
                                 Label { text: "mm" }
@@ -272,7 +273,7 @@ Item {
                                     Binding on text {
                                         value: SettingsService.draftPageHeight.toFixed(1)
                                         when: !tfPageHeight.activeFocus
-                                        restoreMode: Binding.RestoreBindingOrValue
+                                        restoreMode: Binding.RestoreNone
                                     }
                                 }
                                 Label { text: "mm" }
@@ -301,7 +302,7 @@ Item {
                                     Binding on text {
                                         value: SettingsService.draftMarginLeft.toFixed(1)
                                         when: !tfMarginLeft.activeFocus
-                                        restoreMode: Binding.RestoreBindingOrValue
+                                        restoreMode: Binding.RestoreNone
                                     }
                                 }
                                 Label { text: "mm" }
@@ -319,7 +320,7 @@ Item {
                                     Binding on text {
                                         value: SettingsService.draftMarginRight.toFixed(1)
                                         when: !tfMarginRight.activeFocus
-                                        restoreMode: Binding.RestoreBindingOrValue
+                                        restoreMode: Binding.RestoreNone
                                     }
                                 }
                                 Label { text: "mm" }
@@ -339,7 +340,7 @@ Item {
                                     Binding on text {
                                         value: SettingsService.draftMarginTop.toFixed(1)
                                         when: !tfMarginTop.activeFocus
-                                        restoreMode: Binding.RestoreBindingOrValue
+                                        restoreMode: Binding.RestoreNone
                                     }
                                 }
                                 Label { text: "mm" }
@@ -357,7 +358,7 @@ Item {
                                     Binding on text {
                                         value: SettingsService.draftMarginBottom.toFixed(1)
                                         when: !tfMarginBottom.activeFocus
-                                        restoreMode: Binding.RestoreBindingOrValue
+                                        restoreMode: Binding.RestoreNone
                                     }
                                 }
                                 Label { text: "mm" }

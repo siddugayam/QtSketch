@@ -32,6 +32,7 @@ namespace {
     const QString kStereoFlags = QStringLiteral("stereoFlags");
     const QString kAtomAAM = QStringLiteral("atomAAM");
     const QString kAtomQueryLists = QStringLiteral("atomQueryLists");
+    const QString kBondReactingCenters = QStringLiteral("bondReactingCenters");
     
     // DrawingStyle keys
     const QString kBondLength = QStringLiteral("bondLength");
@@ -322,6 +323,17 @@ QJsonObject ProjectFile::toJson(const EditableMolecule& molecule,
     }
     if (!atomAamObj.isEmpty()) json[kAtomAAM] = atomAamObj;
     if (!queryListsObj.isEmpty()) json[kAtomQueryLists] = queryListsObj;
+
+    // Bond reacting-center flags keyed by 0-based ordinal position in bondIdsInIndigoOrder()
+    const QList<BondId> orderedBonds = molecule.bondIdsInIndigoOrder();
+    QJsonObject bondRcObj;
+    for (int ord = 0; ord < orderedBonds.size(); ++ord) {
+        const int rc = molecule.bondReactingCenter(orderedBonds[ord]);
+        if (rc != 0) {
+            bondRcObj[QString::number(ord)] = rc;
+        }
+    }
+    if (!bondRcObj.isEmpty()) json[kBondReactingCenters] = bondRcObj;
     
     // S-group state
     QJsonArray sgroups;
@@ -721,6 +733,17 @@ bool ProjectFile::fromJson(const QJsonObject& json,
             }
         }
     }
+    if (json.contains(kBondReactingCenters)) {
+        const QList<BondId> loadedBonds = molecule.bondIdsInIndigoOrder();
+        const QJsonObject rcObj = json[kBondReactingCenters].toObject();
+        for (auto it = rcObj.constBegin(); it != rcObj.constEnd(); ++it) {
+            bool ok = false;
+            const int ord = it.key().toInt(&ok);
+            if (ok && ord >= 0 && ord < loadedBonds.size()) {
+                molecule.setBondReactingCenter(loadedBonds[ord], it.value().toInt(0));
+            }
+        }
+    }
     
     // Load S-group state
     if (json.contains(kSgroups)) {
@@ -888,7 +911,52 @@ bool ProjectFile::fromJsonWithBiopolymer(const QJsonObject& json,
     QJsonObject biopolymer = json[kBiopolymer].toObject();
     const QList<AtomId> loadedAtoms = molecule.atomIdsInIndigoOrder();
     const QList<BondId> loadedBonds = molecule.bondIdsInIndigoOrder();
+    const QSet<AtomId> validAtomSet(loadedAtoms.begin(), loadedAtoms.end());
+    const QSet<BondId> validBondSet(loadedBonds.begin(), loadedBonds.end());
     QHash<int, int> residueIdRemap;
+
+    // Determine one consistent payload-wide legacy ID resolution mode for residues lacking atomOrds
+    bool hasLegacyAtomIds = false;
+    bool allLegacyAtomsLive = true;
+    bool allLegacyAtomsOrdinal = true;
+    if (biopolymer.contains(kChains)) {
+        for (const QJsonValue& chainVal : biopolymer[kChains].toArray()) {
+            const QJsonObject chainObj = chainVal.toObject();
+            if (!chainObj.contains(kResidues)) continue;
+            for (const QJsonValue& residueVal : chainObj[kResidues].toArray()) {
+                const QJsonObject residueObj = residueVal.toObject();
+                if (residueObj.contains("atomOrds") || !residueObj.contains(kAtomIds)) continue;
+                for (const QJsonValue& atomIdVal : residueObj[kAtomIds].toArray()) {
+                    hasLegacyAtomIds = true;
+                    const int savedId = atomIdVal.toInt(-1);
+                    if (!validAtomSet.contains(savedId)) allLegacyAtomsLive = false;
+                    if (savedId < 1 || savedId > loadedAtoms.size()) allLegacyAtomsOrdinal = false;
+                }
+            }
+        }
+    }
+    if (hasLegacyAtomIds && !allLegacyAtomsLive && !allLegacyAtomsOrdinal) {
+        qWarning() << "ProjectFile::fromJsonWithBiopolymer: Cannot consistently resolve sparse legacy residue atomIds";
+        return false;
+    }
+
+    bool hasLegacyBondIds = false;
+    bool allLegacyBondsLive = true;
+    bool allLegacyBondsOrdinal = true;
+    if (biopolymer.contains(kConnections)) {
+        for (const QJsonValue& connVal : biopolymer[kConnections].toArray()) {
+            const QJsonObject connObj = connVal.toObject();
+            if (connObj.contains("bondOrd") || !connObj.contains(kBondId)) continue;
+            hasLegacyBondIds = true;
+            const int savedBond = connObj[kBondId].toInt(-1);
+            if (!validBondSet.contains(savedBond)) allLegacyBondsLive = false;
+            if (savedBond < 1 || savedBond > loadedBonds.size()) allLegacyBondsOrdinal = false;
+        }
+    }
+    if (hasLegacyBondIds && !allLegacyBondsLive && !allLegacyBondsOrdinal) {
+        qWarning() << "ProjectFile::fromJsonWithBiopolymer: Cannot consistently resolve sparse legacy connection bondIds";
+        return false;
+    }
 
     // Load chains and residues
     if (biopolymer.contains(kChains)) {
@@ -927,12 +995,11 @@ bool ProjectFile::fromJsonWithBiopolymer(const QJsonObject& json,
                             if (ord >= 0 && ord < loadedAtoms.size()) atomIds.append(loadedAtoms[ord]);
                         }
                     } else if (residueObj.contains(kAtomIds)) {
-                        const QSet<AtomId> validSet(loadedAtoms.begin(), loadedAtoms.end());
                         for (const QJsonValue& atomIdVal : residueObj[kAtomIds].toArray()) {
                             const int savedId = atomIdVal.toInt(-1);
-                            if (validSet.contains(savedId)) {
+                            if (allLegacyAtomsLive) {
                                 atomIds.append(savedId);
-                            } else if (savedId >= 1 && savedId <= loadedAtoms.size()) {
+                            } else if (allLegacyAtomsOrdinal) {
                                 atomIds.append(loadedAtoms[savedId - 1]);
                             }
                         }
@@ -948,7 +1015,6 @@ bool ProjectFile::fromJsonWithBiopolymer(const QJsonObject& json,
     // Load connections
     if (biopolymer.contains(kConnections)) {
         QJsonArray connectionsArray = biopolymer[kConnections].toArray();
-        const QSet<BondId> validBondSet(loadedBonds.begin(), loadedBonds.end());
 
         for (const QJsonValue& connVal : connectionsArray) {
             QJsonObject connObj = connVal.toObject();
@@ -959,10 +1025,10 @@ bool ProjectFile::fromJsonWithBiopolymer(const QJsonObject& json,
             if (connObj.contains("bondOrd")) {
                 const int ord = connObj["bondOrd"].toInt(-1);
                 if (ord >= 0 && ord < loadedBonds.size()) bondId = loadedBonds[ord];
-            } else {
+            } else if (connObj.contains(kBondId)) {
                 const int savedBond = connObj[kBondId].toInt(-1);
-                if (validBondSet.contains(savedBond)) bondId = savedBond;
-                else if (savedBond >= 1 && savedBond <= loadedBonds.size()) bondId = loadedBonds[savedBond - 1];
+                if (allLegacyBondsLive) bondId = savedBond;
+                else if (allLegacyBondsOrdinal) bondId = loadedBonds[savedBond - 1];
             }
             QString type = connObj[kType].toString();
 

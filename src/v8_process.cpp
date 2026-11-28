@@ -547,7 +547,8 @@ bool V8Process::importReaction(const QString& text) {
 }
 bool V8Process::loadStructure(const QString& format, const QString& data, bool centerOnPage, bool preserveExtensions) {
     if (data.trimmed().startsWith(QStringLiteral("$RXN"))) {
-        const bool ok = m_docState->applyReactionResult(data);
+        const bool ok = preserveExtensions ? m_docState->applyReactionResult(data)
+                                           : m_docState->replaceWithReaction(data);
         if (ok) applyLocalState();
         return ok;
     }
@@ -899,13 +900,16 @@ void V8Process::requestClipboardKet() {
     emit structureReady(QStringLiteral("clipboard_ket"), mol.isValid() ? mol.toKetJson() : QString());
 }
 
-void V8Process::importKetAtPosition(const QString& ket, double cx, double cy) {
+bool V8Process::importKetAtPosition(const QString& ket, double cx, double cy) {
     EditableMolecule mol(ket);
-    if (!mol.isValid()) return;
+    if (!mol.isValid() || mol.atomCount() == 0) return false;
     StringResult mf = mol.toMolfile();
-    if (!mf.success) return;
+    if (!mf.success || mf.value.isEmpty()) return false;
+    const int beforeAtoms = m_docState->molecule().atomCount();
     m_docState->insertStructureAt(mf.value, cx, cy);
+    if (m_docState->molecule().atomCount() <= beforeAtoms) return false;
     applyLocalState();
+    return true;
 }
 
 void V8Process::setOverlayState(const QVariantMap& state) {

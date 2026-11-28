@@ -1008,20 +1008,23 @@ void BiopolymerWorkspace::applySnakeLayoutToChain(int chainId) {
             continue;
         }
         
-        // For simplicity, we'll just move the first atom (central atom)
-        // In a full implementation, we'd move all atoms relative to the central atom
         AtomId centralAtom = atomIds.first();
+        double origX = 0.0;
+        double origY = 0.0;
+        const bool hadOrig = mol.atomPos(centralAtom, origX, origY);
+        const double dx = x - origX;
+        const double dy = y - origY;
         mol.setAtomPos(centralAtom, x, y);
         
-        // Move other atoms relative to central atom
-        // This is a simplified approach
-        for (int i = 1; i < atomIds.size(); ++i) {
-            AtomId atomId = atomIds[i];
-            // Get current relative position
-            double rx = 0, ry = 0;
-            if (mol.atomPos(atomId, rx, ry)) {
-                // For now, keep relative positions
-                // In a full implementation, we'd use monomer template offsets
+        // Translate all remaining atoms owned by this residue by the same displacement
+        if (hadOrig) {
+            for (int i = 1; i < atomIds.size(); ++i) {
+                AtomId atomId = atomIds[i];
+                double rx = 0.0;
+                double ry = 0.0;
+                if (mol.atomPos(atomId, rx, ry)) {
+                    mol.setAtomPos(atomId, rx + dx, ry + dy);
+                }
             }
         }
         

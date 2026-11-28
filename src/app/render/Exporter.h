@@ -66,6 +66,8 @@ private:
     QSizeF m_pageSizeMm;
     QMarginsF m_marginsMm;
     bool m_landscape;
+    bool m_hasPageSizeOverride = false;
+    bool m_hasOrientationOverride = false;
 };
 
 // SVG Exporter

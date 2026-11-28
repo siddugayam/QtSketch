@@ -9295,6 +9295,9 @@ int main() {
                     std::cout << "[FAIL] BugSweep explicit-H peri-fused emitted bogus locant: " << rPeri.name.toStdString() << "\n";
                     failed++;
                 }
+            } else {
+                std::cout << "[FAIL] BugSweep mPeri SMILES did not load\n";
+                failed++;
             }
             int mBi = indigoLoadMoleculeFromString("c1(-c2cc3cc4ccccc4cc3cn2)cc2cc3ccccc3cc2cn1");
             if (mBi >= 0) {
@@ -9306,6 +9309,23 @@ int main() {
                     std::cout << "[FAIL] BugSweep ring assembly emitted raw Indigo index as locant: " << rBi.name.toStdString() << "\n";
                     failed++;
                 }
+            } else {
+                std::cout << "[FAIL] BugSweep mBi SMILES did not load\n";
+                failed++;
+            }
+            int mAlkoxy = indigoLoadMoleculeFromString("C1CCCCC1C(=O)NOC/C=C/C");
+            if (mAlkoxy >= 0) {
+                auto rAlkoxy = IupacNamer::generateName(mAlkoxy);
+                indigoFree(mAlkoxy);
+                if (rAlkoxy.name.contains("(2E)") && !rAlkoxy.name.contains("(3E)")) {
+                    passed++;
+                } else {
+                    std::cout << "[FAIL] Heteroatom alkoxy branch duplicated stereo descriptor: " << rAlkoxy.name.toStdString() << "\n";
+                    failed++;
+                }
+            } else {
+                std::cout << "[FAIL] Heteroatom alkoxy SMILES did not load\n";
+                failed++;
             }
         }
     }
