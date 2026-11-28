@@ -30,10 +30,19 @@ bool PdfExporter::exportToFile(const RenderScene& scene, const QString& filePath
     // Create PDF writer
     QPdfWriter writer(filePath);
     
-    // Set page size based on scene's PageSettings when caller left defaults untouched
+    // Set page size and per-side margins based on scene's PageSettings unless overridden
     const PageSettings& ps = scene.pageSettings();
-    const double marginH = std::max(10.0, (ps.marginLeftMm + ps.marginRightMm) * 0.5);
-    const double marginV = std::max(10.0, (ps.marginTopMm + ps.marginBottomMm) * 0.5);
+    const QMarginsF effMargins = m_hasMarginsOverride
+        ? QMarginsF(std::max(0.0, m_marginsMm.left()),
+                    std::max(0.0, m_marginsMm.top()),
+                    std::max(0.0, m_marginsMm.right()),
+                    std::max(0.0, m_marginsMm.bottom()))
+        : QMarginsF(std::max(0.0, ps.marginLeftMm),
+                    std::max(0.0, ps.marginTopMm),
+                    std::max(0.0, ps.marginRightMm),
+                    std::max(0.0, ps.marginBottomMm));
+    const double totalMarginW = effMargins.left() + effMargins.right();
+    const double totalMarginH = effMargins.top() + effMargins.bottom();
 
     QSizeF pageSizeMm = m_pageSizeMm;
     if (!m_hasPageSizeOverride && ps.widthMm > 0.0 && ps.heightMm > 0.0) {
@@ -43,12 +52,12 @@ bool PdfExporter::exportToFile(const RenderScene& scene, const QString& filePath
         pageSizeMm.transpose();
     }
 
-    // If scene is larger than page, expand the page
-    if (sceneBoundsMm.width() > pageSizeMm.width() - marginH * 2 ||
-        sceneBoundsMm.height() > pageSizeMm.height() - marginV * 2) {
+    // If scene is larger than usable page box, expand the page preserving per-side margins
+    if (sceneBoundsMm.width() > pageSizeMm.width() - totalMarginW ||
+        sceneBoundsMm.height() > pageSizeMm.height() - totalMarginH) {
         pageSizeMm = QSizeF(
-            std::max(pageSizeMm.width(), sceneBoundsMm.width() + marginH * 2),
-            std::max(pageSizeMm.height(), sceneBoundsMm.height() + marginV * 2)
+            std::max(pageSizeMm.width(), sceneBoundsMm.width() + totalMarginW),
+            std::max(pageSizeMm.height(), sceneBoundsMm.height() + totalMarginH)
         );
     }
     
@@ -91,9 +100,13 @@ bool PdfExporter::exportToFile(const RenderScene& scene, const QString& filePath
     // Both ChemCanvas.qml (chemY * f + offsetY) and PDF device coordinates use +Y downward:
     // keep +Y downward without vertical reflection so exported molecules and stereocenters
     // match the live canvas 1:1 instead of inverting (R) <-> (S).
+    const double usableLeftPt = effMargins.left() * mmToPoints;
+    const double usableTopPt = effMargins.top() * mmToPoints;
+    const double usableWidthPt = writer.width() - totalMarginW * mmToPoints;
+    const double usableHeightPt = writer.height() - totalMarginH * mmToPoints;
     painter.translate(
-        (writer.width() - sceneBoundsMm.width() * mmToPoints) / 2.0 - sceneBoundsMm.left() * mmToPoints,
-        (writer.height() - sceneBoundsMm.height() * mmToPoints) / 2.0 - sceneBoundsMm.top() * mmToPoints
+        usableLeftPt + (usableWidthPt - sceneBoundsMm.width() * mmToPoints) / 2.0 - sceneBoundsMm.left() * mmToPoints,
+        usableTopPt + (usableHeightPt - sceneBoundsMm.height() * mmToPoints) / 2.0 - sceneBoundsMm.top() * mmToPoints
     );
 
     const double modelToPoints = scene.modelToMmScale() * mmToPoints;
@@ -138,6 +151,7 @@ void PdfExporter::setPageSize(const QSizeF& sizeMm) {
 
 void PdfExporter::setMargins(const QMarginsF& marginsMm) {
     m_marginsMm = marginsMm;
+    m_hasMarginsOverride = true;
 }
 
 void PdfExporter::setOrientation(bool landscape) {

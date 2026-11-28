@@ -347,6 +347,30 @@ static void test_emptyMolfileClearsPreexistingMoleculeAndRoundTripsMetadata() {
     const QList<AtomId> resAtoms = loadedBio.atomsOwnedByResidue(1);
     CHECK(shiftedAtoms.size() == 2 && resAtoms == shiftedAtoms,
           "legacy atomIds=[1,2] resolves consistently by ordinal without colliding on live AtomId 2");
+
+    // Failed biopolymer validation leaves existing molecule and biopolymerState untouched
+    QJsonObject badBioJson = legacyJson;
+    QJsonObject badResObj = resObj;
+    badResObj["atomIds"] = QJsonArray{2, 99};
+    QJsonObject badChainObj = chainObj;
+    badChainObj["residues"] = QJsonArray{badResObj};
+    QJsonObject badBioObj;
+    badBioObj["chains"] = QJsonArray{badChainObj};
+    badBioJson["biopolymer"] = badBioObj;
+
+    EditableMolecule liveMol;
+    liveMol.addBenzeneRing(0.0, 0.0);
+    CHECK(!ProjectFile::fromJsonWithBiopolymer(badBioJson, liveMol, loadedStyle, loadedPage, loadedBio),
+          "unresolvable sparse legacy biopolymer atomIds fails validation");
+    CHECK(liveMol.atomCount() == 6 && loadedBio.chainIds().size() == 1,
+          "failed biopolymer load rolls back molecule and preserves existing biopolymerState");
+
+    // Loading a non-biopolymer project replaces (clears) previous biopolymerState
+    QJsonObject plainJson = ProjectFile::toJson(metaMol, style, page);
+    CHECK(ProjectFile::fromJsonWithBiopolymer(plainJson, liveMol, loadedStyle, loadedPage, loadedBio),
+          "plain project loads cleanly via fromJsonWithBiopolymer");
+    CHECK(!loadedBio.hasBiopolymerData(),
+          "loading a plain project clears previous biopolymerState chains");
 }
 
 int main() {

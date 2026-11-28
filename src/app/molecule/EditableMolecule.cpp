@@ -400,13 +400,21 @@ StringResult EditableMolecule::toRxnfile() const {
             for (AtomId aid : s.atoms) vIdx.append(m_atomIdx.value(aid));
             for (BondId bid : s.bonds) eIdx.append(m_bondIdx.value(bid));
             int sub = indigoCreateEdgeSubmolecule(m_mol, vIdx.size(), vIdx.data(), eIdx.size(), eIdx.data());
-            if (sub < 0) continue;
+            if (sub < 0) {
+                r.error = QString::fromUtf8(indigoGetLastError());
+                indigoFree(rxn);
+                return r;
+            }
             int addRc = -1;
             if (targetRole == 0) addRc = indigoAddReactant(rxn, sub);
             else if (targetRole == 1) addRc = indigoAddProduct(rxn, sub);
             else addRc = indigoAddCatalyst(rxn, sub);
             indigoFree(sub);
-            if (addRc < 0) continue;
+            if (addRc < 0) {
+                r.error = QString::fromUtf8(indigoGetLastError());
+                indigoFree(rxn);
+                return r;
+            }
 
             const int molCount = indigoCountMolecules(rxn);
             int rxnMol = indigoGetMolecule(rxn, molCount - 1);

@@ -1,5 +1,6 @@
 #include "PlacementEngines.h"
 #include "PlacementUtils.h"
+#include <algorithm>
 #include <cmath>
 #include <QDebug>
 
@@ -100,7 +101,8 @@ PlacementResult ChainPlacementEngine::compute(const QPointF& startChem, const QP
     double dy = currentChem.y() - startChem.y();
     double dist = std::sqrt(dx * dx + dy * dy);
     if (!std::isfinite(dist)) { res.valid = false; return res; }
-    int nBonds = std::min(200, std::max(1, (int)std::round(dist / bondLength)));
+    const double clampedRatio = std::clamp(std::round(dist / bondLength), 1.0, 200.0);
+    const int nBonds = static_cast<int>(clampedRatio);
     double theta = std::atan2(dy, dx);
     double half = PI / 6.0;
 

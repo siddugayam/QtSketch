@@ -2704,7 +2704,7 @@ ApplicationWindow {
                     targetCanvas.undo()
                     const dataUri = fileIO.readImageAsDataUri(imageConfirmBanner.pendingFileUrl)
                     if (dataUri !== "") {
-                        targetCanvas.sketch.addImage(dataUri, imageConfirmBanner.chemX, imageConfirmBanner.chemY, 1.5, 1.5)
+                        targetCanvas.sketch.addImage(dataUri, imageConfirmBanner.chemX - 1.5, imageConfirmBanner.chemY - 1.5, 3.0, 3.0)
                     }
                 }
             }

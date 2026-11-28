@@ -134,9 +134,9 @@ bool ExportManager::buildSceneFromMolfile(const QString& molfile, RenderScene& s
     EditableMolecule mol(molfile);
     if (!mol.isValid()) return false;
 
-    RenderPrimitives prims = RenderPrimitiveBuilder::build(mol, /*showExplicitH=*/false);
     DrawingStyle drawingStyle = drawingStyleFromOptions(options);
     PageSettings pageSettings = pageSettingsFromOptions(options);
+    RenderPrimitives prims = RenderPrimitiveBuilder::build(mol, /*showExplicitH=*/false, drawingStyle.bondLength);
 
     return scene.build(prims, drawingStyle, pageSettings);
 }
@@ -158,7 +158,7 @@ bool ExportManager::buildSceneFromProjectJson(const QString& projectJson, Render
     if (!ProjectFile::fromJson(json, mol, drawingStyle, pageSettings)) return false;
     if (!mol.isValid()) return false;
 
-    RenderPrimitives prims = RenderPrimitiveBuilder::build(mol, /*showExplicitH=*/false);
+    RenderPrimitives prims = RenderPrimitiveBuilder::build(mol, /*showExplicitH=*/false, drawingStyle.bondLength);
     return scene.build(prims, drawingStyle, pageSettings);
 }
 

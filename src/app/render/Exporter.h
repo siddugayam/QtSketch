@@ -67,6 +67,7 @@ private:
     QMarginsF m_marginsMm;
     bool m_landscape;
     bool m_hasPageSizeOverride = false;
+    bool m_hasMarginsOverride = false;
     bool m_hasOrientationOverride = false;
 };
 
