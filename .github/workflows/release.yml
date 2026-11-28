@@ -29,7 +29,7 @@ jobs:
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: imago
-          key: imago-macos-arm64-${{ env.IMAGO_CACHE_REV }}-${{ hashFiles('packaging/macos/build_imago.sh', 'packaging/imago_c.h') }}
+          key: imago-macos-arm64-${{ env.IMAGO_CACHE_REV }}-${{ hashFiles('packaging/macos/build_imago.sh', 'packaging/imago_c.h', 'packaging/patch_imago_beast.py') }}
 
       - name: Fetch Indigo & build Imago
         run: |
@@ -113,7 +113,7 @@ jobs:
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: imago
-          key: imago-linux-${{ matrix.arch }}-${{ env.IMAGO_CACHE_REV }}-${{ hashFiles('packaging/linux/build_imago.sh', 'packaging/imago_c.h') }}
+          key: imago-linux-${{ matrix.arch }}-${{ env.IMAGO_CACHE_REV }}-${{ hashFiles('packaging/linux/build_imago.sh', 'packaging/imago_c.h', 'packaging/patch_imago_beast.py') }}
 
       - name: Fetch Indigo & build Imago
         run: |

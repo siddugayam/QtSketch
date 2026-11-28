@@ -495,9 +495,12 @@ const QList<TerminalGroupTemplate> IndigoMonomerAdapter::s_nucleotideTerminalGro
 
 IndigoMonomerAdapter::IndigoMonomerAdapter() {
     // Build template maps
-    m_peptideTemplateMap = buildFullTemplateMap(PolymerType::Peptide);
-    m_dnaTemplateMap = buildFullTemplateMap(PolymerType::DNA);
-    m_rnaTemplateMap = buildFullTemplateMap(PolymerType::RNA);
+    m_fullPeptideTemplateMap = buildFullTemplateMap(PolymerType::Peptide);
+    m_fullDnaTemplateMap = buildFullTemplateMap(PolymerType::DNA);
+    m_fullRnaTemplateMap = buildFullTemplateMap(PolymerType::RNA);
+    m_peptideTemplateMap = m_fullPeptideTemplateMap;
+    m_dnaTemplateMap = m_fullDnaTemplateMap;
+    m_rnaTemplateMap = m_fullRnaTemplateMap;
 }
 
 IndigoMonomerAdapter::~IndigoMonomerAdapter() = default;

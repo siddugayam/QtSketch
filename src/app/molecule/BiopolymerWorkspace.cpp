@@ -630,7 +630,7 @@ void BiopolymerWorkspace::applyLayoutToChain(int chainId) {
             // Custom layout is handled by individual residue placements
             break;
         case PlacementStrategy::FromTemplate:
-            applyTemplateLayout();
+            applySnakeLayoutToChain(chainId);
             break;
     }
     

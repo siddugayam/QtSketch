@@ -271,7 +271,10 @@ target_link_libraries(sketch PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6:
 # too (INTERPROCEDURAL_OPTIMIZATION) but this MinGW toolchain's ar.exe can't handle the
 # LTO plugin objects ("COFF object format mismatch" / "plugin needed to handle lto
 # object") -- dropped rather than fight the toolchain for a "cheap win" task.
-target_compile_options(sketch PRIVATE -O2)
+target_compile_options(sketch PRIVATE
+    $<$<CXX_COMPILER_ID:MSVC>:$<$<NOT:$<CONFIG:Debug>>:/O2>>
+    $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-O2>
+)
 
 target_precompile_headers(sketch PRIVATE
     <QtCore/QtCore>
@@ -449,7 +452,10 @@ target_include_directories(iupac_naming PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/indigo/api/c/indigo-inchi
 )
 target_link_libraries(iupac_naming PUBLIC Qt6::Core molecule_model ${INDIGO_LIB} ${INDIGO_INCHI_LIB})
-target_compile_options(iupac_naming PRIVATE -O2)
+target_compile_options(iupac_naming PRIVATE
+    $<$<CXX_COMPILER_ID:MSVC>:$<$<NOT:$<CONFIG:Debug>>:/O2>>
+    $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-O2>
+)
 
 add_library(molecule_model STATIC
     src/app/molecule/ExtensionData.h
@@ -539,7 +545,10 @@ set_target_properties(molecule_model PROPERTIES UNITY_BUILD ON)
 # This library is linked into sketch (the shipped app) as well as several test
 # executables below; give it the same -O2 as sketch (LTO dropped, see note on the
 # sketch target above -- this MinGW toolchain's ar.exe can't handle it).
-target_compile_options(molecule_model PRIVATE -O2)
+target_compile_options(molecule_model PRIVATE
+    $<$<CXX_COMPILER_ID:MSVC>:$<$<NOT:$<CONFIG:Debug>>:/O2>>
+    $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-O2>
+)
 
 target_precompile_headers(molecule_model PRIVATE <QtCore/QtCore>)
 

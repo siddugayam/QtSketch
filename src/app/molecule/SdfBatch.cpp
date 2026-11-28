@@ -163,7 +163,15 @@ bool SdfBatch::realign(const QStringList& alignedMolfiles) {
     QList<BatchRecord> result;
     for (int i = 0; i < alignedMolfiles.size(); ++i) {
         std::optional<BatchRecord> rec = ingestFromText(alignedMolfiles.at(i), i, i < 500);
-        result.append(rec ? *rec : m_records.at(i));
+        if (rec) {
+            rec->props = m_records.at(i).props;
+            if (rec->label == (QStringLiteral("Record ") + QString::number(i + 1)) && !m_records.at(i).label.isEmpty()) {
+                rec->label = m_records.at(i).label;
+            }
+            result.append(*rec);
+        } else {
+            result.append(m_records.at(i));
+        }
     }
     m_records = result;
     return true;

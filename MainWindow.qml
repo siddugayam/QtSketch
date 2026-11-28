@@ -188,12 +188,27 @@ ApplicationWindow {
     property int titleRev: 0
     property url pendingSaveUrl
     property url pendingRenderUrl
+    property int pendingSdfBatchCount: 0
     function setDocFile(docId, fileUrl) {
         docFilePaths[docId] = fileUrl
         const s = fileUrl.toString()
         docTitles[docId] = decodeURIComponent(s.substring(s.lastIndexOf("/") + 1))
         titleRev++
         addRecentFile(fileUrl)
+    }
+    function setImportedDocTitle(docId, fileUrl) {
+        delete docFilePaths[docId]
+        const s = fileUrl.toString()
+        docTitles[docId] = decodeURIComponent(s.substring(s.lastIndexOf("/") + 1))
+        titleRev++
+        addRecentFile(fileUrl)
+    }
+    function clearAutosaveForDoc(docId) {
+        const rid = DocumentManager.recoveryIdFor(docId)
+        if (!rid) return
+        const appData = StandardPaths.writableLocation(StandardPaths.AppDataLocation)
+        fileIO.remove(appData + "/recovery/autosave_" + rid + ".qtsketch")
+        fileIO.remove(appData + "/recovery/autosave_" + rid + ".ket")
     }
 
     function addRecentFile(fileUrl) {
@@ -321,7 +336,10 @@ ApplicationWindow {
             problem = label + ": no result. The structure may be empty or not supported by this operation."
         } else {
             const target = asyncTarget(kind, label)
-            if (target && !target.loadMolfile(molfile))
+            const preserveExt = (kind === "layout" || kind === "clean2d" || kind === "aromatize" ||
+                                 kind === "dearomatize" || kind === "unfoldH" || kind === "foldH" ||
+                                 kind === "normalize" || kind === "standardize" || kind === "ionize")
+            if (target && !target.loadMolfile(molfile, false, preserveExt))
                 problem = label + ": the result could not be loaded into the document."
         }
         if (problem) {
@@ -371,6 +389,7 @@ ApplicationWindow {
             const fileStr = path.toString().toLowerCase()
             let fmt = "mol"
             if (fileStr.endsWith(".sdf")) fmt = "sdf"
+            else if (fileStr.endsWith(".rxn")) fmt = "rxn"
             else if (fileStr.endsWith(".ket")) fmt = "ket"
             else if (fileStr.endsWith(".qtsketch")) fmt = "qtsketch"
             addRecentFile(path)
@@ -704,7 +723,7 @@ ApplicationWindow {
                         messageDialogsGroup.workerErrorDialog.severe = false
                         messageDialogsGroup.workerErrorDialog.open()
                     } else {
-                        targetSketch.addImage(dataUri, cx, cy, 1.5, 1.5)
+                        targetSketch.addImage(dataUri, cx - 1.5, cy - 1.5, 3.0, 3.0)
                     }
                 }
             }
@@ -916,6 +935,7 @@ ApplicationWindow {
                 }
             }
             function onPropertiesReady(mw, mono, mf, atoms, bonds, tpsa, logp, hba, hbd, rotBonds, molarRefractivity, pka, heavyAtoms, isChiral, mostAbundantMass, fragmentCount, ringCount) {
+                if (window.asyncTarget("calc_props", "") !== activeCanvas) return
                 propPanel.molMW       = mw
                 propPanel.molMono     = mono
                 propPanel.molFormula  = mf
@@ -943,12 +963,15 @@ ApplicationWindow {
                 })
             }
             function onStereoDescriptorsReady(jsonMap) {
+                if (window.asyncTarget("calc_props", "") !== activeCanvas) return
                 if (activeSketch) activeSketch.setStereoDescriptors(jsonMap)
             }
             function onCheckIssuesReady(structuredJson) {
+                if (window.asyncTarget("calc_props", "") !== activeCanvas) return
                 if (activeSketch) activeSketch.setCheckIssues(structuredJson)
             }
             function onSubstructureSearchFinished(resultJson) {
+                if (window.asyncTarget("smarts", "") !== activeCanvas) return
                 const parsed = JSON.parse(resultJson)
                 if (parsed.error) {
                     smartsSearchPopup.statusIsError = true
@@ -1035,12 +1058,6 @@ ApplicationWindow {
             target: window.activeSketch
             readonly property var structureResponseRoutes: ({
                 save: (data) => window.finishPlainSave(data),
-                autosave: (data) => {
-                    const appData = StandardPaths.writableLocation(StandardPaths.AppDataLocation)
-                    // activeSketch has no modelData; use the active doc id.
-                    const rid = DocumentManager.recoveryIdFor(DocumentManager.activeDocId)
-                    fileIO.write(appData + "/recovery/autosave_" + rid + ".qtsketch", data)
-                },
                 // Ordinary single-structure export now goes through the shared
                 // ExportManager/RenderScene pipeline (resolved document style/
                 // page settings, proper unit conversion) instead of the old
@@ -1075,6 +1092,7 @@ ApplicationWindow {
                 check: (data) => indigoSvc.checkStructure(data),
                 iupac_name: (data) => { window.tagAsync("iupac"); indigoSvc.generateIupacName(data); },
                 calc_props: (data) => {
+                    window.tagAsync("calc_props");
                     indigoSvc.calcProperties(data);
                     indigoSvc.calcStereoDescriptors(data);
                     indigoSvc.checkStructure(data);
@@ -1100,6 +1118,7 @@ ApplicationWindow {
                 sdf_batch_list: (data) => {
                     window.isProcessing = false;
                     const parsed = JSON.parse(data);
+                    window.pendingSdfBatchCount = parsed.count || 0;
                     if (parsed.count <= 1) {
                         if (activeSketch) activeSketch.sendCommand("loadSdfBatchRecord", [0]);
                     } else {
@@ -1119,7 +1138,12 @@ ApplicationWindow {
                         activeCanvas._needsCentering = true;
                         activeCanvas.refresh();
                         window.centerViewOnPage();
-                        setDocFile(DocumentManager.activeDocId, pendingSdfBatchUrl);
+                        const batchPath = pendingSdfBatchUrl ? pendingSdfBatchUrl.toString().toLowerCase() : "";
+                        if (batchPath.endsWith(".sdf") && window.pendingSdfBatchCount <= 1) {
+                            setDocFile(DocumentManager.activeDocId, pendingSdfBatchUrl);
+                        } else if (pendingSdfBatchUrl) {
+                            setImportedDocTitle(DocumentManager.activeDocId, pendingSdfBatchUrl);
+                        }
                     }
                 },
                 sdf_batch_molfiles: (data) => {
@@ -1162,6 +1186,7 @@ ApplicationWindow {
                     }
                 },
                 smarts_search: (data) => {
+                    window.tagAsync("smarts");
                     indigoSvc.substructureSearch(data, window.pendingSmartsQuery);
                 },
                 mol_name: (data) => {
@@ -1254,7 +1279,7 @@ ApplicationWindow {
                             indicator: Item {}
                             required property int modelData
                             // titleRev forces re-evaluation after open / save-as / rename
-                            text: (window.titleRev, (window.dirtyDocs[modelData] ? "● " : "") + window.titleFor(modelData))
+                            text: (window.titleRev, ((window.dirtyDocs[modelData] ? "● " : "") + window.titleFor(modelData)).replace(/&/g, "&&"))
 
                             // Content-sized and left-aligned, the Fluent tab behaviour.
                             // TabBar stretches its buttons to fill the bar by default,
@@ -2342,7 +2367,7 @@ ApplicationWindow {
                 ok = activeSketch.importReaction(data)
                 if (ok) {
                     window.centerViewOnPage()
-                    setDocFile(DocumentManager.activeDocId, fileUrl)
+                    setImportedDocTitle(DocumentManager.activeDocId, fileUrl)
                 } else {
                     messageDialogsGroup.workerErrorDialog.errorText = "Open Reaction: the file does not contain a valid reaction. The canvas was cleared before the import attempt -- press Ctrl+Z to restore your previous content."
                     messageDialogsGroup.workerErrorDialog.severe = false
@@ -2427,7 +2452,7 @@ ApplicationWindow {
     PeriodicTablePopup {
         id: periodicTablePopup
         onElementSelected: (label) => {
-            activeCanvas.currentTool = "ATOM_" + label
+            if (activeCanvas) activeCanvas.currentTool = "ATOM_" + label
         }
     }
 
@@ -2510,14 +2535,21 @@ ApplicationWindow {
             else if (format === "HELM")     indigoSvc.loadBioHelm(text)
             else if (format === "IDT")      indigoSvc.loadBioIdt(text)
             else if (format === "AxoLabs")  indigoSvc.loadBioAxoLabs(text)
+            else {
+                window.isProcessing = false
+                biopolymerDialog.showLoadError("Unsupported format: " + format)
+            }
         }
 
         onExportRequested: function(format) {
+            if (!activeSketch) return
             if      (format === "Sequence") activeSketch.requestSerialize("bio_seq")
             else if (format === "FASTA")    activeSketch.requestSerialize("bio_fasta")
             else if (format === "HELM")     activeSketch.requestSerialize("bio_helm")
             else if (format === "IDT")      activeSketch.requestSerialize("bio_idt")
             else if (format === "AxoLabs")  activeSketch.requestSerialize("bio_axolabs")
+            else if (format === "PDF")      { biopolymerDialog.close(); fileDialogsGroup.pdfSaveDialog.open() }
+            else if (format === "SVG")      { biopolymerDialog.close(); fileDialogsGroup.saveDialog.open() }
         }
     }
 

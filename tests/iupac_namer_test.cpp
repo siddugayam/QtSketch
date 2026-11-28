@@ -9241,7 +9241,14 @@ int main() {
             {"Task 6B Review Focus chain-wins + branch stereo on demoted ring", "O=C(O)C(C)c1ccc([C@H](O)C)cc1", "2-{4-[(1R)-1-hydroxyethyl]phenyl}propanoic acid", false, ""},
             {"Task 6B ORNIDAZOLE (N-attached ring tiebreak)", "Cc1[n](CC(CCl)O)c([N+]([O-])=O)cn1", "1-chloro-3-(2-methyl-5-nitroimidazol-1-yl)propan-2-ol", false, ""},
             {"Task 6B RANITIDINE (gem-diamine N-completeness gate)", "CNC(NCCSCc1oc(CN(C)C)cc1)=C[N+]([O-])=O", "", true, "Branched or ring N-substituents on amines are not supported"},
-            {"Task 6B IBREXAFUNGERP (deferred CIP fast-reject)", "CC([C@H]([C@@]1([C@@H](C(O)=O)[C@@]2(C)[C@]([C@@H]3C(=CC2)[C@@]24C[C@@H]([n]5c(-c6ccncc6)ncn5)[C@H](OC[C@@](C(C)(C)C)(N)C)[C@@](C)([C@@H]2CC3)COC4)(C)CC1)C)C)C", "", true, "Fused, bridged, spiro, or multiple ring systems are not supported in Phase 2."}
+            {"Task 6B IBREXAFUNGERP (deferred CIP fast-reject)", "CC([C@H]([C@@]1([C@@H](C(O)=O)[C@@]2(C)[C@]([C@@H]3C(=CC2)[C@@]24C[C@@H]([n]5c(-c6ccncc6)ncn5)[C@H](OC[C@@](C(C)(C)C)(N)C)[C@@](C)([C@@H]2CC3)COC4)(C)CC1)C)C)C", "", true, "Fused, bridged, spiro, or multiple ring systems are not supported in Phase 2."},
+            // Bug sweep regressions: explicit-H polycyclics, multi-ester isolation, branch (E)/(Z) stereo
+            {"BugSweep explicit-H dibenzofuran", "[H]c1ccc2oc3ccccc3c2c1", "benzo[b]benzofuran", false, ""},
+            {"BugSweep explicit-H brazan", "[H]c1ccc2cc3c(cc2c1)c1ccccc1o3", "naphtho[2,3-b]benzofuran", false, ""},
+            {"BugSweep multi-ester ring+chain substituent isolation", "O=C(OCCc1ccccc1)c1ccc(CC(=O)OC)cc1", "methyl 2-[4-(2-phenylethoxycarbonyl)phenyl]ethanoate", false, ""},
+            {"BugSweep branch (2E) on amide without chiral centers", "C/C=C/CNC(C)=O", "N-[(2E)-but-2-en-1-yl]ethanamide", false, ""},
+            {"BugSweep branch (2E) on N-phenylacetamide", "CC(=O)N(C/C=C/C)c1ccccc1", "N-[(2E)-but-2-en-1-yl]-N-phenylacetamide", false, ""},
+            {"BugSweep branch (1E) on amido propanoic acid", "C/C=C/C(=O)NCCC(=O)O", "3-[((1E)-prop-1-en-1-yl)amido]propanoic acid", false, ""}
         };
         for (const auto &tc : agyCases) {
             int m = indigoLoadMoleculeFromString(tc.smiles.c_str());
@@ -9276,6 +9283,31 @@ int main() {
         }
 
 
+        // Also verify explicit-H peri-fused ASan reproducer & partial-locantMap ring assembly never crash or emit Indigo atom indices
+        {
+            int mPeri = indigoLoadMoleculeFromString("c1ccc2cccc3c2c1C(=O)N(c1cc([H])c([H])cc1)C3=O");
+            if (mPeri >= 0) {
+                auto rPeri = IupacNamer::generateName(mPeri);
+                indigoFree(mPeri);
+                if (!rPeri.name.contains("27")) {
+                    passed++;
+                } else {
+                    std::cout << "[FAIL] BugSweep explicit-H peri-fused emitted bogus locant: " << rPeri.name.toStdString() << "\n";
+                    failed++;
+                }
+            }
+            int mBi = indigoLoadMoleculeFromString("c1(-c2cc3cc4ccccc4cc3cn2)cc2cc3ccccc3cc2cn1");
+            if (mBi >= 0) {
+                auto rBi = IupacNamer::generateName(mBi);
+                indigoFree(mBi);
+                if (!rBi.name.contains("27'") && !rBi.name.contains("26'")) {
+                    passed++;
+                } else {
+                    std::cout << "[FAIL] BugSweep ring assembly emitted raw Indigo index as locant: " << rBi.name.toStdString() << "\n";
+                    failed++;
+                }
+            }
+        }
     }
 
     std::cout << "\nSummary: " << passed << " passed, " << failed << " failed.\n";

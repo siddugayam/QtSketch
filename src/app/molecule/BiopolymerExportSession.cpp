@@ -802,9 +802,10 @@ QString BiopolymerExportSession::buildFastaRecord(int chainId, const QString& ti
     // Wrap sequence
     QStringList lines;
     lines.append(header);
-    
-    for (int i = 0; i < sequence.size(); i += lineWrap) {
-        int end = qMin(i + lineWrap, static_cast<int>(sequence.size()));
+    const int step = lineWrap > 0 ? lineWrap : 80;
+
+    for (int i = 0; i < sequence.size(); i += step) {
+        int end = qMin(i + step, static_cast<int>(sequence.size()));
         lines.append(sequence.mid(i, end - i));
     }
     
@@ -843,18 +844,18 @@ QString BiopolymerExportSession::buildHelmNotation() const {
     // HELM notation format: POLYMER1, POLYMER2, ... | CONNECTIONS | ANNOTATIONS
     
     QStringList polymerSections;
-    QList<QString> chainNames;
-    
+    QHash<int, QString> chainNames;
+
     // Build polymer sections
     for (int chainId : m_state.chainIds()) {
         const BiopolymerChain* chain = m_state.chain(chainId);
         if (!chain) continue;
-        
+
         QString chainName = chain->name;
         if (chainName.isEmpty()) {
             chainName = QString("CHAIN%1").arg(chainId);
         }
-        chainNames.append(chainName);
+        chainNames.insert(chainId, chainName);
         
         QStringList residueSymbols;
         for (int residueId : chain->residueIds) {

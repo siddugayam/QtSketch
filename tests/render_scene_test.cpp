@@ -418,10 +418,67 @@ int main(int argc, char** argv) {
         CHECK(png.exportToFile(s, pngPath), "PNG export of outer triple bond succeeds");
         QImage img(pngPath);
         bool topRowClear = true;
+        bool bottomRowClear = true;
         for (int x = 0; x < img.width(); ++x) {
             if (qGray(img.pixel(x, 0)) < 128) { topRowClear = false; break; }
         }
-        CHECK(!img.isNull() && topRowClear, "PNG top pixel row is unclipped above outer triple-bond line");
+        for (int x = 0; x < img.width(); ++x) {
+            if (qGray(img.pixel(x, img.height() - 1)) < 128) { bottomRowClear = false; break; }
+        }
+        CHECK(!img.isNull() && topRowClear && bottomRowClear,
+              "PNG top and bottom pixel rows are unclipped past outer triple-bond line");
+    }
+
+    // Test 13: Export preserves +Y-down canvas orientation (no vertical stereocenter flip)
+    // and resolves collapsed superatom bonds cleanly when AtomId == 1 exists.
+    std::printf("--- Test 13: Y-down orientation preserved & disjoint superatom bond rendered ---\n");
+    {
+        RenderPrimitives p;
+        // Wide horizontal bar at top (y = -2.0) and single stem at bottom (y = +2.0)
+        AtomPrim t0; t0.id = 1; t0.x = -5.0; t0.y = -2.0; t0.element = "C"; t0.label = "C";
+        AtomPrim t1; t1.id = 2; t1.x =  0.0; t1.y = -2.0; t1.element = "C"; t1.label = "C";
+        AtomPrim t2; t2.id = 3; t2.x =  5.0; t2.y = -2.0; t2.element = "C"; t2.label = "C";
+        AtomPrim btm; btm.id = 1; btm.x = 0.0; btm.y = 2.0; btm.isSgroup = true; btm.label = "Me";
+        p.atoms.append(t0); p.atoms.append(t1); p.atoms.append(t2); p.atoms.append(btm);
+
+        BondPrim bTopL; bTopL.id = 1; bTopL.begin = 1; bTopL.end = 2; bTopL.type = 1;
+        BondPrim bTopR; bTopR.id = 2; bTopR.begin = 2; bTopR.end = 3; bTopR.type = 1;
+        BondPrim bStem; bStem.id = 3; bStem.begin = 2; bStem.end = 1; bStem.type = 1; bStem.endIsSgroup = true;
+        p.bonds.append(bTopL); p.bonds.append(bTopR); p.bonds.append(bStem);
+
+        SgroupPrim sg; sg.id = 1; sg.label = "Me"; sg.x = 0.0; sg.y = 2.0; sg.attachAtomId = 2;
+        p.sgroups.append(sg);
+
+        RenderScene s;
+        CHECK(s.build(p, style, page), "T-shaped scene with collapsed superatom builds");
+        QTemporaryDir dir;
+        const QString pngPath = dir.filePath("ydown_t.png");
+        PngExporter png;
+        png.setResolution(150);
+        CHECK(png.exportToFile(s, pngPath), "PNG export of T-shaped scene succeeds");
+        QImage img(pngPath);
+        int topQuarterMinX = img.width(), topQuarterMaxX = -1;
+        int botQuarterMinX = img.width(), botQuarterMaxX = -1;
+        for (int y = 0; y < img.height() / 3; ++y) {
+            for (int x = 0; x < img.width(); ++x) {
+                if (qGray(img.pixel(x, y)) < 200) {
+                    topQuarterMinX = std::min(topQuarterMinX, x);
+                    topQuarterMaxX = std::max(topQuarterMaxX, x);
+                }
+            }
+        }
+        for (int y = (img.height() * 2) / 3; y < img.height(); ++y) {
+            for (int x = 0; x < img.width(); ++x) {
+                if (qGray(img.pixel(x, y)) < 200) {
+                    botQuarterMinX = std::min(botQuarterMinX, x);
+                    botQuarterMaxX = std::max(botQuarterMaxX, x);
+                }
+            }
+        }
+        const int topSpan = topQuarterMaxX - topQuarterMinX;
+        const int botSpan = botQuarterMaxX - botQuarterMinX;
+        CHECK(topSpan > botSpan && botQuarterMaxX >= botQuarterMinX,
+              "wide y=-2.0 bar renders at the top of PNG and collapsed superatom renders at the bottom");
     }
 
     std::printf("\nSummary: %d passed, %d failed.\n", g_pass, g_fail);

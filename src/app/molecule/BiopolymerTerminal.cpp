@@ -825,39 +825,19 @@ QList<BiopolymerTerminal> TerminalManager::terminalsByType(TerminalType type) co
 }
 
 BiopolymerTerminal* TerminalManager::nTerminal(int chainId) {
-    for (BiopolymerTerminal& term : m_state.terminals()) {
-        if (term.chainId == chainId && term.isNTerminal()) {
-            return &term;
-        }
-    }
-    return nullptr;
+    return m_state.findChainTerminal(chainId, true);
 }
 
 const BiopolymerTerminal* TerminalManager::nTerminal(int chainId) const {
-    for (const BiopolymerTerminal& term : m_state.terminals()) {
-        if (term.chainId == chainId && term.isNTerminal()) {
-            return &term;
-        }
-    }
-    return nullptr;
+    return m_state.findChainTerminal(chainId, true);
 }
 
 BiopolymerTerminal* TerminalManager::cTerminal(int chainId) {
-    for (BiopolymerTerminal& term : m_state.terminals()) {
-        if (term.chainId == chainId && term.isCTerminal()) {
-            return &term;
-        }
-    }
-    return nullptr;
+    return m_state.findChainTerminal(chainId, false);
 }
 
 const BiopolymerTerminal* TerminalManager::cTerminal(int chainId) const {
-    for (const BiopolymerTerminal& term : m_state.terminals()) {
-        if (term.chainId == chainId && term.isCTerminal()) {
-            return &term;
-        }
-    }
-    return nullptr;
+    return m_state.findChainTerminal(chainId, false);
 }
 
 bool TerminalManager::hasNTerminal(int chainId) const {

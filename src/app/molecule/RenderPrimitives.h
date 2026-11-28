@@ -75,6 +75,9 @@ struct RxnPlusPrim { int id; double x, y; };
 struct MultitailArrowPrim {
     int id;
     double headX, headY;
+    double height = 4.5;
+    double headOffsetX = 3.0;
+    double headOffsetY = 0.0;
     QList<QPointF> tails;
 };
 
@@ -115,7 +118,7 @@ struct RenderPrimitives {
 
 class RenderPrimitiveBuilder {
 public:
-    static RenderPrimitives build(const EditableMolecule& mol, bool showExplicitH);
+    static RenderPrimitives build(const EditableMolecule& mol, bool showExplicitH, double bondLength = 1.5);
 };
 
 #endif // RENDERPRIMITIVES_H

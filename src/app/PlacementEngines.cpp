@@ -89,11 +89,17 @@ PlacementResult FragmentPlacementEngine::compute(const QPointF& startPos, const 
 
 PlacementResult ChainPlacementEngine::compute(const QPointF& startChem, const QPointF& currentChem, double bondLength) {
     PlacementResult res;
-    if (bondLength <= 0) { res.valid = false; return res; }
+    if (!std::isfinite(bondLength) || bondLength <= 0.0 ||
+        !std::isfinite(startChem.x()) || !std::isfinite(startChem.y()) ||
+        !std::isfinite(currentChem.x()) || !std::isfinite(currentChem.y())) {
+        res.valid = false;
+        return res;
+    }
 
     double dx = currentChem.x() - startChem.x();
     double dy = currentChem.y() - startChem.y();
     double dist = std::sqrt(dx * dx + dy * dy);
+    if (!std::isfinite(dist)) { res.valid = false; return res; }
     int nBonds = std::min(200, std::max(1, (int)std::round(dist / bondLength)));
     double theta = std::atan2(dy, dx);
     double half = PI / 6.0;

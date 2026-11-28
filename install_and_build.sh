@@ -93,7 +93,14 @@ if [ "$OS" = "Darwin" ]; then
         done
     fi
 
-    QT_PREFIX="${CMAKE_PREFIX_PATH:-$(brew --prefix qt)}"
+    QT_PREFIX="${CMAKE_PREFIX_PATH:-}"
+    if [ -z "$QT_PREFIX" ] && command -v brew >/dev/null 2>&1; then
+        QT_PREFIX="$(brew --prefix qt 2>/dev/null || true)"
+    fi
+    if [ -z "$QT_PREFIX" ] && command -v qmake6 >/dev/null 2>&1; then
+        QT_PREFIX="$(qmake6 -query QT_INSTALL_PREFIX 2>/dev/null || true)"
+    fi
+    [ -n "$QT_PREFIX" ] || { echo "Qt 6 not found. Set CMAKE_PREFIX_PATH or run without --no-deps."; exit 1; }
     JOBS="${JOBS:-$(sysctl -n hw.logicalcpu)}"
     export JOBS
 
@@ -166,7 +173,7 @@ elif [ "$OS" = "Linux" ]; then
             # Install distro Qt 6 packages if available (used directly when >= 6.6).
             run_privileged apt-get install -y \
                 qt6-base-dev qt6-declarative-dev qt6-svg-dev \
-                qml6-module-qtquick-controls qml6-module-qtquick-layouts \
+                qml6-module-qtcore qml6-module-qtquick-controls qml6-module-qtquick-layouts \
                 qml6-module-qtquick-dialogs qml6-module-qtquick-shapes 2>/dev/null || true
         elif command -v dnf >/dev/null 2>&1; then
             echo "==> Installing system dependencies via dnf..."

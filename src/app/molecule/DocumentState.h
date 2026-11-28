@@ -48,6 +48,7 @@ public:
     // Bumped by every content change (edit, undo, redo, load). Lets async
     // results detect that the document changed while they ran.
     quint64 editRevision() const;
+    quint64 chemistryRevision() const;
     // Grounded requirement (not speculative): src/worker/30-templates.js's
     // loadBenzene() explicitly does `init(); addBenzeneRing(); _dirty = false`
     // -- a new document pre-populated with the starter benzene is NOT dirty.
@@ -457,7 +458,9 @@ public:
     // 40-serialize.js: deserializeMol via _applyLoadedStruct). No-ops (no history entry) on a
     // parse failure. Extension data (name, texts, rxnArrows, etc.) is wiped on success, matching
     // the real JS exactly -- it never carries anything across a document replace.
-    bool deserializeMol(const QString& data, bool centerOnPage = false);
+    bool deserializeMol(const QString& data, bool centerOnPage = false, bool preserveExtensions = false);
+    bool applyReactionResult(const QString& rxnfile);
+    void centerStructure();
 
     // Document name (40-serialize.js's setMoleculeName). No-op if unchanged, matching the real
     // JS's `if (oldName === newName) return`. getMoleculeName needs no wrapper -- pure read,
@@ -467,6 +470,7 @@ public:
     // Document-level drawing style
     const DrawingStyle& drawingStyle() const { return m_drawingStyle; }
     void setDrawingStyle(const DrawingStyle& style);
+    void setDrawingStyleDirect(const DrawingStyle& style);
     
     // Apply drawing style with whole-drawing rescale (for bond length changes)
     // When bondLength changes, all atom coordinates are scaled by (newBondLength/oldBondLength)
@@ -477,6 +481,7 @@ public:
     // Document-level page settings
     const PageSettings& pageSettings() const { return m_pageSettings; }
     void setPageSettings(const PageSettings& settings);
+    void setPageSettingsDirect(const PageSettings& settings);
     
     // Access the fixed physical scale for model-to-mm conversion
     double modelToMmScale() const { return m_drawingStyle.modelToMmScale; }
@@ -731,7 +736,7 @@ private:
     // (translation is representation-independent) and are excluded from
     // rotate/scale rather than given invented rigid-body behaviour.
     struct TransformPoint {
-        enum class Kind { Atom, RxnArrowP1, RxnArrowP2, RxnPlus };
+        enum class Kind { Atom, RxnArrowP1, RxnArrowP2, RxnArrowCurvature, RxnPlus };
         Kind kind;
         int id;
         double x, y;
@@ -766,6 +771,7 @@ private:
     bool m_inCommand = false;
     bool m_dirty = false;
     quint64 m_editRevision = 0;
+    quint64 m_chemistryRevision = 0;
     bool m_showExplicitH = false;
     SelectionState m_selection;
     DrawingStyle m_drawingStyle;

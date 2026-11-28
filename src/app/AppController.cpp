@@ -96,38 +96,21 @@ bool AppController::handleDragEnd() {
         }
 
         if (result.valid && m_v8) {
-            bool isRealDrag = false;
-            if (isFgTool) {
-                // result.atoms[0] is an arbitrary atom from the template's own molfile atom
-                // order for these tools, not the drag endpoint -- measure the drag distance
-                // from the tracked current chem position instead.
-                QPointF cur = m_previewManager->lastChemPos();
-                double dx = cur.x() - m_previewManager->startChemPos().x();
-                double dy = cur.y() - m_previewManager->startChemPos().y();
-                double screenDx = dx * s_lastChemScale;
-                double screenDy = dy * s_lastChemScale;
-                if (screenDx*screenDx + screenDy*screenDy > 4.0) isRealDrag = true;
-            } else if (result.atoms.size() > 0) {
-                // chemScale is pixels-per-chem-unit (ChemCanvas.qml), so a chem-space
-                // delta of (dx, dy) corresponds to an on-screen pixel delta of
-                // (dx*chemScale, dy*chemScale). Converting back to pixel space before
-                // comparing keeps this "was it a real drag?" check consistent across
-                // zoom levels instead of a fixed chem-space threshold whose effective
-                // pixel sensitivity swings with chemScale. 4 (px^2, i.e. ~2px) matches
-                // the equivalent real-drag-vs-click threshold already used for image
-                // dragging in ChemCanvas.qml.
-                double dx = result.atoms[0].pos.x() - m_previewManager->startChemPos().x();
-                double dy = result.atoms[0].pos.y() - m_previewManager->startChemPos().y();
-                double screenDx = dx * s_lastChemScale;
-                double screenDy = dy * s_lastChemScale;
-                if (screenDx*screenDx + screenDy*screenDy > 4.0) isRealDrag = true;
-            }
+            // Measure drag distance from the tracked cursor chem position for ALL tools:
+            // - For TEMPLATE_* rings, result.atoms[0].pos equals startPos (dx=0, dy=0 always),
+            //   which previously cancelled every spiro ring drag.
+            // - For ATOM_* tools, result.atoms[0].pos sits bondLength away even on sub-pixel
+            //   jitter, which previously sprouted a new atom instead of retyping on click.
+            QPointF cur = m_previewManager->lastChemPos();
+            double dx = cur.x() - m_previewManager->startChemPos().x();
+            double dy = cur.y() - m_previewManager->startChemPos().y();
+            double screenDx = dx * s_lastChemScale;
+            double screenDy = dy * s_lastChemScale;
+            bool isRealDrag = (screenDx * screenDx + screenDy * screenDy > 4.0);
             if (!isRealDrag && !haveSmartPoint) { m_previewManager->cancelPreview(); return false; }
-            // Send IPC command to v8_worker to finalize addition
 
             if (isFgTool) {
                 QString fgName = toolId.startsWith("LIB_") ? toolId.mid(4) : toolId.mid(3);
-                QPointF cur = m_previewManager->lastChemPos();
                 m_v8->insertFunctionalGroup(fgName, cur.x(), cur.y(), m_previewManager->startAtomId(),
                                              toolId.startsWith("FG_") ? m_fgFullStructure : false);
             } else if (result.atoms.size() == 1 && result.bonds.size() == 1) {
@@ -139,30 +122,12 @@ bool AppController::handleDragEnd() {
                 QList<QVariant> coords;
                 bool usedSmartCoords = false;
                 int startAtomId = m_previewManager->startAtomId();
-                // startAtomId >= 0 is not enough on its own: ChemCanvas.qml resolves a
-                // contracted-sgroup pill's hit-test id to its attachAtomId (a member atom
-                // *inside* the superatom) before calling handleDragStart, but
-                // RenderPrimitives.cpp deliberately excludes every sgroup member atom from
-                // atomsById (see "if (atomToSgroup.contains(id)) continue;"). If that id is
-                // looked up there anyway, getRingPreviewCoords's hoverAtomId branch silently
-                // fails and falls through to its free-floating-ring branch centered on
-                // whatever cx/cy was passed -- landing the ring far from the pill instead of
-                // near it. Guard on real presence in atomsById first, so the pill case takes
-                // the fallback path below (with real press-point coordinates) instead of a
-                // wrong "smart" one.
                 bool startAtomKnown = startAtomId >= 0 &&
                     m_v8->primitives().value(QStringLiteral("atomsById")).toMap()
                         .contains(QString::number(startAtomId));
-                if (startAtomKnown) {
-                    // Prefer the same largest-empty-angle spiro placement the click-fallback
-                    // path already gets (ChemCanvas.qml's "Fallback to click behavior" block,
-                    // via this exact same V8Process::getRingPreviewCoords call) instead of
-                    // FragmentPlacementEngine::compute's plain drag-direction grid-snap, which
-                    // ignores the existing atom graph entirely for the ring case. cx/cy are
-                    // unused by getRingPreviewCoords whenever hoverAtomId is valid (verified:
-                    // v8_process.cpp:977-996 derives geometry entirely from the atom's own
-                    // existing position), so passing the press point for both is just a
-                    // harmless, more sensible default for any future fallthrough.
+                // Only override drag-snapped ring coordinates with largest-empty-angle spiro
+                // placement when this was NOT a directional drag.
+                if (!isRealDrag && startAtomKnown) {
                     QVariantList smartCoords = m_v8->getRingPreviewCoords(
                         result.atoms.size(), m_previewManager->startChemPos().x(),
                         m_previewManager->startChemPos().y(), startAtomId, QVariant());
@@ -176,24 +141,11 @@ bool AppController::handleDragEnd() {
                     }
                 }
                 if (!usedSmartCoords) {
-                    // Ring dropped on empty canvas (no existing atom to be smart about -- the
-                    // drag direction is the only signal, and it's the right one there), or
-                    // startAtomId refers to an atom not present in atomsById -- e.g. a
-                    // contracted sgroup pill's attachAtomId, which RenderPrimitives.cpp
-                    // deliberately omits from atomsById (see comment above). Note this
-                    // fallback is never reached for a genuinely empty canvas: handleDragStart
-                    // only calls beginPreview when hitAtomId >= 0 (AppController.cpp:42), and
-                    // a true empty-canvas ring drag is committed entirely by ChemCanvas.qml's
-                    // own onPressed handler before this C++ code ever runs. Fall back to the
-                    // drag preview's own already-computed coordinates exactly as before this
-                    // change.
                     for (const auto& a : result.atoms) {
                         coords.append(a.pos.x());
                         coords.append(a.pos.y());
                     }
                 }
-                // Only the benzene tool produces an aromatic (alternating) ring;
-                // numeric TEMPLATE_N tools place saturated rings.
                 m_v8->addRing(coords, m_previewManager->toolId() == QStringLiteral("TEMPLATE_BENZENE"));
             }
             m_previewManager->cancelPreview();

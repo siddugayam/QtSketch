@@ -31,22 +31,25 @@ Canvas {
         const centerX = width / 2
         const centerY = height / 2
         
+        // Normalize scale relative to draftBondLength (baseline 1.5)
+        const effScale = scale * (draftBondLength > 0 ? (draftBondLength / 1.5) : 1.0)
+
         // Draw bonds
         for (let i = 0; i < primitives.bonds.length; i++) {
             const b = primitives.bonds[i]
-            const a1 = primitives.atomsById[b.begin]
-            const a2 = primitives.atomsById[b.end]
+            const a1 = primitives.atomsById[b.begin.toString()] || primitives.atomsById[b.begin]
+            const a2 = primitives.atomsById[b.end.toString()] || primitives.atomsById[b.end]
             if (!a1 || !a2) continue
             
             // Scale coordinates
-            const x1 = centerX + a1.x * scale * 40
-            const y1 = centerY + a1.y * scale * 40
-            const x2 = centerX + a2.x * scale * 40
-            const y2 = centerY + a2.y * scale * 40
+            const x1 = centerX + a1.x * effScale * 40
+            const y1 = centerY + a1.y * effScale * 40
+            const x2 = centerX + a2.x * effScale * 40
+            const y2 = centerY + a2.y * effScale * 40
             
             // Set line width based on draft settings
             ctx.lineWidth = draftLineWidth * scale
-            ctx.strokeStyle = draftMonochrome ? "#000000" : "#000000"
+            ctx.strokeStyle = "#000000"
             
             ctx.beginPath()
             ctx.moveTo(x1, y1)
@@ -57,19 +60,19 @@ Canvas {
         // Draw atoms
         for (let i = 0; i < primitives.atoms.length; i++) {
             const a = primitives.atoms[i]
-            const x = centerX + a.x * scale * 40
-            const y = centerY + a.y * scale * 40
+            const x = centerX + a.x * effScale * 40
+            const y = centerY + a.y * effScale * 40
             
             // Set font based on draft settings
             ctx.font = (a.bold ? "bold " : "") + (a.italic ? "italic " : "") + draftFontSize + "px " + draftFontFamily
-            ctx.fillStyle = draftMonochrome ? "#000000" : "#000000"
+            ctx.fillStyle = draftMonochrome ? "#000000" : (a.color || "#000000")
             ctx.textAlign = "center"
             ctx.textBaseline = "middle"
             
             // Draw atom label
             let label = a.label
             if (!label && a.element) label = a.element
-            if (label) {
+            if (label && label !== "C") {
                 ctx.fillText(label, x, y)
             }
         }
@@ -78,4 +81,9 @@ Canvas {
     onWidthChanged: requestPaint()
     onHeightChanged: requestPaint()
     onPrimitivesChanged: requestPaint()
+    onDraftBondLengthChanged: requestPaint()
+    onDraftLineWidthChanged: requestPaint()
+    onDraftFontFamilyChanged: requestPaint()
+    onDraftFontSizeChanged: requestPaint()
+    onDraftMonochromeChanged: requestPaint()
 }

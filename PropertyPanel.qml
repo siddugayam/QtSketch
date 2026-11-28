@@ -78,6 +78,27 @@ Rectangle {
         iupacName = ""
         iupacError = ""
         iupacLoading = false
+        const atomList = (canvas && canvas.sketch && canvas.sketch.primitives && canvas.sketch.primitives.atoms) ? canvas.sketch.primitives.atoms : []
+        const bondList = (canvas && canvas.sketch && canvas.sketch.primitives && canvas.sketch.primitives.bonds) ? canvas.sketch.primitives.bonds : []
+        molName = ""
+        sdfProps = ({})
+        molMW = 0
+        molMono = 0
+        molFormula = ""
+        molAtoms = atomList.length
+        molBonds = bondList.length
+        molTPSA = 0
+        molLogP = 0
+        molMolarRefractivity = 0
+        molPka = 0
+        molHeavyAtoms = 0
+        molIsChiral = false
+        molMostAbundantMass = 0
+        molFragmentCount = 0
+        molRingCount = 0
+        molHBA = 0
+        molHBD = 0
+        molRotBonds = 0
     }
 
     // Indigo's C API returns exactly -1 as a sentinel when a scalar property
@@ -218,7 +239,6 @@ Rectangle {
                 id: molNameInput
                 Layout.fillWidth: true
                 placeholderText: "Untitled"
-                text: root.molName
                 font { pixelSize: Theme.fontSizeBody; family: Theme.fontFamily }
                 onEditingFinished: {
                     if (root.canvas && root.canvas.sketch) {
@@ -230,67 +250,78 @@ Rectangle {
                     text = root.molName
                     focus = false
                 }
+                Binding on text {
+                    value: root.molName
+                    when: !molNameInput.activeFocus
+                    restoreMode: Binding.RestoreBindingOrValue
+                }
+            }
+        }
+
+        // IUPAC Name (beta) section — kept visible whether the user is naming
+        // the whole active molecule (empty selection) or a selected fragment.
+        ColumnLayout {
+            Layout.fillWidth: true
+            visible: root.molAtoms > 0
+            spacing: 4
+
+            Text {
+                textFormat: Text.PlainText
+                text: "IUPAC Name (beta)"
+                color: Theme.textSecondary
+                font { pixelSize: Theme.fontSizeCaption; bold: true; letterSpacing: 1; family: Theme.fontFamily }
+                Layout.fillWidth: true
             }
 
-            // IUPAC Name (beta) section. Label and button stack on separate
-            // rows rather than sharing one -- Fluent's Button carries wider
-            // horizontal padding than the old Basic style, and at this panel's
-            // width that left almost nothing for the label, which is why it
-            // was truncating to "IUPAC Na..." even with elide already in place.
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 4
-
-                Text {
-                    textFormat: Text.PlainText
-                    text: "IUPAC Name (beta)"
-                    color: Theme.textSecondary
-                    font { pixelSize: Theme.fontSizeCaption; bold: true; letterSpacing: 1; family: Theme.fontFamily }
-                    Layout.fillWidth: true
+            Button {
+                Layout.alignment: Qt.AlignRight
+                text: root.iupacLoading ? "Generating…" : "Generate"
+                enabled: !root.iupacLoading && !!(root.canvas && root.canvas.sketch && root.molAtoms > 0)
+                font { pixelSize: Theme.fontSizeCaption; family: Theme.fontFamily }
+                ToolTip.visible: hovered && !root.iupacLoading
+                ToolTip.text: {
+                    const sel = (root.canvas && root.canvas.sketch && root.canvas.sketch.selection && root.canvas.sketch.selection.atom_ids) ? root.canvas.sketch.selection.atom_ids : []
+                    return sel.length > 0 ? "Generate IUPAC name for selected structure" : "Generate IUPAC name for molecule"
                 }
-
-                Button {
-                    Layout.alignment: Qt.AlignRight
-                    text: root.iupacLoading ? "Generating…" : "Generate"
-                    // ChemDraw's "Structure to Name" convention: selection required, named
-                    // only when something is selected (never silently names the whole
-                    // document -- a multi-structure canvas would otherwise be ambiguous
-                    // about which structure the name even describes).
-                    enabled: !root.iupacLoading && !!(root.canvas && root.canvas.sketch &&
-                             root.canvas.sketch.selection && root.canvas.sketch.selection.atom_ids &&
-                             root.canvas.sketch.selection.atom_ids.length > 0)
-                    font { pixelSize: Theme.fontSizeCaption; family: Theme.fontFamily }
-                    ToolTip.visible: hovered && !enabled && !root.iupacLoading
-                    ToolTip.text: "Select the structure to name first"
-                    onClicked: {
-                        if (root.canvas && root.canvas.sketch) {
-                            root.iupacLoading = true
-                            root.iupacName = ""
-                            root.iupacError = ""
+                onClicked: {
+                    if (root.canvas && root.canvas.sketch) {
+                        root.iupacLoading = true
+                        root.iupacName = ""
+                        root.iupacError = ""
+                        const sel = (root.canvas.sketch.selection && root.canvas.sketch.selection.atom_ids) ? root.canvas.sketch.selection.atom_ids : []
+                        if (sel.length > 0) {
                             root.canvas.sketch.requestMolfileForNamingSelection("iupac_name")
+                        } else {
+                            root.canvas.sketch.requestMolfileForNaming("iupac_name")
                         }
                     }
                 }
+            }
 
-                Rectangle {
-                    Layout.fillWidth: true
-                    implicitHeight: iupacText.implicitHeight + 10
-                    visible: root.iupacName !== "" || root.iupacError !== ""
-                    color: root.iupacError !== "" ? "#22FF0000" : Theme.surface
-                    border.color: root.iupacError !== "" ? "#66FF0000" : Theme.outline
-                    radius: 4
+            Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: iupacText.implicitHeight + 10
+                visible: root.iupacName !== "" || root.iupacError !== ""
+                color: root.iupacError !== "" ? "#22FF0000" : Theme.surface
+                border.color: root.iupacError !== "" ? "#66FF0000" : Theme.outline
+                radius: 4
 
-                    Text {
-                        id: iupacText
-                        anchors { fill: parent; margins: 5 }
-                        wrapMode: Text.Wrap
-                        textFormat: Text.PlainText
-                        text: root.iupacError !== "" ? root.iupacError : root.iupacName
-                        color: root.iupacError !== "" ? "#FF6B6B" : Theme.textPrimary
-                        font { pixelSize: Theme.fontSizeLabel; family: Theme.fontMono; bold: root.iupacName !== "" }
-                    }
+                Text {
+                    id: iupacText
+                    anchors { fill: parent; margins: 5 }
+                    wrapMode: Text.Wrap
+                    textFormat: Text.PlainText
+                    text: root.iupacError !== "" ? root.iupacError : root.iupacName
+                    color: root.iupacError !== "" ? "#FF6B6B" : Theme.textPrimary
+                    font { pixelSize: Theme.fontSizeLabel; family: Theme.fontMono; bold: root.iupacName !== "" }
                 }
             }
+        }
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            visible: root.molAtoms > 0 && !root.hasContextSelection
+            spacing: 6
 
             Text {
                 textFormat: Text.RichText
@@ -615,7 +646,6 @@ Rectangle {
             TextField {
                 id: sgroupLabelInput
                 Layout.fillWidth: true
-                text: root.selAtom ? root.selAtom.label : ""
                 font { pixelSize: Theme.fontSizeHeadline; bold: true; family: Theme.fontFamily }
                 onEditingFinished: {
                     if (root.selAtom && root.selAtom.isSgroup) {
@@ -626,6 +656,11 @@ Rectangle {
                 Keys.onEscapePressed: {
                     text = root.selAtom ? root.selAtom.label : ""
                     focus = false
+                }
+                Binding on text {
+                    value: root.selAtom ? root.selAtom.label : ""
+                    when: !sgroupLabelInput.activeFocus
+                    restoreMode: Binding.RestoreBindingOrValue
                 }
             }
         }
@@ -645,7 +680,6 @@ Rectangle {
             TextField {
                 id: atomLabelInput
                 Layout.fillWidth: true
-                text: root.selAtom ? root.selAtom.label : ""
                 font { pixelSize: Theme.fontSizeBody; family: Theme.fontMono }
                 onEditingFinished: {
                     if (root.selAtom && !root.selAtom.isSgroup) {
@@ -656,6 +690,11 @@ Rectangle {
                 Keys.onEscapePressed: {
                     text = root.selAtom ? root.selAtom.label : ""
                     focus = false
+                }
+                Binding on text {
+                    value: root.selAtom ? root.selAtom.label : ""
+                    when: !atomLabelInput.activeFocus
+                    restoreMode: Binding.RestoreBindingOrValue
                 }
             }
 
@@ -668,7 +707,6 @@ Rectangle {
             TextField {
                 id: atomChargeInput
                 Layout.fillWidth: true
-                text: root.selAtom ? (root.selAtom.charge > 0 ? "+" + root.selAtom.charge : root.selAtom.charge.toString()) : "0"
                 font { pixelSize: Theme.fontSizeBody; family: Theme.fontMono }
                 onEditingFinished: {
                     if (root.selAtom && !root.selAtom.isSgroup) {
@@ -679,6 +717,11 @@ Rectangle {
                 Keys.onEscapePressed: {
                     text = root.selAtom ? (root.selAtom.charge > 0 ? "+" + root.selAtom.charge : root.selAtom.charge.toString()) : "0"
                     focus = false
+                }
+                Binding on text {
+                    value: root.selAtom ? (root.selAtom.charge > 0 ? "+" + root.selAtom.charge : root.selAtom.charge.toString()) : "0"
+                    when: !atomChargeInput.activeFocus
+                    restoreMode: Binding.RestoreBindingOrValue
                 }
             }
 
@@ -694,7 +737,6 @@ Rectangle {
                     id: atomListInput
                     Layout.fillWidth: true
                     placeholderText: "leave empty to clear"
-                    text: root.selAtom ? root.selAtom.atomListElements : ""
                     font { pixelSize: Theme.fontSizeLabel; family: Theme.fontMono }
                     onEditingFinished: {
                         if (root.selAtom && !root.selAtom.isSgroup) {
@@ -707,16 +749,24 @@ Rectangle {
                         text = root.selAtom ? root.selAtom.atomListElements : ""
                         focus = false
                     }
+                    Binding on text {
+                        value: root.selAtom ? root.selAtom.atomListElements : ""
+                        when: !atomListInput.activeFocus
+                        restoreMode: Binding.RestoreBindingOrValue
+                    }
                 }
                 CheckBox {
                     id: atomListNotCheck
                     text: "NOT"
-                    checked: root.selAtom ? root.selAtom.atomListNot : false
                     onToggled: {
                         if (root.selAtom && !root.selAtom.isSgroup && atomListInput.text.trim().length > 0) {
                             canvas.applyPropertyChange("atomQueryList", root.selAtom.id,
                                 { elements: atomListInput.text, notList: checked })
                         }
+                    }
+                    Binding on checked {
+                        value: root.selAtom ? root.selAtom.atomListNot : false
+                        restoreMode: Binding.RestoreBindingOrValue
                     }
                 }
             }

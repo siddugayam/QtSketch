@@ -154,6 +154,7 @@ static bool validateBioSequenceAlphabet(const QString &text, const QString &seqT
 // check-and-emit onto the GUI thread instead, where both the check and any
 // concurrent destruction are serialized by the same single-threaded event loop.
 static void emitOnGuiThread(QPointer<IndigoService> self, std::function<void(IndigoService *)> fn) {
+    if (!qApp) return;
     QMetaObject::invokeMethod(qApp, [self, fn]() {
         if (self) fn(self.data());
     }, Qt::QueuedConnection);
@@ -1427,6 +1428,7 @@ void IndigoService::checkStructure(const QString &molfile) {
                     // text into prose either) -- just labeled by component here.
                     QStringList lines;
                     auto checkComponents = [&](int iterHandle, const char* label) {
+                        if (iterHandle < 0) return;
                         int idx = 0;
                         int comp;
                         while ((comp = indigoNext(iterHandle)) > 0) {
@@ -1436,7 +1438,9 @@ void IndigoService::checkStructure(const QString &molfile) {
                             if (!rawIssue.isEmpty() && rawIssue != "{}") {
                                 lines << QString("%1 %2: %3").arg(label).arg(idx).arg(rawIssue);
                             }
+                            indigoFree(comp);
                         }
+                        indigoFree(iterHandle);
                     };
                     checkComponents(indigoIterateReactants(rx), "Reactant");
                     checkComponents(indigoIterateProducts(rx), "Product");
@@ -1478,6 +1482,8 @@ void IndigoService::checkStructure(const QString &molfile) {
             }
         } catch (const std::exception &e) {
             report = QString::fromUtf8(e.what());
+        } catch (...) {
+            report = QStringLiteral("Unknown exception during structure check.");
         }
         indigoReleaseSessionId(sid);
         emitOnGuiThread(self, [report, structured](IndigoService *s) {
@@ -1626,7 +1632,7 @@ void IndigoService::loadBioSequence(const QString &text, const QString &seqType)
                 else err = QString::fromUtf8(indigoGetLastError());
                 indigoFree(lib);
             }
-        } catch (const std::exception &e) { err = QString::fromUtf8(e.what()); }
+        } catch (const std::exception &e) { err = QString::fromUtf8(e.what()); } catch (...) { err = QStringLiteral("Unknown exception during biopolymer load."); }
         indigoReleaseSessionId(sid);
         emitOnGuiThread(self, [result, err](IndigoService *s) {
             if (!result.isEmpty()) emit s->biopolymerLoaded(result);
@@ -1658,7 +1664,7 @@ void IndigoService::loadBioFasta(const QString &text, const QString &seqType) {
                 else err = QString::fromUtf8(indigoGetLastError());
                 indigoFree(lib);
             }
-        } catch (const std::exception &e) { err = QString::fromUtf8(e.what()); }
+        } catch (const std::exception &e) { err = QString::fromUtf8(e.what()); } catch (...) { err = QStringLiteral("Unknown exception during biopolymer load."); }
         indigoReleaseSessionId(sid);
         emitOnGuiThread(self, [result, err](IndigoService *s) {
             if (!result.isEmpty()) emit s->biopolymerLoaded(result);
@@ -1688,7 +1694,7 @@ void IndigoService::loadBioHelm(const QString &text) {
                 else err = QString::fromUtf8(indigoGetLastError());
                 indigoFree(lib);
             }
-        } catch (const std::exception &e) { err = QString::fromUtf8(e.what()); }
+        } catch (const std::exception &e) { err = QString::fromUtf8(e.what()); } catch (...) { err = QStringLiteral("Unknown exception during biopolymer load."); }
         indigoReleaseSessionId(sid);
         emitOnGuiThread(self, [result, err](IndigoService *s) {
             if (!result.isEmpty()) emit s->biopolymerLoaded(result);
@@ -1719,7 +1725,7 @@ void IndigoService::loadBioIdt(const QString &text) {
                 else err = QString::fromUtf8(indigoGetLastError());
                 indigoFree(lib);
             }
-        } catch (const std::exception &e) { err = QString::fromUtf8(e.what()); }
+        } catch (const std::exception &e) { err = QString::fromUtf8(e.what()); } catch (...) { err = QStringLiteral("Unknown exception during biopolymer load."); }
         indigoReleaseSessionId(sid);
         emitOnGuiThread(self, [result, err](IndigoService *s) {
             if (!result.isEmpty()) emit s->biopolymerLoaded(result);
@@ -1745,7 +1751,7 @@ void IndigoService::loadBioAxoLabs(const QString &text) {
                 else err = QString::fromUtf8(indigoGetLastError());
                 indigoFree(lib);
             }
-        } catch (const std::exception &e) { err = QString::fromUtf8(e.what()); }
+        } catch (const std::exception &e) { err = QString::fromUtf8(e.what()); } catch (...) { err = QStringLiteral("Unknown exception during biopolymer load."); }
         indigoReleaseSessionId(sid);
         emitOnGuiThread(self, [result, err](IndigoService *s) {
             if (!result.isEmpty()) emit s->biopolymerLoaded(result);
@@ -1959,6 +1965,7 @@ void IndigoService::decomposeToRGroups(const QStringList &molfiles) {
                             const char* mf = indigoMolfile(scaffoldWithRSites);
                             if (mf) result = QString::fromUtf8(mf);
                             else error = QString::fromUtf8(indigoGetLastError());
+                            indigoFree(scaffoldWithRSites);
                         } else {
                             error = QString::fromUtf8(indigoGetLastError());
                         }
@@ -2044,6 +2051,7 @@ void IndigoService::decomposeToRGroupsPerMolecule(const QStringList &molfiles, c
                         } else {
                             error = QString("Failed to iterate decomposed molecules: %1").arg(indigoGetLastError());
                         }
+                        indigoSetOption("molfile-saving-mode", "auto");
                         indigoFree(decomp);
                     } else {
                         error = QString("Decomposition failed: %1").arg(indigoGetLastError());
@@ -2152,17 +2160,16 @@ void IndigoService::alignBatchToScaffold(const QStringList &molfiles) {
                     QVector<float> scaffXYZ;
                     QVector<int> scaffAtoms;
                     int satoms = indigoIterateAtoms(scaffold);
-                    int sa;
-                    while ((sa = indigoNext(satoms)) > 0) {
-                        float* xyz = indigoXYZ(sa);
-                        if (!xyz) continue; // indigoXYZ returns null if the scaffold atom has no
-                                             // coordinates (e.g. the layout above failed) -- every
-                                             // other Indigo call in this function already checks
-                                             // its return before use, this one didn't.
-                        scaffXYZ << xyz[0] << xyz[1] << xyz[2];
-                        scaffAtoms << sa;
+                    if (satoms >= 0) {
+                        int sa;
+                        while ((sa = indigoNext(satoms)) > 0) {
+                            float* xyz = indigoXYZ(sa);
+                            if (!xyz) { indigoFree(sa); continue; }
+                            scaffXYZ << xyz[0] << xyz[1] << xyz[2];
+                            scaffAtoms << sa;
+                        }
+                        indigoFree(satoms);
                     }
-                    if (satoms > 0) indigoFree(satoms);
 
                     for (int i = 0; i < molfiles.size(); ++i) {
                         int mol = loadedMols[i];
@@ -2194,6 +2201,7 @@ void IndigoService::alignBatchToScaffold(const QStringList &molfiles) {
                             results.append(molfiles[i]);
                         }
                     }
+                    for (int sa : scaffAtoms) indigoFree(sa);
                     indigoFree(scaffold);
                 } else {
                     error = "No common scaffold found - cannot align without one.";

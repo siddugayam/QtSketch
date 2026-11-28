@@ -36,25 +36,24 @@ Item {
                 const pageSettings = doc.getPageSettings()
                 SettingsService.initializeDraftFromJson(style, pageSettings)
             }
+            presetList.model = SettingsService.getPresets()
         }
 
         // Apply settings - call target doc via V8Process
         // Uses onApplied (not onAccepted): standardButtons has Dialog.Apply | Dialog.Cancel,
         // and Qt Quick Dialog emits applied() for Apply-role buttons and keeps dialog open.
         onApplied: {
-            // Typed text only commits into its draft property on Return
-            // (each TextField's onAccepted). Clicking Apply right after typing,
-            // without pressing Return first, must not read the stale pre-edit
-            // draft value -- explicitly commit every field's current text here
-            // first, exactly as its own onAccepted would.
-            if (tfBondLength.acceptableInput) SettingsService.draftBondLength = parseFloat(tfBondLength.text)
-            if (tfLineWidth.acceptableInput) SettingsService.draftLineWidth = parseFloat(tfLineWidth.text)
-            if (tfPageWidth.acceptableInput) SettingsService.draftPageWidth = parseFloat(tfPageWidth.text)
-            if (tfPageHeight.acceptableInput) SettingsService.draftPageHeight = parseFloat(tfPageHeight.text)
-            if (tfMarginLeft.acceptableInput) SettingsService.draftMarginLeft = parseFloat(tfMarginLeft.text)
-            if (tfMarginRight.acceptableInput) SettingsService.draftMarginRight = parseFloat(tfMarginRight.text)
-            if (tfMarginTop.acceptableInput) SettingsService.draftMarginTop = parseFloat(tfMarginTop.text)
-            if (tfMarginBottom.acceptableInput) SettingsService.draftMarginBottom = parseFloat(tfMarginBottom.text)
+            // Only commit whichever TextField currently holds focus (all blurred
+            // fields already committed via onEditingFinished, so Preset loads /
+            // Reset-to-Defaults are never overwritten by stale un-bound text).
+            if (tfBondLength.activeFocus && tfBondLength.acceptableInput) SettingsService.draftBondLength = parseFloat(tfBondLength.text)
+            if (tfLineWidth.activeFocus && tfLineWidth.acceptableInput) SettingsService.draftLineWidth = parseFloat(tfLineWidth.text)
+            if (tfPageWidth.activeFocus && tfPageWidth.acceptableInput) SettingsService.draftPageWidth = parseFloat(tfPageWidth.text)
+            if (tfPageHeight.activeFocus && tfPageHeight.acceptableInput) SettingsService.draftPageHeight = parseFloat(tfPageHeight.text)
+            if (tfMarginLeft.activeFocus && tfMarginLeft.acceptableInput) SettingsService.draftMarginLeft = parseFloat(tfMarginLeft.text)
+            if (tfMarginRight.activeFocus && tfMarginRight.acceptableInput) SettingsService.draftMarginRight = parseFloat(tfMarginRight.text)
+            if (tfMarginTop.activeFocus && tfMarginTop.acceptableInput) SettingsService.draftMarginTop = parseFloat(tfMarginTop.text)
+            if (tfMarginBottom.activeFocus && tfMarginBottom.acceptableInput) SettingsService.draftMarginBottom = parseFloat(tfMarginBottom.text)
 
             const doc = DocumentManager.documentFor(currentDocId)
             if (doc) {
@@ -111,14 +110,17 @@ Item {
                                 TextField {
                                     id: tfBondLength
                                     Layout.fillWidth: true
-                                    text: SettingsService.draftBondLength.toFixed(2)
                                     validator: DoubleValidator { bottom: 0.1; top: 10; decimals: 2 }
-                                    onAccepted: {
+                                    onEditingFinished: {
                                         if (acceptableInput) {
                                             SettingsService.draftBondLength = parseFloat(text)
                                         }
                                     }
-                                    Keys.onReturnPressed: forceActiveFocus()
+                                    Binding on text {
+                                        value: SettingsService.draftBondLength.toFixed(2)
+                                        when: !tfBondLength.activeFocus
+                                        restoreMode: Binding.RestoreBindingOrValue
+                                    }
                                 }
                                 Label { text: "model units" }
                             }
@@ -128,12 +130,16 @@ Item {
                                 TextField {
                                     id: tfLineWidth
                                     Layout.fillWidth: true
-                                    text: SettingsService.draftLineWidth.toFixed(2)
                                     validator: DoubleValidator { bottom: 0.1; top: 5; decimals: 2 }
-                                    onAccepted: {
+                                    onEditingFinished: {
                                         if (acceptableInput) {
                                             SettingsService.draftLineWidth = parseFloat(text)
                                         }
+                                    }
+                                    Binding on text {
+                                        value: SettingsService.draftLineWidth.toFixed(2)
+                                        when: !tfLineWidth.activeFocus
+                                        restoreMode: Binding.RestoreBindingOrValue
                                     }
                                 }
                                 Label { text: "pt" }
@@ -151,21 +157,29 @@ Item {
                             RowLayout {
                                 Label { text: "Font Family:" }
                                 ComboBox {
+                                    id: cbFontFamily
                                     Layout.fillWidth: true
                                     model: SettingsService.getAvailableFonts()
-                                    currentIndex: Math.max(0, find(SettingsService.draftFontFamily))
                                     onActivated: SettingsService.draftFontFamily = currentText
+                                    Binding on currentIndex {
+                                        value: Math.max(0, cbFontFamily.find(SettingsService.draftFontFamily))
+                                        restoreMode: Binding.RestoreBindingOrValue
+                                    }
                                 }
                             }
 
                             RowLayout {
                                 Label { text: "Font Size:" }
                                 SpinBox {
+                                    id: sbFontSize
                                     Layout.fillWidth: true
                                     from: 6
                                     to: 72
-                                    value: SettingsService.draftFontSize
-                                    onValueChanged: SettingsService.draftFontSize = value
+                                    onValueModified: SettingsService.draftFontSize = value
+                                    Binding on value {
+                                        value: SettingsService.draftFontSize
+                                        restoreMode: Binding.RestoreBindingOrValue
+                                    }
                                 }
                                 Label { text: "pt" }
                             }
@@ -182,8 +196,11 @@ Item {
                             RowLayout {
                                 CheckBox {
                                     text: "Monochrome Output"
-                                    checked: SettingsService.draftMonochrome
                                     onClicked: SettingsService.draftMonochrome = checked
+                                    Binding on checked {
+                                        value: SettingsService.draftMonochrome
+                                        restoreMode: Binding.RestoreBindingOrValue
+                                    }
                                 }
                             }
                         }
@@ -226,12 +243,16 @@ Item {
                                 TextField {
                                     id: tfPageWidth
                                     Layout.fillWidth: true
-                                    text: SettingsService.draftPageWidth.toFixed(1)
                                     validator: DoubleValidator { bottom: 10; top: 1000; decimals: 1 }
-                                    onAccepted: {
+                                    onEditingFinished: {
                                         if (acceptableInput) {
                                             SettingsService.draftPageWidth = parseFloat(text)
                                         }
+                                    }
+                                    Binding on text {
+                                        value: SettingsService.draftPageWidth.toFixed(1)
+                                        when: !tfPageWidth.activeFocus
+                                        restoreMode: Binding.RestoreBindingOrValue
                                     }
                                 }
                                 Label { text: "mm" }
@@ -242,12 +263,16 @@ Item {
                                 TextField {
                                     id: tfPageHeight
                                     Layout.fillWidth: true
-                                    text: SettingsService.draftPageHeight.toFixed(1)
                                     validator: DoubleValidator { bottom: 10; top: 1000; decimals: 1 }
-                                    onAccepted: {
+                                    onEditingFinished: {
                                         if (acceptableInput) {
                                             SettingsService.draftPageHeight = parseFloat(text)
                                         }
+                                    }
+                                    Binding on text {
+                                        value: SettingsService.draftPageHeight.toFixed(1)
+                                        when: !tfPageHeight.activeFocus
+                                        restoreMode: Binding.RestoreBindingOrValue
                                     }
                                 }
                                 Label { text: "mm" }
@@ -267,12 +292,16 @@ Item {
                                 TextField {
                                     id: tfMarginLeft
                                     width: 100
-                                    text: SettingsService.draftMarginLeft.toFixed(1)
                                     validator: DoubleValidator { bottom: 0; top: 100; decimals: 1 }
-                                    onAccepted: {
+                                    onEditingFinished: {
                                         if (acceptableInput) {
                                             SettingsService.draftMarginLeft = parseFloat(text)
                                         }
+                                    }
+                                    Binding on text {
+                                        value: SettingsService.draftMarginLeft.toFixed(1)
+                                        when: !tfMarginLeft.activeFocus
+                                        restoreMode: Binding.RestoreBindingOrValue
                                     }
                                 }
                                 Label { text: "mm" }
@@ -281,12 +310,16 @@ Item {
                                 TextField {
                                     id: tfMarginRight
                                     width: 100
-                                    text: SettingsService.draftMarginRight.toFixed(1)
                                     validator: DoubleValidator { bottom: 0; top: 100; decimals: 1 }
-                                    onAccepted: {
+                                    onEditingFinished: {
                                         if (acceptableInput) {
                                             SettingsService.draftMarginRight = parseFloat(text)
                                         }
+                                    }
+                                    Binding on text {
+                                        value: SettingsService.draftMarginRight.toFixed(1)
+                                        when: !tfMarginRight.activeFocus
+                                        restoreMode: Binding.RestoreBindingOrValue
                                     }
                                 }
                                 Label { text: "mm" }
@@ -297,12 +330,16 @@ Item {
                                 TextField {
                                     id: tfMarginTop
                                     width: 100
-                                    text: SettingsService.draftMarginTop.toFixed(1)
                                     validator: DoubleValidator { bottom: 0; top: 100; decimals: 1 }
-                                    onAccepted: {
+                                    onEditingFinished: {
                                         if (acceptableInput) {
                                             SettingsService.draftMarginTop = parseFloat(text)
                                         }
+                                    }
+                                    Binding on text {
+                                        value: SettingsService.draftMarginTop.toFixed(1)
+                                        when: !tfMarginTop.activeFocus
+                                        restoreMode: Binding.RestoreBindingOrValue
                                     }
                                 }
                                 Label { text: "mm" }
@@ -311,12 +348,16 @@ Item {
                                 TextField {
                                     id: tfMarginBottom
                                     width: 100
-                                    text: SettingsService.draftMarginBottom.toFixed(1)
                                     validator: DoubleValidator { bottom: 0; top: 100; decimals: 1 }
-                                    onAccepted: {
+                                    onEditingFinished: {
                                         if (acceptableInput) {
                                             SettingsService.draftMarginBottom = parseFloat(text)
                                         }
+                                    }
+                                    Binding on text {
+                                        value: SettingsService.draftMarginBottom.toFixed(1)
+                                        when: !tfMarginBottom.activeFocus
+                                        restoreMode: Binding.RestoreBindingOrValue
                                     }
                                 }
                                 Label { text: "mm" }
@@ -338,6 +379,7 @@ Item {
 
                             // Preset list
                             ListView {
+                                id: presetList
                                 Layout.fillWidth: true
                                 height: 200
                                 clip: true
@@ -423,6 +465,9 @@ Item {
 
     Connections {
         target: SettingsService
+        function onPresetsChanged() {
+            presetList.model = SettingsService.getPresets()
+        }
         function onPresetOverwritePrompt(name) {
             presetOverwriteDialog.pendingName = name
             presetOverwriteDialog.open()

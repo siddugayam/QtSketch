@@ -30,6 +30,8 @@ namespace {
     const QString kBrackets = QStringLiteral("brackets");
     const QString kName = QStringLiteral("name");
     const QString kStereoFlags = QStringLiteral("stereoFlags");
+    const QString kAtomAAM = QStringLiteral("atomAAM");
+    const QString kAtomQueryLists = QStringLiteral("atomQueryLists");
     
     // DrawingStyle keys
     const QString kBondLength = QStringLiteral("bondLength");
@@ -121,10 +123,16 @@ bool ProjectFile::saveProject(const QString& filePath,
                               const EditableMolecule& molecule,
                               const DrawingStyle& drawingStyle,
                               const PageSettings& pageSettings) {
-    // Default to version 2 with biopolymer support
-    // Create an empty BiopolymerState for backward compatibility
     BiopolymerState emptyBiopolymerState;
-    QJsonObject json = toJsonWithBiopolymer(molecule, drawingStyle, pageSettings, emptyBiopolymerState);
+    return saveProjectWithBiopolymer(filePath, molecule, drawingStyle, pageSettings, emptyBiopolymerState);
+}
+
+bool ProjectFile::saveProjectWithBiopolymer(const QString& filePath,
+                                            const EditableMolecule& molecule,
+                                            const DrawingStyle& drawingStyle,
+                                            const PageSettings& pageSettings,
+                                            const BiopolymerState& biopolymerState) {
+    QJsonObject json = toJsonWithBiopolymer(molecule, drawingStyle, pageSettings, biopolymerState);
     QByteArray bytes = QJsonDocument(json).toJson(QJsonDocument::Indented);
 
     // QSaveFile writes to its own temp file and only replaces the real
@@ -283,17 +291,37 @@ QJsonObject ProjectFile::toJson(const EditableMolecule& molecule,
     // Fixed physical scale
     json[kModelToMmScale] = drawingStyle.modelToMmScale;
     
-    // E/Z intent
+    // E/Z intent keyed by 0-based ordinal position in bondIdsInIndigoOrder()
     QJsonObject ezIntent;
-    for (BondId bondId : molecule.bondIds()) {
-        int stereo = molecule.bondStereoDirection(bondId); // Get from molecule
-        if (stereo != 0) { // Only save if explicitly set
-            ezIntent[QString::number(bondId)] = stereo;
-        }
+    const QMap<int, int> ezByOrd = molecule.ezIntentByBondOrder();
+    for (auto it = ezByOrd.constBegin(); it != ezByOrd.constEnd(); ++it) {
+        ezIntent[QString::number(it.key())] = it.value();
     }
     if (!ezIntent.isEmpty()) {
         json[kEzIntent] = ezIntent;
     }
+
+    // Atom AAM and query lists keyed by 0-based ordinal position in atomIdsInIndigoOrder()
+    const QList<AtomId> orderedAtoms = molecule.atomIdsInIndigoOrder();
+    QJsonObject atomAamObj;
+    QJsonObject queryListsObj;
+    for (int ord = 0; ord < orderedAtoms.size(); ++ord) {
+        const AtomId aid = orderedAtoms[ord];
+        const int aam = molecule.atomAAM(aid);
+        if (aam > 0) {
+            atomAamObj[QString::number(ord)] = aam;
+        }
+        if (molecule.hasAtomQueryList(aid)) {
+            QJsonObject ql;
+            QJsonArray nums;
+            for (int z : molecule.atomQueryListNumbers(aid)) nums.append(z);
+            ql["numbers"] = nums;
+            ql["notList"] = molecule.atomQueryListIsNotList(aid);
+            queryListsObj[QString::number(ord)] = ql;
+        }
+    }
+    if (!atomAamObj.isEmpty()) json[kAtomAAM] = atomAamObj;
+    if (!queryListsObj.isEmpty()) json[kAtomQueryLists] = queryListsObj;
     
     // S-group state
     QJsonArray sgroups;
@@ -484,30 +512,37 @@ QJsonObject ProjectFile::toJsonWithBiopolymer(const EditableMolecule& molecule,
     // Update to current format version
     json[kFormatVersion] = CurrentFormatVersion;
     
-    // Only serialize biopolymer data if it exists
     if (!biopolymerState.hasBiopolymerData()) {
         return json;
     }
-    
+
+    QHash<AtomId, int> atomToOrd;
+    const QList<AtomId> orderedAtoms = molecule.atomIdsInIndigoOrder();
+    for (int i = 0; i < orderedAtoms.size(); ++i) atomToOrd.insert(orderedAtoms[i], i);
+
+    QHash<BondId, int> bondToOrd;
+    const QList<BondId> orderedBonds = molecule.bondIdsInIndigoOrder();
+    for (int i = 0; i < orderedBonds.size(); ++i) bondToOrd.insert(orderedBonds[i], i);
+
     QJsonObject biopolymer;
-    
+
     // Serialize chains
     QJsonArray chainsArray;
     for (int chainId : biopolymerState.chainIds()) {
         const BiopolymerChain* chain = biopolymerState.chain(chainId);
         if (!chain) continue;
-        
+
         QJsonObject chainObj;
         chainObj[kId] = chainId;
         chainObj[kName] = chain->name;
         chainObj[kPolymerType] = BiopolymerState::polymerTypeToString(chain->polymerType);
-        
+
         // Serialize residues
         QJsonArray residuesArray;
         for (int residueId : chain->residueIds) {
             const BiopolymerResidue* residue = biopolymerState.residue(residueId);
             if (!residue) continue;
-            
+
             QJsonObject residueObj;
             residueObj[kId] = residueId;
             residueObj[kSymbol] = residue->identity.symbol;
@@ -515,25 +550,23 @@ QJsonObject ProjectFile::toJsonWithBiopolymer(const EditableMolecule& molecule,
             residueObj[kMonomerClass] = residue->identity.monomerClass;
             residueObj[kAmbiguous] = residue->identity.ambiguous;
             residueObj[kSequencePosition] = residue->sequencePosition;
-            
-            // Serialize atom IDs
+
             QJsonArray atomIdsArray;
+            QJsonArray atomOrdsArray;
             for (AtomId atomId : residue->ownedAtomIds) {
                 atomIdsArray.append(atomId);
+                if (atomToOrd.contains(atomId)) atomOrdsArray.append(atomToOrd.value(atomId));
             }
             residueObj[kAtomIds] = atomIdsArray;
-            
+            if (!atomOrdsArray.isEmpty()) residueObj["atomOrds"] = atomOrdsArray;
+
             residuesArray.append(residueObj);
         }
         chainObj[kResidues] = residuesArray;
-        
-        // Serialize terminal groups (simplified for M0)
-        // In a full implementation, we'd serialize all terminal group data
-        
         chainsArray.append(chainObj);
     }
     biopolymer[kChains] = chainsArray;
-    
+
     // Serialize connections
     QJsonArray connectionsArray;
     for (const BiopolymerConnection& conn : biopolymerState.allConnections()) {
@@ -542,6 +575,7 @@ QJsonObject ProjectFile::toJsonWithBiopolymer(const EditableMolecule& molecule,
         connObj[kFromResidueId] = conn.fromResidueId;
         connObj[kToResidueId] = conn.toResidueId;
         connObj[kBondId] = conn.bondId;
+        if (bondToOrd.contains(conn.bondId)) connObj["bondOrd"] = bondToOrd.value(conn.bondId);
         connObj[kType] = conn.type;
         connectionsArray.append(connObj);
     }
@@ -580,29 +614,24 @@ bool ProjectFile::fromJson(const QJsonObject& json,
         if (chemistry.contains(kMolfile)) {
             QString molfile = chemistry[kMolfile].toString();
             if (!molfile.isEmpty()) {
-                // preserveEzIntent=false: this is a genuinely new document replacing
-                // whatever was previously loaded into `molecule`, not a same-document
-                // write-back round-trip -- per loadFrom's own contract (EditableMolecule.h),
-                // passing true here would carry over the PREVIOUSLY open document's
-                // per-bond "was E/Z ever specified" flags onto this file's bonds, a stale
-                // state leak. E/Z intent for this file is captured fresh from its own
-                // molfile stereo encoding, which is what kEzIntent round-trips through.
-                //
-                // A non-empty molfile that fails to parse means the project
-                // file's chemistry is genuinely corrupt -- reporting success
-                // with a silently emptied molecule would be worse than
-                // rejecting the load outright.
                 if (!molecule.loadFrom(molfile, false)) {
                     qWarning() << "ProjectFile::fromJson: Failed to load molfile";
                     return false;
                 }
+            } else {
+                // Empty molfile: clear whatever structure was previously on the canvas
+                // (e.g. starter benzene) so empty/annotation-only .qtsketch files don't
+                // retain residual atoms.
+                molecule.loadFrom(QString(), false);
             }
+        } else {
+            molecule.loadFrom(QString(), false);
         }
         if (chemistry.contains(kName)) {
             molecule.setName(chemistry[kName].toString());
         }
     }
-    
+
     // Load drawing style
     if (json.contains(kDrawingStyle)) {
         QJsonObject style = json[kDrawingStyle].toObject();
@@ -623,15 +652,14 @@ bool ProjectFile::fromJson(const QJsonObject& json,
         if (style.contains(kMonochrome)) {
             drawingStyle.monochrome = style[kMonochrome].toBool();
         }
-        
-        // Compute modelToMmScale
-        const double fileScale = json.contains(kModelToMmScale) ? json[kModelToMmScale].toDouble() : 0.0;
-        if (std::isfinite(fileScale) && fileScale > 0.0) {
-            drawingStyle.modelToMmScale = fileScale;
-        } else {
-            // Fallback: compute from bondLength
-            drawingStyle.modelToMmScale = 5.08 / drawingStyle.bondLength;
-        }
+    }
+
+    // Compute modelToMmScale even when kDrawingStyle is omitted
+    const double fileScale = json.contains(kModelToMmScale) ? json[kModelToMmScale].toDouble() : 0.0;
+    if (std::isfinite(fileScale) && fileScale > 0.0) {
+        drawingStyle.modelToMmScale = fileScale;
+    } else if (json.contains(kDrawingStyle)) {
+        drawingStyle.modelToMmScale = 5.08 / drawingStyle.bondLength;
     }
     
     // Load page settings
@@ -657,15 +685,39 @@ bool ProjectFile::fromJson(const QJsonObject& json,
         }
     }
     
-    // Load E/Z intent
+    // Load E/Z intent (ordinal bond index in bondIdsInIndigoOrder())
     if (json.contains(kEzIntent)) {
         QJsonObject ezIntent = json[kEzIntent].toObject();
+        QMap<int, int> ordToStereo;
         for (auto it = ezIntent.constBegin(); it != ezIntent.constEnd(); ++it) {
-            bool ok;
-            BondId bondId = it.key().toInt(&ok);
-            if (ok && molecule.findBond(bondId, -1) != -1) { // Check if bond exists
-                // Note: E/Z intent is preserved in the molfile itself when loaded
-                // So we don't need to explicitly set it here
+            bool ok = false;
+            int ord = it.key().toInt(&ok);
+            if (ok) ordToStereo.insert(ord, it.value().toInt(0));
+        }
+        molecule.setEzIntentByBondOrder(ordToStereo);
+    }
+
+    const QList<AtomId> loadedAtoms = molecule.atomIdsInIndigoOrder();
+    if (json.contains(kAtomAAM)) {
+        const QJsonObject aamObj = json[kAtomAAM].toObject();
+        for (auto it = aamObj.constBegin(); it != aamObj.constEnd(); ++it) {
+            bool ok = false;
+            const int ord = it.key().toInt(&ok);
+            if (ok && ord >= 0 && ord < loadedAtoms.size()) {
+                molecule.setAtomAAM(loadedAtoms[ord], it.value().toInt(0));
+            }
+        }
+    }
+    if (json.contains(kAtomQueryLists)) {
+        const QJsonObject qlObj = json[kAtomQueryLists].toObject();
+        for (auto it = qlObj.constBegin(); it != qlObj.constEnd(); ++it) {
+            bool ok = false;
+            const int ord = it.key().toInt(&ok);
+            if (ok && ord >= 0 && ord < loadedAtoms.size()) {
+                const QJsonObject entry = it.value().toObject();
+                QList<int> nums;
+                for (const QJsonValue& nv : entry["numbers"].toArray()) nums.append(nv.toInt());
+                molecule.setAtomQueryListFromNumbers(loadedAtoms[ord], nums, entry["notList"].toBool(false));
             }
         }
     }
@@ -834,81 +886,89 @@ bool ProjectFile::fromJsonWithBiopolymer(const QJsonObject& json,
     }
     
     QJsonObject biopolymer = json[kBiopolymer].toObject();
-    
+    const QList<AtomId> loadedAtoms = molecule.atomIdsInIndigoOrder();
+    const QList<BondId> loadedBonds = molecule.bondIdsInIndigoOrder();
+    QHash<int, int> residueIdRemap;
+
     // Load chains and residues
     if (biopolymer.contains(kChains)) {
         QJsonArray chainsArray = biopolymer[kChains].toArray();
-        
+
         for (const QJsonValue& chainVal : chainsArray) {
             QJsonObject chainObj = chainVal.toObject();
-            
-            int chainId = chainObj[kId].toInt();
+
             QString name = chainObj[kName].toString();
             QString polymerTypeStr = chainObj[kPolymerType].toString();
             PolymerType type = BiopolymerState::polymerTypeFromString(polymerTypeStr);
-            
-            // Add the chain
-            int newChainId = biopolymerState.addChain(name, type);
-            
-            // If the chain ID doesn't match, we need to remap
-            // For now, we'll assume IDs are preserved (format version 2)
-            if (newChainId != chainId) {
-                // In a full implementation, we'd handle ID remapping
-                // For M0, we'll just use the new ID
-                chainId = newChainId;
-            }
-            
-            // Load residues
+
+            int chainId = biopolymerState.addChain(name, type);
+
             if (chainObj.contains(kResidues)) {
                 QJsonArray residuesArray = chainObj[kResidues].toArray();
-                
+
                 for (const QJsonValue& residueVal : residuesArray) {
                     QJsonObject residueObj = residueVal.toObject();
-                    
-                    int residueId = residueObj[kId].toInt();
-                    QString symbol = residueObj[kSymbol].toString();
-                    QString alias = residueObj[kAlias].toString();
-                    QString monomerClass = residueObj[kMonomerClass].toString();
-                    bool ambiguous = residueObj[kAmbiguous].toBool();
-                    int sequencePosition = residueObj[kSequencePosition].toInt();
-                    
-                    // Create the monomer identity
+
+                    int savedResidueId = residueObj[kId].toInt();
                     MonomerIdentity identity;
-                    identity.symbol = symbol;
-                    identity.alias = alias;
-                    identity.monomerClass = monomerClass;
-                    identity.ambiguous = ambiguous;
-                    
-                    // Add the residue at the correct position
+                    identity.symbol = residueObj[kSymbol].toString();
+                    identity.alias = residueObj[kAlias].toString();
+                    identity.monomerClass = residueObj[kMonomerClass].toString();
+                    identity.ambiguous = residueObj[kAmbiguous].toBool();
+                    int sequencePosition = residueObj[kSequencePosition].toInt();
+
                     int newResidueId = biopolymerState.addResidue(chainId, identity, sequencePosition);
-                    
-                    // Load atom IDs
-                    if (residueObj.contains(kAtomIds)) {
-                        QJsonArray atomIdsArray = residueObj[kAtomIds].toArray();
-                        QList<AtomId> atomIds;
-                        for (const QJsonValue& atomIdVal : atomIdsArray) {
-                            atomIds.append(atomIdVal.toInt());
+                    residueIdRemap.insert(savedResidueId, newResidueId);
+
+                    QList<AtomId> atomIds;
+                    if (residueObj.contains("atomOrds")) {
+                        for (const QJsonValue& ordVal : residueObj["atomOrds"].toArray()) {
+                            const int ord = ordVal.toInt(-1);
+                            if (ord >= 0 && ord < loadedAtoms.size()) atomIds.append(loadedAtoms[ord]);
                         }
+                    } else if (residueObj.contains(kAtomIds)) {
+                        const QSet<AtomId> validSet(loadedAtoms.begin(), loadedAtoms.end());
+                        for (const QJsonValue& atomIdVal : residueObj[kAtomIds].toArray()) {
+                            const int savedId = atomIdVal.toInt(-1);
+                            if (validSet.contains(savedId)) {
+                                atomIds.append(savedId);
+                            } else if (savedId >= 1 && savedId <= loadedAtoms.size()) {
+                                atomIds.append(loadedAtoms[savedId - 1]);
+                            }
+                        }
+                    }
+                    if (!atomIds.isEmpty()) {
                         biopolymerState.setResidueAtoms(newResidueId, atomIds);
                     }
                 }
             }
         }
     }
-    
+
     // Load connections
     if (biopolymer.contains(kConnections)) {
         QJsonArray connectionsArray = biopolymer[kConnections].toArray();
-        
+        const QSet<BondId> validBondSet(loadedBonds.begin(), loadedBonds.end());
+
         for (const QJsonValue& connVal : connectionsArray) {
             QJsonObject connObj = connVal.toObject();
-            
-            int fromResidueId = connObj[kFromResidueId].toInt();
-            int toResidueId = connObj[kToResidueId].toInt();
-            BondId bondId = connObj[kBondId].toInt();
+
+            int fromResidueId = residueIdRemap.value(connObj[kFromResidueId].toInt(), connObj[kFromResidueId].toInt());
+            int toResidueId = residueIdRemap.value(connObj[kToResidueId].toInt(), connObj[kToResidueId].toInt());
+            BondId bondId = -1;
+            if (connObj.contains("bondOrd")) {
+                const int ord = connObj["bondOrd"].toInt(-1);
+                if (ord >= 0 && ord < loadedBonds.size()) bondId = loadedBonds[ord];
+            } else {
+                const int savedBond = connObj[kBondId].toInt(-1);
+                if (validBondSet.contains(savedBond)) bondId = savedBond;
+                else if (savedBond >= 1 && savedBond <= loadedBonds.size()) bondId = loadedBonds[savedBond - 1];
+            }
             QString type = connObj[kType].toString();
-            
-            biopolymerState.setResidueConnection(fromResidueId, toResidueId, bondId, type);
+
+            if (bondId >= 0) {
+                biopolymerState.setResidueConnection(fromResidueId, toResidueId, bondId, type);
+            }
         }
     }
     

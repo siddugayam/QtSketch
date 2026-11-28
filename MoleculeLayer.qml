@@ -57,7 +57,7 @@ Item {
                 ctx.restore()
             }
 
-            if (!canvas.sketch.primitives || !canvas.sketch.primitives.bonds || !canvas.sketch.primitives.atoms) return
+            if (!canvas || !canvas.sketch || !canvas.sketch.primitives || !canvas.sketch.primitives.bonds || !canvas.sketch.primitives.atoms) return
 
             // Atoms with their own outgoing wedge/hash bond get their CIP label drawn
             // beside that bond (LabelLayer.qml), not centered on the vertex -- so
@@ -308,23 +308,7 @@ Item {
                     }
                 }
 
-                // E/Z CIP descriptor, offset perpendicular from the bond midpoint
-                if (b.cipLabel) {
-                    const midX = (p1.x + p2.x) / 2
-                    const midY = (p1.y + p2.y) / 2
-                    const ddx = p2.x - p1.x
-                    const ddy = p2.y - p1.y
-                    const dlen = Math.sqrt(ddx * ddx + ddy * ddy)
-                    const perpX = dlen > 0 ? -(ddy / dlen) : 0
-                    const perpY = dlen > 0 ? (ddx / dlen) : 0
-                    const cipFontSize = Math.max(9, 11 * root.scale)
-                    const cipOffset = 10 * root.scale
-                    ctx.font = "bold " + cipFontSize + "px " + Theme.fontFamilyCss
-                    ctx.textAlign = "center"
-                    ctx.textBaseline = "middle"
-                    ctx.fillStyle = Theme.accent
-                    ctx.fillText(b.cipLabel, midX + perpX * cipOffset, midY + perpY * cipOffset)
-                }
+                // E/Z CIP descriptor is rendered by LabelLayer.qml to avoid duplicate shifted labels.
 
                 // Reacting-center mark, offset perpendicular from the bond midpoint on the opposite side
                 // from the CIP descriptor (same midpoint/perpendicular math, negated offset).

@@ -59,7 +59,7 @@ Exporter* ExportManager::createExporter(const QString& format) {
     return nullptr;
 }
 
-QString ExportManager::detectFormatFromPath(const QString& filePath) const {
+QString ExportManager::detectFormatFromPath(const QString& filePath) {
     QString path = filePath.toLower();
     if (path.endsWith(".pdf")) return "pdf";
     if (path.endsWith(".svg")) return "svg";
@@ -171,16 +171,16 @@ void ExportManager::exportProjectToFile(const QString& projectJson, const QUrl& 
     }
 
     QPointer<ExportManager> self = this;
-    QtConcurrent::run([self, projectJson, path, format, options]() {
+    (void)QtConcurrent::run([self, projectJson, path, format, options]() {
         bool success = false;
         QString error;
 
         QString actualFormat = format;
         if (actualFormat.isEmpty()) {
-            actualFormat = self ? self->detectFormatFromPath(path) : "png";
+            actualFormat = ExportManager::detectFormatFromPath(path);
         }
 
-        Exporter* exporter = self ? self->createExporter(actualFormat) : nullptr;
+        Exporter* exporter = ExportManager::createExporter(actualFormat);
         if (!exporter) {
             error = "Unsupported format: " + actualFormat;
             emitOnGuiThread(self, [success, error](ExportManager* m) {
@@ -192,7 +192,7 @@ void ExportManager::exportProjectToFile(const QString& projectJson, const QUrl& 
         exporter->setExportOptions(options);
 
         RenderScene scene;
-        if (!self || !self->buildSceneFromProjectJson(projectJson, scene)) {
+        if (!ExportManager::buildSceneFromProjectJson(projectJson, scene)) {
             error = "Failed to build render scene from document snapshot";
             delete exporter;
             emitOnGuiThread(self, [success, error](ExportManager* m) {
@@ -228,18 +228,18 @@ void ExportManager::exportToFile(const QString& molfile, const QUrl& fileUrl,
     }
 
     QPointer<ExportManager> self = this;
-    QtConcurrent::run([self, molfile, path, format, options]() {
+    (void)QtConcurrent::run([self, molfile, path, format, options]() {
         bool success = false;
         QString error;
 
         // Detect format from path if not specified
         QString actualFormat = format;
         if (actualFormat.isEmpty()) {
-            actualFormat = self ? self->detectFormatFromPath(path) : "png";
+            actualFormat = ExportManager::detectFormatFromPath(path);
         }
 
         // Create exporter
-        Exporter* exporter = self ? self->createExporter(actualFormat) : nullptr;
+        Exporter* exporter = ExportManager::createExporter(actualFormat);
         if (!exporter) {
             error = "Unsupported format: " + actualFormat;
             emitOnGuiThread(self, [success, error](ExportManager* m) {
@@ -253,7 +253,7 @@ void ExportManager::exportToFile(const QString& molfile, const QUrl& fileUrl,
 
         // Build scene from molfile
         RenderScene scene;
-        if (!self || !self->buildSceneFromMolfile(molfile, scene, options)) {
+        if (!ExportManager::buildSceneFromMolfile(molfile, scene, options)) {
             error = "Failed to build render scene from molfile";
             delete exporter;
             emitOnGuiThread(self, [success, error](ExportManager* m) {
@@ -293,7 +293,7 @@ void ExportManager::exportReactionGridToFile(const QString& molfile, const QUrl&
     }
 
     QPointer<ExportManager> self = this;
-    QtConcurrent::run([self, molfile, path, format, options]() {
+    (void)QtConcurrent::run([self, molfile, path, format, options]() {
         bool success = false;
         QString error;
 
@@ -309,14 +309,22 @@ void ExportManager::exportReactionGridToFile(const QString& molfile, const QUrl&
                 int comp;
 
                 int reactants = indigoIterateReactants(rx);
-                while ((comp = indigoNext(reactants)) > 0) { 
-                    indigoArrayAdd(arr, comp); 
-                    count++; 
+                if (reactants >= 0) {
+                    while ((comp = indigoNext(reactants)) > 0) {
+                        indigoArrayAdd(arr, comp);
+                        indigoFree(comp);
+                        count++;
+                    }
+                    indigoFree(reactants);
                 }
                 int products = indigoIterateProducts(rx);
-                while ((comp = indigoNext(products)) > 0) { 
-                    indigoArrayAdd(arr, comp); 
-                    count++; 
+                if (products >= 0) {
+                    while ((comp = indigoNext(products)) > 0) {
+                        indigoArrayAdd(arr, comp);
+                        indigoFree(comp);
+                        count++;
+                    }
+                    indigoFree(products);
                 }
 
                 if (count > 0) {
@@ -359,7 +367,7 @@ void ExportManager::exportBatchGridToFile(const QStringList& molfiles, const QUr
     }
 
     QPointer<ExportManager> self = this;
-    QtConcurrent::run([self, molfiles, path, format, options]() {
+    (void)QtConcurrent::run([self, molfiles, path, format, options]() {
         bool success = false;
         QString error;
 
@@ -383,8 +391,9 @@ void ExportManager::exportBatchGridToFile(const QStringList& molfiles, const QUr
             }
 
             if (!loadedMols.isEmpty()) {
+                const int nColumns = std::max(1, static_cast<int>(std::ceil(std::sqrt(static_cast<double>(loadedMols.size())))));
                 indigoSetOption("render-output-format", format.toUtf8().constData());
-                int res = indigoRenderGridToFile(arr, nullptr, loadedMols.size(), path.toUtf8().constData());
+                int res = indigoRenderGridToFile(arr, nullptr, nColumns, path.toUtf8().constData());
                 success = (res >= 0);
                 if (!success) {
                     error = QString::fromUtf8(indigoGetLastError());
@@ -440,6 +449,7 @@ void ExportManager::exportBatchToFile(const QStringList& molfiles, const QUrl& f
 
 // Helper to emit signals on GUI thread
 static void emitOnGuiThread(QPointer<ExportManager> self, std::function<void(ExportManager*)> fn) {
+    if (!qApp) return;
     QMetaObject::invokeMethod(qApp, [self, fn]() {
         if (self) fn(self.data());
     }, Qt::QueuedConnection);

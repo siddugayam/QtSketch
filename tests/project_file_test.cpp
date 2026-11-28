@@ -263,6 +263,57 @@ static void test_sgroupStateRoundTrip() {
     CHECK(loaded.sgroupLabel(loadedIds[1]) == "Am", "second group keeps its label");
 }
 
+static void test_emptyMolfileClearsPreexistingMoleculeAndRoundTripsMetadata() {
+    std::printf("--- Test: empty-molfile .qtsketch clears preexisting atoms + metadata round-trip ---\n");
+    QTemporaryDir dir;
+    QString emptyProjPath = dir.filePath("annotations_only.qtsketch");
+
+    EditableMolecule emptyMol;
+    emptyMol.addTextAnnotation(1.0, 2.0, "Header Only");
+    DrawingStyle style;
+    PageSettings page;
+    CHECK(ProjectFile::saveProject(emptyProjPath, emptyMol, style, page), "save annotation-only project");
+
+    // Pre-populate target molecule with benzene to simulate starter canvas
+    EditableMolecule target;
+    target.addBenzeneRing(0.0, 0.0);
+    CHECK(target.atomCount() == 6, "pre-populated target has 6 atoms");
+    DrawingStyle loadedStyle;
+    PageSettings loadedPage;
+    QString err = ProjectFile::loadProject(emptyProjPath, target, loadedStyle, loadedPage);
+    CHECK(err.isEmpty(), "load annotation-only project succeeds");
+    CHECK(target.atomCount() == 0, "empty molfile clears starter benzene atoms");
+    QList<TextId> tids = target.textAnnotationIds();
+    double tx = 0.0, ty = 0.0;
+    QString tContent;
+    bool tBold = false, tItalic = false;
+    CHECK(tids.size() == 1 && target.textAnnotationContent(tids[0], tx, ty, tContent, tBold, tItalic)
+          && tContent == "Header Only",
+          "annotation-only text survives reload");
+
+    // Verify AAM + AtomQueryList round-trip
+    QString metaPath = dir.filePath("meta.qtsketch");
+    EditableMolecule metaMol;
+    AtomId a1 = metaMol.addAtom("C", 0.0, 0.0);
+    AtomId a2 = metaMol.addAtom("N", 1.5, 0.0);
+    metaMol.addBond(a1, a2, 1);
+    metaMol.setAtomAAM(a1, 12);
+    metaMol.setAtomQueryList(a2, "N,O", true);
+    CHECK(ProjectFile::saveProject(metaPath, metaMol, style, page), "save metadata project");
+
+    EditableMolecule metaLoaded;
+    err = ProjectFile::loadProject(metaPath, metaLoaded, loadedStyle, loadedPage);
+    CHECK(err.isEmpty(), "load metadata project succeeds");
+    QList<AtomId> ordAtoms = metaLoaded.atomIdsInIndigoOrder();
+    CHECK(ordAtoms.size() == 2, "two atoms loaded");
+    if (ordAtoms.size() == 2) {
+        CHECK(metaLoaded.atomAAM(ordAtoms[0]) == 12, "atomAAM round-trips across .qtsketch");
+        CHECK(metaLoaded.hasAtomQueryList(ordAtoms[1]) && metaLoaded.atomQueryListIsNotList(ordAtoms[1])
+              && metaLoaded.atomQueryListNumbers(ordAtoms[1]) == QList<int>({7, 8}),
+              "atomQueryList round-trips across .qtsketch");
+    }
+}
+
 int main() {
     std::printf("Running ProjectFile tests...\n");
     test_rgroupsRoundTrip();
@@ -277,6 +328,7 @@ int main() {
     test_loadRejectsCorruptMolfile();
     test_loadRejectsUnsupportedVersion();
     test_loadIgnoresNonPositiveScaleValues();
+    test_emptyMolfileClearsPreexistingMoleculeAndRoundTripsMetadata();
     std::printf("Summary: %d passed, %d failed.\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;
 }

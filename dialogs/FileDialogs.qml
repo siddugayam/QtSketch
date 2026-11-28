@@ -32,7 +32,8 @@ Item {
         title: "Open Molecule"
         fileMode: FileDialog.OpenFile
         nameFilters: [
-            "Molfile (*.mol)", "SDF (*.sdf)", "RDF (*.rdf)", "SMILES (*.smi *.smiles)",
+            "QtSketch Project (*.qtsketch)", "Molfile (*.mol)", "Reaction (*.rxn)",
+            "SDF (*.sdf)", "RDF (*.rdf)", "SMILES (*.smi *.smiles)",
             "CML (*.cml)", "CDX (*.cdx)", "Ketcher JSON (*.ket)",
             "FASTA (*.fasta *.fa)", "HELM (*.helm)", "IDT Oligo (*.idt)",
             "All files (*)"
@@ -44,7 +45,7 @@ Item {
         id: saveDialog
         title: "Save Molecule"
         fileMode: FileDialog.SaveFile
-        nameFilters: ["QtSketch Project (*.qtsketch)", "Molfile (*.mol)", "SDF (*.sdf)", "Ketcher JSON (*.ket)", "PNG image (*.png)", "SVG image (*.svg)", "All files (*)"]
+        nameFilters: ["QtSketch Project (*.qtsketch)", "Molfile (*.mol)", "Reaction (*.rxn)", "SDF (*.sdf)", "Ketcher JSON (*.ket)", "PNG image (*.png)", "SVG image (*.svg)", "All files (*)"]
         onAccepted: {
             const fileStr = selectedFile.toString().toLowerCase()
             if (fileStr.endsWith(".png")) {
@@ -63,6 +64,7 @@ Item {
             }
             let fmt = "mol"
             if (fileStr.endsWith(".sdf")) fmt = "sdf"
+            else if (fileStr.endsWith(".rxn")) fmt = "rxn"
             else if (fileStr.endsWith(".ket")) fmt = "ket"
             else if (fileStr.endsWith(".qtsketch")) fmt = "qtsketch"
 
@@ -78,6 +80,7 @@ Item {
                         win.pendingSaveUrl = selectedFile
                         win.setDocFile(DocumentManager.activeDocId, selectedFile)
                         if (win.activeCanvas) win.activeCanvas.setClean()
+                        win.clearAutosaveForDoc(DocumentManager.activeDocId)
                         win.continueAfterSave()
                     } else {
                         win.cancelAfterSave()

@@ -226,8 +226,9 @@ static void test_selectionReconciliationKeepsCollidingRealAtom() {
     AtomId b = doc.addAtom(QStringLiteral("C"), 1, 0);
     AtomId c = doc.addAtom(QStringLiteral("C"), 2, 0);
     AtomId d = doc.addAtom(QStringLiteral("C"), 3, 0);
-    SGroupId sid = mol.createSuperatomFromAtoms({b, c, d}); // first sgroup -> SGroupId 1, colliding with AtomId 1 (atom `a`)
-    CHECK(sid == a, "setup: the sgroup's id naturally collides with atom a's id (both are 1)");
+    SGroupId sid = mol.createSuperatomFromAtoms({b, c, d});
+    CHECK(sid != a && !mol.atomIds().contains(sid),
+          "setup: sgroup receives a disjoint vertex id so it never collides with existing AtomId 1");
 
     doc.selection().atoms.insert(a); // representing "atom a is selected"; a's id happens to equal sid
 
@@ -4618,6 +4619,52 @@ static void test_redoOfTemplateInsertKeepsIdsOnTheSameAtoms() {
     }
 }
 
+static void test_bugSweepRegressions() {
+    std::printf("--- Test: drag state reset on selection change, chemistryRevision, and applyReactionResult ---\n");
+    DocumentState doc;
+    AtomId a = doc.addAtom(QStringLiteral("C"), 0.0, 0.0);
+    AtomId b = doc.addAtom(QStringLiteral("O"), 5.0, 0.0);
+
+    // B9: uncommitted live move on A must not hijack subsequent move after selecting B
+    doc.selectAtom(a);
+    doc.moveSelectionLive(0.1, 0.0);
+    doc.selectAtom(b);
+    doc.moveSelectionLive(2.0, 0.0);
+    doc.commitMove();
+    double ax = 0.0, ay = 0.0, bx = 0.0, by = 0.0;
+    doc.molecule().atomPos(a, ax, ay);
+    doc.molecule().atomPos(b, bx, by);
+    CHECK(std::abs(bx - 7.0) < 1e-4, "B moved by +2.0 after selection switch");
+    CHECK(std::abs(ax - 0.1) < 1e-4, "A was not dragged along with B");
+
+    // chemistryRevision ignores non-chemical style/page mutations
+    quint64 chemRev0 = doc.chemistryRevision();
+    DrawingStyle st = doc.drawingStyle();
+    st.lineWidth += 0.2;
+    doc.setDrawingStyle(st);
+    CHECK(doc.chemistryRevision() == chemRev0, "setDrawingStyle does not bump chemistryRevision");
+    doc.changeAtomLabel(a, QStringLiteral("N"));
+    CHECK(doc.chemistryRevision() > chemRev0, "structural edit bumps chemistryRevision");
+
+    // B7: reaction round-trip through toRxnfile + applyReactionResult preserves arrows & texts
+    DocumentState rxnDoc;
+    AtomId r1 = rxnDoc.addAtom(QStringLiteral("C"), -4.0, 0.0);
+    AtomId p1 = rxnDoc.addAtom(QStringLiteral("C"), 4.0, 0.0);
+    RxnArrowId ar = rxnDoc.addRxnArrow(-1.0, 0.0, QStringLiteral("retrosynthetic"));
+    rxnDoc.setRxnArrowConditions(ar, QStringLiteral("hv"), QStringLiteral("rt"));
+    rxnDoc.addText(QStringLiteral("Yield 92%"), 0.0, 2.0, false, false);
+    rxnDoc.setAtomMapping(r1, 7);
+    rxnDoc.setAtomMapping(p1, 7);
+    StringResult rxn = rxnDoc.molecule().toRxnfile();
+    CHECK(rxn.success, "reaction document serializes to $RXN");
+    CHECK(rxnDoc.applyReactionResult(rxn.value), "applyReactionResult succeeds");
+    CHECK(rxnDoc.molecule().rxnArrowCount() == 1, "applyReactionResult preserves reaction arrow");
+    CHECK(rxnDoc.molecule().textAnnotationCount() == 1, "applyReactionResult preserves text annotations");
+    rxnDoc.undo();
+    CHECK(rxnDoc.molecule().rxnArrowCount() == 1 && rxnDoc.molecule().textAnnotationCount() == 1,
+          "undo after applyReactionResult keeps reaction arrow and text");
+}
+
 int main() {
     test_redoOfTemplateInsertKeepsIdsOnTheSameAtoms();
     test_historyStaysConsistentAcrossDeleteAndRedo();
@@ -4718,6 +4765,7 @@ int main() {
     test_selectSubstructureMatches();
     test_applyDrawingStyleWithRescaleAffectsExportSize();
     test_drawingStyleAndPageSettingsUndoAndInvariants();
+    test_bugSweepRegressions();
     std::printf("Summary: %d passed, %d failed.\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;
 }

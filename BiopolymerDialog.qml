@@ -41,7 +41,7 @@ TaskDialog {
     }
 
     // Format / type configuration
-    readonly property var formats:  ["Sequence", "FASTA", "HELM", "IDT", "AxoLabs", "SVG"]
+    readonly property var formats:  ["Sequence", "FASTA", "HELM", "IDT", "AxoLabs"]
     readonly property var seqTypes: ["DNA", "RNA", "Peptide"]
     
     // Vector export formats
@@ -216,23 +216,25 @@ TaskDialog {
                     required property int index
                     text: modelData
                     implicitWidth: Math.max(68, implicitContentWidth + leftPadding + rightPadding)
-                    // SVG is always enabled for vector export
-                    opacity: (modelData === "SVG" || modelData === "PDF") ? 1.0 : 
-                            (index >= 3 && seqTypeCombo.currentIndex === 2) ? 0.35 : 1.0
+                    opacity: (index >= 3 && seqTypeCombo.currentIndex === 2) ? 0.35 : 1.0
                     enabled: opacity > 0.5
                     onClicked: {
-                        if (modelData === "SVG" || modelData === "PDF") {
-                            // Vector export - requires document to be loaded
-                            statusLabel.text = "Vector export requires an open document"
-                            statusLabel.color = Theme.caution
-                        } else {
-                            bioText.readOnly = false
-                            bioText.text = ""
-                            statusLabel.text = "Exporting as " + modelData + "…"
-                            statusLabel.color = Theme.textSecondary
-                            root.exportRequested(modelData)
-                        }
+                        bioText.readOnly = false
+                        bioText.text = ""
+                        statusLabel.text = "Exporting as " + modelData + "…"
+                        statusLabel.color = Theme.textSecondary
+                        root.exportRequested(modelData)
                     }
+                }
+            }
+
+            Repeater {
+                model: root.vectorFormats
+                Button {
+                    required property string modelData
+                    text: modelData
+                    implicitWidth: Math.max(58, implicitContentWidth + leftPadding + rightPadding)
+                    onClicked: root.exportRequested(modelData)
                 }
             }
 

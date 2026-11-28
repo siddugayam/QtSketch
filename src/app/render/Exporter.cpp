@@ -30,23 +30,25 @@ bool PdfExporter::exportToFile(const RenderScene& scene, const QString& filePath
     // Create PDF writer
     QPdfWriter writer(filePath);
     
-    // Set page size based on scene bounds or use configured page size
-    // Add some margin
-    const double marginMm = 10.0;
-    
+    // Set page size based on scene's PageSettings when caller left defaults untouched
+    const PageSettings& ps = scene.pageSettings();
+    const double marginH = std::max(10.0, (ps.marginLeftMm + ps.marginRightMm) * 0.5);
+    const double marginV = std::max(10.0, (ps.marginTopMm + ps.marginBottomMm) * 0.5);
+
     QSizeF pageSizeMm = m_pageSizeMm;
-    // m_pageSizeMm can be in either orientation
-    if (m_landscape != (pageSizeMm.width() > pageSizeMm.height())) {
+    if (m_pageSizeMm == QSizeF(210, 297) && ps.widthMm > 0.0 && ps.heightMm > 0.0) {
+        pageSizeMm = QSizeF(ps.widthMm, ps.heightMm);
+    }
+    if (m_landscape != (pageSizeMm.width() > pageSizeMm.height()) && m_landscape) {
         pageSizeMm.transpose();
     }
-    
+
     // If scene is larger than page, expand the page
-    if (sceneBoundsMm.width() > pageSizeMm.width() - marginMm * 2 ||
-        sceneBoundsMm.height() > pageSizeMm.height() - marginMm * 2) {
-        // Use scene size + margins
+    if (sceneBoundsMm.width() > pageSizeMm.width() - marginH * 2 ||
+        sceneBoundsMm.height() > pageSizeMm.height() - marginV * 2) {
         pageSizeMm = QSizeF(
-            sceneBoundsMm.width() + marginMm * 2,
-            sceneBoundsMm.height() + marginMm * 2
+            std::max(pageSizeMm.width(), sceneBoundsMm.width() + marginH * 2),
+            std::max(pageSizeMm.height(), sceneBoundsMm.height() + marginV * 2)
         );
     }
     
@@ -85,17 +87,17 @@ bool PdfExporter::exportToFile(const RenderScene& scene, const QString& filePath
     // For now, use a simple approach: scale to fit
     
     painter.save();
-    
-    // Translate to center. Y is flipped below, so bottom() lands at the top.
+
+    // Both ChemCanvas.qml (chemY * f + offsetY) and PDF device coordinates use +Y downward:
+    // keep +Y downward without vertical reflection so exported molecules and stereocenters
+    // match the live canvas 1:1 instead of inverting (R) <-> (S).
     painter.translate(
-        (writer.width() - sceneBoundsMm.width() * mmToPoints) / 2 - sceneBoundsMm.left() * mmToPoints,
-        (writer.height() - sceneBoundsMm.height() * mmToPoints) / 2 + sceneBoundsMm.bottom() * mmToPoints
+        (writer.width() - sceneBoundsMm.width() * mmToPoints) / 2.0 - sceneBoundsMm.left() * mmToPoints,
+        (writer.height() - sceneBoundsMm.height() * mmToPoints) / 2.0 - sceneBoundsMm.top() * mmToPoints
     );
-    
-    // scene.paint() works in raw model units; the full chain to device
-    // points is modelUnit -> mm (modelToMmScale) -> points (mmToPoints).
+
     const double modelToPoints = scene.modelToMmScale() * mmToPoints;
-    painter.scale(modelToPoints, -modelToPoints);  // Negative Y to flip coordinate system
+    painter.scale(modelToPoints, modelToPoints);
 
     // Paint the scene
     scene.paint(&painter);
@@ -212,17 +214,11 @@ bool SvgExporter::exportToFile(const RenderScene& scene, const QString& filePath
     
     painter.save();
 
-    // scene.paint() works in raw model units -- the full chain to device
-    // points is modelUnit -> mm (modelToMmScale) -> points (mmToPoints).
+    // Both ChemCanvas.qml and SVG use +Y downward -- preserve orientation without Y-inversion.
     const double modelToPoints = scene.modelToMmScale() * mmToPoints;
-    painter.scale(modelToPoints, -modelToPoints);
-
-    // Translate to position the scene. sceneBoundsMm is in mm; dividing by
-    // modelToMmScale converts it back to model units so this translate (now
-    // running in the model-to-points-scaled coordinate system set up above)
-    // shifts by the correct device amount, not modelToMmScale times too much.
+    painter.scale(modelToPoints, modelToPoints);
     painter.translate(-sceneBoundsMm.left() / scene.modelToMmScale(),
-                       -sceneBoundsMm.bottom() / scene.modelToMmScale());
+                      -sceneBoundsMm.top() / scene.modelToMmScale());
 
     // Paint the scene
     scene.paint(&painter);
@@ -314,9 +310,10 @@ bool PngExporter::exportToFile(const RenderScene& scene, const QString& filePath
     // scale(1, -1) (Y-flip only, no actual magnification) was the most
     // severe of the three exporters' unit bugs: every export came out at
     // 1 pixel per model unit regardless of the requested DPI.
+    // Both ChemCanvas.qml and QImage use +Y downward -- preserve orientation without Y-inversion.
     const double pxPerModelUnit = scene.modelToMmScale() * (m_dpi / 25.4);
-    painter.scale(pxPerModelUnit, -pxPerModelUnit);
-    painter.translate(-scene.modelBounds().left(), -scene.modelBounds().bottom());
+    painter.scale(pxPerModelUnit, pxPerModelUnit);
+    painter.translate(-scene.modelBounds().left(), -scene.modelBounds().top());
 
     // Paint the scene
     scene.paint(&painter);

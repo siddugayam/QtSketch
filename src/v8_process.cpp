@@ -34,7 +34,10 @@ double V8Process::bondLength() const {
 }
 
 void V8Process::applyLocalState(const QString &resultTag) {
-    RenderPrimitives prims = RenderPrimitiveBuilder::build(m_docState->molecule(), m_docState->showExplicitH());
+    RenderPrimitives prims = RenderPrimitiveBuilder::build(
+        m_docState->molecule(),
+        m_docState->showExplicitH(),
+        m_docState->drawingStyle().bondLength);
     m_primitives = renderPrimitivesToVariant(prims);
     m_selection = selectionStateToVariant(m_docState->selection());
     emit primitivesChanged();
@@ -320,6 +323,11 @@ void V8Process::sendCommand(const QString& cmd, const QVariantList& args) {
             m_docState->setShowExplicitH(args[0].toBool());
         } else if (cmd == "layoutSelectedChain") {
             m_docState->layoutSelectedChain();
+        } else if (cmd == "centerStructure") {
+            m_docState->centerStructure();
+        } else if (cmd == "normalizeStructure") {
+            requestSerialize(QStringLiteral("normalize"));
+            return;
         } else {
             return; // unhandled command name on a C++-engine document: silent no-op,
                      // matching every other unsupported gesture's existing behavior
@@ -434,13 +442,32 @@ void V8Process::redo() {
     applyLocalState();
 }
 void V8Process::copySelection() {
-    m_docClipboardMol = m_docState->copySelection(); return; // pure read, no applyLocalState() -- nothing mutated
+    m_docClipboardMol = m_docState->copySelection();
+    if (!m_docClipboardMol.isEmpty()) {
+        EditableMolecule tmp(m_docClipboardMol);
+        if (tmp.isValid()) setOsClipboardText(tmp.toKetJson());
+    }
 }
 void V8Process::cutSelection() {
-    m_docClipboardMol = m_docState->cutSelection(); applyLocalState(); return;
+    m_docClipboardMol = m_docState->cutSelection();
+    if (!m_docClipboardMol.isEmpty()) {
+        EditableMolecule tmp(m_docClipboardMol);
+        if (tmp.isValid()) setOsClipboardText(tmp.toKetJson());
+    }
+    applyLocalState();
 }
 void V8Process::pasteSelection(double cx, double cy) {
-    if (m_docClipboardMol.isEmpty()) return; // matches the real "if (!_clipboard) return"
+    const QString osText = getOsClipboardText().trimmed();
+    if (!osText.isEmpty()) {
+        EditableMolecule probe(osText);
+        if (probe.isValid() && probe.atomCount() > 0) {
+            StringResult mf = probe.toMolfile();
+            if (mf.success) {
+                m_docClipboardMol = mf.value;
+            }
+        }
+    }
+    if (m_docClipboardMol.isEmpty()) return;
     m_docState->insertStructureAt(m_docClipboardMol, cx, cy);
     applyLocalState();
 }
@@ -474,6 +501,14 @@ void V8Process::requestSelectionStructure(const QString& reqId) {
     emit structureReady(reqId, mol.isValid() ? mol.toKetJson() : QString());
 }
 void V8Process::requestSerialize(const QString& reqId) {
+    if ((reqId == QStringLiteral("automap") ||
+         reqId == QStringLiteral("clear_mapping") ||
+         reqId == QStringLiteral("correct_reacting_centers") ||
+         reqId == QStringLiteral("render_grid")) &&
+        m_docState->molecule().rxnArrowCount() > 0) {
+        requestStructure(QStringLiteral("rxn"), reqId);
+        return;
+    }
     requestStructure("mol", reqId);
 }
 void V8Process::requestMolfileForNaming(const QString& reqId) {
@@ -485,6 +520,10 @@ void V8Process::requestMolfileForNamingSelection(const QString& reqId) {
 }
 QString V8Process::getStructure(const QString& fmt) {
     if (fmt == "ket") return m_docState->molecule().toKetJson();
+    if (fmt == "rxn") {
+        StringResult rxn = m_docState->molecule().toRxnfile();
+        return rxn.success ? rxn.value : QString();
+    }
     if (fmt != "mol" && fmt != "sdf") return QString();
     StringResult r = m_docState->molecule().toMolfile();
     if (!r.success) return QString();
@@ -506,9 +545,14 @@ bool V8Process::importReaction(const QString& text) {
     applyLocalState();
     return true;
 }
-bool V8Process::loadStructure(const QString& format, const QString& data, bool centerOnPage) {
+bool V8Process::loadStructure(const QString& format, const QString& data, bool centerOnPage, bool preserveExtensions) {
+    if (data.trimmed().startsWith(QStringLiteral("$RXN"))) {
+        const bool ok = m_docState->applyReactionResult(data);
+        if (ok) applyLocalState();
+        return ok;
+    }
     if (format == "mol") {
-        const bool ok = m_docState->deserializeMol(data, centerOnPage);
+        const bool ok = m_docState->deserializeMol(data, centerOnPage, preserveExtensions);
         applyLocalState();
         return ok;
     }
@@ -517,13 +561,10 @@ bool V8Process::loadStructure(const QString& format, const QString& data, bool c
         if (!mol.isValid()) return false;
         StringResult mf = mol.toMolfile();
         if (!mf.success) return false;
-        const bool ok = m_docState->deserializeMol(mf.value, centerOnPage);
+        const bool ok = m_docState->deserializeMol(mf.value, centerOnPage, preserveExtensions);
         applyLocalState();
         return ok;
     }
-    // sdf: out of scope -- deserializeSdf is confirmed dead (zero QML callers;
-    // MainWindow.qml's own File > Open handler routes .sdf through
-    // deserializeSdfBatch directly, never through here)
     return false;
 }
 void V8Process::insertFunctionalGroup(const QString& fgName, double cx, double cy, int targetAtomId, bool fullStructure) {
@@ -627,9 +668,11 @@ void V8Process::requestTemplateThumbnail(const QString& name, const QString& req
 
             indigoReleaseSessionId(threadSessionId);
 
-            QMetaObject::invokeMethod(qApp, [self, reqId, json]() {
-                if (self) emit self->structureReady(reqId, json);
-            }, Qt::QueuedConnection);
+            if (qApp) {
+                QMetaObject::invokeMethod(qApp, [self, reqId, json]() {
+                    if (self) emit self->structureReady(reqId, json);
+                }, Qt::QueuedConnection);
+            }
         });
         return;
     }
@@ -919,24 +962,15 @@ double V8Process::getLargestEmptyAngle(const QVariant& atomId, const QVariantMap
 }
 
 QVariantList V8Process::getRingPreviewCoords(int n, double cx, double cy, const QVariant& hoverAtomId, const QVariant& hoverBondId) {
-    // Page/canvas boundary hard clamp, mirroring src/v8_worker.js's PAGE_MIN_X/
-    // MAX_X/MIN_Y/MAX_Y (kept in sync manually -- must match). Only affects the
-    // free-floating ring case below: when fusing onto an existing hover atom/bond
-    // (checked further down), the ring's geometry is derived from that atom's own
-    // already-in-bounds position instead, not from cx/cy, so clamping here can't
-    // misalign a fused ring's seam.
+    if (n < 3) return {};
     cx = std::max(-30.0, std::min(30.0, cx));
     cy = std::max(-21.0, std::min(21.0, cy));
     QVariantList coords;
-    // Must match chem-core.js's StandardBondLength (MonomerSize * 2 = 0.75 * 2 = 1.5),
-    // not an arbitrary 1.0 -- this function's output is used directly as the final
-    // ring geometry passed to addRing() (see ChemCanvas.qml's call sites), not just a
-    // cosmetic hover preview, so every ring placed via a TEMPLATE_ tool was rendering
-    // at 1.0/1.5 (~67%) of the standard bond length used everywhere else in the app.
-    double L = 1.5;
+    const double docBondLen = m_docState->drawingStyle().bondLength;
+    double L = (std::isfinite(docBondLen) && docBondLen > 0.0) ? docBondLen : 1.5;
     double R = L / (2 * std::sin(M_PI / n));
     double angleStep = (2 * M_PI) / n;
-    
+
     if (!hoverBondId.isNull() && hoverBondId.isValid()) {
         QVariantMap bond;
         QVariantList bonds = m_primitives.value("bonds").toList();
@@ -960,7 +994,7 @@ QVariantList V8Process::getRingPreviewCoords(int n, double cx, double cy, const 
                 double vx = a2x - a1x;
                 double vy = a2y - a1y;
                 double len = std::sqrt(vx*vx + vy*vy);
-                if (len != 0) {
+                if (len > 1e-6) {
                     double ux = vx / len;
                     double uy = vy / len;
                     double nx1 = -uy, ny1 = ux;
@@ -978,7 +1012,8 @@ QVariantList V8Process::getRingPreviewCoords(int n, double cx, double cy, const 
                     }
                     double nx = (score1 < score2) ? nx1 : nx2;
                     double ny = (score1 < score2) ? ny1 : ny2;
-                    double h = L / (2 * std::tan(M_PI / n));
+                    double bondR = len / (2 * std::sin(M_PI / n));
+                    double h = len / (2 * std::tan(M_PI / n));
                     double center_x = midX + nx * h;
                     double center_y = midY + ny * h;
                     double startAngle = getAngle(center_x, center_y, a1x, a1y);
@@ -987,14 +1022,14 @@ QVariantList V8Process::getRingPreviewCoords(int n, double cx, double cy, const 
                     while (angleDiff <= -M_PI) angleDiff += 2 * M_PI;
                     while (angleDiff > M_PI) angleDiff -= 2 * M_PI;
                     double step = (angleDiff > 0) ? angleStep : -angleStep;
-                    
+
                     QVariantMap p1; p1["x"] = a2x; p1["y"] = a2y; coords.append(p1);
                     QVariantMap p2; p2["x"] = a1x; p2["y"] = a1y; coords.append(p2);
                     for (int i = 2; i < n; i++) {
                         double a = startAngle - (i - 1) * step;
                         QVariantMap p;
-                        p["x"] = center_x + R * std::cos(a);
-                        p["y"] = center_y + R * std::sin(a);
+                        p["x"] = center_x + bondR * std::cos(a);
+                        p["y"] = center_y + bondR * std::sin(a);
                         coords.append(p);
                     }
                     return coords;
@@ -1072,28 +1107,32 @@ QVariantList V8Process::getFunctionalGroupPreview(const QString& toolId, double 
 
 // Project file serialization methods
 void V8Process::requestProjectSerialization(const QString& reqId) {
-    QJsonObject json = ProjectFile::toJson(m_docState->molecule(), 
-                                          m_docState->drawingStyle(),
-                                          m_docState->pageSettings());
+    QJsonObject json = ProjectFile::toJsonWithBiopolymer(
+        m_docState->molecule(),
+        m_docState->drawingStyle(),
+        m_docState->pageSettings(),
+        m_docState->biopolymerState());
     QJsonDocument doc(json);
     emit structureReady(reqId, doc.toJson(QJsonDocument::Compact));
 }
 
 bool V8Process::loadProject(const QUrl& fileUrl) {
-    // fileUrl arrives as a real file:// URL from QML's FileDialog (selectedFile)
-    // or as a plain local path wrapped in a QUrl -- isLocalFile() distinguishes
-    // the two so either form resolves to a real filesystem path, not the
-    // literal "file:///C:/..." string QFile cannot open.
     const QString filePath = fileUrl.isLocalFile() ? fileUrl.toLocalFile() : fileUrl.toString();
     DrawingStyle style = m_docState->drawingStyle();
     PageSettings page = m_docState->pageSettings();
-    QString error = ProjectFile::loadProject(filePath, m_docState->molecule(), style, page);
+    QString error = ProjectFile::loadProjectWithBiopolymer(
+        filePath,
+        m_docState->molecule(),
+        style,
+        page,
+        m_docState->biopolymerState());
     if (!error.isEmpty()) {
         emit errorOccurred(QStringLiteral("Failed to load project: ") + error);
         return false;
     }
-    m_docState->setDrawingStyle(style);
-    m_docState->setPageSettings(page);
+    m_docState->setDrawingStyleDirect(style);
+    m_docState->setPageSettingsDirect(page);
+    m_docState->clearSelection();
     m_docState->clearHistory();
     m_docState->markClean();
     applyLocalState();
@@ -1104,6 +1143,10 @@ double V8Process::editRevision() const {
     return static_cast<double>(m_docState->editRevision());
 }
 
+double V8Process::chemistryRevision() const {
+    return static_cast<double>(m_docState->chemistryRevision());
+}
+
 void V8Process::setDirty(bool dirty) {
     if (dirty) m_docState->markDirty();
     else m_docState->markClean();
@@ -1112,9 +1155,12 @@ void V8Process::setDirty(bool dirty) {
 
 bool V8Process::saveProject(const QUrl& fileUrl) {
     const QString filePath = fileUrl.isLocalFile() ? fileUrl.toLocalFile() : fileUrl.toString();
-    return ProjectFile::saveProject(filePath, m_docState->molecule(),
-                                   m_docState->drawingStyle(),
-                                   m_docState->pageSettings());
+    return ProjectFile::saveProjectWithBiopolymer(
+        filePath,
+        m_docState->molecule(),
+        m_docState->drawingStyle(),
+        m_docState->pageSettings(),
+        m_docState->biopolymerState());
 }
 
 QJsonObject V8Process::getDrawingStyle() const {

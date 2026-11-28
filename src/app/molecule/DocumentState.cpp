@@ -151,7 +151,7 @@ const EditableMolecule& DocumentState::molecule() const {
 }
 
 void DocumentState::executeCommand(EditCommand cmd) {
-    if (m_inCommand) return;
+    if (m_inCommand || !cmd.execute || !cmd.invert) return;
     // Remove any future redo states -- matches executeCommand's
     // `_history.splice(_historyPointer + 1)` exactly.
     if (m_historyPointer + 1 < static_cast<int>(m_history.size())) {
@@ -187,6 +187,7 @@ void DocumentState::executeCommand(EditCommand cmd) {
     }
     m_dirty = true;
     ++m_editRevision;
+    ++m_chemistryRevision;
 }
 
 void DocumentState::undo() {
@@ -201,6 +202,7 @@ void DocumentState::undo() {
     resetAllDragState();
     m_dirty = true;
     ++m_editRevision;
+    ++m_chemistryRevision;
 }
 
 void DocumentState::redo() {
@@ -215,6 +217,7 @@ void DocumentState::redo() {
     resetAllDragState();
     m_dirty = true;
     ++m_editRevision;
+    ++m_chemistryRevision;
 }
 
 void DocumentState::reconcileSelectionAfterCommand() {
@@ -275,6 +278,10 @@ quint64 DocumentState::editRevision() const {
     return m_editRevision;
 }
 
+quint64 DocumentState::chemistryRevision() const {
+    return m_chemistryRevision;
+}
+
 void DocumentState::markClean() {
     m_dirty = false;
 }
@@ -292,8 +299,6 @@ void DocumentState::clearHistory() {
 
 void DocumentState::setDrawingStyle(const DrawingStyle& style) {
     DrawingStyle newStyle = style;
-    // Maintain fixed physical scale invariant: preserve current modelToMmScale
-    // if incoming style doesn't provide a valid positive scale
     if (newStyle.modelToMmScale <= 0) {
         newStyle.modelToMmScale = m_drawingStyle.modelToMmScale;
     }
@@ -302,6 +307,7 @@ void DocumentState::setDrawingStyle(const DrawingStyle& style) {
     }
 
     DrawingStyle oldStyle = m_drawingStyle;
+    const quint64 savedChemRev = m_chemistryRevision;
     EditCommand cmd;
     cmd.execute = [this, newStyle]() {
         m_drawingStyle = newStyle;
@@ -310,6 +316,15 @@ void DocumentState::setDrawingStyle(const DrawingStyle& style) {
         m_drawingStyle = oldStyle;
     };
     executeCommand(std::move(cmd));
+    m_chemistryRevision = savedChemRev;
+}
+
+void DocumentState::setDrawingStyleDirect(const DrawingStyle& style) {
+    DrawingStyle newStyle = style;
+    if (newStyle.modelToMmScale <= 0) {
+        newStyle.modelToMmScale = m_drawingStyle.modelToMmScale;
+    }
+    m_drawingStyle = newStyle;
 }
 
 void DocumentState::applyDrawingStyleWithRescale(const DrawingStyle& style) {
@@ -376,6 +391,7 @@ void DocumentState::setPageSettings(const PageSettings& settings) {
 
     PageSettings oldSettings = m_pageSettings;
     PageSettings newSettings = settings;
+    const quint64 savedChemRev = m_chemistryRevision;
     EditCommand cmd;
     cmd.execute = [this, newSettings]() {
         m_pageSettings = newSettings;
@@ -384,6 +400,11 @@ void DocumentState::setPageSettings(const PageSettings& settings) {
         m_pageSettings = oldSettings;
     };
     executeCommand(std::move(cmd));
+    m_chemistryRevision = savedChemRev;
+}
+
+void DocumentState::setPageSettingsDirect(const PageSettings& settings) {
+    m_pageSettings = settings;
 }
 
 bool DocumentState::canUndo() const {
@@ -403,42 +424,49 @@ bool DocumentState::showExplicitH() const {
 }
 
 void DocumentState::selectAtom(AtomId id) {
+    resetMoveDragState();
     m_selection.clear();
     m_selection.atoms.insert(id);
 }
 void DocumentState::selectBond(BondId id) {
+    resetMoveDragState();
     m_selection.clear();
     m_selection.bonds.insert(id);
 }
 void DocumentState::selectRxnArrow(RxnArrowId id) {
+    resetMoveDragState();
     m_selection.clear();
     m_selection.rxnArrows.insert(id);
 }
 void DocumentState::selectRxnPlus(RxnPlusId id) {
+    resetMoveDragState();
     m_selection.clear();
     m_selection.rxnPluses.insert(id);
 }
 void DocumentState::selectMultitailArrow(MultitailArrowId id) {
+    resetMoveDragState();
     m_selection.clear();
     m_selection.multitailArrows.insert(id);
 }
 void DocumentState::clearSelection() {
+    resetMoveDragState();
     m_selection.clear();
 }
 
-void DocumentState::addAtomToSelection(AtomId id) { m_selection.atoms.insert(id); }
-void DocumentState::addBondToSelection(BondId id) { m_selection.bonds.insert(id); }
-void DocumentState::addRxnArrowToSelection(RxnArrowId id) { m_selection.rxnArrows.insert(id); }
-void DocumentState::addRxnPlusToSelection(RxnPlusId id) { m_selection.rxnPluses.insert(id); }
-void DocumentState::addMultitailArrowToSelection(MultitailArrowId id) { m_selection.multitailArrows.insert(id); }
+void DocumentState::addAtomToSelection(AtomId id) { resetMoveDragState(); m_selection.atoms.insert(id); }
+void DocumentState::addBondToSelection(BondId id) { resetMoveDragState(); m_selection.bonds.insert(id); }
+void DocumentState::addRxnArrowToSelection(RxnArrowId id) { resetMoveDragState(); m_selection.rxnArrows.insert(id); }
+void DocumentState::addRxnPlusToSelection(RxnPlusId id) { resetMoveDragState(); m_selection.rxnPluses.insert(id); }
+void DocumentState::addMultitailArrowToSelection(MultitailArrowId id) { resetMoveDragState(); m_selection.multitailArrows.insert(id); }
 
-void DocumentState::removeAtomFromSelection(AtomId id) { m_selection.atoms.remove(id); }
-void DocumentState::removeBondFromSelection(BondId id) { m_selection.bonds.remove(id); }
-void DocumentState::removeRxnArrowFromSelection(RxnArrowId id) { m_selection.rxnArrows.remove(id); }
-void DocumentState::removeRxnPlusFromSelection(RxnPlusId id) { m_selection.rxnPluses.remove(id); }
-void DocumentState::removeMultitailArrowFromSelection(MultitailArrowId id) { m_selection.multitailArrows.remove(id); }
+void DocumentState::removeAtomFromSelection(AtomId id) { resetMoveDragState(); m_selection.atoms.remove(id); }
+void DocumentState::removeBondFromSelection(BondId id) { resetMoveDragState(); m_selection.bonds.remove(id); }
+void DocumentState::removeRxnArrowFromSelection(RxnArrowId id) { resetMoveDragState(); m_selection.rxnArrows.remove(id); }
+void DocumentState::removeRxnPlusFromSelection(RxnPlusId id) { resetMoveDragState(); m_selection.rxnPluses.remove(id); }
+void DocumentState::removeMultitailArrowFromSelection(MultitailArrowId id) { resetMoveDragState(); m_selection.multitailArrows.remove(id); }
 
 void DocumentState::selectAll() {
+    resetMoveDragState();
     m_selection.clear();
     for (AtomId id : m_molecule.atomIds()) m_selection.atoms.insert(id);
     for (BondId id : m_molecule.bondIds()) m_selection.bonds.insert(id);
@@ -454,6 +482,7 @@ SelectionState& DocumentState::selection() {
 void DocumentState::selectByRect(double x1, double y1, double x2, double y2) {
     double minX = std::min(x1, x2), maxX = std::max(x1, x2);
     double minY = std::min(y1, y2), maxY = std::max(y1, y2);
+    resetMoveDragState();
     m_selection.clear();
 
     for (AtomId id : m_molecule.atomIds()) {
@@ -514,6 +543,7 @@ void DocumentState::addSelectionByRect(double x1, double y1, double x2, double y
 }
 
 void DocumentState::selectByLasso(const QList<QPointF>& points) {
+    resetMoveDragState();
     m_selection.clear();
     if (points.size() < 3) return;
 
@@ -965,6 +995,7 @@ void DocumentState::loadBenzene() {
     m_molecule.addBenzeneRing(4.0, 4.0);
     markClean();
     ++m_editRevision;
+    ++m_chemistryRevision;
 }
 
 void DocumentState::buildBioSequenceView(const QString& sequenceText, const QString& seqType) {
@@ -1178,9 +1209,11 @@ void DocumentState::setAtomQueryList(AtomId id, const QString& labelsCsv, bool n
 void DocumentState::clearAtomQueryList(AtomId id, const QString& fallbackLabel) {
     EditableMolecule& mol = m_molecule;
     if (!mol.hasAtomQueryList(id)) return;
+    const QList<int> oldNums = mol.atomQueryListNumbers(id);
+    const bool oldNotList = mol.atomQueryListIsNotList(id);
     EditCommand cmd;
     cmd.execute = [&mol, id, fallbackLabel]() { mol.clearAtomQueryList(id, fallbackLabel); };
-    cmd.invert = []() { /* documented no-op -- see KNOWN LIMITATION comment above */ };
+    cmd.invert = [&mol, id, oldNums, oldNotList]() { mol.setAtomQueryListFromNumbers(id, oldNums, oldNotList); };
     executeCommand(std::move(cmd));
 }
 
@@ -1617,8 +1650,13 @@ void DocumentState::applyMoveDelta(const QList<AtomId>& atomIds, const QList<Rxn
     }
     for (RxnArrowId id : arrowIds) {
         double x1 = 0, y1 = 0, x2 = 0, y2 = 0;
-        if (m_molecule.rxnArrowEndpoints(id, x1, y1, x2, y2))
+        if (m_molecule.rxnArrowEndpoints(id, x1, y1, x2, y2)) {
             m_molecule.setRxnArrowEndpoints(id, x1 + dx, y1 + dy, x2 + dx, y2 + dy);
+            double cx = 0, cy = 0;
+            if (m_molecule.rxnArrowCurvature(id, cx, cy)) {
+                m_molecule.setRxnArrowCurvature(id, cx + dx, cy + dy, true);
+            }
+        }
     }
     for (RxnPlusId id : plusIds) {
         double x = 0, y = 0;
@@ -1701,6 +1739,7 @@ void DocumentState::moveSelectionLive(double dx, double dy) {
     applyMoveDelta(m_dragAtomIds, m_dragArrowIds, m_dragPlusIds, m_dragMultitailIds, appliedDx, appliedDy);
     m_dirty = true;
     ++m_editRevision;
+    ++m_chemistryRevision;
 }
 
 void DocumentState::commitMove() {
@@ -1741,6 +1780,10 @@ QList<DocumentState::TransformPoint> DocumentState::snapshotSelectionPoints() co
         if (!m_molecule.rxnArrowEndpoints(id, x1, y1, x2, y2)) continue;
         pts.append({TransformPoint::Kind::RxnArrowP1, id, x1, y1});
         pts.append({TransformPoint::Kind::RxnArrowP2, id, x2, y2});
+        double cx = 0, cy = 0;
+        if (m_molecule.rxnArrowCurvature(id, cx, cy)) {
+            pts.append({TransformPoint::Kind::RxnArrowCurvature, id, cx, cy});
+        }
     }
     for (RxnPlusId id : m_selection.rxnPluses) {
         double x = 0, y = 0;
@@ -1765,6 +1808,9 @@ void DocumentState::writeTransformPoint(EditableMolecule& mol, const TransformPo
             if (mol.rxnArrowEndpoints(pt.id, x1, y1, x2, y2)) mol.setRxnArrowEndpoints(pt.id, x1, y1, nx, ny);
             break;
         }
+        case TransformPoint::Kind::RxnArrowCurvature:
+            mol.setRxnArrowCurvature(pt.id, nx, ny, true);
+            break;
         case TransformPoint::Kind::RxnPlus:
             mol.setRxnPlusPos(pt.id, nx, ny);
             break;
@@ -1804,6 +1850,7 @@ void DocumentState::rotateSelectionLive(double angleDelta) {
     }
     m_dirty = true;
     ++m_editRevision;
+    ++m_chemistryRevision;
 }
 
 void DocumentState::commitRotate() {
@@ -1869,6 +1916,7 @@ void DocumentState::scaleSelectionLive(double factor, double anchorX, double anc
         writeTransformPoint(m_molecule, p, ax + (p.x - ax) * candidateFactor, ay + (p.y - ay) * candidateFactor);
     m_dirty = true;
     ++m_editRevision;
+    ++m_chemistryRevision;
 }
 
 void DocumentState::commitScale() {
@@ -1912,34 +1960,28 @@ void DocumentState::alignAtoms(const QString& direction) {
                             || direction == QStringLiteral("centerV"));
     if (!horizontal && !vertical) return;
 
+    QList<AtomId> ids;
+    QList<QPointF> oldPos;
     double minV = 0, maxV = 0, sumV = 0;
-    bool any = false;
     for (AtomId id : m_selection.atoms) {
         double x = 0, y = 0;
         if (!m_molecule.atomPos(id, x, y)) continue;
         double v = horizontal ? x : y;
-        if (!any) { minV = maxV = v; any = true; }
+        if (ids.isEmpty()) { minV = maxV = v; }
         else {
             if (v < minV) minV = v;
             if (v > maxV) maxV = v;
         }
         sumV += v;
+        ids.append(id);
+        oldPos.append(QPointF(x, y));
     }
-    if (!any) return;
+    if (ids.size() < 2) return;
 
     double target;
     if (direction == QStringLiteral("left") || direction == QStringLiteral("top")) target = minV;
     else if (direction == QStringLiteral("right") || direction == QStringLiteral("bottom")) target = maxV;
-    else target = sumV / m_selection.atoms.size();
-
-    QList<AtomId> ids;
-    QList<QPointF> oldPos;
-    for (AtomId id : m_selection.atoms) {
-        double x = 0, y = 0;
-        if (!m_molecule.atomPos(id, x, y)) continue;
-        ids.append(id);
-        oldPos.append(QPointF(x, y));
-    }
+    else target = sumV / ids.size();
 
     EditableMolecule& mol = m_molecule;
     EditCommand cmd;
@@ -1962,16 +2004,16 @@ void DocumentState::distributeAtoms(const QString& direction) {
     const bool horizontal = (direction == QStringLiteral("horizontal"));
 
     QList<AtomId> ids;
-    for (AtomId id : m_selection.atoms) ids.append(id);
-
     QList<QPointF> oldPos;
     QList<double> coordFor;
-    for (AtomId id : ids) {
+    for (AtomId id : m_selection.atoms) {
         double x = 0, y = 0;
-        m_molecule.atomPos(id, x, y);
+        if (!m_molecule.atomPos(id, x, y)) continue;
+        ids.append(id);
         oldPos.append(QPointF(x, y));
         coordFor.append(horizontal ? x : y);
     }
+    if (ids.size() < 3) return;
 
     QList<int> order;
     for (int i = 0; i < ids.size(); ++i) order.append(i);
@@ -2713,6 +2755,8 @@ void DocumentState::insertStructureAt(const QString& sourceMolfile, double cx, d
 namespace {
 struct Fragment {
     QString molfile;
+    QList<int> atomAAMs;
+    QList<int> bondReactingCenters;
     double width = 0;
     double height = 0;
     double minX = 0;
@@ -2724,12 +2768,6 @@ struct Fragment {
 
 bool DocumentState::importReaction(const QString& text) {
     EditableMolecule& mol = m_molecule;
-    // Every raw indigo* call below runs against mol's own session; activate it explicitly first
-    // since (unlike the rest of this class) this method calls indigo* directly instead of going
-    // through an EditableMolecule method that would activate its session for us. Without this,
-    // the thread-local "current session" is whatever a previous, possibly-since-destroyed
-    // EditableMolecule left behind (e.g. after DocumentManager::closeDocument releases one), and
-    // indigoLoadReactionFromString and everything after it would run under a stale session.
     mol.ensureSession();
 
     int rxn = indigoLoadReactionFromString(text.toUtf8().constData());
@@ -2739,10 +2777,6 @@ bool DocumentState::importReaction(const QString& text) {
     auto collect = [&](int iterHandle, QList<Fragment>& out) {
         int comp;
         while ((comp = indigoNext(iterHandle)) > 0) {
-            // Each component is laid out individually rather than calling indigoLayout(rxn) on the
-            // whole reaction so that this method can compute its own custom left-to-right packing,
-            // with this app's own RxnPlus/RxnArrow spacing, instead of accepting Indigo's built-in
-            // reaction layout spacing.
             indigoLayout(comp);
             const char* mf = indigoMolfile(comp);
             if (!mf) { indigoFree(comp); continue; }
@@ -2764,19 +2798,24 @@ bool DocumentState::importReaction(const QString& text) {
                             if (xyz[1] > maxY) maxY = xyz[1];
                         }
                     }
+                    int aam = indigoGetAtomMappingNumber(rxn, a);
+                    f.atomAAMs.append(aam > 0 ? aam : 0);
                     indigoFree(a);
                 }
                 indigoFree(aIter);
             }
+            int bIter = indigoIterateBonds(comp);
+            if (bIter >= 0) {
+                int b;
+                while ((b = indigoNext(bIter)) > 0) {
+                    int rc = 0;
+                    indigoGetReactingCenter(rxn, b, &rc);
+                    f.bondReactingCenters.append(rc);
+                    indigoFree(b);
+                }
+                indigoFree(bIter);
+            }
             if (any) {
-                // A single-atom fragment (e.g. water, "O") has a zero-width atom-coordinate
-                // bounding box, but its rendered text label ("OH2") has real visual extent this
-                // class can't measure directly (DocumentState is headless/UI-independent, no
-                // QFontMetrics dependency) -- a defensible minimum-width floor keeps the RxnPlus
-                // gap-centering fix (sub-project 7) from placing a "+" sign right on top of a
-                // wide single-atom label. m_drawingStyle.bondLength * 0.6 is roughly the width a short 2-4
-                // character label occupies at default zoom, matching a real single-atom-fragment
-                // screenshot inspected in sub-project 7.
                 f.width = std::max(maxX - minX, m_drawingStyle.bondLength * 0.6);
                 f.height = maxY - minY;
                 f.minX = minX;
@@ -2912,6 +2951,12 @@ bool DocumentState::importReaction(const QString& text) {
             EditableMolecule::InsertResult r = mol.insertStructure(f.molfile, [dx, dy](double ptX, double ptY) {
                 return QPointF(ptX + dx, ptY + dy);
             });
+            for (int k = 0; k < r.createdAtoms.size() && k < f.atomAAMs.size(); ++k) {
+                if (f.atomAAMs[k] > 0) mol.setAtomAAM(r.createdAtoms[k], f.atomAAMs[k]);
+            }
+            for (int k = 0; k < r.createdBonds.size() && k < f.bondReactingCenters.size(); ++k) {
+                if (f.bondReactingCenters[k] != 0) mol.setBondReactingCenter(r.createdBonds[k], f.bondReactingCenters[k]);
+            }
             *createdAtoms += r.createdAtoms;
             *createdBonds += r.createdBonds;
             *createdSGroups += r.createdSGroups;
@@ -3288,23 +3333,171 @@ void DocumentState::renameSGroup(SGroupId id, const QString& newLabel) {
     executeCommand(std::move(cmd));
 }
 
-bool DocumentState::deserializeMol(const QString& data, bool centerOnPage) {
+bool DocumentState::deserializeMol(const QString& data, bool centerOnPage, bool preserveExtensions) {
     EditableMolecule& mol = m_molecule;
-    auto before = std::make_shared<MoleculeSnapshot>(mol.snapshot());
-    // centerOnPage doubles as "is this a same-document write-back" (layout/aromatize/
-    // normalize results, per this function's own established convention) rather than a
-    // genuinely new document being opened -- see loadFrom's preserveEzIntent parameter.
-    if (!mol.loadFrom(data, centerOnPage)) return false;
+    mol.ensureSession();
+    if (!data.isEmpty()) {
+        int probe = indigoLoadMoleculeFromString(data.toUtf8().constData());
+        if (probe < 0) return false;
+        indigoFree(probe);
+    }
 
+    auto before = std::make_shared<MoleculeSnapshot>(mol.snapshot());
     EditCommand cmd;
-    cmd.execute = [this, &mol, data, centerOnPage]() {
-        mol.loadFrom(data, centerOnPage);
+    cmd.execute = [this, &mol, data, centerOnPage, preserveExtensions]() {
+        mol.loadFrom(data, centerOnPage || preserveExtensions, preserveExtensions);
         m_selection.clear();
         if (centerOnPage) centerMoleculeOnOrigin();
     };
     cmd.invert = [&mol, before]() { mol.restore(*before); };
     executeCommand(std::move(cmd));
     return true;
+}
+
+bool DocumentState::applyReactionResult(const QString& rxnfile) {
+    EditableMolecule& mol = m_molecule;
+    mol.ensureSession();
+    int rxn = indigoLoadReactionFromString(rxnfile.toUtf8().constData());
+    if (rxn < 0) return false;
+
+    // Partition current molecule components in the exact same order EditableMolecule::toRxnfile() uses
+    QList<AtomId> expectedAtoms;
+    QList<BondId> expectedBonds;
+    if (mol.rxnArrowCount() > 0) {
+        QList<RxnArrowId> arrowIds = mol.rxnArrowIds();
+        std::sort(arrowIds.begin(), arrowIds.end());
+        RxnArrowId chosenArrowId = arrowIds.first();
+        for (RxnArrowId aid : arrowIds) {
+            if (mol.rxnArrowMode(aid) != QStringLiteral("curved-mechanism")) {
+                chosenArrowId = aid;
+                break;
+            }
+        }
+        double ax1 = 0, ay1 = 0, ax2 = 0, ay2 = 0;
+        mol.rxnArrowEndpoints(chosenArrowId, ax1, ay1, ax2, ay2);
+        const double adx = ax2 - ax1, ady = ay2 - ay1;
+        const double alenSq = adx * adx + ady * ady;
+        const double alen = std::sqrt(alenSq);
+
+        const QList<AtomId> orderedAtoms = mol.atomIdsInIndigoOrder();
+        const QList<BondId> orderedBonds = mol.bondIdsInIndigoOrder();
+        QList<int> compOrder;
+        QMap<int, QList<AtomId>> compAtoms;
+        for (AtomId aid : orderedAtoms) {
+            const int fi = mol.atomFragmentIndex(aid);
+            if (fi < 0) continue;
+            if (!compAtoms.contains(fi)) compOrder.append(fi);
+            compAtoms[fi].append(aid);
+        }
+        struct Slice { QList<AtomId> atoms; QList<BondId> bonds; int role = 0; };
+        QList<Slice> slices;
+        for (int fi : compOrder) {
+            Slice s;
+            s.atoms = compAtoms.value(fi);
+            const QSet<AtomId> aset(s.atoms.begin(), s.atoms.end());
+            for (BondId bid : orderedBonds) {
+                AtomId ea = -1, eb = -1;
+                if (mol.bondEndpoints(bid, ea, eb) && aset.contains(ea) && aset.contains(eb)) s.bonds.append(bid);
+            }
+            double sx = 0, sy = 0; int n = 0;
+            for (AtomId aid : s.atoms) {
+                double px = 0, py = 0;
+                if (mol.atomPos(aid, px, py)) { sx += px; sy += py; ++n; }
+            }
+            const double cx = n > 0 ? sx / n : 0.0;
+            const double cy = n > 0 ? sy / n : 0.0;
+            if (alenSq > 1e-9) {
+                const double t = ((cx - ax1) * adx + (cy - ay1) * ady) / alenSq;
+                const double perp = std::abs((cx - ax1) * (-ady) + (cy - ay1) * adx) / alen;
+                if (t >= 0.0 && t <= 1.0 && perp > 0.6) s.role = 2;
+                else if (t < 0.5) s.role = 0;
+                else s.role = 1;
+            } else {
+                s.role = (cx <= ax1) ? 0 : 1;
+            }
+            slices.append(s);
+        }
+        for (int targetRole = 0; targetRole <= 2; ++targetRole) {
+            for (const Slice& s : slices) {
+                if (s.role != targetRole) continue;
+                expectedAtoms += s.atoms;
+                expectedBonds += s.bonds;
+            }
+        }
+    }
+
+    QList<int> rxnAAMs;
+    QList<int> rxnRCs;
+    auto collectFromIter = [&](int iterHandle) {
+        if (iterHandle < 0) return;
+        int comp;
+        while ((comp = indigoNext(iterHandle)) > 0) {
+            int aIter = indigoIterateAtoms(comp);
+            if (aIter >= 0) {
+                int a;
+                while ((a = indigoNext(aIter)) > 0) {
+                    int aam = indigoGetAtomMappingNumber(rxn, a);
+                    rxnAAMs.append(aam > 0 ? aam : 0);
+                    indigoFree(a);
+                }
+                indigoFree(aIter);
+            }
+            int bIter = indigoIterateBonds(comp);
+            if (bIter >= 0) {
+                int b;
+                while ((b = indigoNext(bIter)) > 0) {
+                    int rc = 0;
+                    indigoGetReactingCenter(rxn, b, &rc);
+                    rxnRCs.append(rc);
+                    indigoFree(b);
+                }
+                indigoFree(bIter);
+            }
+            indigoFree(comp);
+        }
+        indigoFree(iterHandle);
+    };
+    collectFromIter(indigoIterateReactants(rxn));
+    collectFromIter(indigoIterateProducts(rxn));
+    collectFromIter(indigoIterateCatalysts(rxn));
+    indigoFree(rxn);
+
+    if (!expectedAtoms.isEmpty() &&
+        rxnAAMs.size() == expectedAtoms.size() &&
+        rxnRCs.size() == expectedBonds.size()) {
+        auto before = std::make_shared<MoleculeSnapshot>(mol.snapshot());
+        EditCommand cmd;
+        cmd.execute = [&mol, expectedAtoms, expectedBonds, rxnAAMs, rxnRCs]() {
+            for (int i = 0; i < expectedAtoms.size(); ++i) {
+                mol.setAtomAAM(expectedAtoms[i], rxnAAMs[i]);
+            }
+            for (int i = 0; i < expectedBonds.size(); ++i) {
+                mol.setBondReactingCenter(expectedBonds[i], rxnRCs[i]);
+            }
+        };
+        cmd.invert = [&mol, before]() { mol.restore(*before); };
+        executeCommand(std::move(cmd));
+        return true;
+    }
+
+    // Fallback when loading an external $RXN document with different topology
+    auto before = std::make_shared<MoleculeSnapshot>(mol.snapshot());
+    mol.loadFrom(QString(), false, false);
+    if (!importReaction(rxnfile)) {
+        mol.restore(*before);
+        return false;
+    }
+    return true;
+}
+
+void DocumentState::centerStructure() {
+    if (m_molecule.atomCount() == 0) return;
+    EditableMolecule& mol = m_molecule;
+    auto before = std::make_shared<MoleculeSnapshot>(mol.snapshot());
+    EditCommand cmd;
+    cmd.execute = [this]() { centerMoleculeOnOrigin(); };
+    cmd.invert = [&mol, before]() { mol.restore(*before); };
+    executeCommand(std::move(cmd));
 }
 
 void DocumentState::centerMoleculeOnOrigin() {
@@ -3328,8 +3521,13 @@ void DocumentState::centerMoleculeOnOrigin() {
     }
     for (RxnArrowId id : m_molecule.rxnArrowIds()) {
         double x1 = 0, y1 = 0, x2 = 0, y2 = 0;
-        if (m_molecule.rxnArrowEndpoints(id, x1, y1, x2, y2))
+        if (m_molecule.rxnArrowEndpoints(id, x1, y1, x2, y2)) {
             m_molecule.setRxnArrowEndpoints(id, x1 + cdx, y1 + cdy, x2 + cdx, y2 + cdy);
+            double cx = 0, cy = 0;
+            if (m_molecule.rxnArrowCurvature(id, cx, cy)) {
+                m_molecule.setRxnArrowCurvature(id, cx + cdx, cy + cdy, true);
+            }
+        }
     }
     for (RxnPlusId id : m_molecule.rxnPlusIds()) {
         double x = 0, y = 0;
@@ -3429,6 +3627,7 @@ bool DocumentState::importBiopolymerFromSession(BiopolymerImportSession& session
     // Mark as dirty and update revision
     m_dirty = true;
     m_editRevision++;
+    m_chemistryRevision++;
     
     // Delete previous state (no longer needed)
     delete previousBiopolymerState;
