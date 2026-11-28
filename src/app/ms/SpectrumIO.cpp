@@ -85,26 +85,29 @@ MSIOResult SpectrumIO::readBytes(const QByteArray& bytes,
 
 MSExportResult SpectrumIO::writeMzmlFile(const MSExperiment& experiment,
                                          const QString& filePath,
-                                         const MSExportOptions& options) {
-    return MzmlWriter::writeFile(experiment, filePath, options);
+                                         const MSExportOptions& options,
+                                         const std::atomic<bool>* cancelFlag) {
+    return MzmlWriter::writeFile(experiment, filePath, options, cancelFlag);
 }
 
 MSExportResult SpectrumIO::writeMzmlUrl(const MSExperiment& experiment,
                                         const QUrl& url,
-                                        const MSExportOptions& options) {
+                                        const MSExportOptions& options,
+                                        const std::atomic<bool>* cancelFlag) {
     const QString localPath = url.isLocalFile() ? url.toLocalFile() : url.toString();
     if (localPath.isEmpty()) {
         MSExportResult res;
         res.error = QStringLiteral("Invalid export file URL");
         return res;
     }
-    return MzmlWriter::writeFile(experiment, localPath, options);
+    return MzmlWriter::writeFile(experiment, localPath, options, cancelFlag);
 }
 
 MSExportResult SpectrumIO::writeMzmlBytes(const MSExperiment& experiment,
                                           QByteArray& outBytes,
-                                          const MSExportOptions& options) {
-    return MzmlWriter::writeBytes(experiment, outBytes, options);
+                                          const MSExportOptions& options,
+                                          const std::atomic<bool>* cancelFlag) {
+    return MzmlWriter::writeBytes(experiment, outBytes, options, cancelFlag);
 }
 
 } // namespace ms

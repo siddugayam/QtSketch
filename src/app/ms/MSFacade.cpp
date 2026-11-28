@@ -171,6 +171,7 @@ MSFacade::MSFacade(QObject* parent)
 }
 
 MSFacade::~MSFacade() {
+    attachPlotItem(nullptr);
     cancelActiveJob();
 }
 
@@ -245,18 +246,33 @@ void MSFacade::setSelectedPeakId(qint64 peakId) {
 }
 
 void MSFacade::attachPlotItem(SpectrumPlotItem* plotItem) {
-    if (m_plotItem == plotItem) return;
-    m_plotItem = plotItem;
-    if (m_plotItem) {
-        connect(m_plotItem, &SpectrumPlotItem::selectedPeakIdChanged, this, [this]() {
-            if (m_plotItem && m_selectedPeakId != m_plotItem->selectedPeakId()) {
-                m_selectedPeakId = m_plotItem->selectedPeakId();
-                emit selectedPeakIdChanged();
-            }
-        });
-        m_plotItem->setSpectrum(m_activeSpectrumPtr);
-        m_plotItem->setSelectedPeakId(m_selectedPeakId);
+    if (m_plotItem == plotItem && (!plotItem || plotItem->attachedFacade() == this)) {
+        return;
     }
+    if (m_plotItem) {
+        disconnect(m_plotItem, nullptr, this, nullptr);
+        if (m_plotItem->attachedFacade() == this) {
+            m_plotItem->setAttachedFacade(nullptr);
+            m_plotItem->setSpectrum(nullptr);
+        }
+        m_plotItem = nullptr;
+    }
+    if (!plotItem) {
+        return;
+    }
+    if (MSFacade* prevOwner = plotItem->attachedFacade(); prevOwner && prevOwner != this) {
+        prevOwner->attachPlotItem(nullptr);
+    }
+    m_plotItem = plotItem;
+    m_plotItem->setAttachedFacade(this);
+    connect(m_plotItem, &SpectrumPlotItem::selectedPeakIdChanged, this, [this]() {
+        if (m_plotItem && m_selectedPeakId != m_plotItem->selectedPeakId()) {
+            m_selectedPeakId = m_plotItem->selectedPeakId();
+            emit selectedPeakIdChanged();
+        }
+    });
+    m_plotItem->setSpectrum(m_activeSpectrumPtr);
+    m_plotItem->setSelectedPeakId(m_selectedPeakId);
 }
 
 void MSFacade::setPeakFilter(double minRelIntensityPct,
@@ -338,6 +354,9 @@ void MSFacade::exportMzmlToUrl(const QUrl& fileUrl,
 
     cancelActiveJob();
     const uint64_t gen = ++m_jobGeneration;
+    auto cancelToken = std::make_shared<std::atomic<bool>>(false);
+    m_activeCancelToken = cancelToken;
+
     m_busy = true;
     m_lastError.clear();
     m_statusMessage = QStringLiteral("Exporting mzML…");
@@ -353,13 +372,14 @@ void MSFacade::exportMzmlToUrl(const QUrl& fileUrl,
     opts.indexed = indexed;
 
     QPointer<MSFacade> self(this);
-    (void)QtConcurrent::run([self, gen, expSnapshot, fileUrl, opts]() {
-        ms::MSExportResult expRes = ms::SpectrumIO::writeMzmlUrl(*expSnapshot, fileUrl, opts);
-        if (!qApp || !self) return;
+    (void)QtConcurrent::run([self, gen, expSnapshot, fileUrl, opts, cancelToken]() {
+        ms::MSExportResult expRes = ms::SpectrumIO::writeMzmlUrl(*expSnapshot, fileUrl, opts, cancelToken.get());
+        if (!qApp || !self || cancelToken->load(std::memory_order_relaxed)) return;
 
         QMetaObject::invokeMethod(self, [self, gen, fileUrl, expRes = std::move(expRes)]() mutable {
             if (!self || self->m_jobGeneration != gen) return;
             self->m_busy = false;
+            self->m_activeCancelToken.reset();
             emit self->busyChanged();
 
             if (!expRes.ok) {

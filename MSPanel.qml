@@ -9,23 +9,33 @@ Rectangle {
 
     property var sketch: null
     readonly property var ms: sketch ? sketch.ms : null
+    property var attachedMs: null
 
     signal importRequested()
     signal exportRequested()
     signal closeRequested()
 
-    onMsChanged: {
+    function syncPlotAttachment() {
+        if (attachedMs && attachedMs !== ms) {
+            attachedMs.attachPlotItem(null)
+        }
+        attachedMs = ms
         if (ms) {
             ms.attachPlotItem(plotItem)
             ms.setPeakFilter(minRelCombo.currentValue, sortIntCheck.checked, mzFilterField.text)
         } else {
-            plotItem.selectedPeakId = -1
+            plotItem.clearSpectrum()
         }
     }
 
-    Component.onCompleted: {
-        if (ms) {
-            ms.attachPlotItem(plotItem)
+    onMsChanged: syncPlotAttachment()
+
+    Component.onCompleted: syncPlotAttachment()
+
+    Component.onDestruction: {
+        if (attachedMs) {
+            attachedMs.attachPlotItem(null)
+            attachedMs = null
         }
     }
 
@@ -113,7 +123,7 @@ Rectangle {
                     }
                     Binding on currentIndex {
                         value: (root.ms && root.ms.hasExperiment) ? root.ms.activeScanIndex : -1
-                        restoreMode: Binding.RestoreBindingOrValue
+                        restoreMode: Binding.RestoreNone
                     }
                 }
 

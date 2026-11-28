@@ -6,13 +6,16 @@
 #include "MzmlReader.h"
 #include "MzmlWriter.h"
 #include "SpectrumIO.h"
+#include "SpectrumPlotItem.h"
 
 #include <QCryptographicHash>
 #include <QEventLoop>
+#include <QFile>
 #include <QGuiApplication>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QUrl>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 
@@ -258,6 +261,38 @@ static void test_mzmlStrictRejections() {
         "</binaryDataArrayList></spectrum></spectrumList></run></mzML>");
     CHECK(!ms::MzmlReader::readBytes(badB64Xml).ok,
           "malformed Base64 binaryDataArray is rejected");
+
+    // 5) Corrupt supplementary binaryDataArray must also be rejected strictly
+    const QByteArray badSuppXml = QByteArrayLiteral(
+        "<?xml version=\"1.0\"?><mzML><run><spectrumList count=\"1\">"
+        "<spectrum index=\"0\" id=\"scan=1\" defaultArrayLength=\"1\">"
+        "<cvParam accession=\"MS:1000511\" value=\"1\"/>"
+        "<binaryDataArrayList count=\"3\">"
+        "<binaryDataArray><cvParam accession=\"MS:1000523\"/><cvParam accession=\"MS:1000576\"/>"
+        "<cvParam accession=\"MS:1000514\"/><binary>") + makeRawFloatBytes({100.0}, true, false) + QByteArrayLiteral("</binary></binaryDataArray>"
+        "<binaryDataArray><cvParam accession=\"MS:1000523\"/><cvParam accession=\"MS:1000576\"/>"
+        "<cvParam accession=\"MS:1000515\"/><binary>") + makeRawFloatBytes({500.0}, true, false) + QByteArrayLiteral("</binary></binaryDataArray>"
+        "<binaryDataArray><cvParam accession=\"MS:1000523\"/><cvParam accession=\"MS:1000576\"/>"
+        "<cvParam accession=\"MS:1000517\" name=\"signal to noise array\"/><binary>@@@CORRUPT@@@</binary></binaryDataArray>"
+        "</binaryDataArrayList></spectrum></spectrumList></run></mzML>");
+    CHECK(!ms::MzmlReader::readBytes(badSuppXml).ok,
+          "corrupt supplementary binaryDataArray is strictly rejected");
+
+    // 6) Intensities exceeding float32 max round-trip losslessly via automatic 64-bit promotion
+    ms::MSExperiment hugeIntExp;
+    hugeIntExp.id = QStringLiteral("huge_int");
+    ms::MSSpectrum hugeSpec;
+    hugeSpec.id = QStringLiteral("scan=1");
+    hugeSpec.peaks = {{1, 150.0, 1.0e45}};
+    hugeIntExp.spectra.push_back(hugeSpec);
+    ms::MSExportOptions f32Opts;
+    f32Opts.use64BitIntensity = false;
+    QByteArray hugeMzml;
+    const auto hugeWrite = ms::MzmlWriter::writeBytes(hugeIntExp, hugeMzml, f32Opts);
+    const auto hugeRead = ms::MzmlReader::readBytes(hugeMzml);
+    CHECK(hugeWrite.ok && hugeRead.ok && !hugeRead.experiment.spectra.empty() &&
+          std::abs(hugeRead.experiment.spectra[0].peaks[0].intensity - 1.0e45) / 1.0e45 < 1e-12,
+          "peak intensity > float32 max auto-promotes to 64-bit float and round-trips cleanly");
 }
 
 static void test_mgfDtaMspAndMetadataLoss() {
@@ -341,13 +376,15 @@ static void test_mgfDtaMspAndMetadataLoss() {
     CHECK(mspRes.ok && mspRes.experiment.spectra.size() == 2, "MSP 2-record library parsed");
     if (mspRes.ok && mspRes.experiment.spectra.size() == 2) {
         CHECK(mspRes.experiment.spectra[0].peaks.size() == 4, "MSP semicolon + quoted-annotation peaks parsed");
+        CHECK(mspRes.experiment.spectra[0].peaks[3].annotation == QLatin1String("[M+H]+"),
+              "MSP quoted peak annotation preserved on MSPeak");
         CHECK(mspRes.experiment.spectra[1].polarity == ms::MSPolarity::Negative, "MSP negative Ion_mode parsed");
 
         // Export MSP experiment to mzML and verify metadata-loss warnings are reported!
         QByteArray exportedMzml;
         const auto expRes = ms::SpectrumIO::writeMzmlBytes(mspRes.experiment, exportedMzml);
-        CHECK(expRes.ok && !expRes.metadataLossWarnings.isEmpty(),
-              "mzML export of MSP library reports metadata-loss warnings for non-CV fields (Formula/InChIKey)");
+        CHECK(expRes.ok && expRes.metadataLossWarnings.size() >= 2,
+              "mzML export of MSP library reports metadata-loss warnings for non-CV fields and inline peak annotations");
     }
 
     // MSP wrong Num Peaks must fail
@@ -386,6 +423,41 @@ static void test_msFacadeAsyncAndPeakModel() {
     CHECK(facade.peakModel()->filteredPeakCount() == 2, "MSPeakListModel >=5% filter retains 2 peaks");
     CHECK(std::abs(facade.peakModel()->peakAtRow(0).value(QStringLiteral("mz")).toDouble() - 150.08) < 1e-6,
           "MSPeakListModel descending intensity sort places base peak first");
+
+    // Exclusive SpectrumPlotItem ownership across document switches
+    SpectrumPlotItem sharedPlot;
+    MSFacade secondFacade;
+    facade.attachPlotItem(&sharedPlot);
+    CHECK(sharedPlot.attachedFacade() == &facade && sharedPlot.pointCount() == 3,
+          "shared SpectrumPlotItem attaches to first MSFacade");
+
+    secondFacade.attachPlotItem(&sharedPlot);
+    CHECK(sharedPlot.attachedFacade() == &secondFacade && sharedPlot.pointCount() == 0,
+          "attaching second MSFacade detaches first facade and resets plot to second facade");
+
+    // Updating detached first facade must not overwrite shared plot or feed peak selection across facades
+    facade.clearExperiment();
+    ms::MSExperiment altExp;
+    altExp.id = QStringLiteral("alt");
+    altExp.sourceFormat = QStringLiteral("MGF");
+    ms::MSSpectrum altSpec;
+    altSpec.id = QStringLiteral("scan=1");
+    altSpec.peaks = {{1, 300.10, 500.0}, {2, 400.20, 900.0}};
+    altExp.spectra.push_back(altSpec);
+    facade.setExperimentDirect(altExp);
+    CHECK(sharedPlot.pointCount() == 0,
+          "detached first MSFacade update does not overwrite shared SpectrumPlotItem");
+
+    sharedPlot.setSelectedPeakId(2);
+    CHECK(facade.selectedPeakId() == -1 && secondFacade.selectedPeakId() == 2,
+          "shared SpectrumPlotItem selection signal routes only to currently attached MSFacade");
+
+    // Export cancellation aborts before committing file to disk
+    const QString cancelledPath = dir.filePath(QStringLiteral("cancelled_out.mzML"));
+    std::atomic<bool> cancelNow{true};
+    const ms::MSExportResult cancelRes = ms::SpectrumIO::writeMzmlFile(altExp, cancelledPath, {}, &cancelNow);
+    CHECK(!cancelRes.ok && !QFile::exists(cancelledPath),
+          "cancelled writeMzmlFile aborts without committing target file");
 }
 
 int main(int argc, char** argv) {

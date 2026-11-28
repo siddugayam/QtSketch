@@ -56,6 +56,7 @@ struct MSPeak {
     qint64 id = 0;
     double mz = 0.0;
     double intensity = 0.0;
+    QString annotation;
 };
 
 struct MSPrecursorInfo {

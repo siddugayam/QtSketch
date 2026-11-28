@@ -75,13 +75,22 @@ QString activationAccessionForMethod(const MSPrecursorInfo& prec, QString& resol
     return {};
 }
 
+bool isCancelled(const std::atomic<bool>* cancelFlag) {
+    return cancelFlag && cancelFlag->load(std::memory_order_relaxed);
+}
+
 } // namespace
 
 MSExportResult MzmlWriter::writeBytes(const MSExperiment& experiment,
                                       QByteArray& outBytes,
-                                      const MSExportOptions& options) {
+                                      const MSExportOptions& options,
+                                      const std::atomic<bool>* cancelFlag) {
     MSExportResult res;
     outBytes.clear();
+    if (isCancelled(cancelFlag)) {
+        res.error = QStringLiteral("Export cancelled");
+        return res;
+    }
 
     // Check for metadata loss before and during serialization
     if (!experiment.extraMetadata.isEmpty()) {
@@ -95,6 +104,7 @@ MSExportResult MzmlWriter::writeBytes(const MSExperiment& experiment,
         const MSSpectrum& spec = experiment.spectra[si];
         const QString specLabel = spec.id.isEmpty() ? QStringLiteral("index=%1").arg(si) : spec.id;
 
+        int annotatedPeakCount = 0;
         for (const MSPeak& pk : spec.peaks) {
             if (!std::isfinite(pk.mz) || !std::isfinite(pk.intensity) || pk.mz < 0.0) {
                 res.error = QStringLiteral("Cannot export spectrum '%1': invalid peak (m/z=%2, intensity=%3)")
@@ -103,6 +113,15 @@ MSExportResult MzmlWriter::writeBytes(const MSExperiment& experiment,
                                 .arg(pk.intensity);
                 return res;
             }
+            if (!pk.annotation.isEmpty()) {
+                ++annotatedPeakCount;
+            }
+        }
+        if (annotatedPeakCount > 0) {
+            res.metadataLossWarnings.append(
+                QStringLiteral("Spectrum '%1': %2 inline peak annotation(s) have no standard 2-array mzML representation and were omitted.")
+                    .arg(specLabel)
+                    .arg(annotatedPeakCount));
         }
 
         if (!spec.extraMetadata.isEmpty()) {
@@ -239,6 +258,10 @@ MSExportResult MzmlWriter::writeBytes(const MSExperiment& experiment,
     writtenSpectrumIds.reserve(experiment.spectra.size());
 
     for (size_t i = 0; i < experiment.spectra.size(); ++i) {
+        if (isCancelled(cancelFlag)) {
+            res.error = QStringLiteral("Export cancelled");
+            return res;
+        }
         const MSSpectrum& spec = experiment.spectra[i];
         const QString specId = spec.id.isEmpty() ? QStringLiteral("scan=%1").arg(i + 1) : spec.id;
         writtenSpectrumIds.push_back(specId);
@@ -377,15 +400,23 @@ MSExportResult MzmlWriter::writeBytes(const MSExperiment& experiment,
             w.writeEndElement(); // precursorList
         }
 
-        // binaryDataArrayList (m/z + intensity)
+        // binaryDataArrayList (m/z + intensity); promote to 64-bit if any value overflows float32
+        bool specUse64Mz = options.use64BitMz;
+        bool specUse64Int = options.use64BitIntensity;
         std::vector<double> mzVec(spec.peaks.size());
         std::vector<double> intVec(spec.peaks.size());
         for (size_t pi = 0; pi < spec.peaks.size(); ++pi) {
             mzVec[pi] = spec.peaks[pi].mz;
             intVec[pi] = spec.peaks[pi].intensity;
+            if (!specUse64Mz && !std::isfinite(static_cast<float>(mzVec[pi]))) {
+                specUse64Mz = true;
+            }
+            if (!specUse64Int && !std::isfinite(static_cast<float>(intVec[pi]))) {
+                specUse64Int = true;
+            }
         }
-        const QByteArray mzB64 = MzmlBinaryCodec::encodeBase64Floats(mzVec, options.use64BitMz, options.zlibCompress);
-        const QByteArray intB64 = MzmlBinaryCodec::encodeBase64Floats(intVec, options.use64BitIntensity, options.zlibCompress);
+        const QByteArray mzB64 = MzmlBinaryCodec::encodeBase64Floats(mzVec, specUse64Mz, options.zlibCompress);
+        const QByteArray intB64 = MzmlBinaryCodec::encodeBase64Floats(intVec, specUse64Int, options.zlibCompress);
 
         w.writeStartElement(QStringLiteral("binaryDataArrayList"));
         w.writeAttribute(QStringLiteral("count"), QStringLiteral("2"));
@@ -394,8 +425,8 @@ MSExportResult MzmlWriter::writeBytes(const MSExperiment& experiment,
         w.writeStartElement(QStringLiteral("binaryDataArray"));
         w.writeAttribute(QStringLiteral("encodedLength"), QString::number(mzB64.size()));
         writeCvParam(w,
-                     options.use64BitMz ? QStringLiteral("MS:1000523") : QStringLiteral("MS:1000521"),
-                     options.use64BitMz ? QStringLiteral("64-bit float") : QStringLiteral("32-bit float"));
+                     specUse64Mz ? QStringLiteral("MS:1000523") : QStringLiteral("MS:1000521"),
+                     specUse64Mz ? QStringLiteral("64-bit float") : QStringLiteral("32-bit float"));
         writeCvParam(w,
                      options.zlibCompress ? QStringLiteral("MS:1000574") : QStringLiteral("MS:1000576"),
                      options.zlibCompress ? QStringLiteral("zlib compression") : QStringLiteral("no compression"));
@@ -408,8 +439,8 @@ MSExportResult MzmlWriter::writeBytes(const MSExperiment& experiment,
         w.writeStartElement(QStringLiteral("binaryDataArray"));
         w.writeAttribute(QStringLiteral("encodedLength"), QString::number(intB64.size()));
         writeCvParam(w,
-                     options.use64BitIntensity ? QStringLiteral("MS:1000523") : QStringLiteral("MS:1000521"),
-                     options.use64BitIntensity ? QStringLiteral("64-bit float") : QStringLiteral("32-bit float"));
+                     specUse64Int ? QStringLiteral("MS:1000523") : QStringLiteral("MS:1000521"),
+                     specUse64Int ? QStringLiteral("64-bit float") : QStringLiteral("32-bit float"));
         writeCvParam(w,
                      options.zlibCompress ? QStringLiteral("MS:1000574") : QStringLiteral("MS:1000576"),
                      options.zlibCompress ? QStringLiteral("zlib compression") : QStringLiteral("no compression"));
@@ -425,6 +456,10 @@ MSExportResult MzmlWriter::writeBytes(const MSExperiment& experiment,
     w.writeEndElement(); // spectrumList
     w.writeEndElement(); // run
     w.writeEndElement(); // mzML
+    if (isCancelled(cancelFlag)) {
+        res.error = QStringLiteral("Export cancelled");
+        return res;
+    }
     if (!options.indexed) {
         w.writeEndDocument();
         outBytes = std::move(mzmlCore);
@@ -492,10 +527,16 @@ MSExportResult MzmlWriter::writeBytes(const MSExperiment& experiment,
 
 MSExportResult MzmlWriter::writeFile(const MSExperiment& experiment,
                                      const QString& filePath,
-                                     const MSExportOptions& options) {
+                                     const MSExportOptions& options,
+                                     const std::atomic<bool>* cancelFlag) {
     QByteArray bytes;
-    MSExportResult res = writeBytes(experiment, bytes, options);
+    MSExportResult res = writeBytes(experiment, bytes, options, cancelFlag);
     if (!res.ok) return res;
+    if (isCancelled(cancelFlag)) {
+        res.ok = false;
+        res.error = QStringLiteral("Export cancelled");
+        return res;
+    }
 
     QSaveFile saveFile(filePath);
     if (!saveFile.open(QIODevice::WriteOnly)) {
@@ -503,7 +544,14 @@ MSExportResult MzmlWriter::writeFile(const MSExperiment& experiment,
         res.error = QStringLiteral("Cannot open '%1' for writing: %2").arg(filePath, saveFile.errorString());
         return res;
     }
-    if (saveFile.write(bytes) != bytes.size() || !saveFile.commit()) {
+    const qint64 written = saveFile.write(bytes);
+    if (isCancelled(cancelFlag)) {
+        saveFile.cancelWriting();
+        res.ok = false;
+        res.error = QStringLiteral("Export cancelled");
+        return res;
+    }
+    if (written != bytes.size() || !saveFile.commit()) {
         res.ok = false;
         res.error = QStringLiteral("Failed to write mzML file '%1': %2").arg(filePath, saveFile.errorString());
         return res;

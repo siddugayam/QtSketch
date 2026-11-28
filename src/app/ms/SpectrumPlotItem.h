@@ -2,10 +2,13 @@
 
 #include "MSTypes.h"
 #include <QPointF>
+#include <QPointer>
 #include <QQuickPaintedItem>
 #include <QtQml/qqml.h>
 #include <memory>
 #include <vector>
+
+class MSFacade;
 
 class SpectrumPlotItem : public QQuickPaintedItem {
     Q_OBJECT
@@ -25,10 +28,12 @@ class SpectrumPlotItem : public QQuickPaintedItem {
 
 public:
     explicit SpectrumPlotItem(QQuickItem* parent = nullptr);
-    ~SpectrumPlotItem() override = default;
+    ~SpectrumPlotItem() override;
 
     void setSpectrum(std::shared_ptr<const ms::MSSpectrum> spectrum);
     std::shared_ptr<const ms::MSSpectrum> spectrum() const { return m_spectrum; }
+    MSFacade* attachedFacade() const;
+    void setAttachedFacade(MSFacade* facade);
 
     bool relativeIntensity() const { return m_relativeIntensity; }
     void setRelativeIntensity(bool rel);
@@ -47,6 +52,7 @@ public:
     double hoverIntensity() const { return m_hoverIntensity; }
     double hoverRelIntensity() const { return m_hoverRelIntensity; }
 
+    Q_INVOKABLE void clearSpectrum();
     Q_INVOKABLE void resetZoom();
     Q_INVOKABLE void zoomToMzRange(double minMz, double maxMz);
 
@@ -100,4 +106,5 @@ private:
     QPointF m_dragCurrentPos;
     double m_panStartMinMz = 0.0;
     double m_panStartMaxMz = 0.0;
+    QPointer<MSFacade> m_attachedFacade;
 };

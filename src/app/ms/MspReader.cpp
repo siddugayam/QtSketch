@@ -18,22 +18,51 @@ bool parseMspDouble(const QByteArray& tok, double& out) {
     return true;
 }
 
-// Strip quoted peak comments (e.g. `43.0 999 "base peak"`) before splitting on `;`
-QByteArray stripQuotedAnnotations(const QByteArray& line) {
-    QByteArray out;
-    out.reserve(line.size());
+// Split an MSP peak line on `;` outside double-quoted peak comments
+QList<QByteArray> splitMspSegmentsOutsideQuotes(const QByteArray& line) {
+    QList<QByteArray> segments;
+    QByteArray cur;
     bool inQuotes = false;
-    for (int i = 0; i < line.size(); ++i) {
+    for (qsizetype i = 0; i < line.size(); ++i) {
         const char ch = line[i];
         if (ch == '"') {
             inQuotes = !inQuotes;
-            continue;
-        }
-        if (!inQuotes) {
-            out.append(ch);
+            cur.append(ch);
+        } else if (ch == ';' && !inQuotes) {
+            segments.append(cur);
+            cur.clear();
+        } else {
+            cur.append(ch);
         }
     }
-    return out;
+    if (!cur.isEmpty()) {
+        segments.append(cur);
+    }
+    return segments;
+}
+
+// Separate numeric m/z-intensity tokens from optional double-quoted peak annotation
+void extractMspSegmentParts(const QByteArray& seg, QByteArray& unquotedOut, QString& annotationOut) {
+    unquotedOut.clear();
+    unquotedOut.reserve(seg.size());
+    QByteArray quotedBytes;
+    bool inQuotes = false;
+    for (qsizetype i = 0; i < seg.size(); ++i) {
+        const char ch = seg[i];
+        if (ch == '"') {
+            if (inQuotes && !quotedBytes.isEmpty()) {
+                quotedBytes.append(' ');
+            }
+            inQuotes = !inQuotes;
+            continue;
+        }
+        if (inQuotes) {
+            quotedBytes.append(ch);
+        } else {
+            unquotedOut.append(ch);
+        }
+    }
+    annotationOut = QString::fromUtf8(quotedBytes).trimmed();
 }
 
 } // namespace
@@ -243,10 +272,11 @@ MSIOResult MspReader::parseDevice(QIODevice* device,
         }
 
         // State::InPeaks — supports both single pair per line and `;`-delimited NIST multi-pair lines
-        const QByteArray unquoted = stripQuotedAnnotations(trimmed);
-        const QList<QByteArray> segments = unquoted.split(';');
+        const QList<QByteArray> segments = splitMspSegmentsOutsideQuotes(trimmed);
         for (const QByteArray& seg : segments) {
-            QByteArray norm = seg;
+            QByteArray norm;
+            QString peakAnnotation;
+            extractMspSegmentParts(seg, norm, peakAnnotation);
             norm.replace('\t', ' ');
             norm.replace(',', ' ');
             norm = norm.simplified();
@@ -271,6 +301,7 @@ MSIOResult MspReader::parseDevice(QIODevice* device,
             pk.id = nextPeakId++;
             pk.mz = mz;
             pk.intensity = intensity;
+            pk.annotation = peakAnnotation;
             curSpec.peaks.push_back(pk);
         }
     }

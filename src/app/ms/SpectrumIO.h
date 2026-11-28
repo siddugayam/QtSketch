@@ -23,13 +23,16 @@ public:
 
     static MSExportResult writeMzmlFile(const MSExperiment& experiment,
                                         const QString& filePath,
-                                        const MSExportOptions& options = {});
+                                        const MSExportOptions& options = {},
+                                        const std::atomic<bool>* cancelFlag = nullptr);
     static MSExportResult writeMzmlUrl(const MSExperiment& experiment,
                                        const QUrl& url,
-                                       const MSExportOptions& options = {});
+                                       const MSExportOptions& options = {},
+                                       const std::atomic<bool>* cancelFlag = nullptr);
     static MSExportResult writeMzmlBytes(const MSExperiment& experiment,
                                          QByteArray& outBytes,
-                                         const MSExportOptions& options = {});
+                                         const MSExportOptions& options = {},
+                                         const std::atomic<bool>* cancelFlag = nullptr);
 };
 
 } // namespace ms

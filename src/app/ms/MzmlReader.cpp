@@ -93,15 +93,11 @@ bool parseBinaryDataArrayElement(QXmlStreamReader& xml,
     if (!sawBinaryTag) { errorOut = QStringLiteral("Missing <binary> element in spectrum '%1'").arg(specId); return false; }
     if (compression == MzmlCompressionMode::Unsupported) { errorOut = QStringLiteral("Unsupported binary compression in spectrum '%1'").arg(specId); return false; }
     if (role == ArrayRole::Unknown) { errorOut = QStringLiteral("binaryDataArray in spectrum '%1' lacks a recognized array-type CV").arg(specId); return false; }
-    if (role == ArrayRole::Supplementary) {
-        spec.extraMetadata.insert(QStringLiteral("supplementary_array:") + suppArrayName, QString::number(arrayLen));
-        return true;
-    }
     if (precision == MzmlFloatPrecision::UnsupportedInteger) {
-        errorOut = QStringLiteral("Integer spectrum m/z or intensity encoding is not supported in '%1'").arg(specId);
+        errorOut = QStringLiteral("Integer spectrum binaryDataArray encoding is not supported in '%1'").arg(specId);
         return false;
     }
-    if (arrayLen != defaultArrayLength) {
+    if (role != ArrayRole::Supplementary && arrayLen != defaultArrayLength) {
         errorOut = QStringLiteral("Primary m/z or intensity arrayLength (%1) disagrees with defaultArrayLength (%2) in spectrum '%3'")
                        .arg(arrayLen).arg(defaultArrayLength).arg(specId);
         return false;
@@ -112,6 +108,10 @@ bool parseBinaryDataArrayElement(QXmlStreamReader& xml,
     if (!MzmlBinaryCodec::decodeBase64Floats(base64Payload, arrayLen, precision, compression, decoded, decErr)) {
         errorOut = QStringLiteral("Spectrum '%1': %2").arg(specId, decErr);
         return false;
+    }
+    if (role == ArrayRole::Supplementary) {
+        spec.extraMetadata.insert(QStringLiteral("supplementary_array:") + suppArrayName, QString::number(arrayLen));
+        return true;
     }
     if (role == ArrayRole::Mz) {
         if (sink.hasMz) { errorOut = QStringLiteral("Duplicate m/z binaryDataArray in spectrum '%1'").arg(specId); return false; }

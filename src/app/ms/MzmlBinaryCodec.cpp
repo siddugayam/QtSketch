@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <limits>
 
 namespace ms {
 namespace {
@@ -148,8 +149,11 @@ QByteArray MzmlBinaryCodec::encodeBase64Floats(const std::vector<double>& values
             qToLittleEndian<quint64>(bits, dst + static_cast<size_t>(i) * 8);
         }
     } else {
+        constexpr double kMaxF32 = static_cast<double>(std::numeric_limits<float>::max());
+        constexpr double kMinF32 = static_cast<double>(std::numeric_limits<float>::lowest());
         for (size_t i = 0; i < values.size(); ++i) {
-            const float fv = static_cast<float>(values[i]);
+            const double v = std::isfinite(values[i]) ? std::clamp(values[i], kMinF32, kMaxF32) : values[i];
+            const float fv = static_cast<float>(v);
             const quint32 bits = std::bit_cast<quint32>(fv);
             qToLittleEndian<quint32>(bits, dst + static_cast<size_t>(i) * 4);
         }

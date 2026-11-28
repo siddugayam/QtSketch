@@ -1,4 +1,5 @@
 #include "SpectrumPlotItem.h"
+#include "MSFacade.h"
 
 #include <QFontMetricsF>
 #include <QHoverEvent>
@@ -30,6 +31,20 @@ SpectrumPlotItem::SpectrumPlotItem(QQuickItem* parent)
     setAntialiasing(true);
     setAcceptedMouseButtons(Qt::LeftButton | Qt::RightButton | Qt::MiddleButton);
     setAcceptHoverEvents(true);
+}
+
+SpectrumPlotItem::~SpectrumPlotItem() = default;
+
+MSFacade* SpectrumPlotItem::attachedFacade() const {
+    return m_attachedFacade;
+}
+
+void SpectrumPlotItem::setAttachedFacade(MSFacade* facade) {
+    m_attachedFacade = facade;
+}
+
+void SpectrumPlotItem::clearSpectrum() {
+    setSpectrum(nullptr);
 }
 
 void SpectrumPlotItem::setSpectrum(std::shared_ptr<const ms::MSSpectrum> spectrum) {
