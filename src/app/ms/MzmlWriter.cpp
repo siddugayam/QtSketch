@@ -1,52 +1,15 @@
 #include "MzmlWriter.h"
+#include "MzmlBinaryCodec.h"
 
 #include <QBuffer>
 #include <QCryptographicHash>
 #include <QSaveFile>
 #include <QStringList>
 #include <QXmlStreamWriter>
-#include <QtEndian>
 #include <cmath>
-#include <cstring>
 
 namespace ms {
 namespace {
-
-QByteArray encodeFloatBuffer(const std::vector<double>& values, bool use64Bit, bool zlibCompress) {
-    const qsizetype elemSize = use64Bit ? 8 : 4;
-    QByteArray raw;
-    raw.resize(static_cast<qsizetype>(values.size()) * elemSize);
-    uchar* dst = reinterpret_cast<uchar*>(raw.data());
-
-    if (use64Bit) {
-        for (size_t i = 0; i < values.size(); ++i) {
-            quint64 bits = 0;
-            const double v = values[i];
-            std::memcpy(&bits, &v, sizeof(double));
-            qToLittleEndian<quint64>(bits, dst + static_cast<size_t>(i) * 8);
-        }
-    } else {
-        for (size_t i = 0; i < values.size(); ++i) {
-            quint32 bits = 0;
-            const float fv = static_cast<float>(values[i]);
-            std::memcpy(&bits, &fv, sizeof(float));
-            qToLittleEndian<quint32>(bits, dst + static_cast<size_t>(i) * 4);
-        }
-    }
-
-    if (values.empty()) {
-        return {};
-    }
-
-    QByteArray payload = raw;
-    if (zlibCompress) {
-        // Qt's qCompress prepends a 4-byte big-endian uncompressed length header;
-        // mzML MS:1000574 requires a pure RFC 1950 zlib stream without that prefix.
-        const QByteArray qtCompressed = qCompress(raw, 6);
-        payload = (qtCompressed.size() > 4) ? qtCompressed.mid(4) : QByteArray();
-    }
-    return payload.toBase64();
-}
 
 void writeCvParam(QXmlStreamWriter& w,
                   const QString& accession,
@@ -421,8 +384,8 @@ MSExportResult MzmlWriter::writeBytes(const MSExperiment& experiment,
             mzVec[pi] = spec.peaks[pi].mz;
             intVec[pi] = spec.peaks[pi].intensity;
         }
-        const QByteArray mzB64 = encodeFloatBuffer(mzVec, options.use64BitMz, options.zlibCompress);
-        const QByteArray intB64 = encodeFloatBuffer(intVec, options.use64BitIntensity, options.zlibCompress);
+        const QByteArray mzB64 = MzmlBinaryCodec::encodeBase64Floats(mzVec, options.use64BitMz, options.zlibCompress);
+        const QByteArray intB64 = MzmlBinaryCodec::encodeBase64Floats(intVec, options.use64BitIntensity, options.zlibCompress);
 
         w.writeStartElement(QStringLiteral("binaryDataArrayList"));
         w.writeAttribute(QStringLiteral("count"), QStringLiteral("2"));

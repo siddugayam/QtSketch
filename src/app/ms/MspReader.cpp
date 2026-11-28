@@ -45,7 +45,7 @@ MSIOResult MspReader::readFile(const QString& filePath, const std::atomic<bool>*
         res.error = QStringLiteral("Cannot open MSP file '%1': %2").arg(filePath, file.errorString());
         return res;
     }
-    return read(&file, filePath, cancelFlag);
+    return parseDevice(&file, filePath, cancelFlag);
 }
 
 MSIOResult MspReader::readBytes(const QByteArray& bytes,
@@ -54,12 +54,12 @@ MSIOResult MspReader::readBytes(const QByteArray& bytes,
     QBuffer buf;
     buf.setData(bytes);
     buf.open(QIODevice::ReadOnly);
-    return read(&buf, sourceLabel, cancelFlag);
+    return parseDevice(&buf, sourceLabel, cancelFlag);
 }
 
-MSIOResult MspReader::read(QIODevice* device,
-                           const QString& sourceLabel,
-                           const std::atomic<bool>* cancelFlag) {
+MSIOResult MspReader::parseDevice(QIODevice* device,
+                                  const QString& sourceLabel,
+                                  const std::atomic<bool>* cancelFlag) {
     MSIOResult res;
     if (!device || !device->isReadable()) {
         res.error = QStringLiteral("MSP input stream is not readable");

@@ -2,6 +2,7 @@
 #include "MSFacade.h"
 #include "MgfReader.h"
 #include "MspReader.h"
+#include "MzmlBinaryCodec.h"
 #include "MzmlReader.h"
 #include "MzmlWriter.h"
 #include "SpectrumIO.h"
@@ -12,10 +13,8 @@
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QUrl>
-#include <QtEndian>
 #include <cmath>
 #include <cstdio>
-#include <cstring>
 
 static int g_pass = 0;
 static int g_fail = 0;
@@ -31,27 +30,7 @@ static int g_fail = 0;
 } while (0)
 
 static QByteArray makeRawFloatBytes(const std::vector<double>& vals, bool f64, bool zlib) {
-    const qsizetype elemSize = f64 ? 8 : 4;
-    QByteArray raw(static_cast<qsizetype>(vals.size()) * elemSize, '\0');
-    uchar* dst = reinterpret_cast<uchar*>(raw.data());
-    for (size_t i = 0; i < vals.size(); ++i) {
-        if (f64) {
-            quint64 bits = 0;
-            const double v = vals[i];
-            std::memcpy(&bits, &v, 8);
-            qToLittleEndian<quint64>(bits, dst + i * 8);
-        } else {
-            quint32 bits = 0;
-            const float fv = static_cast<float>(vals[i]);
-            std::memcpy(&bits, &fv, 4);
-            qToLittleEndian<quint32>(bits, dst + i * 4);
-        }
-    }
-    if (zlib) {
-        QByteArray comp = qCompress(raw, 6).mid(4); // Pure RFC 1950 stream without Qt's 4-byte prefix
-        return comp.toBase64();
-    }
-    return raw.toBase64();
+    return ms::MzmlBinaryCodec::encodeBase64Floats(vals, f64, zlib);
 }
 
 static void test_mzmlEncodingsAndRefParamGroups() {

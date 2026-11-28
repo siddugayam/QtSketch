@@ -10,9 +10,9 @@ namespace ms {
 
 class MspReader {
 public:
-    static MSIOResult read(QIODevice* device,
-                           const QString& sourceLabel = {},
-                           const std::atomic<bool>* cancelFlag = nullptr);
+    static MSIOResult parseDevice(QIODevice* device,
+                                  const QString& sourceLabel = {},
+                                  const std::atomic<bool>* cancelFlag = nullptr);
     static MSIOResult readFile(const QString& filePath,
                                const std::atomic<bool>* cancelFlag = nullptr);
     static MSIOResult readBytes(const QByteArray& bytes,

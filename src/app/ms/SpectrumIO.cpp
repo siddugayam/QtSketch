@@ -41,10 +41,10 @@ MSIOResult SpectrumIO::readFile(const QString& filePath, const std::atomic<bool>
 
     const QByteArray head = file.peek(2048);
     const QString fmt = detectFormat(filePath, head);
-    if (fmt == QLatin1String("mzML")) return MzmlReader::read(&file, filePath, cancelFlag);
-    if (fmt == QLatin1String("MGF"))  return MgfReader::read(&file, filePath, cancelFlag);
-    if (fmt == QLatin1String("DTA"))  return DtaReader::read(&file, filePath, cancelFlag);
-    if (fmt == QLatin1String("MSP"))  return MspReader::read(&file, filePath, cancelFlag);
+    if (fmt == QLatin1String("mzML")) return MzmlReader::parseDevice(&file, filePath, cancelFlag);
+    if (fmt == QLatin1String("MGF"))  return MgfReader::parseDevice(&file, filePath, cancelFlag);
+    if (fmt == QLatin1String("DTA"))  return DtaReader::parseDevice(&file, filePath, cancelFlag);
+    if (fmt == QLatin1String("MSP"))  return MspReader::parseDevice(&file, filePath, cancelFlag);
 
     MSIOResult res;
     res.error = QStringLiteral("Unsupported or unrecognized mass spectrometry file format for '%1' (supported in P0: mzML, MGF, DTA, MSP)")

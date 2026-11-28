@@ -112,7 +112,7 @@ set(IUPAC_NAMING_SOURCES
 set_source_files_properties(Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 set_source_files_properties(StyleSheets.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
-qt_add_executable(sketch src/app/main.cpp src/app/IndigoService.h src/app/IndigoService.cpp src/app/ImagoService.h src/app/ImagoService.cpp src/v8_process.h src/v8_process.cpp src/app/FileIO.h src/app/PlacementEngines.h src/app/PlacementEngines.cpp src/app/PlacementPreviewManager.h src/app/PlacementPreviewManager.cpp src/app/AppController.h src/app/AppController.cpp src/app/DocumentManager.h src/app/DocumentManager.cpp src/app/molecule/SettingsService.h src/app/molecule/SettingsService.cpp src/app/render/ExportManager.h src/app/render/ExportManager.cpp src/app/ms/SpectrumPlotItem.h src/app/ms/SpectrumPlotItem.cpp src/app/ms/MSFacade.h src/app/ms/MSFacade.cpp)
+qt_add_executable(sketch src/app/main.cpp src/app/IndigoService.h src/app/IndigoService.cpp src/app/ImagoService.h src/app/ImagoService.cpp src/v8_process.h src/v8_process.cpp src/app/FileIO.h src/app/PlacementEngines.h src/app/PlacementEngines.cpp src/app/PlacementPreviewManager.h src/app/PlacementPreviewManager.cpp src/app/AppController.h src/app/AppController.cpp src/app/DocumentManager.h src/app/DocumentManager.cpp src/app/molecule/SettingsService.h src/app/molecule/SettingsService.cpp src/app/render/ExportManager.h src/app/render/ExportManager.cpp src/app/ms/SpectrumPlotItem.h src/app/ms/SpectrumPlotItem.cpp src/app/ms/SpectrumPlotInteraction.cpp src/app/ms/MSFacade.h src/app/ms/MSFacade.cpp)
 if (WIN32)
     target_sources(sketch PRIVATE src/app/app_icon.rc)
 endif()
@@ -672,6 +672,10 @@ add_test(NAME render_primitives_to_variant_test COMMAND render_primitives_to_var
 
 add_library(ms_engine STATIC
     src/app/ms/MSTypes.h
+    src/app/ms/MzmlBinaryCodec.h
+    src/app/ms/MzmlBinaryCodec.cpp
+    src/app/ms/MzmlCvHelpers.h
+    src/app/ms/MzmlCvHelpers.cpp
     src/app/ms/MzmlReader.h
     src/app/ms/MzmlReader.cpp
     src/app/ms/MzmlWriter.h
@@ -700,6 +704,7 @@ qt_add_executable(ms_spectrum_io_test
     tests/ms_spectrum_io_test.cpp
     src/app/ms/SpectrumPlotItem.h
     src/app/ms/SpectrumPlotItem.cpp
+    src/app/ms/SpectrumPlotInteraction.cpp
     src/app/ms/MSFacade.h
     src/app/ms/MSFacade.cpp
 )

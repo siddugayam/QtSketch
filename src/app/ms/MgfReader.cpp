@@ -59,7 +59,7 @@ MSIOResult MgfReader::readFile(const QString& filePath, const std::atomic<bool>*
         res.error = QStringLiteral("Cannot open MGF file '%1': %2").arg(filePath, file.errorString());
         return res;
     }
-    return read(&file, filePath, cancelFlag);
+    return parseDevice(&file, filePath, cancelFlag);
 }
 
 MSIOResult MgfReader::readBytes(const QByteArray& bytes,
@@ -68,12 +68,12 @@ MSIOResult MgfReader::readBytes(const QByteArray& bytes,
     QBuffer buf;
     buf.setData(bytes);
     buf.open(QIODevice::ReadOnly);
-    return read(&buf, sourceLabel, cancelFlag);
+    return parseDevice(&buf, sourceLabel, cancelFlag);
 }
 
-MSIOResult MgfReader::read(QIODevice* device,
-                           const QString& sourceLabel,
-                           const std::atomic<bool>* cancelFlag) {
+MSIOResult MgfReader::parseDevice(QIODevice* device,
+                                  const QString& sourceLabel,
+                                  const std::atomic<bool>* cancelFlag) {
     MSIOResult res;
     if (!device || !device->isReadable()) {
         res.error = QStringLiteral("MGF input stream is not readable");
