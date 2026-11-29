@@ -13,6 +13,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QIcon>
+#include <mutex>
 #ifdef Q_OS_MACOS
 #include <mach-o/dyld.h>
 #endif
@@ -48,11 +49,14 @@ public:
 
 void myMessageOutput(QtMsgType type, const QMessageLogContext &context, const QString &msg)
 {
+    Q_UNUSED(type);
+    Q_UNUSED(context);
+    static std::mutex s_logMutex;
+    std::lock_guard<std::mutex> lock(s_logMutex);
     if (g_logStream) {
         *g_logStream << msg << "\n";
         g_logStream->flush();
     }
-    // Also print to stderr so we can see it in terminal!
     fprintf(stderr, "%s\n", msg.toLocal8Bit().constData());
     fflush(stderr);
 }

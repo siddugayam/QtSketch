@@ -157,6 +157,9 @@ static QVariantMap multitailArrowPrimToVariant(const MultitailArrowPrim& mta) {
     m["id"] = mta.id;
     m["spineTopX"] = mta.headX;
     m["spineTopY"] = mta.headY;
+    m["height"] = mta.height;
+    m["headOffsetX"] = mta.headOffsetX;
+    m["headOffsetY"] = mta.headOffsetY;
     QVariantList tails;
     for (const QPointF& t : mta.tails) {
         QVariantMap tm; tm["x"] = t.x(); tm["y"] = t.y();

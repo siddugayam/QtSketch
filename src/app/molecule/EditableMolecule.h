@@ -168,6 +168,7 @@ public:
     int atomCount() const;
     int bondCount() const;
     StringResult toMolfile() const;
+    StringResult toRxnfile() const;
 
     // Real KET-format JSON export via Indigo's own indigoJson() (already proven correct via its
     // use in IndigoService.cpp) -- C++ equivalent of chem-core.js's getClipboardAsKet. Returns an
@@ -203,7 +204,10 @@ public:
     // each double bond's already-recorded "was E/Z ever deliberately specified" value instead
     // of re-deriving it from the incoming data's own (possibly layout-fabricated) coordinates.
     // False (the default) for a genuinely new document, where fresh capture is correct.
-    bool loadFrom(const QString& molfileOrSmiles, bool preserveEzIntent = false);
+    bool loadFrom(const QString& molfileOrSmiles, bool preserveEzIntent = false, bool preserveExtensionData = false);
+
+    QMap<int, int> ezIntentByBondOrder() const;
+    void setEzIntentByBondOrder(const QMap<int, int>& ordToStereo);
 
     // Returns a molfile with double bonds whose stereo was never specified
     // (m_ezWasSpecified == 0) made collinear to prevent coordinate-based inference
@@ -230,6 +234,7 @@ public:
     int atomAttachmentOrder(AtomId id) const;
     bool setAtomAttachmentOrder(AtomId id, int order);
     bool setAtomQueryList(AtomId id, const QString& labelsCsv, bool notList);
+    bool setAtomQueryListFromNumbers(AtomId id, const QList<int>& atomicNumbers, bool notList);
     bool clearAtomQueryList(AtomId id, const QString& fallbackLabel);
     bool hasAtomQueryList(AtomId id) const;
     QList<int> atomQueryListNumbers(AtomId id) const;
@@ -325,6 +330,17 @@ public:
     int atomStoredStereoGroup(AtomId id) const;
     void setBondStereoCipLabel(BondId id, const QString& cipLabel);
     QString bondStoredCipLabel(BondId id) const;
+    void setBondReactingCenter(BondId id, int rc);
+    int bondReactingCenter(BondId id) const;
+    void setAtomRxnRole(AtomId id, int role);
+    int atomRxnRole(AtomId id) const;
+
+    struct ReactionComponentSlice {
+        QList<AtomId> atoms;
+        QList<BondId> bonds;
+        int role = 0; // 0 = reactant, 1 = product, 2 = catalyst
+    };
+    QList<ReactionComponentSlice> partitionReactionComponents() const;
     void setAtomCheckWarningText(AtomId id, const QString& text);
     void setBondCheckWarningText(BondId id, const QString& text);
 
@@ -591,6 +607,7 @@ private:
     // outside setBondStereo/bondStereoDirectionEnum needs raw access to either numbering.
     static int directionToV2000Code(Direction dir);
     static Direction directionFromIndigoBondStereo(int indigoValue);
+    int allocVertexId();             // shared monotonic counter so AtomId and SGroupId never collide
     void assignFreshAtomBondIds();   // extracted from the constructor's own loop, shared with loadFrom
 };
 

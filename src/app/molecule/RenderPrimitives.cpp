@@ -61,8 +61,9 @@ QString cipDescriptorLabel(int cip) {
 
 } // namespace
 
-RenderPrimitives RenderPrimitiveBuilder::build(const EditableMolecule& mol, bool showExplicitH) {
+RenderPrimitives RenderPrimitiveBuilder::build(const EditableMolecule& mol, bool showExplicitH, double bondLength) {
     RenderPrimitives result;
+    const double effBondLength = (std::isfinite(bondLength) && bondLength > 0.0) ? bondLength : 1.5;
 
     // ---- Sgroup contraction: build the atom->sgroup map and synthetic SgroupPrim list first ----
     // sgroupIds() enumerates every currently-existing sgroup; sgroupMemberAtomIds() gives each
@@ -300,7 +301,7 @@ RenderPrimitives RenderPrimitiveBuilder::build(const EditableMolecule& mol, bool
         prim.stereo = (beginSg || endSg) ? 0 : mol.bondStereoDirectionV2000(bid);
         prim.checkWarning = mol.bondCheckWarningText(bid);
         prim.cipLabel = bondCipLabels.value(bid);
-        prim.reactingCenterStatus = 0;       // always 0 -- no reaction objects in this port
+        prim.reactingCenterStatus = mol.bondReactingCenter(bid);
 
         prim.inAromaticRing = aromaticBondIds.contains(bid);
 
@@ -361,6 +362,9 @@ RenderPrimitives RenderPrimitiveBuilder::build(const EditableMolecule& mol, bool
         prim.id = id;
         prim.headX = pts[0];
         prim.headY = pts[1];
+        prim.height = 3.0 * effBondLength;
+        prim.headOffsetX = 2.0 * effBondLength;
+        prim.headOffsetY = 0.0;
         for (int i = 2; i + 1 < pts.size(); i += 2) {
             prim.tails.append(QPointF(pts[i], pts[i + 1]));
         }

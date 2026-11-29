@@ -58,24 +58,11 @@ Q_SIGNALS:
     void exportProgress(int percent);
 
 private:
-    // Create the appropriate exporter based on format
-    Exporter* createExporter(const QString& format);
-
-    // Helper to get format from file extension
-    QString detectFormatFromPath(const QString& filePath) const;
-
-    // Build RenderScene from molfile. options may contain "drawingStyle"/
-    // "pageSettings" keys matching V8Process::getDrawingStyle()/
-    // getPageSettings()'s JSON shape -- falls back to DrawingStyle::
-    // defaults()/PageSettings::defaults() when absent.
-    bool buildSceneFromMolfile(const QString& molfile, RenderScene& scene,
-                               const QVariantMap& options = QVariantMap());
-
-    // Build RenderScene from a full project JSON snapshot (ProjectFile schema),
-    // reconstructing the document's extension data (text/images/arrows/etc.)
-    // along with its chemistry, drawing style and page settings -- all taken
-    // from the snapshot itself, not from `options`.
-    bool buildSceneFromProjectJson(const QString& projectJson, RenderScene& scene);
+    static Exporter* createExporter(const QString& format);
+    static QString detectFormatFromPath(const QString& filePath);
+    static bool buildSceneFromMolfile(const QString& molfile, RenderScene& scene,
+                                      const QVariantMap& options = QVariantMap());
+    static bool buildSceneFromProjectJson(const QString& projectJson, RenderScene& scene);
 };
 
 #endif // EXPORTMANAGER_H

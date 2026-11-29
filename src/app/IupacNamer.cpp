@@ -2642,6 +2642,26 @@ static QString spliceAcyclicBranchStereo(
     const std::map<std::pair<int, int>, QChar> &branchBondStereo = {},
     std::set<std::pair<int, int>> *handledBranchBonds = nullptr);
 
+static bool molHasStereoOrCisTrans(int mol) {
+    if (mol <= 0) return true;
+    if (indigoCountStereocenters(mol) > 0) return true;
+    int bIter = indigoIterateBonds(mol);
+    if (bIter < 0) return false;
+    bool found = false;
+    int b = 0;
+    while ((b = indigoNext(bIter)) != 0) {
+        if (b == -1) break;
+        int st = indigoBondStereo(b);
+        indigoFree(b);
+        if (st == INDIGO_CIS || st == INDIGO_TRANS) {
+            found = true;
+            break;
+        }
+    }
+    indigoFree(bIter);
+    return found;
+}
+
 // Structural check + construction for an N-acyl "amido" substituent (-NH-CO-R)
 // singly bonded to `fromNode`. Returns an empty string if `nNode` is not an
 // unsubstituted N-acyl nitrogen. Mirrors the equivalent logic already used
@@ -2679,14 +2699,16 @@ QString tryNameAmidoSubstituent(int nNode, int fromNode, const Graph &g,
         QString stem = chainRoot(chainLen + 1);
         if (!stem.isEmpty()) return stem + "anamido";
     }
-    QString rName = nameBranchGraph(g, rGroup, cAcyl, allIndependentRings, {nNode, cAcyl}, stereoByGraphId, handledBranchStereoIds, mol, branchBondStereo);
+    QString rName = nameBranchGraph(g, rGroup, cAcyl, allIndependentRings, {nNode, cAcyl}, stereoByGraphId, handledBranchStereoIds, mol, branchBondStereo, handledBranchBonds);
     if (rName.isEmpty()) return "";
     bool rInRing = false;
     for (const auto &r : allIndependentRings) {
         if (r.count(rGroup)) { rInRing = true; break; }
     }
-    if (!rInRing && !stereoByGraphId.empty() && handledBranchStereoIds) {
-        QString bStereo = formatBranchStereoPrefix(g, rGroup, cAcyl, stereoByGraphId, *handledBranchStereoIds, allIndependentRings, branchBondStereo, handledBranchBonds);
+    if (!rInRing && (!stereoByGraphId.empty() || !branchBondStereo.empty())) {
+        std::set<int> dummyHandledStereo;
+        std::set<int> &handledStereoRef = handledBranchStereoIds ? *handledBranchStereoIds : dummyHandledStereo;
+        QString bStereo = formatBranchStereoPrefix(g, rGroup, cAcyl, stereoByGraphId, handledStereoRef, allIndependentRings, branchBondStereo, handledBranchBonds);
         if (!bStereo.isEmpty()) {
             if (rName.startsWith("(") && rName.endsWith(")")) {
                 rName = QString("[%1%2]").arg(bStereo, rName.mid(1, rName.length() - 2));
@@ -2987,11 +3009,10 @@ QString nameSubstituentSubtree(
     nextForbidden.insert(rootIdx);
 
     const std::map<std::pair<int, int>, QChar> emptyBondStereo;
-    const auto &bondStereo = ctx.branchBondStereo ? *ctx.branchBondStereo : emptyBondStereo;
-
-    if (ctx.ensureStereoFn && (ctx.mol <= 0 || indigoCountStereocenters(ctx.mol) > 0)) {
+    if (ctx.ensureStereoFn && molHasStereoOrCisTrans(ctx.mol)) {
         ctx.ensureStereoFn();
     }
+    const auto &bondStereo = ctx.branchBondStereo ? *ctx.branchBondStereo : emptyBondStereo;
 
     int nZ = g.nodes[rootIdx].atomicNumber;
     QString subName;
@@ -3648,7 +3669,7 @@ QString nameSubstituentSubtree(
     } else {
         usedBranchGraphFallback = true;
         subName = nameBranchGraph(g, rootIdx, parentIdx, ctx.allIndependentRings, forbiddenNodes,
-                                  ctx.stereoByGraphId, ctx.handledBranchStereoIds, ctx.mol, bondStereo);
+                                  ctx.stereoByGraphId, ctx.handledBranchStereoIds, ctx.mol, bondStereo, ctx.handledBranchBonds);
     }
 
     if (!subName.isEmpty() && usedBranchGraphFallback) {
@@ -3660,7 +3681,7 @@ QString nameSubstituentSubtree(
             }
         }
         if (!rootInRing) {
-            if (ctx.ensureStereoFn && (ctx.mol <= 0 || indigoCountStereocenters(ctx.mol) > 0)) {
+            if (ctx.ensureStereoFn && molHasStereoOrCisTrans(ctx.mol)) {
                 ctx.ensureStereoFn();
             }
             bool hadParens = subName.startsWith("(") && subName.endsWith(")");
@@ -6768,7 +6789,7 @@ QString nameRingSystemAsSubstituent(
                             graphMapped.locantMap[indigoToGraphIdx.at(kv.first)] = kv.second;
                         }
                     }
-                    if (!graphMapped.locantMap.empty()) {
+                    if (graphMapped.locantMap.size() == fullSystemNodes.size()) {
                         candidates.push_back(std::move(graphMapped));
                     }
                 }
@@ -7096,7 +7117,7 @@ QString nameRingSystemAsSubstituent(
     }
 
     // Step 3: Format the result
-    if (ensureStereoFn && (mol <= 0 || indigoCountStereocenters(mol) > 0)) {
+    if (ensureStereoFn && molHasStereoOrCisTrans(mol)) {
         ensureStereoFn();
     }
     QString ringStereoPrefix;
@@ -9598,7 +9619,7 @@ static NSubstituentPrefixResult tryBuildPrincipalNSubstituentPrefix(
         if (g.nodes[ext].atomicNumber == 8 && g.nodes[ext].neighbors.size() == 1) {
             return "hydroxy";
         }
-        if (ensureStereoFn && (mol <= 0 || indigoCountStereocenters(mol) > 0)) {
+        if (ensureStereoFn && molHasStereoOrCisTrans(mol)) {
             ensureStereoFn();
         }
         QString subName = nameBranchGraph(g, ext, nNode, allSSSRRings, ringNodeSet, stereoByGraphId, handledBranchStereoIds, mol, branchBondStereo, handledBranchBonds);
@@ -10435,6 +10456,7 @@ QString formatBranchStereoPrefix(
         int u = path[i];
         int v = path[i + 1];
         auto key = std::make_pair(std::min(u, v), std::max(u, v));
+        if (handledBranchBonds && handledBranchBonds->count(key)) continue;
         auto it = branchBondStereo.find(key);
         if (it != branchBondStereo.end()) {
             int locant = static_cast<int>(i + 1);
@@ -10473,12 +10495,17 @@ static QString spliceAcyclicBranchStereo(
     const std::map<std::pair<int, int>, QChar> &branchBondStereo,
     std::set<std::pair<int, int>> *handledBranchBonds)
 {
-    if (subName.isEmpty() || stereoByGraphId.empty() || !handledBranchStereoIds) return subName;
+    if (subName.isEmpty() || (stereoByGraphId.empty() && branchBondStereo.empty())) return subName;
+    if (rootIdx < 0 || rootIdx >= static_cast<int>(g.nodes.size()) || g.nodes[rootIdx].atomicNumber != 6) {
+        return subName;
+    }
     for (const auto &r : allRings) {
         if (r.count(rootIdx)) return subName;
     }
+    std::set<int> dummyHandledStereo;
+    std::set<int> &handledStereoRef = handledBranchStereoIds ? *handledBranchStereoIds : dummyHandledStereo;
     QString bStereo = formatBranchStereoPrefix(
-        g, rootIdx, parentIdx, stereoByGraphId, *handledBranchStereoIds,
+        g, rootIdx, parentIdx, stereoByGraphId, handledStereoRef,
         allRings, branchBondStereo, handledBranchBonds);
     if (bStereo.isEmpty()) return subName;
     bool hadParens = subName.startsWith("(") && subName.endsWith(")");
@@ -19518,6 +19545,7 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
 
                 if (nInSixMemberAromaticRing) {
                     int ringNeighborCountPY = 0;
+                    int nonRingSubstituentCountPY = 0;
                     int substituentAtomPY = -1;
                     int substituentIdxPY = -1;
 
@@ -19584,8 +19612,13 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                                 }
 
                                 if (!inAnyRing) {
-                                    substituentAtomPY = nNeiPY;
-                                    substituentIdxPY = nIdxPY;
+                                    nonRingSubstituentCountPY++;
+                                    if (substituentAtomPY == -1) {
+                                        substituentAtomPY = nNeiPY;
+                                        substituentIdxPY = nIdxPY;
+                                        continue;
+                                    }
+                                    indigoFree(nNeiPY);
                                     continue;
                                 }
                             }
@@ -19595,7 +19628,7 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                         indigoFree(nNeiIterPY);
                     }
 
-                    if (ringNeighborCountPY == 2 && substituentAtomPY != -1) {
+                    if (ringNeighborCountPY == 2 && substituentAtomPY != -1 && nonRingSubstituentCountPY == 1) {
                         QString substituentPrefix = "";
                         int subZ = indigoAtomicNumber(substituentAtomPY);
                         bool substituentOk = false;
@@ -23081,7 +23114,10 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                     return {false, "", "Acyclic imides (N-acylamides) are not supported"};
                 } else if (acylNeighbors.size() == 1) {
                     if (countO == 1) {
-                        if (alkylNeighbors.size() == 2) {
+                        if (molHasStereoOrCisTrans(mol)) {
+                            // Fall through to Section 5 so stereocenters and (E)/(Z) double bonds
+                            // on the acyl parent or N-substituent are preserved.
+                        } else if (alkylNeighbors.size() == 2) {
                             int c0 = acylNeighbors[0];
                             int c1 = alkylNeighbors[0];
                             int c2 = alkylNeighbors[1];
@@ -23998,7 +24034,10 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                     return {false, "", "Acyclic imides (N-acylamides) are not supported"};
                 } else if (acylNeighbors.size() == 1) {
                     if (countS == 1) {
-                        if (alkylNeighbors.size() == 2) {
+                        if (molHasStereoOrCisTrans(mol)) {
+                            // Fall through to Section 5 so stereocenters and (E)/(Z) double bonds
+                            // on the thioacyl parent or N-substituent are preserved.
+                        } else if (alkylNeighbors.size() == 2) {
                             int c0 = acylNeighbors[0];
                             int c1 = alkylNeighbors[0];
                             int c2 = alkylNeighbors[1];
@@ -25950,11 +25989,20 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                             else if (combinedWinner == GroupType::SULFINAMIDE) suffix = cRoot + "anesulfinamide";
                             else if (combinedWinner == GroupType::AMINE) suffix = cRoot + ((k <= 2) ? "anamine" : "an-1-amine");
                             if (!suffix.isEmpty()) {
-                                ensureStereo();
+                                ensureChainStereo();
+                                if (!chainEzRes.ok) {
+                                    outRes = {false, "", chainEzRes.error};
+                                    return true;
+                                }
                                 std::set<int> linearNHandledStereo;
+                                std::set<std::pair<int, int>> linearNHandledBonds;
                                 auto nsub = tryBuildPrincipalNSubstituentPrefix(g, pCarbons, combinedWinner, allSSSRRings, {}, mol,
-                                                                                 stereoByGraphId, &linearNHandledStereo, {}, nullptr, ensureStereo);
+                                                                                 stereoByGraphId, &linearNHandledStereo, chainBondStereo, &linearNHandledBonds, ensureChainStereo);
                                 if (nsub.handled && !nsub.fragments.empty()) {
+                                    if (linearNHandledBonds.size() < chainBondStereo.size()) {
+                                        outRes = {false, "", "Stereogenic double bonds not on the primary substituent path are not supported in this phase."};
+                                        return true;
+                                    }
                                     outRes = {true, formatSortedNFragments(nsub.fragments) + suffix, ""};
                                     return true;
                                 }
@@ -28583,7 +28631,19 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                 auto scoreEster = [&](int ec) -> int {
                     int sc = 0;
                     for (int nei : g.nodes[ec].neighbors) {
-                        if (allSSSRNodes.count(nei)) { sc += 1000; break; }
+                        if (allSSSRNodes.count(nei)) {
+                            if (!allRingSubstituentNodes.count(nei)) {
+                                sc += 1000;
+                            } else {
+                                for (const auto &info : ringSubstituentInfos) {
+                                    if (info.ringNodes.count(nei) && info.attachmentChainCarbon >= 0 && info.attachmentChainCarbon != ec) {
+                                        sc -= 1000;
+                                        break;
+                                    }
+                                }
+                            }
+                            break;
+                        }
                     }
                     std::set<int> visC{ec};
                     std::vector<int> qC{ec};
@@ -28849,7 +28909,7 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                             subName = halogenPrefix(nz);
                         } else if (allRingSubstituentNodes.count(nei)) {
                             for (const auto &info : ringSubstituentInfos) {
-                                if (info.ringNodes.count(nei)) {
+                                if (info.ringNodes.count(nei) && (info.attachmentChainCarbon < 0 || info.attachmentChainCarbon == c)) {
                                     subName = info.prefixName;
                                     break;
                                 }
@@ -29192,7 +29252,7 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                     }
                 } else if (allRingSubstituentNodes.count(nei)) {
                     for (const auto &info : ringSubstituentInfos) {
-                        if (info.ringNodes.count(nei)) {
+                        if (info.ringNodes.count(nei) && (info.attachmentChainCarbon < 0 || info.attachmentChainCarbon == cNode)) {
                             locantSubstituents[locant].append(info.prefixName);
                             handledBranchStereoIds.insert(info.handledStereoIds.begin(), info.handledStereoIds.end());
                             break;
@@ -29223,7 +29283,7 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
         if (winningType == GroupType::ESTER) {
             std::vector<int> pEsters;
             for (int pc : principalCarbons) {
-                if (carbonGroup.count(pc) && carbonGroup[pc] == GroupType::ESTER) {
+                if (chainSet.count(pc) && carbonGroup.count(pc) && carbonGroup[pc] == GroupType::ESTER) {
                     pEsters.push_back(pc);
                 }
             }
@@ -31361,25 +31421,29 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                                                   const std::vector<RingSystemNameResult> &c2, const QString &h2, const QString &ih2,
                                                   const std::vector<std::pair<int, QString>> &s2) {
                                     for (const auto &ca : c1) {
+                                        if (ca.locantMap.empty()) continue;
                                         std::map<int, int> m1;
+                                        bool validKeysA = true;
                                         for (const auto &kv : ca.locantMap) {
-                                            if (!indigoToGraphIdx.count(kv.first)) continue;
+                                            if (!indigoToGraphIdx.count(kv.first)) { validKeysA = false; break; }
                                             bool ok = false; int v = kv.second.toInt(&ok);
                                             if (ok) m1[indigoToGraphIdx.at(kv.first)] = v;
                                         }
-                                        if (!m1.count(spiroAtom)) continue;
+                                        if (!validKeysA || !m1.count(spiroAtom)) continue;
                                         bool ok1 = true;
                                         for (const auto &ps : s1) if (!m1.count(ps.first)) { ok1 = false; break; }
                                         if (!ok1) continue;
 
                                         for (const auto &cb : c2) {
+                                            if (cb.locantMap.empty()) continue;
                                             std::map<int, int> m2;
+                                            bool validKeysB = true;
                                             for (const auto &kv : cb.locantMap) {
-                                                if (!indigoToGraphIdx.count(kv.first)) continue;
+                                                if (!indigoToGraphIdx.count(kv.first)) { validKeysB = false; break; }
                                                 bool ok = false; int v = kv.second.toInt(&ok);
                                                 if (ok) m2[indigoToGraphIdx.at(kv.first)] = v;
                                             }
-                                            if (!m2.count(spiroAtom)) continue;
+                                            if (!validKeysB || !m2.count(spiroAtom)) continue;
                                             bool ok2 = true;
                                             for (const auto &ps : s2) if (!m2.count(ps.first)) { ok2 = false; break; }
                                             if (!ok2) continue;
@@ -33245,26 +33309,30 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                                                          const std::vector<int> &secPrinc,
                                                          const std::vector<std::pair<int, QString>> &secSubs) {
                                         for (const auto &ca : primCands) {
+                                            if (ca.locantMap.empty()) continue;
                                             std::map<int, int> mapA;
+                                            bool validKeysA = true;
                                             for (const auto &kv : ca.locantMap) {
-                                                if (!indigoToGraphIdx.count(kv.first)) continue;
+                                                if (!indigoToGraphIdx.count(kv.first)) { validKeysA = false; break; }
                                                 bool ok = false; int v = kv.second.toInt(&ok);
                                                 if (ok) mapA[indigoToGraphIdx.at(kv.first)] = v;
                                             }
-                                            if (!mapA.count(primAttach)) continue;
+                                            if (!validKeysA || !mapA.count(primAttach)) continue;
                                             bool okA = true;
                                             for (int p : primPrinc) if (!mapA.count(p)) { okA = false; break; }
                                             for (const auto &ps : primSubs) if (!mapA.count(ps.first)) { okA = false; break; }
                                             if (!okA) continue;
 
                                             for (const auto &cb : secCands) {
+                                                if (cb.locantMap.empty()) continue;
                                                 std::map<int, int> mapB;
+                                                bool validKeysB = true;
                                                 for (const auto &kv : cb.locantMap) {
-                                                    if (!indigoToGraphIdx.count(kv.first)) continue;
+                                                    if (!indigoToGraphIdx.count(kv.first)) { validKeysB = false; break; }
                                                     bool ok = false; int v = kv.second.toInt(&ok);
                                                     if (ok) mapB[indigoToGraphIdx.at(kv.first)] = v;
                                                 }
-                                                if (!mapB.count(secAttach)) continue;
+                                                if (!validKeysB || !mapB.count(secAttach)) continue;
                                                 bool okB = true;
                                                 for (int p : secPrinc) if (!mapB.count(p)) { okB = false; break; }
                                                 for (const auto &ss : secSubs) if (!mapB.count(ss.first)) { okB = false; break; }
@@ -35576,8 +35644,36 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                                                                     }
                                                                     if (ringDeg == 2 && allSingleRing && !hasExoDbl) hydroNodesMC.insert(n);
                                                                 }
-                                                                std::map<int, QString> periphMap = computePeripheralNumberingGeneral(
-                                                                    g, rcInput, subNodes, hydroNodesMC, nullptr, false, pNodes);
+                                                                FusedRingSystemInput rcInputGraph = rcInput;
+                                                                bool rcGraphOk = true;
+                                                                for (auto &ring : rcInputGraph.ringAtoms) {
+                                                                    std::set<int> converted;
+                                                                    for (int idx : ring) {
+                                                                        auto it = indigoToGraphIdx.find(idx);
+                                                                        if (it == indigoToGraphIdx.end()) { rcGraphOk = false; break; }
+                                                                        converted.insert(it->second);
+                                                                    }
+                                                                    if (!rcGraphOk) break;
+                                                                    ring = std::move(converted);
+                                                                }
+                                                                for (auto &cyc : rcInputGraph.ringDirectedCycles) {
+                                                                    for (int &idx : cyc) {
+                                                                        auto it = indigoToGraphIdx.find(idx);
+                                                                        if (it == indigoToGraphIdx.end()) { rcGraphOk = false; break; }
+                                                                        idx = it->second;
+                                                                    }
+                                                                    if (!rcGraphOk) break;
+                                                                }
+                                                                std::set<int> convInterior;
+                                                                for (int idx : rcInputGraph.interiorAtoms) {
+                                                                    auto it = indigoToGraphIdx.find(idx);
+                                                                    if (it != indigoToGraphIdx.end()) convInterior.insert(it->second);
+                                                                }
+                                                                rcInputGraph.interiorAtoms = std::move(convInterior);
+                                                                std::map<int, QString> periphMap = rcGraphOk
+                                                                    ? computePeripheralNumberingGeneral(
+                                                                          g, rcInputGraph, subNodes, hydroNodesMC, nullptr, false, pNodes)
+                                                                    : std::map<int, QString>{};
                                                                 QString effBase = rcBase;
                                                                 if (!periphMap.empty() && !hydroNodesMC.empty() && hydroNodesMC.size() % 2 == 0) {
                                                                     std::vector<QString> hLocs;

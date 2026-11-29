@@ -55,6 +55,7 @@ int main(int argc, char** argv) {
             if (line.empty()) continue;
             processedCount++;
             if (processedCount % 200 == 0) {
+                indigoInchiDispose(sid);
                 indigoReleaseSessionId(sid);
                 sid = indigoAllocSessionId();
                 indigoSetSessionId(sid);
@@ -90,6 +91,7 @@ int main(int argc, char** argv) {
                 }
             }
         }
+        indigoInchiDispose(sid);
         indigoReleaseSessionId(sid);
         return 0;
     }
@@ -130,6 +132,8 @@ int main(int argc, char** argv) {
     if (mol < 0) {
         std::cout << "LOAD_FAILED\t" << indigoGetLastError() << std::endl;
         if (sink) { delete sink; sink = nullptr; setNamingTraceSink(nullptr); }
+        indigoInchiDispose(sid);
+        indigoReleaseSessionId(sid);
         return 1;
     }
     int heavyAtoms = 0;
@@ -144,6 +148,7 @@ int main(int argc, char** argv) {
         indigoFree(iter);
     }
     IupacResult res = IupacNamer::generateName(mol);
+    indigoFree(mol);
     if (res.success) {
         std::cout << "NAME\t" << heavyAtoms << "\t" << res.name.toStdString() << std::endl;
     } else {
@@ -155,6 +160,8 @@ int main(int argc, char** argv) {
         sink = nullptr;
         setNamingTraceSink(nullptr);
     }
-    
+
+    indigoInchiDispose(sid);
+    indigoReleaseSessionId(sid);
     return 0;
 }

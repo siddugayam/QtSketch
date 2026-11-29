@@ -9266,7 +9266,14 @@ int main() {
             {"Task 6C WS1 LETROZOLE (3-ring symmetric multiplicative)", "N#Cc1ccc(C([n]2ncnc2)c2ccc(C#N)cc2)cc1", "4,4'-[(1,2,4-triazol-1-yl)methylene]dibenzenecarbonitrile", false, ""},
             {"Task 6C WS1 ETRAVIRINE (3-ring isolated assembly)", "Cc1c(Oc2c(Br)c(N)nc(Nc3ccc(C#N)cc3)n2)c(C)cc(C#N)c1", "4-[(6-amino-5-bromo-4-(4-cyano-2,6-dimethylphenoxy)pyrimidin-2-yl)amino]benzenecarbonitrile", false, ""},
             {"Task 6C WS1 BETRIXABAN (3-ring bis-amide assembly)", "COc1cc(C(Nc2ncc(Cl)cc2)=O)c(NC(c2ccc(C(N(C)C)=N)cc2)=O)cc1", "N-[2-((5-chloropyridin-2-yl)carbamoyl)-4-methoxyphenyl]-4-(dimethylcarbamimidoyl)benzenecarboxamide", false, ""},
-            {"Task 6C WS1 SALMETEROL (preserve chain ethanol over phenol)", "OCc1cc(C(O)CNCCCCCCOCCCCCc2ccccc2)ccc1O", "2-[(6-[(5-phenylpentyl)oxy]hexyl)amino]-1-[4-hydroxy-3-(hydroxymethyl)phenyl]ethanol", false, ""}
+            {"Task 6C WS1 SALMETEROL (preserve chain ethanol over phenol)", "OCc1cc(C(O)CNCCCCCCOCCCCCc2ccccc2)ccc1O", "2-[(6-[(5-phenylpentyl)oxy]hexyl)amino]-1-[4-hydroxy-3-(hydroxymethyl)phenyl]ethanol", false, ""},
+            // Bug sweep regressions: explicit-H polycyclics, multi-ester isolation, branch (E)/(Z) stereo
+            {"BugSweep explicit-H dibenzofuran", "[H]c1ccc2oc3ccccc3c2c1", "benzo[b]benzofuran", false, ""},
+            {"BugSweep explicit-H brazan", "[H]c1ccc2cc3c(cc2c1)c1ccccc1o3", "naphtho[2,3-b]benzofuran", false, ""},
+            {"BugSweep multi-ester ring+chain substituent isolation", "O=C(OCCc1ccccc1)c1ccc(CC(=O)OC)cc1", "methyl 2-[4-(2-phenylethoxycarbonyl)phenyl]ethanoate", false, ""},
+            {"BugSweep branch (2E) on amide without chiral centers", "C/C=C/CNC(C)=O", "N-[(2E)-but-2-en-1-yl]ethanamide", false, ""},
+            {"BugSweep branch (2E) on N-phenylacetamide", "CC(=O)N(C/C=C/C)c1ccccc1", "N-[(2E)-but-2-en-1-yl]-N-phenylacetamide", false, ""},
+            {"BugSweep branch (1E) on amido propanoic acid", "C/C=C/C(=O)NCCC(=O)O", "3-[((1E)-prop-1-en-1-yl)amido]propanoic acid", false, ""}
         };
         for (const auto &tc : agyCases) {
             int m = indigoLoadMoleculeFromString(tc.smiles.c_str());
@@ -9301,6 +9308,51 @@ int main() {
         }
 
 
+        // Also verify explicit-H peri-fused ASan reproducer & partial-locantMap ring assembly never crash or emit Indigo atom indices
+        {
+            int mPeri = indigoLoadMoleculeFromString("c1ccc2cccc3c2c1C(=O)N(c1cc([H])c([H])cc1)C3=O");
+            if (mPeri >= 0) {
+                auto rPeri = IupacNamer::generateName(mPeri);
+                indigoFree(mPeri);
+                if (!rPeri.name.contains("27")) {
+                    passed++;
+                } else {
+                    std::cout << "[FAIL] BugSweep explicit-H peri-fused emitted bogus locant: " << rPeri.name.toStdString() << "\n";
+                    failed++;
+                }
+            } else {
+                std::cout << "[FAIL] BugSweep mPeri SMILES did not load\n";
+                failed++;
+            }
+            int mBi = indigoLoadMoleculeFromString("c1(-c2cc3cc4ccccc4cc3cn2)cc2cc3ccccc3cc2cn1");
+            if (mBi >= 0) {
+                auto rBi = IupacNamer::generateName(mBi);
+                indigoFree(mBi);
+                if (!rBi.name.contains("27'") && !rBi.name.contains("26'")) {
+                    passed++;
+                } else {
+                    std::cout << "[FAIL] BugSweep ring assembly emitted raw Indigo index as locant: " << rBi.name.toStdString() << "\n";
+                    failed++;
+                }
+            } else {
+                std::cout << "[FAIL] BugSweep mBi SMILES did not load\n";
+                failed++;
+            }
+            int mAlkoxy = indigoLoadMoleculeFromString("C1CCCCC1C(=O)NOC/C=C/C");
+            if (mAlkoxy >= 0) {
+                auto rAlkoxy = IupacNamer::generateName(mAlkoxy);
+                indigoFree(mAlkoxy);
+                if (rAlkoxy.name.contains("(2E)") && !rAlkoxy.name.contains("(3E)")) {
+                    passed++;
+                } else {
+                    std::cout << "[FAIL] Heteroatom alkoxy branch duplicated stereo descriptor: " << rAlkoxy.name.toStdString() << "\n";
+                    failed++;
+                }
+            } else {
+                std::cout << "[FAIL] Heteroatom alkoxy SMILES did not load\n";
+                failed++;
+            }
+        }
     }
 
     // --- Phase 6C WS2: 2-ring heterobicyclic substituents, chain-wins, saturated/lactam cores, negative pins ---

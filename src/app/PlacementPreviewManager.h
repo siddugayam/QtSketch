@@ -1,6 +1,7 @@
 #pragma once
 #include <QObject>
 #include <QPointF>
+#include <QPointer>
 #include <QString>
 #include <QVariantMap>
 #include <QHash>
@@ -19,7 +20,7 @@ public:
     void cancelPreview();
 
 private:
-    V8Process* m_v8;
+    QPointer<V8Process> m_v8;
     bool m_active;
     int m_startAtomId;
 public:

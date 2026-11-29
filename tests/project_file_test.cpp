@@ -8,6 +8,7 @@
 #include <QFile>
 #include <QTemporaryDir>
 #include "app/molecule/ProjectFile.h"
+#include "app/molecule/BiopolymerState.h"
 #include "app/molecule/EditableMolecule.h"
 #include "app/molecule/DrawingStyle.h"
 #include "app/molecule/PageSettings.h"
@@ -263,6 +264,115 @@ static void test_sgroupStateRoundTrip() {
     CHECK(loaded.sgroupLabel(loadedIds[1]) == "Am", "second group keeps its label");
 }
 
+static void test_emptyMolfileClearsPreexistingMoleculeAndRoundTripsMetadata() {
+    std::printf("--- Test: empty-molfile .qtsketch clears preexisting atoms + metadata round-trip ---\n");
+    QTemporaryDir dir;
+    QString emptyProjPath = dir.filePath("annotations_only.qtsketch");
+
+    EditableMolecule emptyMol;
+    emptyMol.addTextAnnotation(1.0, 2.0, "Header Only");
+    DrawingStyle style;
+    PageSettings page;
+    CHECK(ProjectFile::saveProject(emptyProjPath, emptyMol, style, page), "save annotation-only project");
+
+    // Pre-populate target molecule with benzene to simulate starter canvas
+    EditableMolecule target;
+    target.addBenzeneRing(0.0, 0.0);
+    CHECK(target.atomCount() == 6, "pre-populated target has 6 atoms");
+    DrawingStyle loadedStyle;
+    PageSettings loadedPage;
+    QString err = ProjectFile::loadProject(emptyProjPath, target, loadedStyle, loadedPage);
+    CHECK(err.isEmpty(), "load annotation-only project succeeds");
+    CHECK(target.atomCount() == 0, "empty molfile clears starter benzene atoms");
+    QList<TextId> tids = target.textAnnotationIds();
+    double tx = 0.0, ty = 0.0;
+    QString tContent;
+    bool tBold = false, tItalic = false;
+    CHECK(tids.size() == 1 && target.textAnnotationContent(tids[0], tx, ty, tContent, tBold, tItalic)
+          && tContent == "Header Only",
+          "annotation-only text survives reload");
+
+    // Verify AAM + AtomQueryList + BondReactingCenter round-trip
+    QString metaPath = dir.filePath("meta.qtsketch");
+    EditableMolecule metaMol;
+    AtomId a1 = metaMol.addAtom("C", 0.0, 0.0);
+    AtomId a2 = metaMol.addAtom("N", 1.5, 0.0);
+    BondId b12 = metaMol.addBond(a1, a2, 1);
+    metaMol.setAtomAAM(a1, 12);
+    metaMol.setAtomQueryList(a2, "N,O", true);
+    metaMol.setBondReactingCenter(b12, 8);
+    CHECK(ProjectFile::saveProject(metaPath, metaMol, style, page), "save metadata project");
+
+    EditableMolecule metaLoaded;
+    err = ProjectFile::loadProject(metaPath, metaLoaded, loadedStyle, loadedPage);
+    CHECK(err.isEmpty(), "load metadata project succeeds");
+    QList<AtomId> ordAtoms = metaLoaded.atomIdsInIndigoOrder();
+    QList<BondId> ordBonds = metaLoaded.bondIdsInIndigoOrder();
+    CHECK(ordAtoms.size() == 2 && ordBonds.size() == 1, "two atoms and one bond loaded");
+    if (ordAtoms.size() == 2 && ordBonds.size() == 1) {
+        CHECK(metaLoaded.atomAAM(ordAtoms[0]) == 12, "atomAAM round-trips across .qtsketch");
+        CHECK(metaLoaded.hasAtomQueryList(ordAtoms[1]) && metaLoaded.atomQueryListIsNotList(ordAtoms[1])
+              && metaLoaded.atomQueryListNumbers(ordAtoms[1]) == QList<int>({7, 8}),
+              "atomQueryList round-trips across .qtsketch");
+        CHECK(metaLoaded.bondReactingCenter(ordBonds[0]) == 8, "bondReactingCenter round-trips across .qtsketch");
+    }
+
+    // Legacy biopolymer atomIds=[1,2] loaded into a target that already allocated AtomId 1
+    QJsonObject legacyJson = ProjectFile::toJson(metaMol, style, page);
+    legacyJson["formatVersion"] = 2;
+    QJsonObject resObj;
+    resObj["id"] = 1;
+    resObj["symbol"] = "A";
+    resObj["alias"] = "Ala";
+    resObj["monomerClass"] = "AA";
+    resObj["ambiguous"] = false;
+    resObj["sequencePosition"] = 0;
+    resObj["atomIds"] = QJsonArray{1, 2};
+    QJsonObject chainObj;
+    chainObj["id"] = 1;
+    chainObj["name"] = "Chain1";
+    chainObj["polymerType"] = "PEPTIDE";
+    chainObj["residues"] = QJsonArray{resObj};
+    QJsonObject bioObj;
+    bioObj["chains"] = QJsonArray{chainObj};
+    legacyJson["biopolymer"] = bioObj;
+
+    EditableMolecule shiftedTarget;
+    AtomId burned = shiftedTarget.addAtom("O", 0.0, 0.0); // allocates AtomId 1
+    shiftedTarget.removeAtom(burned);                     // loaded atoms will receive [2, 3]
+    BiopolymerState loadedBio;
+    CHECK(ProjectFile::fromJsonWithBiopolymer(legacyJson, shiftedTarget, loadedStyle, loadedPage, loadedBio),
+          "legacy biopolymer atomIds=[1,2] loads consistently into shifted target");
+    const QList<AtomId> shiftedAtoms = shiftedTarget.atomIdsInIndigoOrder();
+    const QList<AtomId> resAtoms = loadedBio.atomsOwnedByResidue(1);
+    CHECK(shiftedAtoms.size() == 2 && resAtoms == shiftedAtoms,
+          "legacy atomIds=[1,2] resolves consistently by ordinal without colliding on live AtomId 2");
+
+    // Failed biopolymer validation leaves existing molecule and biopolymerState untouched
+    QJsonObject badBioJson = legacyJson;
+    QJsonObject badResObj = resObj;
+    badResObj["atomIds"] = QJsonArray{2, 99};
+    QJsonObject badChainObj = chainObj;
+    badChainObj["residues"] = QJsonArray{badResObj};
+    QJsonObject badBioObj;
+    badBioObj["chains"] = QJsonArray{badChainObj};
+    badBioJson["biopolymer"] = badBioObj;
+
+    EditableMolecule liveMol;
+    liveMol.addBenzeneRing(0.0, 0.0);
+    CHECK(!ProjectFile::fromJsonWithBiopolymer(badBioJson, liveMol, loadedStyle, loadedPage, loadedBio),
+          "unresolvable sparse legacy biopolymer atomIds fails validation");
+    CHECK(liveMol.atomCount() == 6 && loadedBio.chainIds().size() == 1,
+          "failed biopolymer load rolls back molecule and preserves existing biopolymerState");
+
+    // Loading a non-biopolymer project replaces (clears) previous biopolymerState
+    QJsonObject plainJson = ProjectFile::toJson(metaMol, style, page);
+    CHECK(ProjectFile::fromJsonWithBiopolymer(plainJson, liveMol, loadedStyle, loadedPage, loadedBio),
+          "plain project loads cleanly via fromJsonWithBiopolymer");
+    CHECK(!loadedBio.hasBiopolymerData(),
+          "loading a plain project clears previous biopolymerState chains");
+}
+
 int main() {
     std::printf("Running ProjectFile tests...\n");
     test_rgroupsRoundTrip();
@@ -277,6 +387,7 @@ int main() {
     test_loadRejectsCorruptMolfile();
     test_loadRejectsUnsupportedVersion();
     test_loadIgnoresNonPositiveScaleValues();
+    test_emptyMolfileClearsPreexistingMoleculeAndRoundTripsMetadata();
     std::printf("Summary: %d passed, %d failed.\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;
 }

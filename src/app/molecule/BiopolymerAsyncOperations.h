@@ -11,6 +11,8 @@
 #include <QFutureWatcher>
 #include <QMutex>
 #include <QAtomicInt>
+#include <atomic>
+#include <memory>
 #include <QObject>
 #include <QtConcurrent/QtConcurrent>
 #include <functional>
@@ -135,8 +137,8 @@ public:
     CancellationToken createChildToken() const;
     
 private:
-    QAtomicInt m_cancelled;
-    QAtomicInt m_parentCancelled;  // Pointer to parent token's cancelled flag (optional)
+    std::shared_ptr<std::atomic<bool>> m_cancelled;
+    std::shared_ptr<std::atomic<bool>> m_parentCancelled;
 };
 
 // ========== Operation Context ==========

@@ -167,6 +167,7 @@ Item {
 
             const ctx = getContext("2d")
             ctx.clearRect(0, 0, width, height)
+            if (!canvas || !canvas.sketch || !canvas.sketch.selection || !canvas.sketch.primitives) return
 
             // Selection highlight circles/pills (atoms + sgroup nodes)
             const selAtoms = canvas.sketch.selection.atom_ids || []

@@ -22,19 +22,24 @@ Item {
     property alias openDialog: openDialog
     property alias saveDialog: saveDialog
     property alias pdfSaveDialog: pdfSaveDialog
+    property alias svgSaveDialog: svgSaveDialog
     property alias gridSaveDialog: gridSaveDialog
     property alias batchGridSaveDialog: batchGridSaveDialog
     property alias batchFileSaveDialog: batchFileSaveDialog
     property alias imageFileDialog: imageFileDialog
+    property alias msOpenDialog: msOpenDialog
+    property alias msExportDialog: msExportDialog
 
     FileDialog {
         id: openDialog
         title: "Open Molecule"
         fileMode: FileDialog.OpenFile
         nameFilters: [
-            "Molfile (*.mol)", "SDF (*.sdf)", "RDF (*.rdf)", "SMILES (*.smi *.smiles)",
+            "QtSketch Project (*.qtsketch)", "Molfile (*.mol)", "Reaction (*.rxn)",
+            "SDF (*.sdf)", "RDF (*.rdf)", "SMILES (*.smi *.smiles)",
             "CML (*.cml)", "CDX (*.cdx)", "Ketcher JSON (*.ket)",
             "FASTA (*.fasta *.fa)", "HELM (*.helm)", "IDT Oligo (*.idt)",
+            "Mass Spectra (*.mzML *.mzml *.mgf *.dta *.msp)",
             "All files (*)"
         ]
         onAccepted: win.loadFromFile(selectedFile)
@@ -44,7 +49,7 @@ Item {
         id: saveDialog
         title: "Save Molecule"
         fileMode: FileDialog.SaveFile
-        nameFilters: ["QtSketch Project (*.qtsketch)", "Molfile (*.mol)", "SDF (*.sdf)", "Ketcher JSON (*.ket)", "PNG image (*.png)", "SVG image (*.svg)", "All files (*)"]
+        nameFilters: ["QtSketch Project (*.qtsketch)", "Molfile (*.mol)", "Reaction (*.rxn)", "SDF (*.sdf)", "Ketcher JSON (*.ket)", "PNG image (*.png)", "SVG image (*.svg)", "All files (*)"]
         onAccepted: {
             const fileStr = selectedFile.toString().toLowerCase()
             if (fileStr.endsWith(".png")) {
@@ -63,6 +68,7 @@ Item {
             }
             let fmt = "mol"
             if (fileStr.endsWith(".sdf")) fmt = "sdf"
+            else if (fileStr.endsWith(".rxn")) fmt = "rxn"
             else if (fileStr.endsWith(".ket")) fmt = "ket"
             else if (fileStr.endsWith(".qtsketch")) fmt = "qtsketch"
 
@@ -78,6 +84,7 @@ Item {
                         win.pendingSaveUrl = selectedFile
                         win.setDocFile(DocumentManager.activeDocId, selectedFile)
                         if (win.activeCanvas) win.activeCanvas.setClean()
+                        win.clearAutosaveForDoc(DocumentManager.activeDocId)
                         win.continueAfterSave()
                     } else {
                         win.cancelAfterSave()
@@ -101,10 +108,27 @@ Item {
         id: pdfSaveDialog
         title: "Export as PDF"
         fileMode: FileDialog.SaveFile
+        defaultSuffix: "pdf"
         nameFilters: ["PDF document (*.pdf)"]
         onAccepted: {
-            win.pendingRenderUrl = selectedFile
+            let targetUrl = selectedFile.toString()
+            if (!targetUrl.toLowerCase().endsWith(".pdf")) targetUrl += ".pdf"
+            win.pendingRenderUrl = targetUrl
             if (win.activeSketch) win.activeSketch.requestProjectSerialization("render_pdf")
+        }
+    }
+
+    FileDialog {
+        id: svgSaveDialog
+        title: "Export as SVG"
+        fileMode: FileDialog.SaveFile
+        defaultSuffix: "svg"
+        nameFilters: ["SVG image (*.svg)"]
+        onAccepted: {
+            let targetUrl = selectedFile.toString()
+            if (!targetUrl.toLowerCase().endsWith(".svg")) targetUrl += ".svg"
+            win.pendingRenderUrl = targetUrl
+            if (win.activeSketch) win.activeSketch.requestProjectSerialization("render_svg")
         }
     }
 
@@ -168,6 +192,38 @@ Item {
             pendingFileUrl = selectedFile
             win.tagAsync("imago")
             win.imagoSvc.recognizeImage(selectedFile)
+        }
+    }
+
+    FileDialog {
+        id: msOpenDialog
+        title: "Import Mass Spectrum"
+        fileMode: FileDialog.OpenFile
+        nameFilters: [
+            "Mass Spectra (*.mzML *.mzml *.mgf *.dta *.msp)",
+            "mzML (*.mzML *.mzml)",
+            "Mascot Generic Format (*.mgf)",
+            "SEQUEST DTA (*.dta)",
+            "NIST MSP Library (*.msp)",
+            "All files (*)"
+        ]
+        onAccepted: {
+            win.msPanelVisible = true
+            if (win.activeSketch && win.activeSketch.ms) {
+                win.activeSketch.ms.importFromUrl(selectedFile)
+            }
+        }
+    }
+
+    FileDialog {
+        id: msExportDialog
+        title: "Export Spectrum as mzML"
+        fileMode: FileDialog.SaveFile
+        nameFilters: ["Indexed mzML 1.1 (*.mzML *.mzml)"]
+        onAccepted: {
+            if (win.activeSketch && win.activeSketch.ms) {
+                win.activeSketch.ms.exportMzmlToUrl(selectedFile, true, true, true)
+            }
         }
     }
 

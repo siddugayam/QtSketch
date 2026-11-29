@@ -73,7 +73,15 @@ Prebuilt macOS `.dmg` and Linux `x86_64` / `aarch64` `.AppImage` installers are 
 
 ---
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:c835c5168a637677d5f59c4e0491abb8eb714c9f1a0560b0d5ba71388c1a5b49 -->
+
 ## 📦 Requirements (Manual Builds)
+
+Install zlib headers and libraries (such as `zlib1g-dev` on Ubuntu) for mzML support. On Windows, use a zlib build that matches your Qt compiler and pass its installation prefix to CMake with `-DZLIB_ROOT=<path>`. If zlib is shared, put its DLL on `PATH` before launching.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 - **Qt 6.6+** with `Core`, `Gui`, `Qml`, `Quick`, `QuickControls2`, `Concurrent`, `Svg`, `SvgWidgets`, and `Test`
 - **CMake 3.24+** and **Ninja** (or MinGW Makefiles on Windows)
