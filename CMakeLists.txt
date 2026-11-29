@@ -681,6 +681,8 @@ add_library(ms_engine STATIC
     src/app/ms/MzmlReader.cpp
     src/app/ms/MzmlWriter.h
     src/app/ms/MzmlWriter.cpp
+    src/app/ms/MzmlWriterSupport.h
+    src/app/ms/MzmlWriterSupport.cpp
     src/app/ms/MgfReader.h
     src/app/ms/MgfReader.cpp
     src/app/ms/DtaReader.h

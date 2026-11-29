@@ -1,5 +1,6 @@
 #include "MzmlWriter.h"
 #include "MzmlBinaryCodec.h"
+#include "MzmlWriterSupport.h"
 
 #include <QBuffer>
 #include <QCryptographicHash>
@@ -12,69 +13,8 @@
 namespace ms {
 namespace {
 
-void writeCvParam(QXmlStreamWriter& w,
-                  const QString& accession,
-                  const QString& name,
-                  const QString& value = {},
-                  const QString& unitCvRef = {},
-                  const QString& unitAccession = {},
-                  const QString& unitName = {}) {
-    w.writeEmptyElement(QStringLiteral("cvParam"));
-    w.writeAttribute(QStringLiteral("cvRef"), QStringLiteral("MS"));
-    w.writeAttribute(QStringLiteral("accession"), accession);
-    w.writeAttribute(QStringLiteral("name"), name);
-    w.writeAttribute(QStringLiteral("value"), value);
-    if (!unitAccession.isEmpty()) {
-        w.writeAttribute(QStringLiteral("unitCvRef"), unitCvRef.isEmpty() ? QStringLiteral("UO") : unitCvRef);
-        w.writeAttribute(QStringLiteral("unitAccession"), unitAccession);
-        w.writeAttribute(QStringLiteral("unitName"), unitName);
-    }
-}
-
-QString activationAccessionForMethod(const MSPrecursorInfo& prec, QString& resolvedName) {
-    if (!prec.activationCvAccession.isEmpty()) {
-        if (prec.activationCvAccession == QLatin1String("MS:1000133")) resolvedName = QStringLiteral("collision-induced dissociation");
-        else if (prec.activationCvAccession == QLatin1String("MS:1000422")) resolvedName = QStringLiteral("beam-type collision-induced dissociation");
-        else if (prec.activationCvAccession == QLatin1String("MS:1000598")) resolvedName = QStringLiteral("electron transfer dissociation");
-        else if (prec.activationCvAccession == QLatin1String("MS:1000250")) resolvedName = QStringLiteral("electron capture dissociation");
-        else if (prec.activationCvAccession == QLatin1String("MS:1000262")) resolvedName = QStringLiteral("infrared multiphoton dissociation");
-        else if (prec.activationCvAccession == QLatin1String("MS:1000599")) resolvedName = QStringLiteral("pulsed q dissociation");
-        else if (prec.activationCvAccession == QLatin1String("MS:1000435")) resolvedName = QStringLiteral("photodissociation");
-        else if (prec.activationCvAccession == QLatin1String("MS:1001880")) resolvedName = QStringLiteral("in-source collision-induced dissociation");
-        else resolvedName = prec.activationMethod.isEmpty() ? QStringLiteral("dissociation method") : prec.activationMethod;
-        return prec.activationCvAccession;
-    }
-    const QString m = prec.activationMethod.trimmed().toUpper();
-    if (m == QLatin1String("CID")) {
-        resolvedName = QStringLiteral("collision-induced dissociation");
-        return QStringLiteral("MS:1000133");
-    }
-    if (m == QLatin1String("HCD")) {
-        resolvedName = QStringLiteral("beam-type collision-induced dissociation");
-        return QStringLiteral("MS:1000422");
-    }
-    if (m == QLatin1String("ETD")) {
-        resolvedName = QStringLiteral("electron transfer dissociation");
-        return QStringLiteral("MS:1000598");
-    }
-    if (m == QLatin1String("ECD")) {
-        resolvedName = QStringLiteral("electron capture dissociation");
-        return QStringLiteral("MS:1000250");
-    }
-    if (m == QLatin1String("IRMPD")) {
-        resolvedName = QStringLiteral("infrared multiphoton dissociation");
-        return QStringLiteral("MS:1000262");
-    }
-    if (m == QLatin1String("PQD")) {
-        resolvedName = QStringLiteral("pulsed q dissociation");
-        return QStringLiteral("MS:1000599");
-    }
-    if (m == QLatin1String("UVPD")) {
-        resolvedName = QStringLiteral("photodissociation");
-        return QStringLiteral("MS:1000435");
-    }
-    return {};
-}
+using mzml_writer_detail::activationAccessionForMethod;
+using mzml_writer_detail::writeCvParam;
 
 bool isCancelled(const std::atomic<bool>* cancelFlag) {
     return cancelFlag && cancelFlag->load(std::memory_order_relaxed);
