@@ -2,6 +2,7 @@
 #include <QObject>
 #include <QtQml/qqml.h>
 #include <QPointF>
+#include <QPointer>
 #include <QUrl>
 #include "PlacementPreviewManager.h"
 
@@ -49,7 +50,7 @@ public:
                                 double pageWidthMm, double pageHeightMm, double marginMm);
 
 private:
-    V8Process* m_v8 = nullptr;
+    QPointer<V8Process> m_v8;
     PlacementPreviewManager* m_previewManager = nullptr;
     bool m_fgFullStructure = true;
 };

@@ -188,8 +188,8 @@ bool RenderScene::build(const RenderPrimitives& prims,
         const double halfLabelPt = visLabel.isEmpty() ? 0.0 : measureText(visLabel).width() / 2;
         if (!visLabel.isEmpty())
             includeBox(atom.x, atom.y, measureText(visLabel));
-        // Charge and isotope, placed as in paintAtoms.
-        const double superY = atom.y + m_regularFontMetrics.ascent() / 2 * ptToModelUnits;
+        // Charge and isotope, placed above atom.y (-Y in Y-down canvas/model coordinates, matching paintAtoms).
+        const double superY = atom.y - m_regularFontMetrics.ascent() / 2 * ptToModelUnits;
         if (atom.charge != 0) {
             const QSizeF sz = measureText(QString(std::abs(atom.charge), atom.charge > 0 ? '+' : '-'));
             includeBox(atom.x + (halfLabelPt + sz.width() / 2) * ptToModelUnits, superY, sz);
@@ -198,9 +198,23 @@ bool RenderScene::build(const RenderPrimitives& prims,
             const QSizeF sz = measureText(QString::number(atom.isotope));
             includeBox(atom.x - (halfLabelPt + sz.width() / 2) * ptToModelUnits, superY, sz);
         }
+        if (atom.radical > 0 && ptToModelUnits > 0.0) {
+            const double dotR = std::max(0.035, 1.5 * ptToModelUnits);
+            const double dotY = atom.y - (m_regularFontMetrics.height() * 0.5 + 2.0) * ptToModelUnits - dotR;
+            double halfSpan = dotR;
+            if (atom.radical == 101 || atom.radical == 2) {
+                halfSpan = dotR * 2.1;
+            } else if (atom.radical != 102 && atom.radical != 1) {
+                halfSpan = dotR * 3.0;
+            }
+            includeRect(atom.x - halfSpan, dotY - dotR, atom.x + halfSpan, dotY + dotR);
+        }
     }
     for (const SgroupPrim& sg : m_prims.sgroups) {
-        includeBox(sg.x, sg.y, measureText(sg.label));
+        const QSizeF labelModel = measureText(sg.label) * ptToModelUnits;
+        const double halfW = labelModel.width() * 0.5 + kSgroupPillRadius;
+        const double halfH = std::max(labelModel.height() * 0.5, kSgroupPillRadius);
+        includeRect(sg.x - halfW, sg.y - halfH, sg.x + halfW, sg.y + halfH);
     }
     for (const TextPrim& text : m_prims.texts) {
         includeBox(text.x, text.y, measureText(text.content, text.bold) * 2.0);
@@ -244,13 +258,13 @@ bool RenderScene::build(const RenderPrimitives& prims,
         QPointF p0, p1;
         bool f0 = false, f1 = false;
         for (const AtomPrim& atom : m_prims.atoms) {
-            if (atom.id == bond.begin) { p0 = QPointF(atom.x, atom.y); f0 = true; }
-            if (atom.id == bond.end)   { p1 = QPointF(atom.x, atom.y); f1 = true; }
+            if (atom.id == bond.begin && atom.isSgroup == bond.beginIsSgroup) { p0 = QPointF(atom.x, atom.y); f0 = true; }
+            if (atom.id == bond.end && atom.isSgroup == bond.endIsSgroup)     { p1 = QPointF(atom.x, atom.y); f1 = true; }
         }
         if (!f0 || !f1) {
             for (const SgroupPrim& sg : m_prims.sgroups) {
-                if (!f0 && sg.id == bond.begin) { p0 = QPointF(sg.x, sg.y); f0 = true; }
-                if (!f1 && sg.id == bond.end)   { p1 = QPointF(sg.x, sg.y); f1 = true; }
+                if (!f0 && bond.beginIsSgroup && sg.id == bond.begin) { p0 = QPointF(sg.x, sg.y); f0 = true; }
+                if (!f1 && bond.endIsSgroup && sg.id == bond.end)     { p1 = QPointF(sg.x, sg.y); f1 = true; }
             }
         }
         if (!f0 || !f1) continue;
@@ -466,6 +480,28 @@ void RenderScene::paintAtoms(QPainter* painter, double ptToModel) const {
                       QPointF(-halfLabelPt, superPt));
             painter->restore();
         }
+
+        if (atom.radical > 0) {
+            painter->save();
+            const QColor rColor = monochrome ? Qt::black
+                                             : (!atom.color.isEmpty() ? QColor(atom.color) : Qt::black);
+            painter->setPen(Qt::NoPen);
+            painter->setBrush(rColor);
+            const double dotR = std::max(0.035, 1.5 * ptToModel);
+            const double dotY = pos.y() - (m_regularFontMetrics.height() * 0.5 + 2.0) * ptToModel - dotR;
+            if (atom.radical == 102 || atom.radical == 1) {
+                painter->drawEllipse(QPointF(pos.x(), dotY), dotR, dotR);
+            } else if (atom.radical == 101 || atom.radical == 2) {
+                const double sep = dotR * 2.2;
+                painter->drawEllipse(QPointF(pos.x() - sep * 0.5, dotY), dotR, dotR);
+                painter->drawEllipse(QPointF(pos.x() + sep * 0.5, dotY), dotR, dotR);
+            } else {
+                const double sep = dotR * 4.0;
+                painter->drawEllipse(QPointF(pos.x() - sep * 0.5, dotY), dotR, dotR);
+                painter->drawEllipse(QPointF(pos.x() + sep * 0.5, dotY), dotR, dotR);
+            }
+            painter->restore();
+        }
     }
 }
 
@@ -483,26 +519,26 @@ void RenderScene::paintBonds(QPainter* painter, double ptToModel) const {
         bool startFound = false, endFound = false;
 
         for (const AtomPrim& atom : m_prims.atoms) {
-            if (atom.id == bond.begin) {
+            if (atom.id == bond.begin && atom.isSgroup == bond.beginIsSgroup) {
                 startPos = QPointF(atom.x, atom.y);
                 startLabel = effectiveAtomLabel(atom);
                 startFound = true;
             }
-            if (atom.id == bond.end) {
+            if (atom.id == bond.end && atom.isSgroup == bond.endIsSgroup) {
                 endPos = QPointF(atom.x, atom.y);
                 endLabel = effectiveAtomLabel(atom);
                 endFound = true;
             }
         }
-        
+
         // Also check synthetic sgroup atoms
         if (!startFound || !endFound) {
             for (const SgroupPrim& sg : m_prims.sgroups) {
-                if (sg.id == bond.begin) {
+                if (!startFound && bond.beginIsSgroup && sg.id == bond.begin) {
                     startPos = QPointF(sg.x, sg.y);
                     startFound = true;
                 }
-                if (sg.id == bond.end) {
+                if (!endFound && bond.endIsSgroup && sg.id == bond.end) {
                     endPos = QPointF(sg.x, sg.y);
                     endFound = true;
                 }
@@ -692,16 +728,25 @@ void RenderScene::paintImages(QPainter* painter, double ptToModel) const {
     if (m_prims.images.isEmpty()) return;
 
     for (const ImagePrim& image : m_prims.images) {
-        QPointF pos(image.x, image.y);
-        QSizeF size(image.w, image.h);
-
-        // For now, just draw a placeholder rectangle
-        // In a full implementation, we would decode the PNG data
-        painter->save();
-        painter->setBrush(QColor(220, 220, 220));
-        painter->setPen(QPen(Qt::gray, 0.5 * ptToModel));
-        painter->drawRect(QRectF(pos - QPointF(size.width() / 2, size.height() / 2), size));
-        painter->restore();
+        const QRectF targetRect(image.x, image.y, image.w, image.h);
+        QByteArray raw = image.bitmap;
+        const int commaIdx = raw.indexOf(',');
+        if (raw.startsWith("data:image/") && commaIdx >= 0) {
+            raw = QByteArray::fromBase64(raw.mid(commaIdx + 1));
+        } else if (!raw.isEmpty() && !raw.startsWith("\x89PNG") && !raw.startsWith("\xFF\xD8")) {
+            const QByteArray maybeDecoded = QByteArray::fromBase64(raw);
+            if (!maybeDecoded.isEmpty()) raw = maybeDecoded;
+        }
+        QImage decoded;
+        if (!raw.isEmpty() && decoded.loadFromData(raw)) {
+            painter->drawImage(targetRect, decoded);
+        } else {
+            painter->save();
+            painter->setBrush(QColor(220, 220, 220));
+            painter->setPen(QPen(Qt::gray, 0.5 * ptToModel));
+            painter->drawRect(targetRect);
+            painter->restore();
+        }
     }
 }
 
@@ -817,29 +862,29 @@ void RenderScene::paintBrackets(QPainter* painter, double ptToModel) const {
 
 void RenderScene::paintRGroups(QPainter* painter) const {
     if (m_prims.rgroups.isEmpty()) return;
-    
+
     for (const RGroupPrim& rg : m_prims.rgroups) {
         // Brackets are drawn in paintBrackets; here only the label's anchor is needed.
         double minX = std::numeric_limits<double>::max();
-        double maxY = -std::numeric_limits<double>::max();
+        double minY = std::numeric_limits<double>::max();
         for (const RGroupMemberPrim& member : rg.members) {
             for (AtomId atomId : member.atomIds) {
                 for (const AtomPrim& atom : m_prims.atoms) {
-                    if (atom.id == atomId) {
+                    if (atom.id == atomId && !atom.isSgroup) {
                         minX = std::min(minX, atom.x);
-                        maxY = std::max(maxY, atom.y);
+                        minY = std::min(minY, atom.y);
                     }
                 }
             }
         }
 
-        // Label goes above the top-left of the member atoms.
+        // Label goes above the top-left (minX, minY in +Y-down coordinates) of the member atoms.
         if (!rg.range.isEmpty() && minX != std::numeric_limits<double>::max()) {
             QString label = QStringLiteral("R") + QString::number(rg.number)
                           + QStringLiteral(" (") + rg.range + QStringLiteral(")");
             painter->save();
             painter->setPen(Qt::black);
-            drawLabel(painter, m_regularFont, QPointF(minX, maxY), label,
+            drawLabel(painter, m_regularFont, QPointF(minX, minY), label,
                       Qt::AlignLeft | Qt::AlignBottom, QPointF(0, -m_regularFontMetrics.height()));
             painter->restore();
         }

@@ -14,21 +14,28 @@ def main(src: str) -> None:
     beast = os.path.join(src, "core/src/beast.h")
     with open(beast, "r", encoding="utf-8") as f:
         btxt = f.read()
-    btxt = btxt.replace(
-        "void removeVertex(vertex_descriptor desc)\n        {\n            auto u_iter = _vertex_indices[desc.id];",
-        "void removeVertex(vertex_descriptor desc)\n        {\n            if (desc.id >= _vertex_indices.size() || _vertex_indices[desc.id] == _vertices.end()) return;\n            auto u_iter = _vertex_indices[desc.id];",
-        1,
-    )
-    btxt = btxt.replace(
-        "size_t getDegree(vertex_descriptor desc) const\n        {\n            return _vertex_indices[desc.id]->neighbors.size();",
-        "size_t getDegree(vertex_descriptor desc) const\n        {\n            if (desc.id >= _vertex_indices.size() || _vertex_indices[desc.id] == _vertices.end()) return 0;\n            return _vertex_indices[desc.id]->neighbors.size();",
-        1,
-    )
-    btxt = btxt.replace(
-        "void removeEdge(edge_descriptor desc)\n        {\n            auto iter = _edge_indices[desc.id];",
-        "void removeEdge(edge_descriptor desc)\n        {\n            if (desc.id >= _edge_indices.size() || _edge_indices[desc.id] == _edges.end()) return;\n            auto iter = _edge_indices[desc.id];",
-        1,
-    )
+
+    patches = [
+        (
+            "void removeVertex(vertex_descriptor desc)\n        {\n            auto u_iter = _vertex_indices[desc.id];",
+            "void removeVertex(vertex_descriptor desc)\n        {\n            if (desc.id >= _vertex_indices.size() || _vertex_indices[desc.id] == _vertices.end()) return;\n            auto u_iter = _vertex_indices[desc.id];",
+        ),
+        (
+            "size_t getDegree(vertex_descriptor desc) const\n        {\n            return _vertex_indices[desc.id]->neighbors.size();",
+            "size_t getDegree(vertex_descriptor desc) const\n        {\n            if (desc.id >= _vertex_indices.size() || _vertex_indices[desc.id] == _vertices.end()) return 0;\n            return _vertex_indices[desc.id]->neighbors.size();",
+        ),
+        (
+            "void removeEdge(edge_descriptor desc)\n        {\n            auto iter = _edge_indices[desc.id];",
+            "void removeEdge(edge_descriptor desc)\n        {\n            if (desc.id >= _edge_indices.size() || _edge_indices[desc.id] == _edges.end()) return;\n            auto iter = _edge_indices[desc.id];",
+        ),
+    ]
+    for old_snippet, new_snippet in patches:
+        if new_snippet in btxt:
+            continue
+        if old_snippet not in btxt:
+            raise RuntimeError(f"Expected Imago beast.h snippet not found:\n{old_snippet}")
+        btxt = btxt.replace(old_snippet, new_snippet, 1)
+
     with open(beast, "w", encoding="utf-8") as f:
         f.write(btxt)
 

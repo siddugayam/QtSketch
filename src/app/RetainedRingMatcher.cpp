@@ -1617,15 +1617,12 @@ std::optional<RingSystemNameResult> tryRetainedBaseDecomposition(
         RingSystemNameResult result;
         result.success = true;
         result.baseName = hydroPrefix + joiner + ihPart + remainderBracketAndBase;
-        for (const auto &kv : best->atomMap) {
-            result.locantMap[kv.first] = QString::number(kv.second);
-        }
-        for (const auto &kv : pRem.atomMap) {
-            result.locantMap[100000 + kv.first] = QString::number(kv.second);
-        }
-        for (const auto &kv : sRem.atomMap) {
-            result.locantMap[200000 + kv.first] = QString::number(kv.second);
-        }
+        // Leave result.locantMap empty for k < N remainder assemblies when
+        // whole-system peripheral locants were not computed for all atoms:
+        // RingSystemNameResult::locantMap maps real Indigo atom index -> peripheral
+        // locant string, and populating queryPos -> QString::number(realAtomIdx)
+        // here caused downstream ring-assembly/substituent callers to treat raw
+        // Indigo atom indices as IUPAC locants.
         return result;
     }
 
@@ -2077,16 +2074,10 @@ std::optional<RingSystemNameResult> tryRetainedBaseDecomposition(
     RingSystemNameResult result;
     result.success = true;
     result.baseName = hydroPrefix + joiner + ihPart + remainderBracketAndBase;
-    for (const auto &kv : best->atomMap) {
-        result.locantMap[kv.first] = QString::number(kv.second);
-    }
-    for (const auto &kv : remainderAtomMap) {
-        // Offset remainder keys well clear of the base's own query-position
-        // key space (small ints, bounded by the base registry entry's own
-        // atom count) so the two maps' keys never collide -- nothing reads
-        // these keys' actual values, only locantMap.size() downstream.
-        result.locantMap[100000 + kv.first] = QString::number(kv.second);
-    }
+    // Leave result.locantMap empty for k < N remainder assemblies unless full
+    // whole-system Indigo-atom -> peripheral-locant strings are computed;
+    // storing queryPos -> QString::number(realAtomIdx) corrupted callers that
+    // read locantMap values as IUPAC locants.
 
     return result;
 }

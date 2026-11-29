@@ -278,8 +278,8 @@ Item {
                 let cdx = 0, cdy = 0
                 if (event.key === Qt.Key_Left)  cdx = -nudgePx / f
                 if (event.key === Qt.Key_Right) cdx =  nudgePx / f
-                if (event.key === Qt.Key_Up)    cdy =  nudgePx / f
-                if (event.key === Qt.Key_Down)  cdy = -nudgePx / f
+                if (event.key === Qt.Key_Up)    cdy = -nudgePx / f
+                if (event.key === Qt.Key_Down)  cdy =  nudgePx / f
                 sketch.moveSelection(cdx, cdy)
                 sketch.commitMove()
                 refresh()
@@ -300,6 +300,7 @@ Item {
                     selectedAtom = null
                 }
                 selectedBond = null
+                selectedRxnArrow = null
             } else if (sketch.selection.bond_ids && sketch.selection.bond_ids.length === 1 && (!sketch.selection.atom_ids || sketch.selection.atom_ids.length === 0)) {
                 const bId = sketch.selection.bond_ids[0]
                 let bObj = null
@@ -428,18 +429,27 @@ Item {
 
     function copySelection() {
         sketch.copySelection()
+        sketch.requestClipboardKet()
         sketch.sendCommand("getClipboardPreview", [])
     }
 
     function cutSelection() {
         sketch.cutSelection()
+        sketch.requestClipboardKet()
         sketch.sendCommand("getClipboardPreview", [])
         refresh()
     }
 
     function pasteSelection() {
         const pos = _pastePosition()
-        sketch.pasteSelection(pos.x, pos.y)
+        const osText = sketch.getOsClipboardText()
+        let inserted = false
+        if (osText && osText.length > 0 && (osText.indexOf('"root"') >= 0 || osText.indexOf('"atoms"') >= 0)) {
+            inserted = sketch.importKetAtPosition(osText, pos.x, pos.y)
+        }
+        if (!inserted) {
+            sketch.pasteSelection(pos.x, pos.y)
+        }
         refresh()
     }
 
@@ -454,13 +464,14 @@ Item {
     // centerOnPage: recenter the loaded coordinates on the page origin in the
     // worker before display -- pass true for coordinate-less sources (SMILES/
     // InChI layout output), false/omit for placement-preserving write-backs.
-    function loadMolfile(data, centerOnPage) {
-        return loadStructure('mol', data, centerOnPage)
+    function loadMolfile(data, centerOnPage, preserveExtensions) {
+        return loadStructure('mol', data, centerOnPage, preserveExtensions)
     }
 
-    function loadStructure(fmt, data, centerOnPage) {
+    function loadStructure(fmt, data, centerOnPage, preserveExtensions) {
         _needsCentering = true
-        const ok = sketch.loadStructure(fmt, data, !!centerOnPage)
+        const ok = sketch.loadStructure(fmt, data, !!centerOnPage, !!preserveExtensions)
+        if (!ok) _needsCentering = false
         refresh()
         return ok
     }
@@ -766,6 +777,8 @@ Item {
         canvas: root
         renderVersion: root._renderVersion
         scale: root.scale
+        offsetX: root.offsetX
+        offsetY: root.offsetY
     }
 
     MouseArea {
@@ -805,6 +818,7 @@ Item {
         property bool isDragging: false
         property bool isAppControllerDragging: false
         property bool movingSelection: false
+        property bool moveThresholdMet: false
         property bool shiftAtPress: false
 
         // Selection-handle rotate drag state (canvas-space center + unwrapped
@@ -841,6 +855,7 @@ Item {
             pressY = m.y
             startPressX = m.x
             startPressY = m.y
+            moveThresholdMet = false
             shiftAtPress = (m.modifiers & Qt.ShiftModifier) !== 0
             if (m.button === Qt.MiddleButton || (m.button === Qt.LeftButton && currentTool === "HAND")) {
                 panning = true
@@ -1341,6 +1356,14 @@ Item {
                     if (movingImage) {
                         _renderVersion++
                     } else if (movingSelection) {
+                        if (!moveThresholdMet) {
+                            if (Math.abs(m.x - startPressX) < 5 && Math.abs(m.y - startPressY) < 5) {
+                                return
+                            }
+                            moveThresholdMet = true
+                            pressX = startPressX
+                            pressY = startPressY
+                        }
                         const dx = m.x - pressX
                         const dy = m.y - pressY
                         const chemDx = dx / root.chemScale
@@ -1541,7 +1564,7 @@ Item {
                     if (currentTool.startsWith("ATOM_")) {
                         const atomLabel = currentTool.split("_")[1]
                         if (sketch.overlayState.hoverAtomId !== null) {
-                            sketch.changeAtomLabel(sketch.overlayState.hoverAtomId, atomLabel)
+                            sketch.changeAtomLabel(resolveHitAtom(sketch.overlayState.hoverAtomId), atomLabel)
                         }
                     } else if (currentTool.startsWith("FG_") || currentTool.startsWith("SS_") || currentTool.startsWith("LIB_")) {
                         const fgName = currentTool.startsWith("LIB_") ? currentTool.substring(4) : currentTool.substring(3)
@@ -1578,9 +1601,8 @@ Item {
                 if (currentTool === "SELECT" || currentTool === "SELECT_FRAGMENT" || currentTool === "SELECT_RING" || currentTool === "SELECT_CHAIN") {
                     if (movingSelection) {
                         movingSelection = false
-                        const dx = m.x - startPressX
-                        const dy = m.y - startPressY
-                        if (Math.abs(dx) >= 5 || Math.abs(dy) >= 5) {
+                        if (moveThresholdMet) {
+                            moveThresholdMet = false
                             sketch.commitMove()
                         }
                     } else if (sketch.overlayState.bondPreview) {
@@ -1876,13 +1898,15 @@ Item {
             }
             
             const bondIds = sketch.selection.bond_ids || []
-            for (let i = 0; i < bondIds.length; ++i) {
-                const b = sketch.primitives.bondsById ? sketch.primitives.bondsById[bondIds[i].toString()] : null
-                if (b) {
-                    const a1 = sketch.primitives.atomsById[b.a1.toString()]
-                    const a2 = sketch.primitives.atomsById[b.a2.toString()]
-                    if (a1) feed(a1.x, a1.y)
-                    if (a2) feed(a2.x, a2.y)
+            if (bondIds.length > 0 && sketch.primitives.bonds && sketch.primitives.atomsById) {
+                for (let i = 0; i < sketch.primitives.bonds.length; ++i) {
+                    const b = sketch.primitives.bonds[i]
+                    if (bondIds.indexOf(b.id) >= 0) {
+                        const a1 = sketch.primitives.atomsById[b.begin.toString()]
+                        const a2 = sketch.primitives.atomsById[b.end.toString()]
+                        if (a1) feed(a1.x, a1.y)
+                        if (a2) feed(a2.x, a2.y)
+                    }
                 }
             }
             

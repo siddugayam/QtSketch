@@ -63,6 +63,8 @@ public:
 
     // Fixed scale from model to millimeters
     double modelToMmScale() const { return m_modelToMmScale; }
+    const DrawingStyle& drawingStyle() const { return m_drawingStyle; }
+    const PageSettings& pageSettings() const { return m_pageSettings; }
 
     // Clear the scene
     void clear();

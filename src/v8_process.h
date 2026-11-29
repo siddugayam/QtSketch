@@ -13,6 +13,9 @@
 #include "app/PlacementEngines.h"
 #include "app/molecule/ProjectFile.h"
 
+class MSFacade;
+Q_MOC_INCLUDE("app/ms/MSFacade.h")
+
 class V8Process : public QObject {
     Q_OBJECT
     QML_NAMED_ELEMENT(Sketch)
@@ -25,6 +28,7 @@ class V8Process : public QObject {
     // changes, undo, redo, or a project load -- every one of those already funnels
     // through applyLocalState(), which emits bondLengthChanged().
     Q_PROPERTY(double bondLength READ bondLength NOTIFY bondLengthChanged)
+    Q_PROPERTY(MSFacade* ms READ ms CONSTANT)
 
 public:
     // Every document runs on DocumentState; there is no other engine.
@@ -40,6 +44,7 @@ public:
     QVariantMap overlayState() const { return m_overlayState; }
     void setOverlayState(const QVariantMap& state);
     double bondLength() const;
+    MSFacade* ms() const;
 
     Q_INVOKABLE void init();
     Q_INVOKABLE void loadMol(const QString& molfile);
@@ -82,7 +87,7 @@ public:
     Q_INVOKABLE QString getStructure(const QString& fmt);
     Q_INVOKABLE QString serializeMol();
     Q_INVOKABLE QString getMolfileForNaming();
-    Q_INVOKABLE bool loadStructure(const QString& format, const QString& data, bool centerOnPage = false);
+    Q_INVOKABLE bool loadStructure(const QString& format, const QString& data, bool centerOnPage = false, bool preserveExtensions = false);
     Q_INVOKABLE bool importReaction(const QString& text);
     Q_INVOKABLE void insertFunctionalGroup(const QString& fgName, double cx, double cy, int targetAtomId = -1, bool fullStructure = true);
     Q_INVOKABLE void insertLibraryTemplateFused(const QString& fgName, double cx, double cy, int targetBondId);
@@ -153,8 +158,8 @@ public:
 
     // Worker clipboard → OS clipboard
     Q_INVOKABLE void requestClipboardKet();
-    // Import KET text as a paste at (cx, cy)
-    Q_INVOKABLE void importKetAtPosition(const QString& ket, double cx, double cy);
+    // Import KET text as a paste at (cx, cy); returns true when a structure was inserted.
+    Q_INVOKABLE bool importKetAtPosition(const QString& ket, double cx, double cy);
     
     // Project file serialization
     Q_INVOKABLE void requestProjectSerialization(const QString& reqId);
@@ -163,6 +168,7 @@ public:
     Q_INVOKABLE void setDirty(bool dirty);
     // Changes whenever the document content changes (see DocumentState::editRevision).
     Q_INVOKABLE double editRevision() const;
+    Q_INVOKABLE double chemistryRevision() const;
     
     // Get current drawing style as JSON
     Q_INVOKABLE QJsonObject getDrawingStyle() const;
@@ -219,5 +225,6 @@ private:
     QVariantMap m_primitives;
     QVariantMap m_selection;
     QVariantMap m_overlayState;
+    MSFacade* m_ms = nullptr;
     double getLargestEmptyAngle(const QVariant& atomId, const QVariantMap& primitives);
 };

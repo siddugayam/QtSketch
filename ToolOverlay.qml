@@ -6,6 +6,8 @@ Item {
     property int renderVersion: 0
     property int overlayVersion: 0
     property real scale: 1.0
+    property real offsetX: 0
+    property real offsetY: 0
 
     anchors.fill: parent
 
@@ -19,7 +21,7 @@ Item {
             const ctx = getContext("2d")
             ctx.clearRect(0, 0, width, height)
 
-            if (!canvas.sketch.overlayState) return
+            if (!canvas || !canvas.sketch || !canvas.sketch.overlayState) return
 
             if (!canvas.sketch.primitives || !canvas.sketch.primitives.atomsById) return
 
@@ -360,6 +362,7 @@ Item {
         id: atomTooltip
 
         property var hovAtom: {
+            if (!canvas || !canvas.sketch) return null
             const ov = canvas.sketch.overlayState
             if (!ov || ov.hoverAtomId === null || ov.hoverAtomId === undefined) return null
             const prims = canvas.sketch.primitives
@@ -459,6 +462,8 @@ Item {
         function onOverlayVersionChanged() { overlayCanvas.requestPaint() }
         function onRenderVersionChanged() { overlayCanvas.requestPaint() }
         function onScaleChanged() { overlayCanvas.requestPaint() }
+        function onOffsetXChanged() { overlayCanvas.requestPaint() }
+        function onOffsetYChanged() { overlayCanvas.requestPaint() }
     }
 
     Connections {

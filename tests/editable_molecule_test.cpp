@@ -2289,6 +2289,62 @@ static void test_scaleAllCoordinatesWithCentroid() {
           "third atom scaled correctly around centroid");
 }
 
+static void test_disjointSGroupAndAtomIdsAndReactionRxn() {
+    std::printf("--- Test: disjoint SGroupId vs AtomId + toRxnfile + preserveExtensionData ---\n");
+    EditableMolecule mol;
+    AtomId a1 = mol.addAtom("C", 0.0, 0.0);
+    AtomId a2 = mol.addAtom("C", 1.5, 0.0);
+    AtomId a3 = mol.addAtom("O", 3.0, 0.0);
+    mol.addBond(a1, a2, 1);
+    mol.addBond(a2, a3, 1);
+    SGroupId sg = mol.createSuperatomFromAtoms({a2, a3});
+    mol.setSGroupLabel(sg, "OEt");
+    CHECK(sg != a1 && sg > a3, "SGroupId is monotonically disjoint from AtomId");
+
+    // Reaction arrow preservation across endpoint moves and whole-molecule loadFrom
+    EditableMolecule rxnMol;
+    AtomId r1 = rxnMol.addAtom("C", -4.0, 0.0);
+    AtomId r2 = rxnMol.addAtom("O", -2.5, 0.0);
+    rxnMol.addBond(r1, r2, 1);
+    rxnMol.setAtomAAM(r1, 1);
+    rxnMol.setAtomAAM(r2, 2);
+
+    AtomId p1 = rxnMol.addAtom("C", 3.0, 0.0);
+    AtomId p2 = rxnMol.addAtom("O", 4.5, 0.0);
+    rxnMol.addBond(p1, p2, 2);
+    rxnMol.setAtomAAM(p1, 1);
+    rxnMol.setAtomAAM(p2, 2);
+
+    RxnArrowId arId = rxnMol.addRxnArrow(-1.0, 0.0, 1.5, 0.0);
+    rxnMol.setRxnArrowMode(arId, "equilibrium-FF");
+    rxnMol.setRxnArrowConditions(arId, "PCC", "CH2Cl2");
+    rxnMol.setRxnArrowCurvature(arId, 0.25, -1.0, true);
+    rxnMol.setRxnArrowEndpoints(arId, -0.8, 0.0, 1.2, 0.0);
+
+    CHECK(rxnMol.rxnArrowCount() == 1, "one reaction arrow present");
+    double curX = 0.0, curY = 0.0;
+    CHECK(rxnMol.rxnArrowMode(arId) == "equilibrium-FF", "setRxnArrowEndpoints preserves arrow mode");
+    CHECK(rxnMol.rxnArrowConditionsAbove(arId) == "PCC" && rxnMol.rxnArrowConditionsBelow(arId) == "CH2Cl2",
+          "setRxnArrowEndpoints preserves conditions");
+    CHECK(rxnMol.rxnArrowCurvature(arId, curX, curY), "setRxnArrowEndpoints preserves curvature");
+
+    rxnMol.addTextAnnotation(0.0, 2.0, "Oxidation");
+    BondId rb1 = rxnMol.findBond(r1, r2);
+    CHECK(rb1 >= 0, "reactant bond found");
+    rxnMol.setBondReactingCenter(rb1, 4);
+    StringResult rxnStr = rxnMol.toRxnfile();
+    CHECK(rxnStr.success && rxnStr.value.startsWith("$RXN"), "toRxnfile serializes valid $RXN");
+
+    StringResult molStr = rxnMol.toMolfile();
+    CHECK(molStr.success && !molStr.value.startsWith("$RXN"), "toMolfile remains pure molecule CTAB");
+    CHECK(rxnMol.loadFrom(molStr.value, false, true), "loadFrom with preserveExtensionData succeeds");
+    CHECK(rxnMol.rxnArrowCount() == 1 && rxnMol.textAnnotationCount() == 1,
+          "preserveExtensionData keeps arrows and text");
+    const QList<BondId> reloadedBonds = rxnMol.bondIdsInIndigoOrder();
+    CHECK(!reloadedBonds.isEmpty() && rxnMol.bondReactingCenter(reloadedBonds.first()) == 4,
+          "preserveExtensionData preserves reacting-center flag on corresponding bond");
+}
+
 int main() {
     unsigned long long session = indigoAllocSessionId();
     indigoSetSessionId(session);
@@ -2349,6 +2405,7 @@ int main() {
     test_scaleAllCoordinates();
     test_scaleAllCoordinatesPreservesRelativePositions();
     test_scaleAllCoordinatesWithCentroid();
+    test_disjointSGroupAndAtomIdsAndReactionRxn();
 
     indigoReleaseSessionId(session);
     std::printf("Summary: %d passed, %d failed.\n", g_pass, g_fail);

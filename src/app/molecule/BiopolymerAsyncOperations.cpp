@@ -78,25 +78,27 @@ QString ProgressInfo::elapsedString() const {
 
 // ========== CancellationToken ==========
 
-CancellationToken::CancellationToken() : m_cancelled(0), m_parentCancelled(0) {
+CancellationToken::CancellationToken()
+    : m_cancelled(std::make_shared<std::atomic<bool>>(false)),
+      m_parentCancelled(nullptr) {
 }
 
 bool CancellationToken::isCancelled() const {
-    return m_cancelled.loadAcquire() != 0 || 
-           (m_parentCancelled.loadAcquire() != 0 && *reinterpret_cast<QAtomicInt*>(m_parentCancelled.loadAcquire()) != 0);
+    return (m_cancelled && m_cancelled->load(std::memory_order_acquire)) ||
+           (m_parentCancelled && m_parentCancelled->load(std::memory_order_acquire));
 }
 
 void CancellationToken::cancel() {
-    m_cancelled.storeRelease(1);
+    if (m_cancelled) m_cancelled->store(true, std::memory_order_release);
 }
 
 void CancellationToken::reset() {
-    m_cancelled.storeRelease(0);
+    if (m_cancelled) m_cancelled->store(false, std::memory_order_release);
 }
 
 CancellationToken CancellationToken::createChildToken() const {
     CancellationToken child;
-    child.m_parentCancelled.storeRelease(reinterpret_cast<quintptr>(const_cast<QAtomicInt*>(&m_cancelled)));
+    child.m_parentCancelled = m_cancelled;
     return child;
 }
 
@@ -478,8 +480,9 @@ OperationId BiopolymerAsyncOperations::startImport(const QString& format,
     connect(task, &AsyncTask::finished, this, &BiopolymerAsyncOperations::onTaskFinished);
     
     addOperation(task);
-    
-    QtConcurrent::run([task]() {
+
+    ensureThreadPool();
+    (void)QtConcurrent::run(m_threadPool, [task]() {
         task->execute();
     });
     
@@ -502,8 +505,9 @@ OperationId BiopolymerAsyncOperations::startExport(const QString& format,
     connect(task, &AsyncTask::finished, this, &BiopolymerAsyncOperations::onTaskFinished);
     
     addOperation(task);
-    
-    QtConcurrent::run([task]() {
+
+    ensureThreadPool();
+    (void)QtConcurrent::run(m_threadPool, [task]() {
         task->execute();
     });
     
@@ -528,8 +532,9 @@ OperationId BiopolymerAsyncOperations::startVectorExport(
     connect(task, &AsyncTask::finished, this, &BiopolymerAsyncOperations::onTaskFinished);
     
     addOperation(task);
-    
-    QtConcurrent::run([task]() {
+
+    ensureThreadPool();
+    (void)QtConcurrent::run(m_threadPool, [task]() {
         task->execute();
     });
     
@@ -551,8 +556,9 @@ OperationId BiopolymerAsyncOperations::startValidation(const BiopolymerState& st
     connect(task, &AsyncTask::finished, this, &BiopolymerAsyncOperations::onTaskFinished);
     
     addOperation(task);
-    
-    QtConcurrent::run([task]() {
+
+    ensureThreadPool();
+    (void)QtConcurrent::run(m_threadPool, [task]() {
         task->execute();
     });
     
@@ -713,19 +719,27 @@ int BiopolymerAsyncOperations::threadPoolSize() const {
 void BiopolymerAsyncOperations::onTaskFinished(OperationId id, 
                                                const QString& result, 
                                                const QString& error) {
-    QMutexLocker locker(&m_mutex);
-    AsyncTask* task = m_operations.value(id, nullptr);
-    
+    AsyncTask* task = nullptr;
+    bool allDone = false;
+    {
+        QMutexLocker locker(&m_mutex);
+        task = m_operations.take(id);
+        if (task) {
+            allDone = true;
+            for (AsyncTask* other : m_operations) {
+                if (other && (other->progress().status == OperationStatus::Running ||
+                              other->progress().status == OperationStatus::Pending)) {
+                    allDone = false;
+                    break;
+                }
+            }
+        }
+    }
+
     if (task) {
-        // Emit finished signal
         emit operationFinished(id, result, error);
-        
-        // Clean up the task
         task->deleteLater();
-        m_operations.remove(id);
-        
-        // Check if all operations are finished
-        if (!hasRunningOperations()) {
+        if (allDone) {
             emit allOperationsFinished();
         }
     }

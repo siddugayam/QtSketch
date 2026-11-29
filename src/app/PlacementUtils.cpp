@@ -4,6 +4,8 @@
 
 // Normalize angle to range [-PI, PI]
 double PlacementUtils::normalizeAngle(double angle) {
+    if (!std::isfinite(angle)) return 0.0;
+    angle = std::fmod(angle, 2 * PI);
     while (angle > PI) angle -= 2 * PI;
     while (angle < -PI) angle += 2 * PI;
     return angle;

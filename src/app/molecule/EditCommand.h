@@ -13,6 +13,7 @@
 struct EditCommand {
     std::function<void()> execute;
     std::function<void()> invert;
+    bool affectsChemistry = true;
 };
 
 #endif // EDITCOMMAND_H

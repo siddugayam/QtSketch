@@ -1,0 +1,344 @@
+#include "MzmlReader.h"
+#include "MzmlCvHelpers.h"
+
+#include <QBuffer>
+#include <QFile>
+#include <QFileInfo>
+#include <QHash>
+#include <QXmlStreamReader>
+
+namespace ms {
+namespace {
+
+enum class ArrayRole {
+    Unknown,
+    Mz,
+    Intensity,
+    Supplementary
+};
+
+struct SpectrumArraySink {
+    bool hasMz = false;
+    bool hasIntensity = false;
+    std::vector<double> mz;
+    std::vector<double> intensity;
+};
+
+bool parseBinaryDataArrayElement(QXmlStreamReader& xml,
+                                 int defaultArrayLength,
+                                 const QHash<QString, MzmlParamBlock>& refGroups,
+                                 MSSpectrum& spec,
+                                 SpectrumArraySink& sink,
+                                 QString& errorOut) {
+    const QString& specId = spec.id;
+    int arrayLen = defaultArrayLength;
+    if (xml.attributes().hasAttribute(QLatin1String("arrayLength")) &&
+        (!parseMzmlStrictInt(xml.attributes().value(QLatin1String("arrayLength")), arrayLen) ||
+         arrayLen < 0 || arrayLen > MzmlReader::kMaxPointsPerSpectrum)) {
+        errorOut = QStringLiteral("Invalid override arrayLength in spectrum '%1'").arg(specId);
+        return false;
+    }
+
+    std::vector<MzmlCvParam> bdaCvs;
+    std::vector<MzmlUserParam> bdaUsers;
+    QString base64Payload;
+    bool sawBinaryTag = false;
+
+    while (!(xml.isEndElement() && xml.name() == QLatin1String("binaryDataArray")) && !xml.atEnd()) {
+        if (xml.readNext() == QXmlStreamReader::StartElement) {
+            if (xml.name() == QLatin1String("cvParam")) {
+                bdaCvs.push_back(readMzmlCvParamAttributes(xml.attributes()));
+            } else if (xml.name() == QLatin1String("userParam")) {
+                bdaUsers.push_back(readMzmlUserParamAttributes(xml.attributes()));
+            } else if (xml.name() == QLatin1String("referenceableParamGroupRef")) {
+                const QString refId = xml.attributes().value(QLatin1String("ref")).toString();
+                if (!appendMzmlReferencedGroup(refId, refGroups, bdaCvs, bdaUsers, errorOut)) return false;
+            } else if (xml.name() == QLatin1String("binary")) {
+                sawBinaryTag = true;
+                base64Payload = xml.readElementText();
+            }
+        }
+    }
+
+    ArrayRole role = ArrayRole::Unknown;
+    MzmlFloatPrecision precision = MzmlFloatPrecision::Unknown;
+    MzmlCompressionMode compression = MzmlCompressionMode::Unknown;
+    QString suppArrayName;
+
+    for (const MzmlCvParam& cv : bdaCvs) {
+        if (cv.accession == QLatin1String("MS:1000514")) role = ArrayRole::Mz;
+        else if (cv.accession == QLatin1String("MS:1000515")) role = ArrayRole::Intensity;
+        else if (cv.accession == QLatin1String("MS:1000516") || cv.accession == QLatin1String("MS:1000517") ||
+                 cv.accession == QLatin1String("MS:1000595") || cv.accession == QLatin1String("MS:1000786") ||
+                 cv.accession == QLatin1String("MS:1002477") || cv.accession == QLatin1String("MS:1002893") ||
+                 cv.accession == QLatin1String("MS:1003006")) {
+            role = ArrayRole::Supplementary;
+            suppArrayName = cv.name.isEmpty() ? cv.accession : cv.name;
+        } else if (cv.accession == QLatin1String("MS:1000523")) precision = MzmlFloatPrecision::Float64;
+        else if (cv.accession == QLatin1String("MS:1000521")) precision = MzmlFloatPrecision::Float32;
+        else if (cv.accession == QLatin1String("MS:1000519") || cv.accession == QLatin1String("MS:1000522") ||
+                 cv.accession == QLatin1String("MS:1000520")) precision = MzmlFloatPrecision::UnsupportedInteger;
+        else if (cv.accession == QLatin1String("MS:1000576")) compression = MzmlCompressionMode::None;
+        else if (cv.accession == QLatin1String("MS:1000574")) compression = MzmlCompressionMode::Zlib;
+        else if (cv.accession == QLatin1String("MS:1002312") || cv.accession == QLatin1String("MS:1002313") ||
+                 cv.accession == QLatin1String("MS:1002314") || cv.accession == QLatin1String("MS:1002746") ||
+                 cv.accession == QLatin1String("MS:1002747") || cv.accession == QLatin1String("MS:1002748")) {
+            errorOut = QStringLiteral("Unsupported MS-Numpress encoding (%1) in spectrum '%2'").arg(cv.accession, specId);
+            return false;
+        } else if (cv.name.contains(QLatin1String("compression"), Qt::CaseInsensitive)) {
+            compression = MzmlCompressionMode::Unsupported;
+        }
+    }
+
+    if (!sawBinaryTag) { errorOut = QStringLiteral("Missing <binary> element in spectrum '%1'").arg(specId); return false; }
+    if (compression == MzmlCompressionMode::Unsupported) { errorOut = QStringLiteral("Unsupported binary compression in spectrum '%1'").arg(specId); return false; }
+    if (role == ArrayRole::Unknown) { errorOut = QStringLiteral("binaryDataArray in spectrum '%1' lacks a recognized array-type CV").arg(specId); return false; }
+    if (precision == MzmlFloatPrecision::UnsupportedInteger) {
+        errorOut = QStringLiteral("Integer spectrum binaryDataArray encoding is not supported in '%1'").arg(specId);
+        return false;
+    }
+    if (role != ArrayRole::Supplementary && arrayLen != defaultArrayLength) {
+        errorOut = QStringLiteral("Primary m/z or intensity arrayLength (%1) disagrees with defaultArrayLength (%2) in spectrum '%3'")
+                       .arg(arrayLen).arg(defaultArrayLength).arg(specId);
+        return false;
+    }
+
+    std::vector<double> decoded;
+    QString decErr;
+    if (!MzmlBinaryCodec::decodeBase64Floats(base64Payload, arrayLen, precision, compression, decoded, decErr)) {
+        errorOut = QStringLiteral("Spectrum '%1': %2").arg(specId, decErr);
+        return false;
+    }
+    if (role == ArrayRole::Supplementary) {
+        spec.extraMetadata.insert(QStringLiteral("supplementary_array:") + suppArrayName, QString::number(arrayLen));
+        return true;
+    }
+    if (role == ArrayRole::Mz) {
+        if (sink.hasMz) { errorOut = QStringLiteral("Duplicate m/z binaryDataArray in spectrum '%1'").arg(specId); return false; }
+        sink.hasMz = true;
+        sink.mz = std::move(decoded);
+    } else {
+        if (sink.hasIntensity) { errorOut = QStringLiteral("Duplicate intensity binaryDataArray in spectrum '%1'").arg(specId); return false; }
+        sink.hasIntensity = true;
+        sink.intensity = std::move(decoded);
+    }
+    return true;
+}
+
+bool parseSpectrumElement(QXmlStreamReader& xml,
+                          const QHash<QString, MzmlParamBlock>& refGroups,
+                          const std::atomic<bool>* cancelFlag,
+                          int fallbackIndex,
+                          qint64& nextPeakId,
+                          MSSpectrum& spec,
+                          QString& errorOut) {
+    const QXmlStreamAttributes sAttrs = xml.attributes();
+    spec.id = sAttrs.value(QLatin1String("id")).toString();
+    if (spec.id.isEmpty()) {
+        errorOut = QStringLiteral("<spectrum> missing required 'id' attribute");
+        return false;
+    }
+    int idxVal = fallbackIndex;
+    if (sAttrs.hasAttribute(QLatin1String("index")) &&
+        (!parseMzmlStrictInt(sAttrs.value(QLatin1String("index")), idxVal) || idxVal < 0)) {
+        errorOut = QStringLiteral("Invalid spectrum index on '%1'").arg(spec.id);
+        return false;
+    }
+    spec.index = idxVal;
+    spec.scanNumber = extractMzmlScanNumberFromId(spec.id, fallbackIndex + 1);
+
+    int defaultArrayLength = -1;
+    if (!sAttrs.hasAttribute(QLatin1String("defaultArrayLength")) ||
+        !parseMzmlStrictInt(sAttrs.value(QLatin1String("defaultArrayLength")), defaultArrayLength) ||
+        defaultArrayLength < 0 || defaultArrayLength > MzmlReader::kMaxPointsPerSpectrum) {
+        errorOut = QStringLiteral("Spectrum '%1' has missing or invalid defaultArrayLength").arg(spec.id);
+        return false;
+    }
+
+    std::vector<MzmlCvParam> specCvs;
+    std::vector<MzmlUserParam> specUsers;
+    SpectrumArraySink sink;
+
+    while (!(xml.isEndElement() && xml.name() == QLatin1String("spectrum")) && !xml.atEnd()) {
+        if (cancelFlag && cancelFlag->load(std::memory_order_relaxed)) {
+            errorOut = QStringLiteral("Import cancelled");
+            return false;
+        }
+        if (xml.readNext() != QXmlStreamReader::StartElement) continue;
+        const QStringView sTag = xml.name();
+
+        if (sTag == QLatin1String("cvParam")) {
+            specCvs.push_back(readMzmlCvParamAttributes(xml.attributes()));
+        } else if (sTag == QLatin1String("userParam")) {
+            specUsers.push_back(readMzmlUserParamAttributes(xml.attributes()));
+        } else if (sTag == QLatin1String("referenceableParamGroupRef")) {
+            const QString refId = xml.attributes().value(QLatin1String("ref")).toString();
+            if (!appendMzmlReferencedGroup(refId, refGroups, specCvs, specUsers, errorOut)) return false;
+        } else if (sTag == QLatin1String("scan")) {
+            std::vector<MzmlCvParam> scanCvs;
+            std::vector<MzmlUserParam> scanUsers;
+            if (!readMzmlElementParams(xml, QLatin1String("scan"), refGroups, scanCvs, scanUsers, errorOut)) return false;
+            for (const MzmlCvParam& cv : scanCvs) {
+                if (cv.accession == QLatin1String("MS:1000016")) {
+                    double rt = 0.0;
+                    if (!parseMzmlStrictDouble(cv.value, rt)) {
+                        errorOut = QStringLiteral("Invalid scan start time in spectrum '%1'").arg(spec.id);
+                        return false;
+                    }
+                    if (cv.unitAccession == QLatin1String("UO:0000031") ||
+                        cv.unitName.contains(QLatin1String("minute"), Qt::CaseInsensitive)) rt *= 60.0;
+                    else if (cv.unitAccession == QLatin1String("UO:0000028") ||
+                             cv.unitName.contains(QLatin1String("millisecond"), Qt::CaseInsensitive)) rt *= 0.001;
+                    spec.hasRetentionTime = true;
+                    spec.retentionTimeSeconds = rt;
+                }
+            }
+            for (const MzmlUserParam& u : scanUsers) if (!u.name.isEmpty()) spec.extraMetadata.insert(u.name, u.value);
+        } else if (sTag == QLatin1String("precursor")) {
+            MSPrecursorInfo prec;
+            if (!parseMzmlPrecursorElement(xml, spec.id, refGroups, prec, errorOut)) return false;
+            spec.precursors.push_back(std::move(prec));
+        } else if (sTag == QLatin1String("binaryDataArray")) {
+            if (!parseBinaryDataArrayElement(xml, defaultArrayLength, refGroups, spec, sink, errorOut)) {
+                return false;
+            }
+        }
+    }
+
+    if (!applyMzmlSpectrumCvs(specCvs, specUsers, spec, errorOut)) return false;
+
+    if (defaultArrayLength > 0 && (!sink.hasMz || !sink.hasIntensity)) {
+        errorOut = QStringLiteral("Spectrum '%1' is missing required m/z or intensity binaryDataArray").arg(spec.id);
+        return false;
+    }
+    if (sink.mz.size() != sink.intensity.size()) {
+        errorOut = QStringLiteral("Spectrum '%1' m/z count (%2) does not match intensity count (%3)")
+                       .arg(spec.id).arg(sink.mz.size()).arg(sink.intensity.size());
+        return false;
+    }
+    spec.peaks.resize(sink.mz.size());
+    for (size_t i = 0; i < sink.mz.size(); ++i) {
+        if (sink.mz[i] < 0.0) {
+            errorOut = QStringLiteral("Spectrum '%1' contains negative m/z value %2").arg(spec.id).arg(sink.mz[i]);
+            return false;
+        }
+        spec.peaks[i] = MSPeak{nextPeakId++, sink.mz[i], sink.intensity[i]};
+    }
+    spec.recomputeSummaryMetrics();
+    return true;
+}
+
+} // namespace
+
+MSIOResult MzmlReader::readFile(const QString& filePath, const std::atomic<bool>* cancelFlag) {
+    QFile file(filePath);
+    if (!file.open(QIODevice::ReadOnly)) {
+        MSIOResult res;
+        res.error = QStringLiteral("Cannot open mzML file '%1': %2").arg(filePath, file.errorString());
+        return res;
+    }
+    return parseDevice(&file, filePath, cancelFlag);
+}
+
+MSIOResult MzmlReader::readBytes(const QByteArray& bytes,
+                                 const QString& sourceLabel,
+                                 const std::atomic<bool>* cancelFlag) {
+    QBuffer buf;
+    buf.setData(bytes);
+    buf.open(QIODevice::ReadOnly);
+    return parseDevice(&buf, sourceLabel, cancelFlag);
+}
+
+MSIOResult MzmlReader::parseDevice(QIODevice* device,
+                                   const QString& sourceLabel,
+                                   const std::atomic<bool>* cancelFlag) {
+    MSIOResult res;
+    if (!device || !device->isReadable()) {
+        res.error = QStringLiteral("mzML input stream is not readable");
+        return res;
+    }
+
+    QXmlStreamReader xml(device);
+    MSExperiment exp;
+    exp.sourcePath = sourceLabel;
+    exp.sourceFormat = QStringLiteral("mzML");
+    if (!sourceLabel.isEmpty()) exp.id = QFileInfo(sourceLabel).completeBaseName();
+
+    bool sawMzmlRoot = false;
+    bool isIndexedWrapper = false;
+    QHash<QString, MzmlParamBlock> refGroups;
+    qint64 nextPeakId = 1;
+
+    while (!xml.atEnd()) {
+        if (cancelFlag && cancelFlag->load(std::memory_order_relaxed)) {
+            res.error = QStringLiteral("Import cancelled");
+            return res;
+        }
+        if (xml.readNext() != QXmlStreamReader::StartElement) continue;
+        const QStringView tag = xml.name();
+
+        if (!sawMzmlRoot) {
+            if (tag == QLatin1String("indexedmzML")) { isIndexedWrapper = true; continue; }
+            if (tag == QLatin1String("mzML")) {
+                sawMzmlRoot = true;
+                const QString idAttr = xml.attributes().value(QLatin1String("id")).toString();
+                if (!idAttr.isEmpty()) exp.id = idAttr;
+                if (isIndexedWrapper) exp.processingProvenance.append(QStringLiteral("Loaded from indexedmzML container"));
+                continue;
+            }
+            res.error = QStringLiteral("Invalid mzML root element '<%1>'").arg(tag.toString());
+            return res;
+        }
+
+        if (tag == QLatin1String("referenceableParamGroup")) {
+            const QString groupId = xml.attributes().value(QLatin1String("id")).toString();
+            if (groupId.isEmpty()) {
+                res.error = QStringLiteral("<referenceableParamGroup> missing required 'id' attribute");
+                return res;
+            }
+            MzmlParamBlock block;
+            if (!readMzmlElementParams(xml, QLatin1String("referenceableParamGroup"), refGroups, block.cvParams, block.userParams, res.error)) return res;
+            refGroups.insert(groupId, std::move(block));
+        } else if (tag == QLatin1String("software")) {
+            const QString swId = xml.attributes().value(QLatin1String("id")).toString();
+            const QString swVer = xml.attributes().value(QLatin1String("version")).toString();
+            std::vector<MzmlCvParam> swCvs;
+            std::vector<MzmlUserParam> swUsers;
+            if (!readMzmlElementParams(xml, QLatin1String("software"), refGroups, swCvs, swUsers, res.error)) return res;
+            QString swName = (!swCvs.empty() && !swCvs.front().name.isEmpty()) ? swCvs.front().name : swId;
+            exp.softwareProvenance.append(swVer.isEmpty() ? swName : QStringLiteral("%1 (%2)").arg(swName, swVer));
+        } else if (tag == QLatin1String("instrumentConfiguration")) {
+            std::vector<MzmlCvParam> icCvs;
+            std::vector<MzmlUserParam> icUsers;
+            if (!readMzmlElementParams(xml, QLatin1String("instrumentConfiguration"), refGroups, icCvs, icUsers, res.error)) return res;
+            for (const MzmlCvParam& cv : icCvs) {
+                if (exp.instrumentModel.isEmpty() && !cv.name.isEmpty() && cv.accession.startsWith(QLatin1String("MS:"))) {
+                    exp.instrumentModel = cv.name;
+                }
+            }
+        } else if (tag == QLatin1String("spectrum")) {
+            MSSpectrum spec;
+            if (!parseSpectrumElement(xml, refGroups, cancelFlag, static_cast<int>(exp.spectra.size()), nextPeakId, spec, res.error)) {
+                return res;
+            }
+            exp.spectra.push_back(std::move(spec));
+        } else if (tag == QLatin1String("chromatogramList") || tag == QLatin1String("indexList")) {
+            xml.skipCurrentElement();
+        }
+    }
+
+    if (xml.hasError()) {
+        res.error = QStringLiteral("Malformed mzML XML at line %1, column %2: %3")
+                        .arg(xml.lineNumber()).arg(xml.columnNumber()).arg(xml.errorString());
+        return res;
+    }
+    if (!sawMzmlRoot) {
+        res.error = QStringLiteral("File does not contain an <mzML> document");
+        return res;
+    }
+    res.ok = true;
+    res.experiment = std::move(exp);
+    return res;
+}
+
+} // namespace ms

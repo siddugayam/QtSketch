@@ -27,12 +27,19 @@ EditableMolecule::EditableMolecule(const QString& initialStructure) {
     captureEzIntent({});
 }
 
+int EditableMolecule::allocVertexId() {
+    const int id = std::max(m_nextAtomId, m_nextSGroupId);
+    m_nextAtomId = id + 1;
+    m_nextSGroupId = id + 1;
+    return id;
+}
+
 void EditableMolecule::assignFreshAtomBondIds() {
     int iter = indigoIterateAtoms(m_mol);
     if (iter >= 0) {
         int a;
         while ((a = indigoNext(iter)) > 0) {
-            AtomId newId = m_nextAtomId++;
+            AtomId newId = allocVertexId();
             int idx = indigoIndex(a);
             m_atomIdx.insert(newId, idx);
             m_idxToAtom.insert(idx, newId);
@@ -53,21 +60,13 @@ void EditableMolecule::assignFreshAtomBondIds() {
         indigoFree(iter);
     }
 
-    // Discover any sgroups already present in the loaded content (e.g. a molfile with an
-    // existing SUP superatom). Previously only insertStructure's own merge-diff path ever
-    // registered a sgroup into m_sgroupIdx -- a molecule loaded directly via the constructor
-    // or loadFrom silently lost sgroup tracking entirely (found while writing sub-project 6a's
-    // own tests: sgroupIds() reported 0 for a molfile whose M STY block plainly declares 2).
-    // Uses indigoIterateSuperatoms, not an indigoCountSuperatoms-bounded indexed loop -- see
-    // insertStructure's own sgroupIdxBefore comment for why that pattern breaks with mixed
-    // sgroup types.
     int supIter = indigoIterateSuperatoms(m_mol);
     if (supIter >= 0) {
         int sup;
         while ((sup = indigoNext(supIter)) > 0) {
             int idx = indigoIndex(sup);
             indigoFree(sup);
-            SGroupId sgId = m_nextSGroupId++;
+            SGroupId sgId = allocVertexId();
             m_sgroupIdx.insert(sgId, idx);
             m_sgroupExpanded.insert(sgId, true);
         }
@@ -75,23 +74,70 @@ void EditableMolecule::assignFreshAtomBondIds() {
     }
 }
 
-bool EditableMolecule::loadFrom(const QString& molfileOrSmiles, bool preserveEzIntent) {
+bool EditableMolecule::loadFrom(const QString& molfileOrSmiles, bool preserveEzIntent, bool preserveExtensionData) {
     activateSession();
 
-    // If this call is a same-document write-back (e.g. an auto-layout result flowing back
-    // via DocumentState::deserializeMol with centerOnPage=true) rather than a genuinely new
-    // document being opened, snapshot the CURRENT E/Z intent by Indigo's own internal bond
-    // index before it's discarded below. A write-back round-trip only repositions atoms --
-    // it doesn't add, remove, or reorder bonds -- so the old index still identifies the same
-    // logical bond in the freshly-reloaded molecule. Without this, captureEzIntent() below
-    // would re-derive intent from the INCOMING molfile's coordinates, which is exactly the
-    // corrupted, coordinate-inferred value this whole mechanism exists to avoid trusting.
-    QMap<int, int> preservedIndexToStereo;
+    // Key preserved E/Z intent by 0-based ordinal position in bondIdsInIndigoOrder(),
+    // NOT sparse m_bondIdx (which can have gaps after bond deletions, whereas the
+    // reloaded molfile always renumbers bonds sequentially 0..M-1).
+    QMap<int, int> preservedOrdToStereo;
     if (preserveEzIntent && m_mol >= 0) {
-        for (auto it = m_ezWasSpecified.constBegin(); it != m_ezWasSpecified.constEnd(); ++it) {
-            int oldIdx = m_bondIdx.value(it.key(), -1);
-            if (oldIdx != -1) preservedIndexToStereo.insert(oldIdx, it.value());
+        const QList<BondId> oldBonds = bondIdsInIndigoOrder();
+        for (int ord = 0; ord < oldBonds.size(); ++ord) {
+            auto ezIt = m_ezWasSpecified.constFind(oldBonds[ord]);
+            if (ezIt != m_ezWasSpecified.constEnd()) {
+                preservedOrdToStereo.insert(ord, ezIt.value());
+            }
         }
+    }
+
+    QList<AtomId> oldAtoms;
+    QMap<int, int> preservedOrdAam;
+    QMap<int, int> preservedOrdRxnRoles;
+    QMap<int, AtomQueryList> preservedOrdQueryLists;
+    struct PreservedBondRC { int ordA; int ordB; int rc; };
+    QList<PreservedBondRC> preservedBondRCs;
+    int oldBondCount = 0;
+    QList<bool> preservedSgroupExpanded;
+    QList<QString> preservedSgroupLabels;
+    ExtensionData preservedExt;
+    if (preserveExtensionData && m_mol >= 0) {
+        oldAtoms = atomIdsInIndigoOrder();
+        QHash<AtomId, int> oldAtomToOrd;
+        for (int ord = 0; ord < oldAtoms.size(); ++ord) {
+            const AtomId aid = oldAtoms[ord];
+            oldAtomToOrd.insert(aid, ord);
+            if (m_ext.atomAAM.contains(aid)) preservedOrdAam.insert(ord, m_ext.atomAAM.value(aid));
+            if (m_ext.atomRxnRoles.contains(aid)) preservedOrdRxnRoles.insert(ord, m_ext.atomRxnRoles.value(aid));
+            if (m_ext.atomQueryLists.contains(aid)) preservedOrdQueryLists.insert(ord, m_ext.atomQueryLists.value(aid));
+        }
+        const QList<BondId> oldBonds = bondIdsInIndigoOrder();
+        oldBondCount = oldBonds.size();
+        for (BondId bid : oldBonds) {
+            const int rc = m_ext.bondReactingCenters.value(bid, 0);
+            if (rc != 0) {
+                AtomId ea = -1, eb = -1;
+                if (bondEndpoints(bid, ea, eb) && oldAtomToOrd.contains(ea) && oldAtomToOrd.contains(eb)) {
+                    preservedBondRCs.append({ oldAtomToOrd.value(ea), oldAtomToOrd.value(eb), rc });
+                }
+            }
+        }
+        for (SGroupId sid : sgroupIdsInIndigoOrder()) {
+            preservedSgroupExpanded.append(sgroupExpanded(sid));
+            preservedSgroupLabels.append(sgroupLabel(sid));
+        }
+        preservedExt = m_ext;
+        preservedExt.atomAAM.clear();
+        preservedExt.atomRxnRoles.clear();
+        preservedExt.atomCheckWarnings.clear();
+        preservedExt.atomCheckWarningTexts.clear();
+        preservedExt.bondCheckWarningTexts.clear();
+        preservedExt.atomStereoCipLabels.clear();
+        preservedExt.atomStereoTypes.clear();
+        preservedExt.atomStereoGroups.clear();
+        preservedExt.bondStereoCipLabels.clear();
+        preservedExt.bondReactingCenters.clear();
+        preservedExt.atomQueryLists.clear();
     }
 
     int fresh = indigoLoadMoleculeFromString(molfileOrSmiles.toUtf8().constData());
@@ -108,11 +154,69 @@ bool EditableMolecule::loadFrom(const QString& molfileOrSmiles, bool preserveEzI
     m_sgroupIdx.clear();
     m_sgroupExpanded.clear();
     m_sgroupLabels.clear();
-    m_ext = ExtensionData{};
+    const ExtensionData prevCounters = m_ext;
+    m_ext = preserveExtensionData ? preservedExt : ExtensionData{};
+    m_ext.nextTextId = std::max(m_ext.nextTextId, prevCounters.nextTextId);
+    m_ext.nextRxnArrowId = std::max(m_ext.nextRxnArrowId, prevCounters.nextRxnArrowId);
+    m_ext.nextRxnPlusId = std::max(m_ext.nextRxnPlusId, prevCounters.nextRxnPlusId);
+    m_ext.nextMultitailArrowId = std::max(m_ext.nextMultitailArrowId, prevCounters.nextMultitailArrowId);
+    m_ext.nextImageId = std::max(m_ext.nextImageId, prevCounters.nextImageId);
     m_ezWasSpecified.clear();
     assignFreshAtomBondIds();
-    captureEzIntent(preservedIndexToStereo);
+    captureEzIntent(preservedOrdToStereo);
+
+    if (preserveExtensionData) {
+        const QList<AtomId> newAtoms = atomIdsInIndigoOrder();
+        if (newAtoms.size() == oldAtoms.size()) {
+            for (auto it = preservedOrdAam.constBegin(); it != preservedOrdAam.constEnd(); ++it) {
+                m_ext.atomAAM.insert(newAtoms[it.key()], it.value());
+            }
+            for (auto it = preservedOrdRxnRoles.constBegin(); it != preservedOrdRxnRoles.constEnd(); ++it) {
+                m_ext.atomRxnRoles.insert(newAtoms[it.key()], it.value());
+            }
+            for (auto it = preservedOrdQueryLists.constBegin(); it != preservedOrdQueryLists.constEnd(); ++it) {
+                setAtomQueryListFromNumbers(newAtoms[it.key()], it.value().atomicNumbers, it.value().notList);
+            }
+            if (bondCount() == oldBondCount) {
+                for (const PreservedBondRC& brc : preservedBondRCs) {
+                    const BondId newBid = findBond(newAtoms[brc.ordA], newAtoms[brc.ordB]);
+                    if (newBid >= 0) {
+                        m_ext.bondReactingCenters.insert(newBid, brc.rc);
+                    }
+                }
+            }
+        }
+        const QList<SGroupId> newSgroups = sgroupIdsInIndigoOrder();
+        for (int i = 0; i < newSgroups.size() && i < preservedSgroupExpanded.size(); ++i) {
+            m_sgroupExpanded.insert(newSgroups[i], preservedSgroupExpanded[i]);
+            if (!preservedSgroupLabels[i].isEmpty()) {
+                m_sgroupLabels.insert(newSgroups[i], preservedSgroupLabels[i]);
+            }
+        }
+    }
     return true;
+}
+
+QMap<int, int> EditableMolecule::ezIntentByBondOrder() const {
+    QMap<int, int> out;
+    const QList<BondId> ordered = bondIdsInIndigoOrder();
+    for (int ord = 0; ord < ordered.size(); ++ord) {
+        auto it = m_ezWasSpecified.constFind(ordered[ord]);
+        if (it != m_ezWasSpecified.constEnd()) {
+            out.insert(ord, it.value());
+        }
+    }
+    return out;
+}
+
+void EditableMolecule::setEzIntentByBondOrder(const QMap<int, int>& ordToStereo) {
+    const QList<BondId> ordered = bondIdsInIndigoOrder();
+    for (auto it = ordToStereo.constBegin(); it != ordToStereo.constEnd(); ++it) {
+        const int ord = it.key();
+        if (ord >= 0 && ord < ordered.size() && bondOrder(ordered[ord]) == 2) {
+            m_ezWasSpecified[ordered[ord]] = it.value();
+        }
+    }
 }
 
 EditableMolecule::~EditableMolecule() {
@@ -126,32 +230,28 @@ void EditableMolecule::activateSession() const {
     indigoSetSessionId(m_session);
 }
 
-void EditableMolecule::captureEzIntent(const QMap<int, int>& preservedIndexToStereo) {
+void EditableMolecule::captureEzIntent(const QMap<int, int>& preservedOrdToStereo) {
     if (m_mol < 0) return;
     activateSession();
     int iter = indigoIterateBonds(m_mol);
     if (iter < 0) return;
     int b;
+    int ord = 0;
     while ((b = indigoNext(iter)) > 0) {
         int bondOrder = indigoBondOrder(b);
-        // Only care about double bonds (order == 2)
         if (bondOrder == 2) {
             int idx = indigoIndex(b);
-            // Find the BondId for this internal index
             BondId bid = m_idxToBond.value(idx, -1);
             if (bid != -1) {
-                // A preserved value from before a same-document write-back round-trip (see
-                // loadFrom) is authoritative -- it reflects real intent, not whatever this
-                // reload's own coordinates happen to infer. Only derive fresh from
-                // indigoBondStereo() for a bond index we have no prior record of.
-                auto preservedIt = preservedIndexToStereo.constFind(idx);
-                int stereo = (preservedIt != preservedIndexToStereo.constEnd())
+                auto preservedIt = preservedOrdToStereo.constFind(ord);
+                int stereo = (preservedIt != preservedOrdToStereo.constEnd())
                                  ? preservedIt.value()
                                  : indigoBondStereo(b);
                 m_ezWasSpecified[bid] = stereo;
             }
         }
         indigoFree(b);
+        ++ord;
     }
     indigoFree(iter);
 }
@@ -184,6 +284,181 @@ StringResult EditableMolecule::toMolfile() const {
     if (!mf) { r.error = QString::fromUtf8(indigoGetLastError()); return r; }
     r.success = true;
     r.value = QString::fromUtf8(mf);
+    return r;
+}
+
+QList<EditableMolecule::ReactionComponentSlice> EditableMolecule::partitionReactionComponents() const {
+    QList<ReactionComponentSlice> slices;
+    if (m_mol < 0 || m_ext.rxnArrows.isEmpty()) return slices;
+    activateSession();
+
+    // Pick primary reaction arrow (first non-curved arrow in ascending ID order, else first arrow)
+    QList<RxnArrowId> arrowIds = m_ext.rxnArrows.keys();
+    std::sort(arrowIds.begin(), arrowIds.end());
+    RxnArrowId chosenArrowId = arrowIds.first();
+    for (RxnArrowId aid : arrowIds) {
+        if (m_ext.rxnArrows.value(aid).mode != QStringLiteral("curved-mechanism")) {
+            chosenArrowId = aid;
+            break;
+        }
+    }
+    const RxnArrow& arrow = m_ext.rxnArrows.value(chosenArrowId);
+    const double ax1 = arrow.x1, ay1 = arrow.y1, ax2 = arrow.x2, ay2 = arrow.y2;
+    const double adx = ax2 - ax1, ady = ay2 - ay1;
+    const double alenSq = adx * adx + ady * ady;
+    const double alen = std::sqrt(alenSq);
+
+    const QList<AtomId> orderedAtoms = atomIdsInIndigoOrder();
+    const QList<BondId> orderedBonds = bondIdsInIndigoOrder();
+    QHash<int, int> fragToSlice;
+    QHash<AtomId, int> atomToSlice;
+    for (AtomId aid : orderedAtoms) {
+        const int fi = atomFragmentIndex(aid);
+        if (fi < 0) continue;
+        int sIdx = fragToSlice.value(fi, -1);
+        if (sIdx < 0) {
+            sIdx = slices.size();
+            fragToSlice.insert(fi, sIdx);
+            slices.append(ReactionComponentSlice{});
+        }
+        slices[sIdx].atoms.append(aid);
+        atomToSlice.insert(aid, sIdx);
+    }
+
+    // Group bonds by component in one pass using the reverse Indigo-index-to-AtomId map
+    for (BondId bid : orderedBonds) {
+        const int bIdx = m_bondIdx.value(bid, -1);
+        if (bIdx < 0) continue;
+        int hb = indigoGetBond(m_mol, bIdx);
+        if (hb < 0) continue;
+        int src = indigoSource(hb);
+        int dst = indigoDestination(hb);
+        const AtomId ea = (src >= 0) ? m_idxToAtom.value(indigoIndex(src), -1) : -1;
+        const AtomId eb = (dst >= 0) ? m_idxToAtom.value(indigoIndex(dst), -1) : -1;
+        if (src >= 0) indigoFree(src);
+        if (dst >= 0) indigoFree(dst);
+        indigoFree(hb);
+        const int sa = atomToSlice.value(ea, -1);
+        if (sa >= 0 && sa == atomToSlice.value(eb, -2)) {
+            slices[sa].bonds.append(bid);
+        }
+    }
+
+    for (ReactionComponentSlice& s : slices) {
+        int explicitRole = s.atoms.isEmpty() ? -1 : m_ext.atomRxnRoles.value(s.atoms.first(), -1);
+        if (explicitRole >= 0 && explicitRole <= 2) {
+            for (AtomId aid : s.atoms) {
+                if (m_ext.atomRxnRoles.value(aid, -1) != explicitRole) {
+                    explicitRole = -1;
+                    break;
+                }
+            }
+        }
+        if (explicitRole >= 0 && explicitRole <= 2) {
+            s.role = explicitRole;
+            continue;
+        }
+
+        double sx = 0, sy = 0;
+        int n = 0;
+        for (AtomId aid : s.atoms) {
+            double px = 0, py = 0;
+            if (atomPos(aid, px, py)) { sx += px; sy += py; ++n; }
+        }
+        const double cx = n > 0 ? sx / n : 0.0;
+        const double cy = n > 0 ? sy / n : 0.0;
+        if (alenSq > 1e-9) {
+            const double t = ((cx - ax1) * adx + (cy - ay1) * ady) / alenSq;
+            const double perp = std::abs((cx - ax1) * (-ady) + (cy - ay1) * adx) / alen;
+            if (t >= 0.0 && t <= 1.0 && perp > 0.6) s.role = 2;
+            else if (t < 0.5) s.role = 0;
+            else s.role = 1;
+        } else {
+            s.role = (cx <= ax1) ? 0 : 1;
+        }
+    }
+    return slices;
+}
+
+StringResult EditableMolecule::toRxnfile() const {
+    StringResult r;
+    if (m_mol < 0) { r.error = QStringLiteral("invalid molecule"); return r; }
+    if (m_ext.rxnArrows.isEmpty()) { r.error = QStringLiteral("no reaction arrow in document"); return r; }
+    const QList<ReactionComponentSlice> slices = partitionReactionComponents();
+    activateSession();
+
+    int rxn = indigoCreateReaction();
+    if (rxn < 0) { r.error = QString::fromUtf8(indigoGetLastError()); return r; }
+
+    // Add reactants first, then products, then catalysts so indigoIterateReactants/Products/Catalysts
+    // matches our deterministic component ordering 1-for-1.
+    for (int targetRole = 0; targetRole <= 2; ++targetRole) {
+        for (const ReactionComponentSlice& s : slices) {
+            if (s.role != targetRole) continue;
+            // indigoCreateEdgeSubmolecule preserves the vertexIdx/edgeIdx order passed in.
+            QList<int> vIdx, eIdx;
+            for (AtomId aid : s.atoms) vIdx.append(m_atomIdx.value(aid));
+            for (BondId bid : s.bonds) eIdx.append(m_bondIdx.value(bid));
+            int sub = indigoCreateEdgeSubmolecule(m_mol, vIdx.size(), vIdx.data(), eIdx.size(), eIdx.data());
+            if (sub < 0) {
+                r.error = QString::fromUtf8(indigoGetLastError());
+                indigoFree(rxn);
+                return r;
+            }
+            int addRc = -1;
+            if (targetRole == 0) addRc = indigoAddReactant(rxn, sub);
+            else if (targetRole == 1) addRc = indigoAddProduct(rxn, sub);
+            else addRc = indigoAddCatalyst(rxn, sub);
+            indigoFree(sub);
+            if (addRc < 0) {
+                r.error = QString::fromUtf8(indigoGetLastError());
+                indigoFree(rxn);
+                return r;
+            }
+
+            const int molCount = indigoCountMolecules(rxn);
+            int rxnMol = indigoGetMolecule(rxn, molCount - 1);
+            if (rxnMol >= 0) {
+                int aIter = indigoIterateAtoms(rxnMol);
+                if (aIter >= 0) {
+                    int ra, k = 0;
+                    while ((ra = indigoNext(aIter)) > 0) {
+                        if (k < s.atoms.size()) {
+                            const int aam = atomAAM(s.atoms[k]);
+                            if (aam > 0) indigoSetAtomMappingNumber(rxn, ra, aam);
+                        }
+                        indigoFree(ra);
+                        ++k;
+                    }
+                    indigoFree(aIter);
+                }
+                int bIter = indigoIterateBonds(rxnMol);
+                if (bIter >= 0) {
+                    int rb, k = 0;
+                    while ((rb = indigoNext(bIter)) > 0) {
+                        if (k < s.bonds.size()) {
+                            const int rcVal = bondReactingCenter(s.bonds[k]);
+                            if (rcVal != 0) indigoSetReactingCenter(rxn, rb, rcVal);
+                        }
+                        indigoFree(rb);
+                        ++k;
+                    }
+                    indigoFree(bIter);
+                }
+                indigoFree(rxnMol);
+            }
+        }
+    }
+
+    const char* rf = indigoRxnfile(rxn);
+    if (!rf) {
+        r.error = QString::fromUtf8(indigoGetLastError());
+        indigoFree(rxn);
+        return r;
+    }
+    r.success = true;
+    r.value = QString::fromUtf8(rf);
+    indigoFree(rxn);
     return r;
 }
 
@@ -402,7 +677,7 @@ AtomId EditableMolecule::addAtom(const QString& symbol, double x, double y) {
     indigoSetXYZ(a, static_cast<float>(x), static_cast<float>(y), 0.0f);
     int idx = indigoIndex(a);
     indigoFree(a);
-    AtomId id = m_nextAtomId++;
+    AtomId id = allocVertexId();
     m_atomIdx.insert(id, idx);
     m_idxToAtom.insert(idx, id);
     return id;
@@ -803,6 +1078,33 @@ bool EditableMolecule::setAtomQueryList(AtomId id, const QString& labelsCsv, boo
     return true;
 }
 
+bool EditableMolecule::setAtomQueryListFromNumbers(AtomId id, const QList<int>& atomicNumbers, bool notList) {
+    if (m_mol < 0 || !m_atomIdx.contains(id) || atomicNumbers.isEmpty()) return false;
+    activateSession();
+    int a = indigoGetAtom(m_mol, m_atomIdx.value(id));
+    if (a < 0) return false;
+    int oldCharge = 0; indigoGetCharge(a, &oldCharge);
+    int oldIsotope = indigoIsotope(a); if (oldIsotope < 0) oldIsotope = 0;
+    int oldRadical = 0; indigoGetRadical(a, &oldRadical);
+    int oldValence = -1; bool hadValence = indigoGetExplicitValence(a, &oldValence) != 0;
+    if (indigoResetAtom(a, "L#") < 0) {
+        m_lastError = QString::fromUtf8(indigoGetLastError());
+        indigoFree(a);
+        return false;
+    }
+    indigoSetCharge(a, oldCharge);
+    indigoSetIsotope(a, oldIsotope);
+    indigoSetRadical(a, oldRadical);
+    if (hadValence) indigoSetExplicitValence(a, oldValence);
+    indigoFree(a);
+
+    AtomQueryList list;
+    list.atomicNumbers = atomicNumbers;
+    list.notList = notList;
+    m_ext.atomQueryLists.insert(id, list);
+    return true;
+}
+
 bool EditableMolecule::clearAtomQueryList(AtomId id, const QString& fallbackLabel) {
     if (m_mol < 0 || !m_atomIdx.contains(id)) return false;
     if (!m_ext.atomQueryLists.contains(id)) return false;
@@ -1001,8 +1303,12 @@ bool EditableMolecule::rxnArrowEndpoints(RxnArrowId id, double& x1, double& y1, 
 }
 
 bool EditableMolecule::setRxnArrowEndpoints(RxnArrowId id, double x1, double y1, double x2, double y2) {
-    if (!m_ext.rxnArrows.contains(id)) return false;
-    m_ext.rxnArrows[id] = {x1, y1, x2, y2};
+    auto it = m_ext.rxnArrows.find(id);
+    if (it == m_ext.rxnArrows.end()) return false;
+    it->x1 = x1;
+    it->y1 = y1;
+    it->x2 = x2;
+    it->y2 = y2;
     return true;
 }
 
@@ -1130,7 +1436,17 @@ bool EditableMolecule::restore(const MoleculeSnapshot& snap) {
     if (fresh < 0) { m_lastError = QString::fromUtf8(indigoGetLastError()); return false; }
     if (m_mol >= 0) indigoFree(m_mol);
     m_mol = fresh;
+    const TextId prevNextTextId = m_ext.nextTextId;
+    const RxnArrowId prevNextRxnArrowId = m_ext.nextRxnArrowId;
+    const RxnPlusId prevNextRxnPlusId = m_ext.nextRxnPlusId;
+    const MultitailArrowId prevNextMultitailArrowId = m_ext.nextMultitailArrowId;
+    const ImageId prevNextImageId = m_ext.nextImageId;
     m_ext = snap.m_ext;
+    m_ext.nextTextId = std::max(prevNextTextId, m_ext.nextTextId);
+    m_ext.nextRxnArrowId = std::max(prevNextRxnArrowId, m_ext.nextRxnArrowId);
+    m_ext.nextRxnPlusId = std::max(prevNextRxnPlusId, m_ext.nextRxnPlusId);
+    m_ext.nextMultitailArrowId = std::max(prevNextMultitailArrowId, m_ext.nextMultitailArrowId);
+    m_ext.nextImageId = std::max(prevNextImageId, m_ext.nextImageId);
     m_atomIdx = snap.m_atomIdx;
     m_bondIdx = snap.m_bondIdx;
     // index->id maps are not in the snapshot; rebuild them
@@ -1143,6 +1459,9 @@ bool EditableMolecule::restore(const MoleculeSnapshot& snap) {
     m_sgroupIdx = snap.m_sgroupIdx;
     m_sgroupExpanded = snap.m_sgroupExpanded;
     if (snap.m_nextSGroupId > m_nextSGroupId) m_nextSGroupId = snap.m_nextSGroupId;
+    const int nextVertex = std::max(m_nextAtomId, m_nextSGroupId);
+    m_nextAtomId = nextVertex;
+    m_nextSGroupId = nextVertex;
     m_sgroupLabels = snap.m_sgroupLabels;
     m_ezWasSpecified = snap.m_ezWasSpecified;
     return true;
@@ -1154,7 +1473,8 @@ EditableMolecule::IdCounters EditableMolecule::idCounters() const {
 }
 
 void EditableMolecule::setIdCounters(const IdCounters& c) {
-    m_nextAtomId = c.atom; m_nextBondId = c.bond; m_nextSGroupId = c.sgroup;
+    const int nextVertex = std::max(c.atom, c.sgroup);
+    m_nextAtomId = nextVertex; m_nextBondId = c.bond; m_nextSGroupId = nextVertex;
     m_ext.nextTextId = c.text; m_ext.nextRxnArrowId = c.rxnArrow; m_ext.nextRxnPlusId = c.rxnPlus;
     m_ext.nextMultitailArrowId = c.multitailArrow; m_ext.nextImageId = c.image;
 }
@@ -1341,6 +1661,7 @@ EditableMolecule::InsertResult EditableMolecule::insertStructure(const QString& 
     struct NewAtom { int destIdx; int sourceIdx; };
     QList<NewAtom> newAtoms;
     {
+        QList<bool> usedSourcePos(cloneTransformedPos.size(), false);
         int it = indigoIterateAtoms(m_mol);
         if (it >= 0) {
             int a;
@@ -1352,8 +1673,10 @@ EditableMolecule::InsertResult EditableMolecule::insertStructure(const QString& 
                     if (xyz) {
                         float ax = xyz[0], ay = xyz[1];
                         for (int i = 0; i < cloneTransformedPos.size(); ++i) {
-                            if (static_cast<float>(cloneTransformedPos[i].x()) == ax &&
+                            if (!usedSourcePos[i] &&
+                                static_cast<float>(cloneTransformedPos[i].x()) == ax &&
                                 static_cast<float>(cloneTransformedPos[i].y()) == ay) {
+                                usedSourcePos[i] = true;
                                 sourceIdx = cloneSourceIdxByTransformedPos[i];
                                 break;
                             }
@@ -1374,7 +1697,7 @@ EditableMolecule::InsertResult EditableMolecule::insertStructure(const QString& 
     QHash<int, int> sourceIdxByDestIdx;
     QList<AtomId> newAtomIds;
     for (const NewAtom& na : newAtoms) {
-        AtomId id = m_nextAtomId++;
+        AtomId id = allocVertexId();
         m_atomIdx.insert(id, na.destIdx);
         m_idxToAtom.insert(na.destIdx, id);
         newAtomIds.append(id);
@@ -1453,7 +1776,7 @@ EditableMolecule::InsertResult EditableMolecule::insertStructure(const QString& 
             return l.firstSource != r.firstSource ? l.firstSource < r.firstSource : l.destIdx < r.destIdx;
         });
         for (const NewSGroup& ns : newSGroups) {
-            SGroupId sgId = m_nextSGroupId++;
+            SGroupId sgId = allocVertexId();
             m_sgroupIdx.insert(sgId, ns.destIdx);
             m_sgroupExpanded.insert(sgId, true);
             result.createdSGroups.append(sgId);
@@ -1544,6 +1867,26 @@ void EditableMolecule::setBondStereoCipLabel(BondId id, const QString& cipLabel)
 
 QString EditableMolecule::bondStoredCipLabel(BondId id) const {
     return m_ext.bondStereoCipLabels.value(id);
+}
+
+void EditableMolecule::setBondReactingCenter(BondId id, int rc) {
+    if (!m_bondIdx.contains(id)) return;
+    if (rc == 0) m_ext.bondReactingCenters.remove(id);
+    else m_ext.bondReactingCenters[id] = rc;
+}
+
+int EditableMolecule::bondReactingCenter(BondId id) const {
+    return m_ext.bondReactingCenters.value(id, 0);
+}
+
+void EditableMolecule::setAtomRxnRole(AtomId id, int role) {
+    if (!m_atomIdx.contains(id)) return;
+    if (role < 0 || role > 2) m_ext.atomRxnRoles.remove(id);
+    else m_ext.atomRxnRoles[id] = role;
+}
+
+int EditableMolecule::atomRxnRole(AtomId id) const {
+    return m_ext.atomRxnRoles.value(id, -1);
 }
 
 void EditableMolecule::setAtomCheckWarningText(AtomId id, const QString& text) {
@@ -1931,6 +2274,7 @@ bool EditableMolecule::setBondStereo(BondId id, Direction dir) {
     indigoSetOption("molfile-saving-mode", "2000");
 
     StringResult mf = toMolfile();
+    indigoSetOption("molfile-saving-mode", "auto");
     if (!mf.success) return false;
 
     QStringList lines = mf.value.split(QLatin1Char('\n'));
@@ -1994,7 +2338,21 @@ bool EditableMolecule::setBondStereo(BondId id, Direction dir) {
     m_idxToBond.clear();
     for (int i = 0; i < oldBondOrder.size(); ++i) { m_bondIdx.insert(oldBondOrder[i], i); m_idxToBond.insert(i, oldBondOrder[i]); }
     m_sgroupIdx.clear();
-    for (int i = 0; i < oldSgroupOrder.size(); ++i) m_sgroupIdx.insert(oldSgroupOrder[i], i);
+    {
+        QList<int> newSgroupIndices;
+        int supIter = indigoIterateSuperatoms(m_mol);
+        if (supIter >= 0) {
+            int s;
+            while ((s = indigoNext(supIter)) > 0) {
+                newSgroupIndices.append(indigoIndex(s));
+                indigoFree(s);
+            }
+            indigoFree(supIter);
+        }
+        for (int i = 0; i < oldSgroupOrder.size() && i < newSgroupIndices.size(); ++i) {
+            m_sgroupIdx.insert(oldSgroupOrder[i], newSgroupIndices[i]);
+        }
+    }
 
     return true;
 }
@@ -2024,21 +2382,12 @@ SGroupId EditableMolecule::createSuperatomFromAtoms(const QList<AtomId>& memberA
         if (!m_atomIdx.contains(aid)) return -1;
         indices.append(m_atomIdx.value(aid));
     }
-    // indigoAddSuperatom's atoms[] array takes internal molecule atom INDICES, matching
-    // indigoCreateEdgeSubmolecule's convention -- NOT literal handles. Confirmed by direct
-    // probe: passing handles obtained via indigoGetAtom silently corrupted the sgroup's
-    // internal member list (iteration + indigoIndex() on the corrupted members echoed the
-    // stale handle numbers back without erroring immediately, masking the bug -- it only
-    // surfaced when indigoMolfile tried to actually resolve them: "array: invalid index 4
-    // (size=2)"). This corrects an earlier probe in this sub-project's own spec that
-    // concluded the opposite from an incomplete check (member iteration COUNT looked right
-    // even with corrupted indices; only serialization exposes the corruption).
     int sup = indigoAddSuperatom(m_mol, indices.size(), indices.data(), "");
     if (sup < 0) { m_lastError = QString::fromUtf8(indigoGetLastError()); return -1; }
     int idx = indigoIndex(sup);
     indigoFree(sup);
 
-    SGroupId sgId = m_nextSGroupId++;
+    SGroupId sgId = allocVertexId();
     m_sgroupIdx.insert(sgId, idx);
     m_sgroupExpanded.insert(sgId, true);
     return sgId;

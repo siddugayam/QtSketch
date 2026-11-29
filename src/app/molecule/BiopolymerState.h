@@ -269,6 +269,8 @@ public:
     // Get terminal by ID
     BiopolymerTerminal* getTerminal(int terminalId);
     const BiopolymerTerminal* getTerminal(int terminalId) const;
+    BiopolymerTerminal* findChainTerminal(int chainId, bool nTerminal);
+    const BiopolymerTerminal* findChainTerminal(int chainId, bool nTerminal) const;
 
     // Get all terminals
     QList<BiopolymerTerminal> terminals() const;

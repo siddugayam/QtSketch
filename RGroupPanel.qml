@@ -78,21 +78,30 @@ TaskDialog {
                     }
 
                     TextField {
+                        id: rgRangeInput
                         Layout.preferredWidth: 70
                         placeholderText: "Range"
                         enabled: rgEntry !== null
-                        text: rgEntry ? rgEntry.range : ""
                         onEditingFinished: {
                             if (rgEntry) canvas.applyPropertyChange("rgroupLogic", rgNumber, { range: text, resth: rgEntry.resth, ifthen: rgEntry.ifthen })
+                        }
+                        Binding on text {
+                            value: rgEntry ? rgEntry.range : ""
+                            when: !rgRangeInput.activeFocus
+                            restoreMode: Binding.RestoreNone
                         }
                     }
 
                     CheckBox {
+                        id: rgResthCheck
                         text: "ResH"
                         enabled: rgEntry !== null
-                        checked: rgEntry ? rgEntry.resth : false
                         onToggled: {
                             if (rgEntry) canvas.applyPropertyChange("rgroupLogic", rgNumber, { range: rgEntry.range, resth: checked, ifthen: rgEntry.ifthen })
+                        }
+                        Binding on checked {
+                            value: rgEntry ? rgEntry.resth : false
+                            restoreMode: Binding.RestoreBindingOrValue
                         }
                     }
 

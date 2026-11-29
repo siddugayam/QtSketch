@@ -90,6 +90,12 @@ public:
                             const DrawingStyle& drawingStyle,
                             const PageSettings& pageSettings);
 
+    static bool saveProjectWithBiopolymer(const QString& filePath,
+                                          const EditableMolecule& molecule,
+                                          const DrawingStyle& drawingStyle,
+                                          const PageSettings& pageSettings,
+                                          const BiopolymerState& biopolymerState);
+
     // Load a document from .qtsketch format
     // Returns empty string on success, error message on failure
     static QString loadProject(const QString& filePath,

@@ -13,12 +13,26 @@ TaskDialog {
 
     signal propertiesChanged(int atomId, int isotope, int radical, int valence)
 
+    function _radicalToIndex(r) {
+        if (r === 102 || r === 1) return 1
+        if (r === 101 || r === 2) return 2
+        if (r === 103 || r === 3) return 3
+        return 0
+    }
+
+    function _indexToRadical(idx) {
+        if (idx === 1) return 102 // INDIGO_DOUBLET (Monoradical)
+        if (idx === 2) return 101 // INDIGO_SINGLET
+        if (idx === 3) return 103 // INDIGO_TRIPLET
+        return 0
+    }
+
     function openForAtom(id, props) {
         atomId    = id
         atomLabel = props.label || ""
         titleLabel.text = "Element: " + (props.label || "?")
         isotopeBox.value      = props.isotope || 0
-        radicalCombo.currentIndex    = props.radical || 0
+        radicalCombo.currentIndex    = _radicalToIndex(props.radical || 0)
         // valence: -1 → index 0 (Auto), 0..8 → index 1..9
         valenceCombo.currentIndex = props.explicitValence >= 0 ? props.explicitValence + 1 : 0
         open()
@@ -26,7 +40,7 @@ TaskDialog {
 
     onAccepted: {
         const valence = valenceCombo.currentIndex > 0 ? valenceCombo.currentIndex - 1 : -1
-        root.propertiesChanged(atomId, isotopeBox.value, radicalCombo.currentIndex, valence)
+        root.propertiesChanged(atomId, isotopeBox.value, _indexToRadical(radicalCombo.currentIndex), valence)
     }
 
     ColumnLayout {

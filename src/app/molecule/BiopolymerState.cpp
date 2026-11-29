@@ -495,6 +495,24 @@ const BiopolymerTerminal* BiopolymerState::getTerminal(int terminalId) const {
     return (it != m_terminals.end()) ? &it.value() : nullptr;
 }
 
+BiopolymerTerminal* BiopolymerState::findChainTerminal(int chainId, bool nTerminal) {
+    for (auto it = m_terminals.begin(); it != m_terminals.end(); ++it) {
+        if (it->chainId == chainId && (nTerminal ? it->isNTerminal() : it->isCTerminal())) {
+            return &it.value();
+        }
+    }
+    return nullptr;
+}
+
+const BiopolymerTerminal* BiopolymerState::findChainTerminal(int chainId, bool nTerminal) const {
+    for (auto it = m_terminals.constBegin(); it != m_terminals.constEnd(); ++it) {
+        if (it->chainId == chainId && (nTerminal ? it->isNTerminal() : it->isCTerminal())) {
+            return &it.value();
+        }
+    }
+    return nullptr;
+}
+
 QList<BiopolymerTerminal> BiopolymerState::terminals() const {
     return m_terminals.values();
 }

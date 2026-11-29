@@ -306,17 +306,38 @@ std::vector<FusedRingOrientationResult> computeAllPreferredOrientations(const Fu
         r.ringsInLowerLeftQuadrant = -best_score.inv_ll;
         r.ringsAboveHorizontalRow = best_score.above;
 
+        std::vector<int> non_main_rings;
+        std::vector<int> row_bucket(num_rings, 0);
+        for (int i = 0; i < num_rings; ++i) {
+            if (std::abs(c.pos[i].second - c.y_main) > 0.1) {
+                non_main_rings.push_back(i);
+            }
+        }
+        std::sort(non_main_rings.begin(), non_main_rings.end(), [&](int a, int b) {
+            if (c.pos[a].second != c.pos[b].second) return c.pos[a].second > c.pos[b].second;
+            return a < b;
+        });
+        int current_bucket = 1;
+        double bucket_anchor_y = 0.0;
+        for (size_t idx = 0; idx < non_main_rings.size(); ++idx) {
+            int ri = non_main_rings[idx];
+            double y = c.pos[ri].second;
+            if (idx == 0) {
+                bucket_anchor_y = y;
+            } else if (std::abs(y - bucket_anchor_y) > 0.1) {
+                ++current_bucket;
+                bucket_anchor_y = y;
+            }
+            row_bucket[ri] = current_bucket;
+        }
+
         std::vector<int> sorted_rings(num_rings);
         for (int i = 0; i < num_rings; i++) sorted_rings[i] = i;
         std::sort(sorted_rings.begin(), sorted_rings.end(), [&](int a, int b) {
-            double yA = c.pos[a].second, yB = c.pos[b].second;
+            if (row_bucket[a] != row_bucket[b]) return row_bucket[a] < row_bucket[b];
             double xA = c.pos[a].first, xB = c.pos[b].first;
-            bool a_in_main = (std::abs(yA - c.y_main) <= 0.1);
-            bool b_in_main = (std::abs(yB - c.y_main) <= 0.1);
-            if (a_in_main != b_in_main) return static_cast<int>(a_in_main) > static_cast<int>(b_in_main);
-            if (a_in_main) return xA < xB;
-            if (std::abs(yA - yB) > 0.1) return yA > yB;
-            return xA < xB;
+            if (xA != xB) return xA < xB;
+            return a < b;
         });
 
         r.ringOrder = sorted_rings;

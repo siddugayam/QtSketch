@@ -76,7 +76,7 @@ Item {
             const newHotspots = []
             root.checkWarningHotspots = newHotspots
 
-            if (!canvas) return
+            if (!canvas || !canvas.sketch) return
             if (!canvas.sketch.primitives || !canvas.sketch.primitives.atoms) return
 
             const fontSize = Theme.clampFontSize(Theme.baseFontSize, root.scale)
@@ -388,12 +388,12 @@ Item {
                     const dotR  = Math.max(2, 2.5 * root.scale)
                     const dotY  = p.y - pillH / 2 - dotR - 1 * root.scale
                     ctx.fillStyle = textColor
-                    if (a.radical === 1) {
+                    if (a.radical === 102 || a.radical === 1) {
                         // Monoradical: single dot
                         ctx.beginPath()
                         ctx.arc(p.x, dotY, dotR, 0, Math.PI * 2)
                         ctx.fill()
-                    } else if (a.radical === 2) {
+                    } else if (a.radical === 101 || a.radical === 2) {
                         // Singlet diradical: two dots close together (paired)
                         const sep = dotR * 1.8
                         ctx.beginPath()

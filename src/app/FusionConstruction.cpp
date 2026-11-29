@@ -438,12 +438,23 @@ ComponentTree decomposeComponentTree(
             return result;
         };
 
+        auto graphNodeToIndigoIdx = [&g](int u) -> int {
+            if (u >= 0 && u < static_cast<int>(g.nodes.size()) && g.nodes[u].indigoIdx >= 0) {
+                return g.nodes[u].indigoIdx;
+            }
+            return u;
+        };
+
         for (int k = numRings; k >= 2; --k) {
             auto connectedK = findConnectedSubsets(k);
             for (const auto &subset : connectedK) {
                 std::set<int> atomSet;
+                std::set<int> indigoAtomSet;
                 for (int r : subset) {
-                    atomSet.insert(rings[r].begin(), rings[r].end());
+                    for (int u : rings[r]) {
+                        atomSet.insert(u);
+                        indigoAtomSet.insert(graphNodeToIndigoIdx(u));
+                    }
                 }
                 for (const auto &sys : registry) {
                     if (static_cast<int>(atomSet.size()) != static_cast<int>(sys.peripheralLocants.size())) {
@@ -451,11 +462,11 @@ ComponentTree decomposeComponentTree(
                     }
                     std::map<int, int> atomMap;
                     bool matched = false;
-                    if (matchesRetainedSystem(mol, atomSet, sys, atomMap)) {
+                    if (matchesRetainedSystem(mol, indigoAtomSet, sys, atomMap)) {
                         matched = true;
                     } else {
                         SkeletonMatchResult skel;
-                        if (skeletonMatchRetainedSystem(mol, atomSet, sys, skel)) {
+                        if (skeletonMatchRetainedSystem(mol, indigoAtomSet, sys, skel)) {
                             matched = true;
                         }
                     }
@@ -700,16 +711,23 @@ void applyBenzoheterocycleMerging(ComponentTree &tree, const Graph &g, int mol) 
 
         std::set<int> combAtoms = tree.components[bIdx].atomIndices;
         combAtoms.insert(tree.components[hIdx].atomIndices.begin(), tree.components[hIdx].atomIndices.end());
+        std::set<int> indigoCombAtoms;
+        for (int u : combAtoms) {
+            int ind = (u >= 0 && u < static_cast<int>(g.nodes.size()) && g.nodes[u].indigoIdx >= 0)
+                          ? g.nodes[u].indigoIdx
+                          : u;
+            indigoCombAtoms.insert(ind);
+        }
 
         for (const auto &sys : registry) {
             if (static_cast<int>(combAtoms.size()) != static_cast<int>(sys.peripheralLocants.size())) continue;
             std::map<int, int> atomMap;
             bool matched = false;
-            if (matchesRetainedSystem(mol, combAtoms, sys, atomMap)) {
+            if (matchesRetainedSystem(mol, indigoCombAtoms, sys, atomMap)) {
                 matched = true;
             } else {
                 SkeletonMatchResult skel;
-                if (skeletonMatchRetainedSystem(mol, combAtoms, sys, skel)) {
+                if (skeletonMatchRetainedSystem(mol, indigoCombAtoms, sys, skel)) {
                     matched = true;
                 }
             }
@@ -911,7 +929,6 @@ static std::vector<ComponentNumbering> generateMonocycleNumberings(const FusionC
 }
 
 static std::vector<ComponentNumbering> generatePolycycleNumberings(const FusionComponent &comp, const Graph &g, int mol) {
-    (void)g;
     std::vector<ComponentNumbering> result;
     if (mol < 0) return result;
 
@@ -929,11 +946,24 @@ static std::vector<ComponentNumbering> generatePolycycleNumberings(const FusionC
     if (refMol < 0) return result;
     indigoAromatize(refMol);
 
+    std::map<int, int> indigoToNode;
+    for (size_t u = 0; u < g.nodes.size(); ++u) {
+        int ind = (g.nodes[u].indigoIdx >= 0) ? g.nodes[u].indigoIdx : static_cast<int>(u);
+        indigoToNode[ind] = static_cast<int>(u);
+    }
+    std::set<int> indigoCompAtoms;
+    for (int u : comp.atomIndices) {
+        int ind = (u >= 0 && u < static_cast<int>(g.nodes.size()) && g.nodes[u].indigoIdx >= 0)
+                      ? g.nodes[u].indigoIdx
+                      : u;
+        indigoCompAtoms.insert(ind);
+    }
+
     std::map<int, int> baseMap;
-    bool matched = matchesRetainedSystem(mol, comp.atomIndices, *matchedSys, baseMap);
+    bool matched = matchesRetainedSystem(mol, indigoCompAtoms, *matchedSys, baseMap);
     if (!matched) {
         SkeletonMatchResult skel;
-        if (skeletonMatchRetainedSystem(mol, comp.atomIndices, *matchedSys, skel)) {
+        if (skeletonMatchRetainedSystem(mol, indigoCompAtoms, *matchedSys, skel)) {
             baseMap = skel.atomMap;
             matched = true;
         }
@@ -950,7 +980,9 @@ static std::vector<ComponentNumbering> generatePolycycleNumberings(const FusionC
             if (i < perm.size()) {
                 int refAtom = perm[i];
                 if (baseMap.count(refAtom)) {
-                    int targetAtom = baseMap[refAtom];
+                    int targetIndigo = baseMap[refAtom];
+                    auto nodeIt = indigoToNode.find(targetIndigo);
+                    int targetAtom = (nodeIt != indigoToNode.end()) ? nodeIt->second : targetIndigo;
                     num.atomLocants[targetAtom] = matchedSys->peripheralLocants[i];
                 }
             }
@@ -1062,24 +1094,28 @@ QString encodeFusionDescriptor(const ComponentTree &tree, const Graph &g, int mo
         return a < b;
     });
 
-    // Cartesian product of candidate numberings
+    // Cartesian product of candidate numberings (bounded against overflow / combinatorial blow-up)
+    constexpr uint64_t kMaxFusionCombinations = 250000;
     std::vector<int> numOptions(tree.components.size());
-    int totalCombinations = 1;
+    uint64_t totalCombinations = 1;
     for (size_t i = 0; i < tree.components.size(); ++i) {
         numOptions[i] = static_cast<int>(allCompNumberings[i].size());
-        totalCombinations *= numOptions[i];
+        if (numOptions[i] <= 0 || totalCombinations > kMaxFusionCombinations / static_cast<uint64_t>(numOptions[i])) {
+            return QString();
+        }
+        totalCombinations *= static_cast<uint64_t>(numOptions[i]);
     }
 
     Fr45Score bestScore;
     QStringList bestPieces;
     bool hasBest = false;
 
-    for (int comb = 0; comb < totalCombinations; ++comb) {
+    for (uint64_t comb = 0; comb < totalCombinations; ++comb) {
         std::vector<int> currentConfig(tree.components.size());
-        int rem = comb;
+        uint64_t rem = comb;
         for (int i = static_cast<int>(tree.components.size()) - 1; i >= 0; --i) {
-            currentConfig[i] = rem % numOptions[i];
-            rem /= numOptions[i];
+            currentConfig[i] = static_cast<int>(rem % static_cast<uint64_t>(numOptions[i]));
+            rem /= static_cast<uint64_t>(numOptions[i]);
         }
 
         Fr45Score score;
@@ -1320,24 +1356,28 @@ QString constructFusionName(const ComponentTree &tree, const Graph &g, int mol) 
         return a < b;
     });
 
-    // Cartesian product of candidate numberings to find bestConfig
+    // Cartesian product of candidate numberings to find bestConfig (bounded against overflow)
+    constexpr uint64_t kMaxFusionCombinations = 250000;
     std::vector<int> numOptions(tree.components.size());
-    int totalCombinations = 1;
+    uint64_t totalCombinations = 1;
     for (size_t i = 0; i < tree.components.size(); ++i) {
         numOptions[i] = static_cast<int>(allCompNumberings[i].size());
-        totalCombinations *= numOptions[i];
+        if (numOptions[i] <= 0 || totalCombinations > kMaxFusionCombinations / static_cast<uint64_t>(numOptions[i])) {
+            return QString();
+        }
+        totalCombinations *= static_cast<uint64_t>(numOptions[i]);
     }
 
     Fr45Score bestScore;
     std::vector<int> bestConfig(tree.components.size(), 0);
     bool hasBest = false;
 
-    for (int comb = 0; comb < totalCombinations; ++comb) {
+    for (uint64_t comb = 0; comb < totalCombinations; ++comb) {
         std::vector<int> currentConfig(tree.components.size());
-        int rem = comb;
+        uint64_t rem = comb;
         for (int i = static_cast<int>(tree.components.size()) - 1; i >= 0; --i) {
-            currentConfig[i] = rem % numOptions[i];
-            rem /= numOptions[i];
+            currentConfig[i] = static_cast<int>(rem % static_cast<uint64_t>(numOptions[i]));
+            rem /= static_cast<uint64_t>(numOptions[i]);
         }
 
         Fr45Score score;
@@ -2319,7 +2359,12 @@ QString nameByBridgedFusedFallback(
         std::set<int> bSet(bridge.begin(), bridge.end());
         std::vector<int> coreVerts;
         for (int a : allRingAtoms) {
-            if (!bSet.count(a)) coreVerts.push_back(a);
+            if (!bSet.count(a)) {
+                int ind = (a >= 0 && a < static_cast<int>(g.nodes.size()) && g.nodes[a].indigoIdx >= 0)
+                              ? g.nodes[a].indigoIdx
+                              : a;
+                coreVerts.push_back(ind);
+            }
         }
         if (coreVerts.size() < 6) continue;
 
@@ -2342,39 +2387,55 @@ QString nameByBridgedFusedFallback(
 
         FusedRingSystemInput coreIn = detectFusedRingDirections(clone);
         if (!coreIn.ringSizes.empty()) {
-            std::vector<std::set<int>> coreRings;
-            int ringIter = indigoIterateSSSR(clone);
-            while (int r = indigoNext(ringIter)) {
-                std::set<int> rAtoms;
-                int aIter = indigoIterateAtoms(r);
-                while (int a = indigoNext(aIter)) {
-                    rAtoms.insert(indigoIndex(a));
-                    indigoFree(a);
-                }
-                indigoFree(aIter);
-                coreRings.push_back(rAtoms);
-                indigoFree(r);
-            }
-            indigoFree(ringIter);
-
+            std::map<int, int> cloneIndigoToNode;
             Graph coreG;
             int aIter = indigoIterateAtoms(clone);
             while (int a = indigoNext(aIter)) {
+                int indIdx = indigoIndex(a);
+                int nodeId = static_cast<int>(coreG.nodes.size());
+                cloneIndigoToNode[indIdx] = nodeId;
                 GraphNode node;
-                node.id = indigoIndex(a);
-                node.indigoIdx = -1;
+                node.id = nodeId;
+                node.indigoIdx = indIdx;
                 node.atomicNumber = indigoAtomicNumber(a);
                 node.totalH = 0;
                 coreG.nodes.push_back(node);
                 indigoFree(a);
             }
             indigoFree(aIter);
+
+            std::vector<std::set<int>> coreRings;
+            int ringIter = indigoIterateSSSR(clone);
+            while (int r = indigoNext(ringIter)) {
+                std::set<int> rAtoms;
+                int raIter = indigoIterateAtoms(r);
+                while (int a = indigoNext(raIter)) {
+                    int indIdx = indigoIndex(a);
+                    if (cloneIndigoToNode.count(indIdx)) {
+                        rAtoms.insert(cloneIndigoToNode[indIdx]);
+                    }
+                    indigoFree(a);
+                }
+                indigoFree(raIter);
+                coreRings.push_back(rAtoms);
+                indigoFree(r);
+            }
+            indigoFree(ringIter);
+
             int bIter = indigoIterateBonds(clone);
             while (int b = indigoNext(bIter)) {
-                int src = indigoIndex(indigoSource(b));
-                int dst = indigoIndex(indigoDestination(b));
-                coreG.nodes[src].neighbors.push_back(dst);
-                coreG.nodes[dst].neighbors.push_back(src);
+                int sH = indigoSource(b);
+                int dH = indigoDestination(b);
+                int srcInd = indigoIndex(sH);
+                int dstInd = indigoIndex(dH);
+                indigoFree(sH);
+                indigoFree(dH);
+                if (cloneIndigoToNode.count(srcInd) && cloneIndigoToNode.count(dstInd)) {
+                    int src = cloneIndigoToNode[srcInd];
+                    int dst = cloneIndigoToNode[dstInd];
+                    coreG.nodes[src].neighbors.push_back(dst);
+                    coreG.nodes[dst].neighbors.push_back(src);
+                }
                 indigoFree(b);
             }
             indigoFree(bIter);

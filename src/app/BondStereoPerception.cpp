@@ -17,6 +17,7 @@ std::map<std::pair<int,int>, QChar> computeIndigoBondCIP(int mol) {
     // future indigoJson()/toKetJson() call on that session also emit "cip" fields.
     indigoSetOptionBool("json-saving-add-stereo-desc", 1);
     const char* ketStr = indigoJson(mol);
+    indigoSetOptionBool("json-saving-add-stereo-desc", 0);
     if (!ketStr) return result;
     QJsonDocument ketDoc = QJsonDocument::fromJson(QByteArray(ketStr));
     QJsonObject ketRoot = ketDoc.object();
