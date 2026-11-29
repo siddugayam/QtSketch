@@ -271,6 +271,10 @@ MSIOResult MspReader::parseDevice(QIODevice* device,
                     return res;
                 }
                 if (hasMz) {
+                    if (static_cast<int>(curSpec.peaks.size()) >= 5000000) {
+                        res.error = QStringLiteral("MSP line %1: spectrum exceeds maximum supported peak count (5000000)").arg(lineNum);
+                        return res;
+                    }
                     MSPeak pk;
                     pk.id = nextPeakId++;
                     pk.mz = mz;

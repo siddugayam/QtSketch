@@ -590,7 +590,7 @@ Rectangle {
 
             ListView {
                 Layout.fillWidth: true
-                implicitHeight: Math.min(200, contentHeight)
+                implicitHeight: Math.min(200, parent.issuesList.length * 28)
                 clip: true
                 model: parent.issuesList
                 spacing: 4
@@ -855,7 +855,8 @@ Rectangle {
                 }
                 Binding on text {
                     value: root.selArrow ? root.selArrow.conditionsAbove : ""
-                    restoreMode: Binding.RestoreBinding
+                    when: !condAboveField.activeFocus
+                    restoreMode: Binding.RestoreNone
                 }
             }
 
@@ -882,7 +883,8 @@ Rectangle {
                 }
                 Binding on text {
                     value: root.selArrow ? root.selArrow.conditionsBelow : ""
-                    restoreMode: Binding.RestoreBinding
+                    when: !condBelowField.activeFocus
+                    restoreMode: Binding.RestoreNone
                 }
             }
         }

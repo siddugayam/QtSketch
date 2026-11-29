@@ -4703,6 +4703,30 @@ static void test_bugSweepRegressions() {
     int catRoleCount = 0;
     for (const auto& s : catSlices) if (s.role == 2) ++catRoleCount;
     CHECK(catRoleCount == 3, "all three imported catalysts retain explicit catalyst role beyond arrow span");
+
+    // Query-atom double edit and changeAtomLabel undo/redo preserve atomQueryLists
+    DocumentState qDoc;
+    AtomId qa = qDoc.addAtom(QStringLiteral("C"), 0.0, 0.0);
+    qDoc.setAtomQueryList(qa, QStringLiteral("N,O"), false);
+    CHECK(qDoc.molecule().hasAtomQueryList(qa) && !qDoc.molecule().atomQueryListIsNotList(qa),
+          "first setAtomQueryList applies [N,O] list");
+    qDoc.setAtomQueryList(qa, QStringLiteral("F,Cl"), true);
+    CHECK(qDoc.molecule().hasAtomQueryList(qa) && qDoc.molecule().atomQueryListIsNotList(qa) &&
+              qDoc.molecule().atomQueryListNumbers(qa) == QList<int>({9, 17}),
+          "second setAtomQueryList updates query list to NOT [F,Cl]");
+    qDoc.undo();
+    CHECK(qDoc.molecule().hasAtomQueryList(qa) && !qDoc.molecule().atomQueryListIsNotList(qa) &&
+              qDoc.molecule().atomQueryListNumbers(qa) == QList<int>({7, 8}),
+          "undo of second setAtomQueryList restores previous [N,O] query list");
+    qDoc.changeAtomLabel(qa, QStringLiteral("S"));
+    CHECK(!qDoc.molecule().hasAtomQueryList(qa) && qDoc.molecule().atomSymbol(qa) == QStringLiteral("S"),
+          "changeAtomLabel on query atom clears stale atomQueryLists entry");
+    qDoc.undo();
+    CHECK(qDoc.molecule().hasAtomQueryList(qa) && qDoc.molecule().atomQueryListNumbers(qa) == QList<int>({7, 8}),
+          "undo of changeAtomLabel restores prior [N,O] query list");
+    qDoc.undo();
+    CHECK(!qDoc.molecule().hasAtomQueryList(qa) && qDoc.molecule().atomSymbol(qa) == QStringLiteral("C"),
+          "undo of first setAtomQueryList restores plain C atom");
 }
 
 int main() {

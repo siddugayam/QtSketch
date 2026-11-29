@@ -188,17 +188,25 @@ bool SvgExporter::exportToFile(const RenderScene& scene, const QString& filePath
     // PdfExporter's identical fix: never hardcode a DPI a device didn't
     // confirm it's actually using).
     const double mmToPoints = generator.logicalDpiX() / 25.4;
+    const double rawPtW = sceneBoundsMm.width() * mmToPoints;
+    const double rawPtH = sceneBoundsMm.height() * mmToPoints;
+    if (!std::isfinite(rawPtW) || !std::isfinite(rawPtH) || rawPtW <= 0.0 || rawPtH <= 0.0) {
+        setError(QStringLiteral("Cannot export empty or invalid scene bounds to SVG"));
+        return false;
+    }
+    const double clampedPtW = std::min(rawPtW, 1000000.0);
+    const double clampedPtH = std::min(rawPtH, 1000000.0);
     QSize sizePt(
-        std::ceil(sceneBoundsMm.width() * mmToPoints),
-        std::ceil(sceneBoundsMm.height() * mmToPoints)
+        std::max(1, static_cast<int>(std::ceil(clampedPtW))),
+        std::max(1, static_cast<int>(std::ceil(clampedPtH)))
     );
     generator.setSize(sizePt);
     
     // the painter maps the scene to (0,0)-(width,height)
     generator.setViewBox(QRectF(
         0, 0,
-        sceneBoundsMm.width() * mmToPoints,
-        sceneBoundsMm.height() * mmToPoints
+        clampedPtW,
+        clampedPtH
     ));
     
     // Add metadata if requested
@@ -288,18 +296,35 @@ PngExporter::~PngExporter() {
 
 bool PngExporter::exportToFile(const RenderScene& scene, const QString& filePath) {
     clearError();
+    if (m_dpi <= 0 || m_dpi > 2400) {
+        setError(QStringLiteral("Invalid PNG export resolution (%1 DPI)").arg(m_dpi));
+        return false;
+    }
     
     // Get scene bounds in pixels at the specified DPI
     QRectF sceneBoundsPx = scene.pxBounds(m_dpi);
+    const double rawW = std::ceil(sceneBoundsPx.width());
+    const double rawH = std::ceil(sceneBoundsPx.height());
+    if (!std::isfinite(rawW) || !std::isfinite(rawH) || rawW <= 0.0 || rawH <= 0.0) {
+        setError(QStringLiteral("Cannot export empty or invalid scene bounds to PNG"));
+        return false;
+    }
+    constexpr double kMaxSidePx = 16384.0;
+    constexpr double kMaxTotalPx = 67108864.0; // 64 MP (~256 MB ARGB32)
+    if (rawW > kMaxSidePx || rawH > kMaxSidePx || (rawW * rawH) > kMaxTotalPx) {
+        setError(QStringLiteral("Requested PNG dimensions (%1x%2 px) exceed safety limit").arg(rawW, 0, 'f', 0).arg(rawH, 0, 'f', 0));
+        return false;
+    }
     
     // Round to integer dimensions
-    QSize imageSize(
-        std::ceil(sceneBoundsPx.width()),
-        std::ceil(sceneBoundsPx.height())
-    );
+    QSize imageSize(static_cast<int>(rawW), static_cast<int>(rawH));
     
     // Create image
     QImage image(imageSize, QImage::Format_ARGB32);
+    if (image.isNull()) {
+        setError(QStringLiteral("Failed to allocate PNG image buffer"));
+        return false;
+    }
     image.fill(m_backgroundColor);
     // Point sizes (fonts, pen widths) scale by the image's DPI, which defaults to 96.
     image.setDotsPerMeterX(qRound(m_dpi / 0.0254));

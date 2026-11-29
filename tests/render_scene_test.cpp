@@ -489,6 +489,59 @@ int main(int argc, char** argv) {
               "connecting stem bond between molecule and collapsed superatom renders ink in middle corridor");
     }
 
+    // Test 14: R-group atom label remains legible (not obliterated by badge) & PngExporter guards extreme DPI
+    std::printf("--- Test 14: R-group badge legibility, multitail bounds, and PngExporter DPI guard ---\n");
+    {
+        RenderPrimitives p;
+        AtomPrim rg;
+        rg.id = 1;
+        rg.x = 0.0;
+        rg.y = 0.0;
+        rg.label = QStringLiteral("R1");
+        rg.element = QStringLiteral("R1");
+        rg.isRGroup = true;
+        p.atoms.append(rg);
+
+        MultitailArrowPrim ma;
+        ma.id = 1;
+        ma.headX = 2.0;
+        ma.headY = 0.0;
+        ma.height = 4.5;
+        ma.headOffsetX = 3.0;
+        ma.headOffsetY = 0.0;
+        ma.tails.append(QPointF(-1.0, 2.0));
+        p.multitailArrows.append(ma);
+
+        DrawingStyle colorStyle = style;
+        colorStyle.monochrome = false;
+        RenderScene s;
+        CHECK(s.build(p, colorStyle, page), "scene with R-group atom and multitail arrow builds");
+        CHECK(s.modelBounds().right() >= 5.0 && s.modelBounds().bottom() >= 4.5,
+              "modelBounds covers multitail arrow head offset and spine height");
+
+        QTemporaryDir dir;
+        PngExporter badPng;
+        badPng.setResolution(100000);
+        CHECK(!badPng.exportToFile(s, dir.filePath("huge.png")),
+              "PngExporter rejects out-of-range DPI cleanly without overflow");
+
+        PngExporter okPng;
+        okPng.setResolution(300);
+        const QString rgPath = dir.filePath("rgroup.png");
+        CHECK(okPng.exportToFile(s, rgPath), "PngExporter renders R-group + multitail scene at 300 DPI");
+        QImage img(rgPath);
+        int whiteInterior = 0, purpleInk = 0;
+        for (int y = 0; y < img.height(); ++y) {
+            for (int x = 0; x < img.width() / 2; ++x) {
+                const QColor c = img.pixelColor(x, y);
+                if (c.red() > 245 && c.green() > 245 && c.blue() > 245) ++whiteInterior;
+                if (c.blue() > c.green() + 30 && c.red() < 200) ++purpleInk;
+            }
+        }
+        CHECK(!img.isNull() && whiteInterior > 20 && purpleInk > 10,
+              "R-group badge renders purple stroke/text over white interior instead of solid obliterating circle");
+    }
+
     std::printf("\nSummary: %d passed, %d failed.\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;
 }

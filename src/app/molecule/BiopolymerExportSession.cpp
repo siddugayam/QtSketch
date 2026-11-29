@@ -286,8 +286,14 @@ void ExportValidation::merge(const ExportValidation& other) {
 
 BiopolymerExportSession::BiopolymerExportSession(const BiopolymerState& state,
                                                  const BiopolymerWorkspace& workspace)
-    : m_state(state), m_workspace(workspace) {
+    : m_state(state), m_workspace(&workspace) {
     // Initialize default document info
+    m_documentName = "Untitled";
+}
+
+BiopolymerExportSession::BiopolymerExportSession(const BiopolymerState& state,
+                                                 const BiopolymerWorkspace* workspace)
+    : m_state(state), m_workspace(workspace) {
     m_documentName = "Untitled";
 }
 
@@ -964,8 +970,12 @@ const BiopolymerState& BiopolymerExportSession::state() const {
     return m_state;
 }
 
-const BiopolymerWorkspace& BiopolymerExportSession::workspace() const {
+const BiopolymerWorkspace* BiopolymerExportSession::workspacePtr() const {
     return m_workspace;
+}
+
+bool BiopolymerExportSession::hasWorkspace() const {
+    return m_workspace != nullptr;
 }
 
 int BiopolymerExportSession::chainCount() const {

@@ -136,10 +136,17 @@ static QList<AtomId> bfsShortestRing(const EditableMolecule& mol, BondId bondId)
     return cycle;
 }
 
+#include "BiopolymerWorkspace.h"
+
 DocumentState::DocumentState(const QString& initialStructure)
     : m_molecule(initialStructure)
     , m_drawingStyle(DrawingStyle::defaults())
     , m_pageSettings(PageSettings::defaults()) {
+}
+
+DocumentState::~DocumentState() {
+    delete m_bioWorkspace;
+    m_bioWorkspace = nullptr;
 }
 
 EditableMolecule& DocumentState::molecule() {
@@ -178,6 +185,7 @@ void DocumentState::executeCommand(EditCommand cmd) {
         InCommandGuard guard(m_inCommand);
         cmd.execute();
     }
+    resetAllDragState();
     reconcileSelectionAfterCommand();
     const bool affectsChem = cmd.affectsChemistry;
     m_history.push_back(std::move(cmd));
@@ -1034,6 +1042,7 @@ const BiopolymerWorkspace* DocumentState::bioWorkspace() const {
 }
 
 void DocumentState::setBioWorkspace(BiopolymerWorkspace* workspace) {
+    if (m_bioWorkspace == workspace) return;
     // Clean up existing workspace
     if (m_bioWorkspace) {
         delete m_bioWorkspace;
@@ -1055,11 +1064,29 @@ QList<QString> DocumentState::biopolymerValidationIssues() const {
 
 void DocumentState::changeAtomLabel(AtomId id, const QString& newLabel) {
     EditableMolecule& mol = m_molecule;
-    QString oldLabel = mol.atomSymbol(id);
-    if (oldLabel.isEmpty() || oldLabel == newLabel) return; // guarded, matches real JS
+    const QString trimmed = newLabel.trimmed();
+    if (trimmed.isEmpty()) return;
+    const bool hadOldQuery = mol.hasAtomQueryList(id);
+    const QList<int> oldNums = hadOldQuery ? mol.atomQueryListNumbers(id) : QList<int>{};
+    const bool oldNotList = hadOldQuery ? mol.atomQueryListIsNotList(id) : false;
+    const QString oldLabel = mol.atomSymbol(id);
+    if (oldLabel.isEmpty() || (!hadOldQuery && oldLabel == trimmed)) return;
+    if (!mol.setAtomLabel(id, trimmed)) return;
+    // Revert immediate validation mutation before recording via executeCommand
+    if (hadOldQuery) {
+        mol.setAtomQueryListFromNumbers(id, oldNums, oldNotList);
+    } else {
+        mol.setAtomLabel(id, oldLabel);
+    }
     EditCommand cmd;
-    cmd.execute = [&mol, id, newLabel]() { mol.setAtomLabel(id, newLabel); };
-    cmd.invert = [&mol, id, oldLabel]() { mol.setAtomLabel(id, oldLabel); };
+    cmd.execute = [&mol, id, trimmed]() { mol.setAtomLabel(id, trimmed); };
+    cmd.invert = [&mol, id, hadOldQuery, oldNums, oldNotList, oldLabel]() {
+        if (hadOldQuery) {
+            mol.setAtomQueryListFromNumbers(id, oldNums, oldNotList);
+        } else {
+            mol.setAtomLabel(id, oldLabel);
+        }
+    };
     executeCommand(std::move(cmd));
 }
 
@@ -1192,10 +1219,26 @@ void DocumentState::setBondStereo(BondId id, EditableMolecule::Direction directi
 
 void DocumentState::setAtomQueryList(AtomId id, const QString& labelsCsv, bool notList) {
     EditableMolecule& mol = m_molecule;
-    QString oldLabel = mol.atomSymbol(id);
+    const QString oldLabel = mol.atomSymbol(id);
+    if (oldLabel.isEmpty()) return;
+    const bool hadOldQuery = mol.hasAtomQueryList(id);
+    const QList<int> oldNums = hadOldQuery ? mol.atomQueryListNumbers(id) : QList<int>{};
+    const bool oldNotList = hadOldQuery ? mol.atomQueryListIsNotList(id) : false;
+    if (!mol.setAtomQueryList(id, labelsCsv, notList)) return;
+    if (hadOldQuery) {
+        mol.setAtomQueryListFromNumbers(id, oldNums, oldNotList);
+    } else {
+        mol.clearAtomQueryList(id, oldLabel);
+    }
     EditCommand cmd;
     cmd.execute = [&mol, id, labelsCsv, notList]() { mol.setAtomQueryList(id, labelsCsv, notList); };
-    cmd.invert = [&mol, id, oldLabel]() { mol.clearAtomQueryList(id, oldLabel); };
+    cmd.invert = [&mol, id, hadOldQuery, oldNums, oldNotList, oldLabel]() {
+        if (hadOldQuery) {
+            mol.setAtomQueryListFromNumbers(id, oldNums, oldNotList);
+        } else {
+            mol.clearAtomQueryList(id, oldLabel);
+        }
+    };
     executeCommand(std::move(cmd));
 }
 
@@ -2295,7 +2338,16 @@ void DocumentState::addRing(const QList<double>& coords, bool aromatic) {
 
         // Post-placement cleanup: normalize bond lengths for newly added atoms
         double targetBondLength = m_drawingStyle.bondLength;
-        PlacementCleanup::cleanupPlacement(mol, *createdAtoms, targetBondLength);
+        EditableMolecule::MergeResult cleanupMerge;
+        PlacementCleanup::cleanupPlacement(mol, *createdAtoms, targetBondLength, &cleanupMerge);
+        if (!cleanupMerge.mergedAway.isEmpty()) {
+            QList<AtomId> cleanSurvivors;
+            for (AtomId a : *createdAtoms) {
+                if (!cleanupMerge.mergedAway.contains(a)) cleanSurvivors.append(a);
+            }
+            *createdAtoms = cleanSurvivors;
+        }
+        for (BondId b : cleanupMerge.createdBonds) createdBonds->append(b);
     };
     cmd.invert = [&mol, createdAtoms, createdBonds]() {
         // Bonds first, then atoms -- avoids depending on removal cascade
@@ -2358,7 +2410,16 @@ void DocumentState::addChain(double x1, double y1, double x2, double y2) {
         for (BondId b : mergeResult.createdBonds) createdBonds->append(b);
 
         // Post-placement cleanup: normalize bond lengths for newly added atoms
-        PlacementCleanup::cleanupPlacement(mol, *createdAtoms, bondLength);
+        EditableMolecule::MergeResult cleanupMerge;
+        PlacementCleanup::cleanupPlacement(mol, *createdAtoms, bondLength, &cleanupMerge);
+        if (!cleanupMerge.mergedAway.isEmpty()) {
+            QList<AtomId> cleanSurvivors;
+            for (AtomId a : *createdAtoms) {
+                if (!cleanupMerge.mergedAway.contains(a)) cleanSurvivors.append(a);
+            }
+            *createdAtoms = cleanSurvivors;
+        }
+        for (BondId b : cleanupMerge.createdBonds) createdBonds->append(b);
     };
     cmd.invert = [&mol, createdAtoms, createdBonds]() {
         for (BondId b : *createdBonds) mol.removeBond(b);
@@ -2644,7 +2705,16 @@ void DocumentState::insertFunctionalGroup(const TemplateLibrary& lib, const QStr
         // Post-placement cleanup: normalize bond lengths for newly added atoms
         // Use a local variable for bondLength to avoid capturing this
         double targetBondLength = m_drawingStyle.bondLength;
-        PlacementCleanup::cleanupPlacement(mol, *createdAtoms, targetBondLength);
+        EditableMolecule::MergeResult cleanupMerge;
+        PlacementCleanup::cleanupPlacement(mol, *createdAtoms, targetBondLength, &cleanupMerge);
+        if (!cleanupMerge.mergedAway.isEmpty()) {
+            QList<AtomId> cleanSurvivors;
+            for (AtomId a : *createdAtoms) {
+                if (!cleanupMerge.mergedAway.contains(a)) cleanSurvivors.append(a);
+            }
+            *createdAtoms = cleanSurvivors;
+        }
+        for (BondId b : cleanupMerge.createdBonds) createdBonds->append(b);
     };
     // createdSGroups is intentionally never swept here: EditableMolecule::removeAtom's
     // rebuildIndexTables() cascade already prunes any m_sgroupIdx entry whose underlying Indigo
@@ -3237,19 +3307,25 @@ void DocumentState::insertLibraryTemplateFused(const TemplateLibrary& lib, const
     }
 
     int fusionBond = indigoGetBond(localFg, bondIdx);
+    if (fusionBond < 0) {
+        indigoFree(localFg);
+        return;
+    }
     int paH = indigoSource(fusionBond), pbH = indigoDestination(fusionBond);
-    // indigoXYZ() returns a pointer into a buffer Indigo reuses across
-    // calls (confirmed by this exact bug: reading both paXY and pbXY AFTER
-    // making both calls returned pbH's coordinates for both, since the
-    // second call overwrote the first's buffer) -- each result must be
-    // copied out into plain doubles immediately, before the next indigoXYZ
-    // call, matching the read-immediately pattern every other indigoXYZ use
-    // in this codebase already follows (e.g. the bounding-box loops above).
-    float* paXY = indigoXYZ(paH);
-    double pax = paXY[0], pay = paXY[1];
-    float* pbXY = indigoXYZ(pbH);
-    double pbx = pbXY[0], pby = pbXY[1];
-    indigoFree(paH); indigoFree(pbH); indigoFree(fusionBond);
+    float* paXY = (paH >= 0) ? indigoXYZ(paH) : nullptr;
+    double pax = paXY ? paXY[0] : 0.0;
+    double pay = paXY ? paXY[1] : 0.0;
+    float* pbXY = (pbH >= 0) ? indigoXYZ(pbH) : nullptr;
+    double pbx = pbXY ? pbXY[0] : 0.0;
+    double pby = pbXY ? pbXY[1] : 0.0;
+    const bool validFuseCoords = (paXY != nullptr && pbXY != nullptr);
+    if (paH >= 0) indigoFree(paH);
+    if (pbH >= 0) indigoFree(pbH);
+    indigoFree(fusionBond);
+    if (!validFuseCoords) {
+        indigoFree(localFg);
+        return;
+    }
     // Note: the fusion bond's own two atom indices are NOT captured
     // separately here -- shortestRingThroughBond's returned ringCycle
     // already includes both of the fusion bond's endpoints as part of the

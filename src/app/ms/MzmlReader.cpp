@@ -24,6 +24,30 @@ struct SpectrumArraySink {
     std::vector<double> intensity;
 };
 
+bool decodeSupplementaryBinaryArray(const QString& base64Payload,
+                                    int arrayLen,
+                                    MzmlFloatPrecision precision,
+                                    MzmlCompressionMode compression,
+                                    const QString& specId,
+                                    QString& errorOut) {
+    QString decErr;
+    if (precision == MzmlFloatPrecision::Int32 || precision == MzmlFloatPrecision::Int64) {
+        QByteArray dummyRaw;
+        const int intBytes = (precision == MzmlFloatPrecision::Int64) ? 8 : 4;
+        if (!MzmlBinaryCodec::decodeRawBinaryPayload(base64Payload, arrayLen, intBytes, compression, dummyRaw, decErr)) {
+            errorOut = QStringLiteral("Spectrum '%1': %2").arg(specId, decErr);
+            return false;
+        }
+        return true;
+    }
+    std::vector<double> dummyDecoded;
+    if (!MzmlBinaryCodec::decodeBase64Floats(base64Payload, arrayLen, precision, compression, dummyDecoded, decErr)) {
+        errorOut = QStringLiteral("Spectrum '%1': %2").arg(specId, decErr);
+        return false;
+    }
+    return true;
+}
+
 bool parseBinaryDataArrayElement(QXmlStreamReader& xml,
                                  int defaultArrayLength,
                                  const QHash<QString, MzmlParamBlock>& refGroups,
@@ -70,14 +94,16 @@ bool parseBinaryDataArrayElement(QXmlStreamReader& xml,
         else if (cv.accession == QLatin1String("MS:1000515")) role = ArrayRole::Intensity;
         else if (cv.accession == QLatin1String("MS:1000516") || cv.accession == QLatin1String("MS:1000517") ||
                  cv.accession == QLatin1String("MS:1000595") || cv.accession == QLatin1String("MS:1000786") ||
-                 cv.accession == QLatin1String("MS:1002477") || cv.accession == QLatin1String("MS:1002893") ||
+                 cv.accession == QLatin1String("MS:1002476") || cv.accession == QLatin1String("MS:1002477") ||
+                 cv.accession == QLatin1String("MS:1002816") || cv.accession == QLatin1String("MS:1002893") ||
                  cv.accession == QLatin1String("MS:1003006")) {
             role = ArrayRole::Supplementary;
             suppArrayName = cv.name.isEmpty() ? cv.accession : cv.name;
         } else if (cv.accession == QLatin1String("MS:1000523")) precision = MzmlFloatPrecision::Float64;
         else if (cv.accession == QLatin1String("MS:1000521")) precision = MzmlFloatPrecision::Float32;
-        else if (cv.accession == QLatin1String("MS:1000519") || cv.accession == QLatin1String("MS:1000522") ||
-                 cv.accession == QLatin1String("MS:1000520")) precision = MzmlFloatPrecision::UnsupportedInteger;
+        else if (cv.accession == QLatin1String("MS:1000519")) precision = MzmlFloatPrecision::Int32;
+        else if (cv.accession == QLatin1String("MS:1000522")) precision = MzmlFloatPrecision::Int64;
+        else if (cv.accession == QLatin1String("MS:1000520")) precision = MzmlFloatPrecision::UnsupportedInteger;
         else if (cv.accession == QLatin1String("MS:1000576")) compression = MzmlCompressionMode::None;
         else if (cv.accession == QLatin1String("MS:1000574")) compression = MzmlCompressionMode::Zlib;
         else if (cv.accession == QLatin1String("MS:1002312") || cv.accession == QLatin1String("MS:1002313") ||
@@ -93,11 +119,18 @@ bool parseBinaryDataArrayElement(QXmlStreamReader& xml,
     if (!sawBinaryTag) { errorOut = QStringLiteral("Missing <binary> element in spectrum '%1'").arg(specId); return false; }
     if (compression == MzmlCompressionMode::Unsupported) { errorOut = QStringLiteral("Unsupported binary compression in spectrum '%1'").arg(specId); return false; }
     if (role == ArrayRole::Unknown) { errorOut = QStringLiteral("binaryDataArray in spectrum '%1' lacks a recognized array-type CV").arg(specId); return false; }
-    if (precision == MzmlFloatPrecision::UnsupportedInteger) {
-        errorOut = QStringLiteral("Integer spectrum binaryDataArray encoding is not supported in '%1'").arg(specId);
+    if (role == ArrayRole::Supplementary) {
+        if (!decodeSupplementaryBinaryArray(base64Payload, arrayLen, precision, compression, specId, errorOut)) {
+            return false;
+        }
+        spec.extraMetadata.insert(QStringLiteral("supplementary_array:") + suppArrayName, QString::number(arrayLen));
+        return true;
+    }
+    if (precision != MzmlFloatPrecision::Float32 && precision != MzmlFloatPrecision::Float64) {
+        errorOut = QStringLiteral("Integer or unsupported spectrum binaryDataArray encoding in '%1'").arg(specId);
         return false;
     }
-    if (role != ArrayRole::Supplementary && arrayLen != defaultArrayLength) {
+    if (arrayLen != defaultArrayLength) {
         errorOut = QStringLiteral("Primary m/z or intensity arrayLength (%1) disagrees with defaultArrayLength (%2) in spectrum '%3'")
                        .arg(arrayLen).arg(defaultArrayLength).arg(specId);
         return false;
@@ -108,10 +141,6 @@ bool parseBinaryDataArrayElement(QXmlStreamReader& xml,
     if (!MzmlBinaryCodec::decodeBase64Floats(base64Payload, arrayLen, precision, compression, decoded, decErr)) {
         errorOut = QStringLiteral("Spectrum '%1': %2").arg(specId, decErr);
         return false;
-    }
-    if (role == ArrayRole::Supplementary) {
-        spec.extraMetadata.insert(QStringLiteral("supplementary_array:") + suppArrayName, QString::number(arrayLen));
-        return true;
     }
     if (role == ArrayRole::Mz) {
         if (sink.hasMz) { errorOut = QStringLiteral("Duplicate m/z binaryDataArray in spectrum '%1'").arg(specId); return false; }
@@ -218,11 +247,11 @@ bool parseSpectrumElement(QXmlStreamReader& xml,
     }
     spec.peaks.resize(sink.mz.size());
     for (size_t i = 0; i < sink.mz.size(); ++i) {
-        if (sink.mz[i] < 0.0) {
-            errorOut = QStringLiteral("Spectrum '%1' contains negative m/z value %2").arg(spec.id).arg(sink.mz[i]);
+        if (sink.mz[i] < 0.0 || sink.intensity[i] < 0.0) {
+            errorOut = QStringLiteral("Spectrum '%1' contains negative m/z or intensity value").arg(spec.id);
             return false;
         }
-        spec.peaks[i] = MSPeak{nextPeakId++, sink.mz[i], sink.intensity[i]};
+        spec.peaks[i] = MSPeak{nextPeakId++, sink.mz[i], sink.intensity[i], {}};
     }
     spec.recomputeSummaryMetrics();
     return true;

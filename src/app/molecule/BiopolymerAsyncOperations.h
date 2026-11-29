@@ -270,6 +270,10 @@ public:
     
     // Check if cancelled
     bool isCancelled() const;
+
+    // Worker-thread lifecycle tracking (set only after execute() exits)
+    bool isWorkerDone() const;
+    void markWorkerDone();
     
 public slots:
     // Cancel the task
@@ -310,8 +314,10 @@ private:
     OperationId m_id;
     AsyncOperationType m_type;
     const BiopolymerWorkspace& m_workspace;
+    mutable QMutex m_progressMutex;
     ProgressInfo m_progress;
     CancellationToken m_cancellationToken;
+    std::atomic<bool> m_workerDone{false};
 };
 
 // ========== BiopolymerAsyncOperations ==========
@@ -448,11 +454,11 @@ private:
     
     const BiopolymerWorkspace& m_workspace;
     QThreadPool* m_threadPool;
+    bool m_ownsThreadPool;
+    int m_maxConcurrentOperations;
+    QAtomicInt m_nextId;
     QMap<OperationId, AsyncTask*> m_operations;
     mutable QMutex m_mutex;
-    QAtomicInt m_nextId;
-    int m_maxConcurrentOperations;
-    bool m_ownsThreadPool;
     
     // ========== Private Helper Methods ==========
     
@@ -480,8 +486,8 @@ OperationId BiopolymerAsyncOperations::startOperation(Args&&... args) {
     
     OperationId id = generateOperationId();
     
-    // Create the task
-    Task* task = new Task(id, m_workspace, this);
+    // Create the task without QObject parent (runs on worker thread)
+    Task* task = new Task(id, m_workspace, std::forward<Args>(args)...);
     
     // Connect signals
     connect(task, &AsyncTask::started, this, [this, id, task]() {
@@ -500,11 +506,11 @@ OperationId BiopolymerAsyncOperations::startOperation(Args&&... args) {
     addOperation(task);
     
     // Start the task in the thread pool
-    QFuture<void> future = QtConcurrent::run([task]() {
+    QFuture<void> future = QtConcurrent::run(m_threadPool, [task]() {
+        struct DoneGuard { AsyncTask* t; ~DoneGuard() { t->markWorkerDone(); } } guard{task};
         task->execute();
     });
     
-    // Store future for potential cancellation
     Q_UNUSED(future);
     
     return id;

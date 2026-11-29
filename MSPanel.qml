@@ -475,6 +475,7 @@ Rectangle {
                             anchors.fill: parent
                             cursorShape: Qt.PointingHandCursor
                             onClicked: {
+                                peakListView.forceActiveFocus()
                                 if (root.ms) root.ms.selectedPeakId = pkRow.peakId
                             }
                             onDoubleClicked: {

@@ -73,7 +73,7 @@ Item {
     // Finds a text annotation near a canvas point (px tolerance), or null.
     function hitTestText(cx, cy) {
         if (!sketch || !sketch.primitives || !sketch.primitives.texts) return null
-        const txFont = Theme.clampFontSize(Theme.baseFontSize, chemScale)
+        const txFont = Theme.clampFontSize(Theme.baseFontSize, root.scale)
         for (let i = sketch.primitives.texts.length - 1; i >= 0; i--) {
             const t = sketch.primitives.texts[i]
             const tp = chemToCanvas(t.x, t.y)
@@ -217,12 +217,19 @@ Item {
             event.accepted = true
         }
         if (event.key === Qt.Key_Delete || event.key === Qt.Key_Backspace) {
-            sketch.deleteSelection()
+            if (selectedImageId >= 0) {
+                sketch.deleteImage(selectedImageId)
+                selectedImageId = -1
+            } else {
+                sketch.deleteSelection()
+            }
             refresh()
             event.accepted = true
         }
         if (event.key === Qt.Key_Escape) {
             currentTool = "SELECT"
+            selectedImageId = -1
+            clipboardPreview = null
             // Canvas-local helper, not sketch.setOverlayState: on V8Process that name
             // is only a property WRITE accessor, not Q_INVOKABLE, so the qualified
             // call threw "not a function" every time Escape was pressed and the
@@ -648,9 +655,11 @@ Item {
     function centerOnMolecule() { fitToMolecule() }
 
     function _grabClean(fileUrl, afterSave) {
+        const wasToolbarVisible = floatingToolbar.visible
         gridCanvas.visible = false
         selectionLayer.visible = false
         toolOverlayItem.visible = false
+        floatingToolbar.opacity = 0
         exportBg.visible = true
         root.grabToImage(function(result) {
             result.saveToFile(fileUrl)
@@ -658,6 +667,8 @@ Item {
             gridCanvas.visible = true
             selectionLayer.visible = true
             toolOverlayItem.visible = true
+            floatingToolbar.opacity = 1
+            void wasToolbarVisible
             exportBg.visible = false
         })
     }
@@ -669,8 +680,8 @@ Item {
     function exportForPrint(fileUrl, afterSave) { _grabClean(fileUrl, afterSave) }
 
     function copyAsImage() {
-        const tmp = AppController.tempPngPath()
-        const tmpUrl = Qt.url("file:///" + tmp.replace(/\\/g, "/"))
+        const tmp = AppController.tempPngPath().replace(/\\/g, "/")
+        const tmpUrl = Qt.url(tmp.startsWith("/") ? ("file://" + tmp) : ("file:///" + tmp))
         _grabClean(tmpUrl, function(url) { AppController.copyImageToClipboard(url) })
     }
 
@@ -1873,11 +1884,14 @@ Item {
         id: floatingToolbar
         
         property int _rv: root._renderVersion
-        property bool _drag: mouse.isDragging
+        property bool _drag: mouse.isDragging || mouse.rotatingSelection || mouse.resizingSelection || mouse.panning
         
         property var tbBBox: {
             let dummy1 = _rv
             let dummy2 = _drag
+            let dummy3 = root.scale
+            let dummy4 = root.offsetX
+            let dummy5 = root.offsetY
             if (_drag || !sketch || !sketch.selection || !sketch.primitives) return null
             
             let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
@@ -1920,8 +1934,8 @@ Item {
         property bool hasSelection: tbBBox !== null
         visible: hasSelection
         
-        x: tbBBox ? (tbBBox.minX + tbBBox.maxX) / 2 - width / 2 : 0
-        y: tbBBox ? (tbBBox.minY - height - 10 > 0 ? tbBBox.minY - height - 10 : tbBBox.maxY + 10) : 0
+        x: tbBBox ? Math.max(4, Math.min(root.width - width - 4, (tbBBox.minX + tbBBox.maxX) / 2 - width / 2)) : 0
+        y: tbBBox ? (tbBBox.minY - height - 38 > 4 ? tbBBox.minY - height - 38 : tbBBox.maxY + 14) : 0
         
         width: tbRow.width + 16
         height: tbRow.height + 16

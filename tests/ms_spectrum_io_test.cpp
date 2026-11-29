@@ -12,6 +12,8 @@
 #include <QEventLoop>
 #include <QFile>
 #include <QGuiApplication>
+#include <QImage>
+#include <QPainter>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QUrl>
@@ -554,6 +556,152 @@ static void test_msFacadeAsyncAndPeakModel() {
           "cancelled writeMzmlFile aborts without committing target file");
 }
 
+static void test_postMergeSweepRegressions() {
+    std::printf("--- Test 5: Post-merge MS sweep regressions ---\n");
+    // 1. 0-peak spectrum with zlibCompress = true round-trips cleanly
+    {
+        ms::MSExperiment emptyPeakExp;
+        emptyPeakExp.id = QStringLiteral("zero_peaks");
+        ms::MSSpectrum s;
+        s.index = 0;
+        s.id = QStringLiteral("scan=1");
+        s.msLevel = 1;
+        emptyPeakExp.spectra.push_back(s);
+
+        ms::MSExportOptions opts;
+        opts.zlibCompress = true;
+        QByteArray outBytes;
+        const auto wRes = ms::MzmlWriter::writeBytes(emptyPeakExp, outBytes, opts);
+        const auto rRes = ms::MzmlReader::readBytes(outBytes);
+        CHECK(wRes.ok && rRes.ok && rRes.experiment.spectra.size() == 1 &&
+                  rRes.experiment.spectra[0].peaks.empty(),
+              "0-peak spectrum with zlibCompress=true emits valid RFC 1950 stream and round-trips");
+    }
+
+    // 2. Trailing garbage after zlib stream is rejected
+    {
+        const std::vector<double> vals = {100.0, 200.0};
+        const QByteArray cleanB64 = ms::MzmlBinaryCodec::encodeBase64Floats(vals, true, true);
+        QByteArray rawZlib = QByteArray::fromBase64(cleanB64);
+        rawZlib.append("GARBAGE", 7);
+        std::vector<double> decoded;
+        QString err;
+        const bool ok = ms::MzmlBinaryCodec::decodeBase64Floats(
+            QString::fromLatin1(rawZlib.toBase64()),
+            2,
+            ms::MzmlFloatPrecision::Float64,
+            ms::MzmlCompressionMode::Zlib,
+            decoded,
+            err);
+        CHECK(!ok && !err.isEmpty(), "zlib payload with trailing garbage bytes is rejected");
+    }
+
+    // 3. 32-bit integer supplementary charge array (MS:1000516 + MS:1000519) is accepted
+    {
+        const std::vector<double> mzs = {150.1, 300.2};
+        const std::vector<double> ints = {500.0, 1000.0};
+        const qint32 charges[2] = {1, 2};
+        const QByteArray chargeRaw(reinterpret_cast<const char*>(charges), sizeof(charges));
+        const QByteArray xml = QByteArrayLiteral(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+            "<mzML xmlns=\"http://psi.hupo.org/ms/mzml\" version=\"1.1.0\">\n"
+            "  <run id=\"r1\">\n"
+            "    <spectrumList count=\"1\">\n"
+            "      <spectrum index=\"0\" id=\"scan=1\" defaultArrayLength=\"2\">\n"
+            "        <cvParam cvRef=\"MS\" accession=\"MS:1000511\" name=\"ms level\" value=\"1\"/>\n"
+            "        <binaryDataArrayList count=\"3\">\n"
+            "          <binaryDataArray>\n"
+            "            <cvParam cvRef=\"MS\" accession=\"MS:1000523\" name=\"64-bit float\"/>\n"
+            "            <cvParam cvRef=\"MS\" accession=\"MS:1000576\" name=\"no compression\"/>\n"
+            "            <cvParam cvRef=\"MS\" accession=\"MS:1000514\" name=\"m/z array\"/>\n"
+            "            <binary>") + makeRawFloatBytes(mzs, true, false) + QByteArrayLiteral("</binary>\n"
+            "          </binaryDataArray>\n"
+            "          <binaryDataArray>\n"
+            "            <cvParam cvRef=\"MS\" accession=\"MS:1000523\" name=\"64-bit float\"/>\n"
+            "            <cvParam cvRef=\"MS\" accession=\"MS:1000576\" name=\"no compression\"/>\n"
+            "            <cvParam cvRef=\"MS\" accession=\"MS:1000515\" name=\"intensity array\"/>\n"
+            "            <binary>") + makeRawFloatBytes(ints, true, false) + QByteArrayLiteral("</binary>\n"
+            "          </binaryDataArray>\n"
+            "          <binaryDataArray>\n"
+            "            <cvParam cvRef=\"MS\" accession=\"MS:1000519\" name=\"32-bit integer\"/>\n"
+            "            <cvParam cvRef=\"MS\" accession=\"MS:1000576\" name=\"no compression\"/>\n"
+            "            <cvParam cvRef=\"MS\" accession=\"MS:1000516\" name=\"charge array\"/>\n"
+            "            <binary>") + chargeRaw.toBase64() + QByteArrayLiteral("</binary>\n"
+            "          </binaryDataArray>\n"
+            "        </binaryDataArrayList>\n"
+            "      </spectrum>\n"
+            "    </spectrumList>\n"
+            "  </run>\n"
+            "</mzML>\n");
+        const auto res = ms::MzmlReader::readBytes(xml);
+        CHECK(res.ok && res.experiment.spectra.size() == 1 && res.experiment.spectra[0].peaks.size() == 2,
+              "supplementary 32-bit integer charge array is accepted without failing spectrum import");
+    }
+
+    // 4. Unresolved precursor spectrumRef does not falsely match auto-generated scan=1 ID
+    {
+        ms::MSExperiment exp;
+        ms::MSSpectrum s0;
+        s0.index = 0;
+        s0.id.clear(); // auto-assigned scan=1, not a real source ID
+        s0.msLevel = 1;
+        s0.peaks = {{0, 200.0, 100.0, {}}};
+        ms::MSSpectrum s1;
+        s1.index = 1;
+        s1.id = QStringLiteral("scan=2");
+        s1.msLevel = 2;
+        ms::MSPrecursorInfo prec;
+        prec.selectedIonMz = 200.0;
+        prec.spectrumRef = QStringLiteral("scan=1");
+        s1.precursors.push_back(prec);
+        s1.peaks = {{0, 100.0, 50.0, {}}};
+        exp.spectra = {s0, s1};
+
+        QByteArray bytes;
+        const auto wRes = ms::MzmlWriter::writeBytes(exp, bytes);
+        CHECK(!wRes.ok && bytes.isEmpty(),
+              "precursor spectrumRef='scan=1' is rejected when source spectrum[0].id was empty");
+    }
+
+    // 5. MSFacade::attachPlotItem preserves selectedPeakId across shared plot switches
+    {
+        ms::MSExperiment exp;
+        ms::MSSpectrum spec;
+        spec.id = QStringLiteral("scan=1");
+        spec.peaks = {{10, 100.0, 500.0, {}}, {20, 200.0, 1000.0, {}}};
+        exp.spectra.push_back(spec);
+
+        MSFacade f1;
+        MSFacade f2;
+        f1.setExperimentDirect(exp);
+        f1.setSelectedPeakId(20);
+        CHECK(f1.selectedPeakId() == 20, "f1 selectedPeakId set to 20");
+
+        SpectrumPlotItem plot;
+        f2.attachPlotItem(&plot);
+        f1.attachPlotItem(&plot);
+        CHECK(f1.selectedPeakId() == 20 && plot.selectedPeakId() == 20,
+              "re-attaching shared SpectrumPlotItem preserves MSFacade selectedPeakId");
+    }
+
+    // 6. SpectrumPlotItem handles extreme 1e300 intensities without hanging or UB
+    {
+        ms::MSSpectrum hugeSpec;
+        hugeSpec.id = QStringLiteral("huge");
+        hugeSpec.peaks = {{0, 100.0, 1e300, {}}, {1, 500.0, 5e299, {}}};
+        SpectrumPlotItem plot;
+        plot.setWidth(400);
+        plot.setHeight(240);
+        plot.setSpectrum(std::make_shared<ms::MSSpectrum>(hugeSpec));
+        QImage canvas(400, 240, QImage::Format_ARGB32);
+        QPainter painter(&canvas);
+        plot.paint(&painter);
+        painter.end();
+        CHECK(plot.pointCount() == 2 && std::isfinite(plot.viewMinMz()) && std::isfinite(plot.viewMaxMz()),
+              "SpectrumPlotItem clamps extreme 1e300 intensities and paints cleanly");
+    }
+}
+
 int main(int argc, char** argv) {
     QGuiApplication app(argc, argv);
     test_mzmlEncodingsAndRefParamGroups();
@@ -561,6 +709,7 @@ int main(int argc, char** argv) {
     test_mgfDtaMspAndMetadataLoss();
     test_mgfPrecursorsAndMzmlExport();
     test_msFacadeAsyncAndPeakModel();
+    test_postMergeSweepRegressions();
 
     std::printf("\nSummary: %d passed, %d failed.\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

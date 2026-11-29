@@ -8,6 +8,8 @@
 #include <QtConcurrent/QtConcurrent>
 #include <QThread>
 #include <QCoreApplication>
+#include <QMetaObject>
+#include <QPointer>
 
 // ========== OperationId ==========
 
@@ -317,6 +319,7 @@ const BiopolymerWorkspace& AsyncTask::workspace() const {
 }
 
 ProgressInfo AsyncTask::progress() const {
+    QMutexLocker locker(&m_progressMutex);
     return m_progress;
 }
 
@@ -328,9 +331,20 @@ bool AsyncTask::isCancelled() const {
     return m_cancellationToken.isCancelled();
 }
 
+bool AsyncTask::isWorkerDone() const {
+    return m_workerDone.load(std::memory_order_acquire);
+}
+
+void AsyncTask::markWorkerDone() {
+    m_workerDone.store(true, std::memory_order_release);
+}
+
 void AsyncTask::cancel() {
     m_cancellationToken.cancel();
-    m_progress.status = OperationStatus::Cancelled;
+    {
+        QMutexLocker locker(&m_progressMutex);
+        m_progress.status = OperationStatus::Cancelled;
+    }
     emit statusChanged(m_id, OperationStatus::Cancelled);
 }
 
@@ -345,46 +359,63 @@ void AsyncTask::resume() {
 }
 
 void AsyncTask::updateProgress(int progressValue, const QString& description) {
-    m_progress.progress = progressValue;
-    if (!description.isEmpty()) {
-        m_progress.currentStepDescription = description;
+    {
+        QMutexLocker locker(&m_progressMutex);
+        m_progress.progress = progressValue;
+        if (!description.isEmpty()) {
+            m_progress.currentStepDescription = description;
+        }
     }
     emit progress(m_id, progressValue, description);
 }
 
 void AsyncTask::updateStep(int current, int total, const QString& description) {
-    m_progress.currentStep = current;
-    m_progress.totalSteps = total;
-    if (total > 0) {
-        m_progress.progress = static_cast<int>((static_cast<qreal>(current) / total) * 100);
-    }
-    if (!description.isEmpty()) {
-        m_progress.currentStepDescription = description;
+    {
+        QMutexLocker locker(&m_progressMutex);
+        m_progress.currentStep = current;
+        m_progress.totalSteps = total;
+        if (total > 0) {
+            m_progress.progress = static_cast<int>((static_cast<qreal>(current) / total) * 100);
+        }
+        if (!description.isEmpty()) {
+            m_progress.currentStepDescription = description;
+        }
     }
     emit stepChanged(m_id, current, total, description);
 }
 
 void AsyncTask::markRunning() {
-    m_progress.status = OperationStatus::Running;
-    m_progress.startTime = QDateTime::currentDateTime();
+    {
+        QMutexLocker locker(&m_progressMutex);
+        m_progress.status = OperationStatus::Running;
+        m_progress.startTime = QDateTime::currentDateTime();
+    }
     emit statusChanged(m_id, OperationStatus::Running);
 }
 
 void AsyncTask::reportSuccess(const QString& result, const QMap<QString, QVariant>& metadata) {
-    m_progress.resultData = result;
-    m_progress.metadata = metadata;
-    m_progress.status = OperationStatus::Completed;
-    m_progress.endTime = QDateTime::currentDateTime();
-    m_progress.elapsedMilliseconds = m_progress.startTime.msecsTo(m_progress.endTime);
+    if (shouldStop()) return;
+    {
+        QMutexLocker locker(&m_progressMutex);
+        m_progress.resultData = result;
+        m_progress.metadata = metadata;
+        m_progress.status = OperationStatus::Completed;
+        m_progress.endTime = QDateTime::currentDateTime();
+        m_progress.elapsedMilliseconds = m_progress.startTime.msecsTo(m_progress.endTime);
+    }
     emit statusChanged(m_id, OperationStatus::Completed);
     emit finished(m_id, result, QString());
 }
 
 void AsyncTask::reportError(const QString& error) {
-    m_progress.errorMessage = error;
-    m_progress.status = OperationStatus::Failed;
-    m_progress.endTime = QDateTime::currentDateTime();
-    m_progress.elapsedMilliseconds = m_progress.startTime.msecsTo(m_progress.endTime);
+    if (shouldStop()) return;
+    {
+        QMutexLocker locker(&m_progressMutex);
+        m_progress.errorMessage = error;
+        m_progress.status = OperationStatus::Failed;
+        m_progress.endTime = QDateTime::currentDateTime();
+        m_progress.elapsedMilliseconds = m_progress.startTime.msecsTo(m_progress.endTime);
+    }
     emit statusChanged(m_id, OperationStatus::Failed);
     emit finished(m_id, QString(), error);
 }
@@ -405,9 +436,6 @@ void AsyncTask::sleepWithCancellation(int ms) {
         int sleepTime = qMin(remaining, checkInterval);
         QThread::msleep(sleepTime);
         remaining -= sleepTime;
-        
-        // Process events to allow cancellation signal to be received
-        QCoreApplication::processEvents(QEventLoop::AllEvents, checkInterval);
     }
 }
 
@@ -426,10 +454,9 @@ BiopolymerAsyncOperations::BiopolymerAsyncOperations(
 }
 
 BiopolymerAsyncOperations::~BiopolymerAsyncOperations() {
-    cancelAllOperations();
+    clearAllOperations();
     
     if (m_ownsThreadPool && m_threadPool) {
-        m_threadPool->waitForDone();
         delete m_threadPool;
         m_threadPool = nullptr;
     }
@@ -483,6 +510,7 @@ OperationId BiopolymerAsyncOperations::startImport(const QString& format,
 
     ensureThreadPool();
     (void)QtConcurrent::run(m_threadPool, [task]() {
+        struct DoneGuard { AsyncTask* t; ~DoneGuard() { t->markWorkerDone(); } } guard{task};
         task->execute();
     });
     
@@ -508,6 +536,7 @@ OperationId BiopolymerAsyncOperations::startExport(const QString& format,
 
     ensureThreadPool();
     (void)QtConcurrent::run(m_threadPool, [task]() {
+        struct DoneGuard { AsyncTask* t; ~DoneGuard() { t->markWorkerDone(); } } guard{task};
         task->execute();
     });
     
@@ -535,6 +564,7 @@ OperationId BiopolymerAsyncOperations::startVectorExport(
 
     ensureThreadPool();
     (void)QtConcurrent::run(m_threadPool, [task]() {
+        struct DoneGuard { AsyncTask* t; ~DoneGuard() { t->markWorkerDone(); } } guard{task};
         task->execute();
     });
     
@@ -559,6 +589,7 @@ OperationId BiopolymerAsyncOperations::startValidation(const BiopolymerState& st
 
     ensureThreadPool();
     (void)QtConcurrent::run(m_threadPool, [task]() {
+        struct DoneGuard { AsyncTask* t; ~DoneGuard() { t->markWorkerDone(); } } guard{task};
         task->execute();
     });
     
@@ -678,7 +709,7 @@ void BiopolymerAsyncOperations::cleanupFinishedOperations() {
     
     QList<OperationId> toRemove;
     for (auto it = m_operations.constBegin(); it != m_operations.constEnd(); ++it) {
-        if (it.value()->progress().isFinished()) {
+        if (it.value()->progress().isFinished() && it.value()->isWorkerDone()) {
             toRemove.append(it.key());
             delete it.value();
         }
@@ -691,6 +722,9 @@ void BiopolymerAsyncOperations::cleanupFinishedOperations() {
 
 void BiopolymerAsyncOperations::clearAllOperations() {
     cancelAllOperations();
+    if (m_threadPool) {
+        m_threadPool->waitForDone();
+    }
     
     QMutexLocker locker(&m_mutex);
     qDeleteAll(m_operations.values());
@@ -719,26 +753,36 @@ int BiopolymerAsyncOperations::threadPoolSize() const {
 void BiopolymerAsyncOperations::onTaskFinished(OperationId id, 
                                                const QString& result, 
                                                const QString& error) {
-    AsyncTask* task = nullptr;
+    bool knownTask = false;
     bool allDone = false;
     {
         QMutexLocker locker(&m_mutex);
-        task = m_operations.take(id);
-        if (task) {
+        knownTask = m_operations.contains(id);
+        if (knownTask) {
             allDone = true;
             for (AsyncTask* other : m_operations) {
-                if (other && (other->progress().status == OperationStatus::Running ||
-                              other->progress().status == OperationStatus::Pending)) {
+                if (other && other->id() != id && other->progress().isActive()) {
                     allDone = false;
                     break;
+                }
+            }
+            if (m_operations.size() > 256) {
+                QList<OperationId> staleIds;
+                for (auto it = m_operations.constBegin(); it != m_operations.constEnd(); ++it) {
+                    if (it.key() != id && it.value()->progress().isFinished() && it.value()->isWorkerDone()) {
+                        staleIds.append(it.key());
+                        if (m_operations.size() - staleIds.size() <= 128) break;
+                    }
+                }
+                for (OperationId sid : staleIds) {
+                    delete m_operations.take(sid);
                 }
             }
         }
     }
 
-    if (task) {
+    if (knownTask) {
         emit operationFinished(id, result, error);
-        task->deleteLater();
         if (allDone) {
             emit allOperationsFinished();
         }
@@ -765,29 +809,32 @@ ImportTask::ImportTask(OperationId id, const BiopolymerWorkspace& workspace,
 }
 
 void ImportTask::execute() {
+    if (shouldStop()) return;
     emit started(id());
     
     markRunning();
     
     try {
-        // Create import session with the source text
         ImportOptions options;
-        BiopolymerImportSession importSession(m_data, options);
+        auto importSession = std::make_shared<BiopolymerImportSession>(m_data, options);
+        if (!m_format.isEmpty()) {
+            ImportFormat fmt = ImportFormatRegistry::formatByName(m_format);
+            if (fmt != ImportFormat::Unknown) importSession->setFormat(fmt);
+        }
         
-        // Set progress
         updateStep(1, 3, "Parsing input");
+        if (shouldStop()) return;
         
-        // Parse the input
-        ParseResult parseResult = importSession.parse();
+        ParseResult parseResult = importSession->parse();
         if (!parseResult.success) {
             reportError(QString("Parse failed: %1").arg(parseResult.errorMessage));
             return;
         }
         
         updateStep(2, 3, "Validating structure");
+        if (shouldStop()) return;
         
-        // Validate the parsed draft
-        QList<ImportIssue> issues = importSession.validate();
+        QList<ImportIssue> issues = importSession->validate();
         for (const ImportIssue& issue : issues) {
             if (issue.blocksCommit()) {
                 reportError(QString("Validation failed: %1").arg(issue.toString()));
@@ -796,17 +843,27 @@ void ImportTask::execute() {
         }
         
         updateStep(3, 3, "Committing to document");
+        if (shouldStop()) return;
         
-        // Commit to the workspace's document state
         BiopolymerWorkspace& ws = const_cast<BiopolymerWorkspace&>(workspace());
-        if (!importSession.commitToState(ws.biopolymerState(), ws.molecule())) {
-            reportError("Failed to commit import to document");
-            return;
+        auto commitOnWorkspaceThread = [taskPtr = QPointer<ImportTask>(this),
+                                        wsPtr = QPointer<BiopolymerWorkspace>(&ws),
+                                        importSession]() {
+            if (!taskPtr || !wsPtr || taskPtr->shouldStop()) return;
+            if (!importSession->commitToState(wsPtr->biopolymerState(), wsPtr->molecule())) {
+                taskPtr->reportError("Failed to commit import to document");
+                return;
+            }
+            taskPtr->reportSuccess(QString("Imported %1 chains, %2 residues")
+                                       .arg(wsPtr->biopolymerState().chainCount())
+                                       .arg(wsPtr->biopolymerState().allResidueIds().size()));
+        };
+
+        if (QThread::currentThread() == ws.thread() || !QCoreApplication::instance()) {
+            commitOnWorkspaceThread();
+        } else {
+            QMetaObject::invokeMethod(&ws, commitOnWorkspaceThread, Qt::QueuedConnection);
         }
-        
-        reportSuccess(QString("Imported %1 chains, %2 residues")
-                          .arg(ws.biopolymerState().chainCount())
-                          .arg(ws.biopolymerState().allResidueIds().size()));
         
     } catch (const std::exception& e) {
         reportError(QString("Import failed: %1").arg(e.what()));

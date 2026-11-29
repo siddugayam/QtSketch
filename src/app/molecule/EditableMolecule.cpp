@@ -719,7 +719,11 @@ BondId EditableMolecule::addBond(AtomId a, AtomId b, int order) {
     activateSession();
     int ha = indigoGetAtom(m_mol, m_atomIdx.value(a));
     int hb = indigoGetAtom(m_mol, m_atomIdx.value(b));
-    if (ha < 0 || hb < 0) return -1;
+    if (ha < 0 || hb < 0) {
+        if (ha >= 0) indigoFree(ha);
+        if (hb >= 0) indigoFree(hb);
+        return -1;
+    }
     int bond = indigoAddBond(ha, hb, order);
     indigoFree(ha); indigoFree(hb);
     if (bond < 0) { m_lastError = QString::fromUtf8(indigoGetLastError()); return -1; }
@@ -941,6 +945,7 @@ bool EditableMolecule::setAtomLabel(AtomId id, const QString& newSymbol) {
     indigoSetIsotope(a, oldIsotope);
     indigoSetRadical(a, oldRadical);
     if (hadValence) indigoSetExplicitValence(a, oldValence);
+    m_ext.atomQueryLists.remove(id);
     indigoFree(a);
     return true;
 }
