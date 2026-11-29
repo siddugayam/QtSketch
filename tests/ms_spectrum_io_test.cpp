@@ -250,6 +250,16 @@ static void test_mzmlStrictRejections() {
     CHECK(!ms::MzmlReader::readBytes(badZlibXml).ok,
           "truncated/mismatched zlib binaryDataArray is rejected");
 
+    const QString oversized = QString::fromLatin1(makeRawFloatBytes(std::vector<double>(8192, 1.0), true, true));
+    std::vector<double> values;
+    QString error;
+    for (int declaredCount : {0, 1}) {
+        CHECK(!ms::MzmlBinaryCodec::decodeBase64Floats(oversized, declaredCount, ms::MzmlFloatPrecision::Float64,
+                                                     ms::MzmlCompressionMode::Zlib, values, error) &&
+                  error.contains(QLatin1String("length mismatch")) && values.empty(),
+              "zlib output larger than the declared byte length is rejected");
+    }
+
     // 4) Corrupt Base64
     const QByteArray badB64Xml = QByteArrayLiteral(
         "<?xml version=\"1.0\"?><mzML><run><spectrumList count=\"1\">"
@@ -369,9 +379,8 @@ static void test_mgfDtaMspAndMetadataLoss() {
         "PrecursorMZ: 137.0244\n"
         "Ion_mode: N\n"
         "Spectrum_type: MS2\n"
-        "Num Peaks: 2\n"
-        "93.0346 999\n"
-        "137.0244 185\n");
+        "Num Peaks: 4\n"
+        "(93.0346,999) \"fragment, (a;b)\", (137.0244,185) 141 12 142 13\n");
     const auto mspRes = ms::MspReader::readBytes(mspBytes, QStringLiteral("library.msp"));
     CHECK(mspRes.ok && mspRes.experiment.spectra.size() == 2, "MSP 2-record library parsed");
     if (mspRes.ok && mspRes.experiment.spectra.size() == 2) {
@@ -379,6 +388,11 @@ static void test_mgfDtaMspAndMetadataLoss() {
         CHECK(mspRes.experiment.spectra[0].peaks[3].annotation == QLatin1String("[M+H]+"),
               "MSP quoted peak annotation preserved on MSPeak");
         CHECK(mspRes.experiment.spectra[1].polarity == ms::MSPolarity::Negative, "MSP negative Ion_mode parsed");
+
+        const auto& mixedPeaks = mspRes.experiment.spectra[1].peaks;
+        CHECK(mixedPeaks.size() == 4 && mixedPeaks[0].annotation == QLatin1String("fragment, (a;b)") &&
+                  mixedPeaks[1].intensity == 185.0 && mixedPeaks[2].mz == 141.0 && mixedPeaks[3].intensity == 13.0,
+              "MSP consumes every parenthesized and space-separated pair and retains the quoted annotation");
 
         // Export MSP experiment to mzML and verify metadata-loss warnings are reported!
         QByteArray exportedMzml;
@@ -390,6 +404,86 @@ static void test_mgfDtaMspAndMetadataLoss() {
     // MSP wrong Num Peaks must fail
     const QByteArray badMsp = QByteArrayLiteral("Name: Broken\nNum Peaks: 3\n100.0 999\n");
     CHECK(!ms::MspReader::readBytes(badMsp).ok, "MSP record with fewer peaks than Num Peaks is rejected");
+}
+
+static void test_mgfPrecursorsAndMzmlExport() {
+    auto imported = ms::MgfReader::readBytes(QByteArrayLiteral(
+        "BEGIN IONS\nSCANS=7\nPEPMASS=500 90 2+\nPEPMASS=600\nCHARGE=2-\n100 10\nEND IONS\n"
+        "BEGIN IONS\nSCANS=7\n100 20\nEND IONS\n"
+        "BEGIN IONS\n100 30\nEND IONS\n"), QStringLiteral("2025 sample.mgf"));
+    CHECK(imported.ok && imported.experiment.spectra.size() == 3, "MGF fixture imports");
+    if (!imported.ok || imported.experiment.spectra.size() != 3) return;
+    auto& exp = imported.experiment;
+    const auto& precursors = exp.spectra[0].precursors;
+    CHECK(precursors.size() == 2 && precursors[0].selectedIonMz == 500.0 &&
+          precursors[0].hasPeakIntensity && precursors[0].peakIntensity == 90.0 &&
+          precursors[0].chargeState == 2 && precursors[1].selectedIonMz == 600.0 &&
+          !precursors[1].hasPeakIntensity && precursors[1].chargeState == -2,
+          "MGF preserves PEPMASS entries and uses signed CHARGE only where no explicit charge exists");
+
+    exp.spectra[2].id = QStringLiteral("index=0");
+    ms::MSPrecursorInfo ref;
+    ref.spectrumRef = exp.spectra[2].id;
+    exp.spectra[1].precursors.push_back(ref);
+    for (bool indexed : {false, true}) {
+        ms::MSExportOptions opts;
+        opts.indexed = indexed;
+        QByteArray bytes;
+        const auto written = ms::MzmlWriter::writeBytes(exp, bytes, opts);
+        const auto read = ms::MzmlReader::readBytes(bytes);
+        CHECK(written.ok && read.ok && read.experiment.spectra.size() == 3, "mzML containing duplicate source IDs round-trips");
+        if (!written.ok || !read.ok || read.experiment.spectra.size() != 3) continue;
+        const auto& spectra = read.experiment.spectra;
+        CHECK(spectra[0].id != spectra[1].id && spectra[0].id != spectra[2].id && spectra[1].id != spectra[2].id &&
+                  spectra[2].id == QLatin1String("index=0") && spectra[1].precursors.size() == 1 &&
+                  spectra[1].precursors[0].spectrumRef == spectra[2].id,
+              "mzML preserves the unique ID and precursor reference while assigning distinct IDs to duplicates");
+        CHECK(spectra[0].precursors.size() == 2 && spectra[0].precursors[0].chargeState == 2 &&
+                  spectra[0].precursors[1].chargeState == -2,
+              "positive and negative precursor charges survive mzML export");
+        CHECK(bytes.contains("id=\"2025 sample\"") && bytes.contains("<run id=\"run_1\""),
+              "mzML keeps the experiment ID on the root and uses a reserved run ID");
+
+        if (indexed) {
+            for (const auto& spec : spectra) {
+                const QByteArray offsetTag = "<offset idRef=\"" + spec.id.toUtf8() + "\">";
+                const qsizetype tag = bytes.indexOf(offsetTag);
+                bool ok = false;
+                const qsizetype offset = tag < 0 ? -1 :
+                    bytes.mid(tag + offsetTag.size()).split('<').first().toLongLong(&ok);
+                CHECK(ok && offset >= 0 && bytes.mid(offset).startsWith("<spectrum index=") &&
+                          bytes.mid(offset, bytes.indexOf('>', offset) - offset).contains("id=\"" + spec.id.toUtf8() + "\""),
+                      "indexed mzML offset points to a spectrum with the matching final ID");
+            }
+        }
+
+        QByteArray multiIon = bytes;
+        multiIon.replace("</selectedIonList>", "<selectedIon><cvParam accession=\"MS:1000744\" value=\"700\"/>"
+                                                "</selectedIon></selectedIonList>");
+        const auto rejected = ms::MzmlReader::readBytes(multiIon);
+        CHECK(!rejected.ok && rejected.error.contains(QLatin1String("Multiple selected ions")),
+              "mzML rejects a second selected ion instead of combining its fields with the first");
+
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("existing.mzML"));
+        QFile existing(path);
+        const bool saved = existing.open(QIODevice::WriteOnly) && existing.write("original") == 8;
+        existing.close();
+        auto invalidXml = exp;
+        invalidXml.spectra[0].title = QString(QChar(1));
+        const auto badBytes = ms::MzmlWriter::writeBytes(invalidXml, bytes, opts);
+        const auto badFile = ms::MzmlWriter::writeFile(invalidXml, path, opts);
+        CHECK(!badBytes.ok && bytes.isEmpty() && !badFile.ok && saved &&
+                  existing.open(QIODevice::ReadOnly) && existing.readAll() == "original",
+              "XML serialization failure returns no bytes and preserves an existing target file");
+    }
+    for (const QString& unresolvedRef : {QStringLiteral("scan=7"), QStringLiteral("scan=99")}) {
+        exp.spectra[1].precursors[0].spectrumRef = unresolvedRef;
+        QByteArray bytes;
+        const auto result = ms::MzmlWriter::writeBytes(exp, bytes);
+        CHECK(!result.ok && bytes.isEmpty() && result.error.contains(unresolvedRef),
+              "ambiguous and missing precursor references fail export before publishing bytes");
+    }
 }
 
 static void test_msFacadeAsyncAndPeakModel() {
@@ -465,6 +559,7 @@ int main(int argc, char** argv) {
     test_mzmlEncodingsAndRefParamGroups();
     test_mzmlStrictRejections();
     test_mgfDtaMspAndMetadataLoss();
+    test_mgfPrecursorsAndMzmlExport();
     test_msFacadeAsyncAndPeakModel();
 
     std::printf("\nSummary: %d passed, %d failed.\n", g_pass, g_fail);

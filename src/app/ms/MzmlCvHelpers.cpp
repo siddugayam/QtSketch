@@ -140,6 +140,7 @@ bool parseMzmlPrecursorElement(QXmlStreamReader& xml,
                                const QHash<QString, MzmlParamBlock>& refGroups,
                                MSPrecursorInfo& prec,
                                QString& errorOut) {
+    bool sawSelectedIon = false;
     prec.spectrumRef = xml.attributes().value(QLatin1String("spectrumRef")).toString();
     while (!(xml.isEndElement() && xml.name() == QLatin1String("precursor")) && !xml.atEnd()) {
         if (xml.readNext() != QXmlStreamReader::StartElement) continue;
@@ -162,6 +163,11 @@ bool parseMzmlPrecursorElement(QXmlStreamReader& xml,
                 }
             }
         } else if (pTag == QLatin1String("selectedIon")) {
+            if (sawSelectedIon) {
+                errorOut = QStringLiteral("Multiple selected ions per precursor are unsupported in spectrum '%1'").arg(specId);
+                return false;
+            }
+            sawSelectedIon = true;
             std::vector<MzmlCvParam> siCvs;
             std::vector<MzmlUserParam> siUsers;
             if (!readMzmlElementParams(xml, QLatin1String("selectedIon"), refGroups, siCvs, siUsers, errorOut)) return false;

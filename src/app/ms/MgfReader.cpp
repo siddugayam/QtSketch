@@ -18,7 +18,7 @@ bool parseCNumber(const QByteArray& tok, double& out) {
     return true;
 }
 
-bool parseMgfCharge(const QString& raw, int& absCharge, MSPolarity& polarity) {
+bool parseMgfCharge(const QString& raw, int& charge, MSPolarity& polarity) {
     QString s = raw.trimmed();
     if (s.isEmpty()) return false;
     // Handle multi-charge strings like "2+ and 3+" by taking the primary first token
@@ -45,7 +45,7 @@ bool parseMgfCharge(const QString& raw, int& absCharge, MSPolarity& polarity) {
     bool ok = false;
     const int z = s.trimmed().toInt(&ok);
     if (!ok || z <= 0) return false;
-    absCharge = z;
+    charge = pol == MSPolarity::Negative ? -z : z;
     polarity = (pol == MSPolarity::Unknown) ? MSPolarity::Positive : pol;
     return true;
 }
@@ -90,8 +90,7 @@ MSIOResult MgfReader::parseDevice(QIODevice* device,
     int defaultCharge = 0;
     MSPolarity defaultPolarity = MSPolarity::Unknown;
     MSSpectrum curSpec;
-    MSPrecursorInfo curPrec;
-    bool hasCurPrecursor = false;
+    MSPrecursorInfo precursorDefaults;
     qint64 nextPeakId = 1;
     qint64 lineNum = 0;
 
@@ -120,12 +119,9 @@ MSIOResult MgfReader::parseDevice(QIODevice* device,
                 curSpec.representation = MSSpectrumRepresentation::Centroid;
                 curSpec.polarity = defaultPolarity;
 
-                curPrec = MSPrecursorInfo{};
-                if (defaultCharge > 0) {
-                    curPrec.hasChargeState = true;
-                    curPrec.chargeState = defaultCharge;
-                }
-                hasCurPrecursor = false;
+                precursorDefaults = MSPrecursorInfo{};
+                precursorDefaults.hasChargeState = defaultCharge != 0;
+                precursorDefaults.chargeState = defaultCharge;
                 continue;
             }
 
@@ -158,8 +154,19 @@ MSIOResult MgfReader::parseDevice(QIODevice* device,
 
         // Inside BEGIN IONS ... END IONS
         if (line.compare("END IONS", Qt::CaseInsensitive) == 0) {
-            if (hasCurPrecursor || curPrec.hasChargeState || !curPrec.activationMethod.isEmpty()) {
-                curSpec.precursors.push_back(curPrec);
+            if (curSpec.precursors.empty() &&
+                (precursorDefaults.hasChargeState || !precursorDefaults.activationMethod.isEmpty())) {
+                curSpec.precursors.push_back(precursorDefaults);
+            }
+            for (MSPrecursorInfo& prec : curSpec.precursors) {
+                if (!prec.hasChargeState) {
+                    prec.hasChargeState = precursorDefaults.hasChargeState;
+                    prec.chargeState = precursorDefaults.chargeState;
+                }
+                prec.activationMethod = precursorDefaults.activationMethod;
+                prec.hasCollisionEnergy = precursorDefaults.hasCollisionEnergy;
+                prec.collisionEnergy = precursorDefaults.collisionEnergy;
+                prec.collisionEnergyUnit = precursorDefaults.collisionEnergyUnit;
             }
             curSpec.recomputeSummaryMetrics();
             exp.spectra.push_back(std::move(curSpec));
@@ -188,11 +195,11 @@ MSIOResult MgfReader::parseDevice(QIODevice* device,
                     res.error = QStringLiteral("MGF line %1: invalid PEPMASS '%2'").arg(lineNum).arg(val);
                     return res;
                 }
+                MSPrecursorInfo curPrec;
                 curPrec.hasSelectedIonMz = true;
                 curPrec.selectedIonMz = pmz;
                 curPrec.hasIsolationTargetMz = true;
                 curPrec.isolationTargetMz = pmz;
-                hasCurPrecursor = true;
                 if (parts.size() >= 2) {
                     double pint = 0.0;
                     if (!parseCNumber(parts[1], pint) || pint < 0.0) {
@@ -211,6 +218,7 @@ MSIOResult MgfReader::parseDevice(QIODevice* device,
                         curSpec.polarity = pol;
                     }
                 }
+                curSpec.precursors.push_back(std::move(curPrec));
             } else if (key == QLatin1String("CHARGE")) {
                 int z = 0;
                 MSPolarity pol = MSPolarity::Unknown;
@@ -218,8 +226,8 @@ MSIOResult MgfReader::parseDevice(QIODevice* device,
                     res.error = QStringLiteral("MGF line %1: invalid CHARGE '%2'").arg(lineNum).arg(val);
                     return res;
                 }
-                curPrec.hasChargeState = true;
-                curPrec.chargeState = z;
+                precursorDefaults.hasChargeState = true;
+                precursorDefaults.chargeState = z;
                 curSpec.polarity = pol;
             } else if (key == QLatin1String("RTINSECONDS")) {
                 QString rtToken = val;
@@ -250,13 +258,13 @@ MSIOResult MgfReader::parseDevice(QIODevice* device,
                 }
                 curSpec.msLevel = lvl;
             } else if (key == QLatin1String("ACTIVATION")) {
-                curPrec.activationMethod = val;
+                precursorDefaults.activationMethod = val;
             } else if (key == QLatin1String("COLLISION_ENERGY") || key == QLatin1String("CE")) {
                 double ce = 0.0;
                 if (parseCNumber(val.toUtf8(), ce)) {
-                    curPrec.hasCollisionEnergy = true;
-                    curPrec.collisionEnergy = ce;
-                    curPrec.collisionEnergyUnit = QStringLiteral("eV");
+                    precursorDefaults.hasCollisionEnergy = true;
+                    precursorDefaults.collisionEnergy = ce;
+                    precursorDefaults.collisionEnergyUnit = QStringLiteral("eV");
                 } else {
                     curSpec.extraMetadata.insert(rawKey, val);
                 }

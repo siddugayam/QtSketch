@@ -1,6 +1,7 @@
 #include "MzmlBinaryCodec.h"
 
 #include <QtEndian>
+#include <zlib.h>
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -80,8 +81,7 @@ bool MzmlBinaryCodec::decodeBase64Floats(const QString& base64Text,
         }
         rawBytes = rawOrCompressed;
     } else {
-        // mzML MS:1000574 stores a raw RFC 1950 zlib stream with no length prefix,
-        // whereas Qt's qUncompress expects a 4-byte big-endian uncompressed byte count.
+        // mzML MS:1000574 stores an RFC 1950 zlib stream with no length prefix.
         const qsizetype maxCompressed = std::max<qsizetype>(65536, expectedBytes * 2 + 1024);
         if (rawOrCompressed.size() > maxCompressed) {
             errorOut = QStringLiteral("Compressed zlib stream exceeds safety bound (%1 bytes)").arg(rawOrCompressed.size());
@@ -90,20 +90,21 @@ bool MzmlBinaryCodec::decodeBase64Floats(const QString& base64Text,
         if (expectedBytes == 0 && rawOrCompressed.isEmpty()) {
             return true;
         }
-        QByteArray qtFramed(4, '\0');
-        qToBigEndian<quint32>(static_cast<quint32>(expectedBytes), qtFramed.data());
-        qtFramed.append(rawOrCompressed);
-        rawBytes = qUncompress(qtFramed);
-        if (expectedBytes > 0 && rawBytes.isEmpty()) {
+        // Allow one extra byte to detect oversized output, even for a declared length of zero.
+        rawBytes.resize(expectedBytes + 1);
+        uLongf outputSize = static_cast<uLongf>(rawBytes.size());
+        const int status = uncompress(reinterpret_cast<Bytef*>(rawBytes.data()), &outputSize,
+                                      reinterpret_cast<const Bytef*>(rawOrCompressed.constData()),
+                                      static_cast<uLong>(rawOrCompressed.size()));
+        if (status == Z_BUF_ERROR || (status == Z_OK && outputSize != static_cast<uLongf>(expectedBytes))) {
+            errorOut = QStringLiteral("Decompressed zlib byte length mismatch (expected %1 bytes)").arg(expectedBytes);
+            return false;
+        }
+        if (status != Z_OK) {
             errorOut = QStringLiteral("Corrupt or truncated zlib stream in binaryDataArray");
             return false;
         }
-        if (rawBytes.size() != expectedBytes) {
-            errorOut = QStringLiteral("Decompressed zlib byte length mismatch (expected %1 bytes, got %2)")
-                           .arg(expectedBytes)
-                           .arg(rawBytes.size());
-            return false;
-        }
+        rawBytes.truncate(expectedBytes);
     }
 
     outValues.resize(static_cast<size_t>(expectedCount));

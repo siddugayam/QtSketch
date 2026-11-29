@@ -161,7 +161,7 @@ elif [ "$OS" = "Linux" ]; then
             run_privileged apt-get install -y \
                 build-essential cmake ninja-build git curl ca-certificates file patchelf \
                 desktop-file-utils squashfs-tools "$FUSE_PKG" \
-                python3 python3-pip python3-venv \
+                python3 python3-pip python3-venv zlib1g-dev \
                 libgl1-mesa-dev libopengl0 libglx0 libegl1 \
                 libxkbcommon0 libxkbcommon-x11-0 libfontconfig1 libfreetype6 libfreetype-dev \
                 libdbus-1-3 libglib2.0-0 \
@@ -180,22 +180,22 @@ elif [ "$OS" = "Linux" ]; then
             run_privileged dnf install -y \
                 gcc gcc-c++ make cmake ninja-build git curl ca-certificates file patchelf \
                 desktop-file-utils squashfs-tools fuse-libs python3 python3-pip \
-                mesa-libGL-devel libxkbcommon-x11 fontconfig freetype freetype-devel dbus-libs glib2 \
+                mesa-libGL-devel libxkbcommon-x11 fontconfig freetype freetype-devel dbus-libs glib2 zlib-devel \
                 qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtsvg-devel qt6-qtwayland
         elif command -v pacman >/dev/null 2>&1; then
             echo "==> Installing system dependencies via pacman..."
             run_privileged pacman -Syu --needed --noconfirm \
                 base-devel cmake ninja git curl ca-certificates file patchelf \
                 desktop-file-utils squashfs-tools fuse2 python python-pip \
-                qt6-base qt6-declarative qt6-svg qt6-wayland
+                qt6-base qt6-declarative qt6-svg qt6-wayland zlib
         elif command -v zypper >/dev/null 2>&1; then
             echo "==> Installing system dependencies via zypper..."
             run_privileged zypper install -y \
                 gcc gcc-c++ make cmake ninja git curl ca-certificates file patchelf \
                 desktop-file-utils squashfs fuse python3 python3-pip \
-                qt6-base-devel qt6-declarative-devel qt6-svg-devel
+                qt6-base-devel qt6-declarative-devel qt6-svg-devel zlib-devel
         else
-            echo "Unrecognised Linux package manager; ensure CMake >= 3.24, C++20 compiler, Python 3, and Qt >= 6.6 are installed."
+            echo "Unrecognised Linux package manager; ensure CMake >= 3.24, C++20 compiler, Python 3, zlib development files, and Qt >= 6.6 are installed."
         fi
     fi
 

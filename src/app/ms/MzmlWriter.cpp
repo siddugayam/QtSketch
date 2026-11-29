@@ -3,6 +3,7 @@
 
 #include <QBuffer>
 #include <QCryptographicHash>
+#include <QHash>
 #include <QSaveFile>
 #include <QStringList>
 #include <QXmlStreamWriter>
@@ -92,6 +93,32 @@ MSExportResult MzmlWriter::writeBytes(const MSExperiment& experiment,
         return res;
     }
 
+    // Reserve source IDs before generating replacements so unique IDs keep their spelling.
+    QHash<QString, qsizetype> sourceIdCounts;
+    for (const MSSpectrum& spec : experiment.spectra) {
+        if (!spec.id.isEmpty()) ++sourceIdCounts[spec.id];
+    }
+    std::vector<QString> spectrumIds(experiment.spectra.size());
+    for (size_t i = 0; i < experiment.spectra.size(); ++i) {
+        const QString& id = experiment.spectra[i].id;
+        if (!id.isEmpty() && sourceIdCounts.value(id) == 1) {
+            spectrumIds[i] = id;
+        } else if (id.isEmpty()) {
+            const QString fallback = QStringLiteral("scan=%1").arg(i + 1);
+            if (!sourceIdCounts.contains(fallback)) {
+                sourceIdCounts.insert(fallback, 1);
+                spectrumIds[i] = fallback;
+            }
+        }
+    }
+    size_t nextId = 0;
+    for (QString& id : spectrumIds) {
+        if (!id.isEmpty()) continue;
+        do {
+            id = QStringLiteral("index=%1").arg(nextId++);
+        } while (sourceIdCounts.contains(id));
+    }
+
     // Check for metadata loss before and during serialization
     if (!experiment.extraMetadata.isEmpty()) {
         QStringList keys = experiment.extraMetadata.keys();
@@ -147,6 +174,14 @@ MSExportResult MzmlWriter::writeBytes(const MSExperiment& experiment,
         }
 
         for (const MSPrecursorInfo& prec : spec.precursors) {
+            if (!prec.spectrumRef.isEmpty() && sourceIdCounts.value(prec.spectrumRef) != 1) {
+                res.error = QStringLiteral("Cannot export spectrum '%1': %2 precursor spectrum reference '%3'")
+                                .arg(specLabel,
+                                     sourceIdCounts.contains(prec.spectrumRef) ? QStringLiteral("ambiguous")
+                                                                               : QStringLiteral("unresolved"),
+                                     prec.spectrumRef);
+                return res;
+            }
             QString dummyName;
             if (!prec.activationMethod.isEmpty() && activationAccessionForMethod(prec, dummyName).isEmpty()) {
                 res.metadataLossWarnings.append(
@@ -247,15 +282,12 @@ MSExportResult MzmlWriter::writeBytes(const MSExperiment& experiment,
 
     // run + spectrumList
     w.writeStartElement(QStringLiteral("run"));
-    w.writeAttribute(QStringLiteral("id"), experiment.id.isEmpty() ? QStringLiteral("run_1") : experiment.id);
+    w.writeAttribute(QStringLiteral("id"), QStringLiteral("run_1"));
     w.writeAttribute(QStringLiteral("defaultInstrumentConfigurationRef"), QStringLiteral("IC1"));
 
     w.writeStartElement(QStringLiteral("spectrumList"));
     w.writeAttribute(QStringLiteral("count"), QString::number(experiment.spectra.size()));
     w.writeAttribute(QStringLiteral("defaultDataProcessingRef"), QStringLiteral("DP1"));
-
-    std::vector<QString> writtenSpectrumIds;
-    writtenSpectrumIds.reserve(experiment.spectra.size());
 
     for (size_t i = 0; i < experiment.spectra.size(); ++i) {
         if (isCancelled(cancelFlag)) {
@@ -263,8 +295,7 @@ MSExportResult MzmlWriter::writeBytes(const MSExperiment& experiment,
             return res;
         }
         const MSSpectrum& spec = experiment.spectra[i];
-        const QString specId = spec.id.isEmpty() ? QStringLiteral("scan=%1").arg(i + 1) : spec.id;
-        writtenSpectrumIds.push_back(specId);
+        const QString& specId = spectrumIds[i];
 
         w.writeStartElement(QStringLiteral("spectrum"));
         w.writeAttribute(QStringLiteral("index"), QString::number(i));
@@ -456,12 +487,16 @@ MSExportResult MzmlWriter::writeBytes(const MSExperiment& experiment,
     w.writeEndElement(); // spectrumList
     w.writeEndElement(); // run
     w.writeEndElement(); // mzML
+    w.writeEndDocument();
+    if (w.hasError()) {
+        res.error = QStringLiteral("Failed to serialize mzML XML");
+        return res;
+    }
     if (isCancelled(cancelFlag)) {
         res.error = QStringLiteral("Export cancelled");
         return res;
     }
     if (!options.indexed) {
-        w.writeEndDocument();
         outBytes = std::move(mzmlCore);
         res.ok = true;
         return res;
@@ -495,14 +530,19 @@ MSExportResult MzmlWriter::writeBytes(const MSExperiment& experiment,
     const qint64 indexListOffset = static_cast<qint64>(outBytes.size());
     outBytes.append("  <indexList count=\"1\">\n");
     outBytes.append("    <index name=\"spectrum\">\n");
-    for (size_t i = 0; i < writtenSpectrumIds.size(); ++i) {
+    for (size_t i = 0; i < spectrumIds.size(); ++i) {
         QByteArray idXml;
         {
             QXmlStreamWriter esc(&idXml);
             esc.writeStartElement(QStringLiteral("offset"));
-            esc.writeAttribute(QStringLiteral("idRef"), writtenSpectrumIds[i]);
+            esc.writeAttribute(QStringLiteral("idRef"), spectrumIds[i]);
             esc.writeCharacters(QString::number(spectrumOffsets[i]));
             esc.writeEndElement();
+            if (esc.hasError()) {
+                outBytes.clear();
+                res.error = QStringLiteral("Failed to serialize mzML spectrum index");
+                return res;
+            }
         }
         outBytes.append("      ");
         outBytes.append(idXml);

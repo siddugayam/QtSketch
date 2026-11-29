@@ -18,53 +18,6 @@ bool parseMspDouble(const QByteArray& tok, double& out) {
     return true;
 }
 
-// Split an MSP peak line on `;` outside double-quoted peak comments
-QList<QByteArray> splitMspSegmentsOutsideQuotes(const QByteArray& line) {
-    QList<QByteArray> segments;
-    QByteArray cur;
-    bool inQuotes = false;
-    for (qsizetype i = 0; i < line.size(); ++i) {
-        const char ch = line[i];
-        if (ch == '"') {
-            inQuotes = !inQuotes;
-            cur.append(ch);
-        } else if (ch == ';' && !inQuotes) {
-            segments.append(cur);
-            cur.clear();
-        } else {
-            cur.append(ch);
-        }
-    }
-    if (!cur.isEmpty()) {
-        segments.append(cur);
-    }
-    return segments;
-}
-
-// Separate numeric m/z-intensity tokens from optional double-quoted peak annotation
-void extractMspSegmentParts(const QByteArray& seg, QByteArray& unquotedOut, QString& annotationOut) {
-    unquotedOut.clear();
-    unquotedOut.reserve(seg.size());
-    QByteArray quotedBytes;
-    bool inQuotes = false;
-    for (qsizetype i = 0; i < seg.size(); ++i) {
-        const char ch = seg[i];
-        if (ch == '"') {
-            if (inQuotes && !quotedBytes.isEmpty()) {
-                quotedBytes.append(' ');
-            }
-            inQuotes = !inQuotes;
-            continue;
-        }
-        if (inQuotes) {
-            quotedBytes.append(ch);
-        } else {
-            unquotedOut.append(ch);
-        }
-    }
-    annotationOut = QString::fromUtf8(quotedBytes).trimmed();
-}
-
 } // namespace
 
 MSIOResult MspReader::readFile(const QString& filePath, const std::atomic<bool>* cancelFlag) {
@@ -271,38 +224,68 @@ MSIOResult MspReader::parseDevice(QIODevice* device,
             continue;
         }
 
-        // State::InPeaks — supports both single pair per line and `;`-delimited NIST multi-pair lines
-        const QList<QByteArray> segments = splitMspSegmentsOutsideQuotes(trimmed);
-        for (const QByteArray& seg : segments) {
-            QByteArray norm;
-            QString peakAnnotation;
-            extractMspSegmentParts(seg, norm, peakAnnotation);
-            norm.replace('\t', ' ');
-            norm.replace(',', ' ');
-            norm = norm.simplified();
-            if (norm.isEmpty()) continue;
-
-            const QList<QByteArray> cols = norm.split(' ');
-            if (cols.size() < 2) {
-                res.error = QStringLiteral("MSP line %1: malformed peak entry '%2'")
-                                .arg(lineNum)
-                                .arg(QString::fromUtf8(seg.trimmed().left(60)));
-                return res;
+        // Tokenize peak pairs outside quoted annotations. A semicolon ends a peak entry.
+        bool hasMz = false;
+        bool canAnnotate = false;
+        double mz = 0.0;
+        auto malformedPeak = [&] {
+            res.error = QStringLiteral("MSP line %1: malformed peak entry '%2'")
+                            .arg(lineNum)
+                            .arg(QString::fromUtf8(trimmed.left(60)));
+        };
+        auto isDelimiter = [](char ch) {
+            return ch == ' ' || ch == '\t' || ch == ',' || ch == '(' || ch == ')' || ch == ';';
+        };
+        for (qsizetype pos = 0; pos < trimmed.size();) {
+            const char ch = trimmed[pos];
+            if (ch == '"') {
+                const qsizetype end = trimmed.indexOf('"', pos + 1);
+                if (end < 0 || hasMz || !canAnnotate) {
+                    malformedPeak();
+                    return res;
+                }
+                const QString annotation = QString::fromUtf8(trimmed.mid(pos + 1, end - pos - 1)).trimmed();
+                if (!annotation.isEmpty()) {
+                    QString& peakAnnotation = curSpec.peaks.back().annotation;
+                    if (!peakAnnotation.isEmpty()) peakAnnotation += QLatin1Char(' ');
+                    peakAnnotation += annotation;
+                }
+                pos = end + 1;
+            } else if (isDelimiter(ch)) {
+                if (ch == ';') {
+                    if (hasMz) {
+                        malformedPeak();
+                        return res;
+                    }
+                    canAnnotate = false;
+                }
+                ++pos;
+            } else {
+                const qsizetype start = pos++;
+                while (pos < trimmed.size() && !isDelimiter(trimmed[pos]) && trimmed[pos] != '"') ++pos;
+                double value = 0.0;
+                if (!parseMspDouble(trimmed.sliced(start, pos - start), value) || value < 0.0) {
+                    res.error = QStringLiteral("MSP line %1: invalid peak m/z or intensity '%2'")
+                                    .arg(lineNum)
+                                    .arg(QString::fromUtf8(trimmed.left(60)));
+                    return res;
+                }
+                if (hasMz) {
+                    MSPeak pk;
+                    pk.id = nextPeakId++;
+                    pk.mz = mz;
+                    pk.intensity = value;
+                    curSpec.peaks.push_back(std::move(pk));
+                    canAnnotate = true;
+                } else {
+                    mz = value;
+                }
+                hasMz = !hasMz;
             }
-            double mz = 0.0;
-            double intensity = 0.0;
-            if (!parseMspDouble(cols[0], mz) || !parseMspDouble(cols[1], intensity) || mz < 0.0 || intensity < 0.0) {
-                res.error = QStringLiteral("MSP line %1: invalid peak m/z or intensity '%2'")
-                                .arg(lineNum)
-                                .arg(QString::fromUtf8(seg.trimmed().left(60)));
-                return res;
-            }
-            MSPeak pk;
-            pk.id = nextPeakId++;
-            pk.mz = mz;
-            pk.intensity = intensity;
-            pk.annotation = peakAnnotation;
-            curSpec.peaks.push_back(pk);
+        }
+        if (hasMz) {
+            malformedPeak();
+            return res;
         }
     }
 
