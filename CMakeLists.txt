@@ -670,16 +670,29 @@ qt_add_executable(render_primitives_to_variant_test tests/render_primitives_to_v
 target_link_libraries(render_primitives_to_variant_test PRIVATE molecule_model)
 add_test(NAME render_primitives_to_variant_test COMMAND render_primitives_to_variant_test)
 
-# Vendored zlib (used by ms_engine's mzML gzip codec) - built from source into
-# zlib/build_mingw; same "kept on disk, not in history" treatment as indigo/
-# and imago/ above. See THIRD-PARTY-NOTICES.md - source: https://github.com/madler/zlib
-set(ZLIB_INCLUDE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/zlib ${CMAKE_CURRENT_SOURCE_DIR}/zlib/build_mingw)
-if(WIN32)
-    set(ZLIB_LIBRARY ${CMAKE_CURRENT_SOURCE_DIR}/zlib/build_mingw/libzlibstatic.a)
+find_package(ZLIB QUIET)
+if(TARGET ZLIB::ZLIB)
+    set(QTSKETCH_ZLIB_TARGET ZLIB::ZLIB)
 else()
-    set(ZLIB_LIBRARY ${CMAKE_CURRENT_SOURCE_DIR}/zlib/build_mingw/libz.a)
+    # Vendored zlib (used by ms_engine's mzML gzip codec) - built from source into
+    # zlib/build_mingw; same "kept on disk, not in history" treatment as indigo/
+    # and imago/ above. See THIRD-PARTY-NOTICES.md - source: https://github.com/madler/zlib
+    #
+    # Note: deliberately not falling back to Qt's find_package(WrapZLIB) here -
+    # its FindWrapZLIB.cmake calls message(FATAL_ERROR) whenever Qt6BundledZLIB
+    # isn't installed, ignoring QUIET. Qt6BundledZLIB is a private target only
+    # present when Qt itself was built with -qt-zlib, which no standard binary
+    # Qt distribution (including this project's own Qt 6.11.1 mingw_64 install)
+    # ships, so that fallback can never succeed and would hard-fail configure.
+    set(ZLIB_INCLUDE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/zlib ${CMAKE_CURRENT_SOURCE_DIR}/zlib/build_mingw)
+    if(WIN32)
+        set(ZLIB_LIBRARY ${CMAKE_CURRENT_SOURCE_DIR}/zlib/build_mingw/libzlibstatic.a)
+    else()
+        set(ZLIB_LIBRARY ${CMAKE_CURRENT_SOURCE_DIR}/zlib/build_mingw/libz.a)
+    endif()
+    find_package(ZLIB REQUIRED)
+    set(QTSKETCH_ZLIB_TARGET ZLIB::ZLIB)
 endif()
-find_package(ZLIB REQUIRED)
 add_library(ms_engine STATIC
     src/app/ms/MSTypes.h
     src/app/ms/MzmlBinaryCodec.h
@@ -706,7 +719,7 @@ target_include_directories(ms_engine PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src/app
     ${CMAKE_CURRENT_SOURCE_DIR}/src/app/ms
 )
-target_link_libraries(ms_engine PUBLIC Qt6::Core PRIVATE ZLIB::ZLIB)
+target_link_libraries(ms_engine PUBLIC Qt6::Core PRIVATE ${QTSKETCH_ZLIB_TARGET})
 target_compile_options(ms_engine PRIVATE
     $<$<CXX_COMPILER_ID:MSVC>:$<$<NOT:$<CONFIG:Debug>>:/O2>>
     $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-O2>

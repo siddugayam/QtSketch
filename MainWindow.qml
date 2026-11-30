@@ -290,8 +290,10 @@ ApplicationWindow {
     // active document and its edit revision; apply the reply only to that
     // document and only if it has not changed since.
     property var _asyncTags: ({})
+    property string _loadInputLabel: ""
     function tagAsync(kind) {
         const t = _asyncTags
+        if (kind === "layout") t["load_input"] = null
         t[kind] = activeSketch ? { docId: DocumentManager.activeDocId, rev: activeSketch.editRevision() } : null
         _asyncTags = t
     }
@@ -336,11 +338,12 @@ ApplicationWindow {
             problem = label + ": no result. The structure may be empty or not supported by this operation."
         } else {
             const target = asyncTarget(kind, label)
+            const centerOnPage = (kind === "load_input")
             const preserveExt = (kind === "layout" || kind === "clean2d" || kind === "aromatize" ||
                                  kind === "dearomatize" || kind === "unfoldH" || kind === "foldH" ||
                                  kind === "normalize" || kind === "standardize" || kind === "ionize" ||
                                  kind === "mapping")
-            if (target && !target.loadMolfile(molfile, false, preserveExt))
+            if (target && !target.loadMolfile(molfile, centerOnPage, preserveExt))
                 problem = label + ": the result could not be loaded into the document."
         }
         if (problem) {
@@ -730,11 +733,11 @@ ApplicationWindow {
             }
         }
 
-        // Global Shortcuts
-        Shortcut { sequence: "S"; onActivated: if (activeCanvas) activeCanvas.currentTool = "SELECT" }
-        Shortcut { sequence: "E"; onActivated: if (activeCanvas) activeCanvas.currentTool = "ERASE" }
-        Shortcut { sequence: "B"; onActivated: if (activeCanvas) activeCanvas.currentTool = "BOND_1" }
-        Shortcut { sequence: "R"; onActivated: if (activeCanvas) activeCanvas.currentTool = "TEMPLATE_BENZENE" }
+        // Global Shortcuts — single-key tool switches only fire when the canvas holds focus
+        Shortcut { sequence: "S"; enabled: !!(activeCanvas && activeCanvas.activeFocus); onActivated: if (activeCanvas) activeCanvas.currentTool = "SELECT" }
+        Shortcut { sequence: "E"; enabled: !!(activeCanvas && activeCanvas.activeFocus); onActivated: if (activeCanvas) activeCanvas.currentTool = "ERASE" }
+        Shortcut { sequence: "B"; enabled: !!(activeCanvas && activeCanvas.activeFocus); onActivated: if (activeCanvas) activeCanvas.currentTool = "BOND_1" }
+        Shortcut { sequence: "R"; enabled: !!(activeCanvas && activeCanvas.activeFocus); onActivated: if (activeCanvas) activeCanvas.currentTool = "TEMPLATE_BENZENE" }
         Shortcut { sequence: "Ctrl+R"; onActivated: rgroupPanel.open() }
         Shortcut { sequence: "Ctrl+K"; onActivated: commandPalette.open() }
 
@@ -747,15 +750,19 @@ ApplicationWindow {
             target: indigoSvc
             function onLayoutFinished(newMol, error) {
                 window.isProcessing = false
+                const isLoadInput = !!window._asyncTags["load_input"]
+                const kind = isLoadInput ? "load_input" : "layout"
+                const label = isLoadInput ? (window._loadInputLabel || "Load Structure") : "Layout"
                 // IndigoService::layout preserves the structure's original centroid,
-                // so no forced re-centering here -- don't disturb where the user had it.
+                // so no forced re-centering for in-place Layout -- only Load from SMILES/InChI centers.
                 if (newMol) {
-                    window.applyJobResult("layout", "Layout", newMol)
+                    window.applyJobResult(kind, label, newMol)
                 } else if (error) {
-                    messageDialogsGroup.workerErrorDialog.errorText = "Layout: " + error
+                    messageDialogsGroup.workerErrorDialog.errorText = label + ": " + error
                     messageDialogsGroup.workerErrorDialog.severe = false
                     messageDialogsGroup.workerErrorDialog.open()
                 }
+                if (isLoadInput) window._asyncTags["load_input"] = null
             }
             function onCommonScaffoldFinished(result, error) {
                 window.isProcessing = false
@@ -1267,7 +1274,10 @@ ApplicationWindow {
                 TabBar {
                     id: docTabBar
                     anchors.fill: parent
-                    currentIndex: DocumentManager.docIds.indexOf(DocumentManager.activeDocId)
+                    Binding on currentIndex {
+                        value: DocumentManager.docIds.indexOf(DocumentManager.activeDocId)
+                        restoreMode: Binding.RestoreNone
+                    }
                     onCurrentIndexChanged: {
                         var ids = DocumentManager.docIds
                         if (currentIndex >= 0 && currentIndex < ids.length) DocumentManager.activeDocId = ids[currentIndex]
@@ -1826,16 +1836,13 @@ ApplicationWindow {
                                                     // Writes the recovery copy for this tab, active or not.
                                                     const appData = StandardPaths.writableLocation(StandardPaths.AppDataLocation)
                                                     const rid = DocumentManager.recoveryIdFor(canvasInstance.modelData)
-                                                    fileIO.write(appData + "/recovery/autosave_" + rid + ".qtsketch", data)
+                                                    const newCopy = appData + "/recovery/autosave_" + rid + ".qtsketch"
+                                                    const wroteOk = fileIO.write(newCopy, data)
                                                     // Retire the stale pre-restore recovery file for this exact
-                                                    // document now that its replacement copy has actually landed
-                                                    // -- keyed by this tab's own modelData, not the global active
-                                                    // doc id, so a multi-file restore batch can't misattribute
-                                                    // cleanup if a later file becomes active before this write lands.
+                                                    // document only if its replacement copy actually landed on disk.
                                                     const stalePath = window._pendingRecoveryCleanup[canvasInstance.modelData]
-                                                    if (stalePath) {
+                                                    if (wroteOk && stalePath) {
                                                         delete window._pendingRecoveryCleanup[canvasInstance.modelData]
-                                                        const newCopy = appData + "/recovery/autosave_" + rid + ".qtsketch"
                                                         if (newCopy !== stalePath) fileIO.remove(stalePath)
                                                     }
                                                 } else if (reqId === "autosave_template") {
@@ -2186,9 +2193,13 @@ ApplicationWindow {
                 spacing: 8
 
                 CheckBox {
+                    id: showHydrogensCheck
                     text: "Show Hydrogens"
-                    checked: activeCanvas ? activeCanvas.showExplicitH : false
-                    onCheckedChanged: if (activeCanvas) activeCanvas.showExplicitH = checked
+                    Binding on checked {
+                        value: activeCanvas ? activeCanvas.showExplicitH : false
+                        restoreMode: Binding.RestoreNone
+                    }
+                    onToggled: if (activeCanvas) activeCanvas.showExplicitH = checked
                 }
 
                 ToolButton {

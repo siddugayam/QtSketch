@@ -343,6 +343,17 @@ QJsonObject ProjectFile::toJson(const EditableMolecule& molecule,
         }
     }
     if (!bondRcObj.isEmpty()) json[kBondReactingCenters] = bondRcObj;
+
+    // Explicit reaction component roles keyed by 0-based atom ordinal
+    const QList<AtomId> orderedAtomsForRoles = molecule.atomIdsInIndigoOrder();
+    QJsonObject rxnRoleObj;
+    for (int ord = 0; ord < orderedAtomsForRoles.size(); ++ord) {
+        const int role = molecule.atomRxnRole(orderedAtomsForRoles[ord]);
+        if (role >= 0) {
+            rxnRoleObj[QString::number(ord)] = role;
+        }
+    }
+    if (!rxnRoleObj.isEmpty()) json[QStringLiteral("atomRxnRoles")] = rxnRoleObj;
     
     // S-group state
     QJsonArray sgroups;
@@ -786,6 +797,16 @@ bool ProjectFile::fromJson(const QJsonObject& json,
             }
         }
     }
+    if (json.contains(QStringLiteral("atomRxnRoles"))) {
+        const QJsonObject roleObj = json[QStringLiteral("atomRxnRoles")].toObject();
+        for (auto it = roleObj.constBegin(); it != roleObj.constEnd(); ++it) {
+            bool ok = false;
+            const int ord = it.key().toInt(&ok);
+            if (ok && ord >= 0 && ord < loadedAtoms.size()) {
+                molecule.setAtomRxnRole(loadedAtoms[ord], it.value().toInt(-1));
+            }
+        }
+    }
     
     // Load S-group state
     if (json.contains(kSgroups)) {
@@ -829,9 +850,14 @@ bool ProjectFile::fromJson(const QJsonObject& json,
             double y = img[kY].toDouble();
             double w = img[kW].toDouble();
             double h = img[kH].toDouble();
+            if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(w) || !std::isfinite(h) || w <= 0.0 || h <= 0.0) {
+                continue;
+            }
             QString dataBase64 = img[kData].toString();
             QByteArray pngData = QByteArray::fromBase64(dataBase64.toLatin1());
-            molecule.addImage(x, y, w, h, pngData);
+            if (!pngData.isEmpty()) {
+                molecule.addImage(x, y, w, h, pngData);
+            }
         }
     }
     
@@ -844,16 +870,21 @@ bool ProjectFile::fromJson(const QJsonObject& json,
             double y1 = arrow[kY + "1"].toDouble();
             double x2 = arrow[kX + "2"].toDouble();
             double y2 = arrow[kY + "2"].toDouble();
+            if (!std::isfinite(x1) || !std::isfinite(y1) || !std::isfinite(x2) || !std::isfinite(y2)) continue;
             RxnArrowId id = molecule.addRxnArrow(x1, y1, x2, y2);
             if (id >= 0) {
                 if (arrow.contains(kMode)) {
                     molecule.setRxnArrowMode(id, arrow[kMode].toString());
                 }
-                if (arrow.contains(kAbove)) {
+                if (arrow.contains(kAbove) || arrow.contains(kBelow)) {
                     molecule.setRxnArrowConditions(id, arrow[kAbove].toString(), arrow[kBelow].toString());
                 }
                 if (arrow.contains("curveX") && arrow.contains("curveY")) {
-                    molecule.setRxnArrowCurvature(id, arrow["curveX"].toDouble(), arrow["curveY"].toDouble());
+                    const double cx = arrow["curveX"].toDouble();
+                    const double cy = arrow["curveY"].toDouble();
+                    if (std::isfinite(cx) && std::isfinite(cy)) {
+                        molecule.setRxnArrowCurvature(id, cx, cy);
+                    }
                 }
             }
         }
@@ -866,7 +897,9 @@ bool ProjectFile::fromJson(const QJsonObject& json,
             QJsonObject plus = val.toObject();
             double x = plus[kX].toDouble();
             double y = plus[kY].toDouble();
-            molecule.addRxnPlus(x, y);
+            if (std::isfinite(x) && std::isfinite(y)) {
+                molecule.addRxnPlus(x, y);
+            }
         }
     }
     
@@ -877,10 +910,13 @@ bool ProjectFile::fromJson(const QJsonObject& json,
             QJsonObject mta = val.toObject();
             QJsonArray ptsArray = mta[kPoints].toArray();
             QList<double> points;
+            bool allFinite = true;
             for (const QJsonValue& pval : ptsArray) {
-                points.append(pval.toDouble());
+                const double pv = pval.toDouble(std::numeric_limits<double>::quiet_NaN());
+                if (!std::isfinite(pv)) { allFinite = false; break; }
+                points.append(pv);
             }
-            if (!points.isEmpty()) {
+            if (allFinite && points.size() >= 4 && (points.size() % 2 == 0)) {
                 molecule.addMultitailArrow(points);
             }
         }
@@ -1203,9 +1239,9 @@ bool ProjectFile::validateProjectJson(const QJsonObject& json, QString& errorMes
         return false;
     }
     
-    // Check for required chemistry field
-    if (!json.contains(kChemistry)) {
-        errorMessage = QStringLiteral("Missing chemistry field");
+    // Check for required chemistry object field
+    if (!json.contains(kChemistry) || !json[kChemistry].isObject()) {
+        errorMessage = QStringLiteral("Missing or invalid chemistry field");
         return false;
     }
     

@@ -832,11 +832,31 @@ int BiopolymerState::allocateConnectionId() {
 
 void BiopolymerState::resetIdCounters(int nextResidueId, int nextChainId, int nextConnectionId,
                                         int nextTerminalId, int nextModificationId) {
-    m_nextResidueId = nextResidueId;
-    m_nextChainId = nextChainId;
-    m_nextConnectionId = nextConnectionId;
-    m_nextTerminalId = nextTerminalId;
-    m_nextModificationId = nextModificationId;
+    int minRes = 1;
+    for (auto it = m_residues.cbegin(); it != m_residues.cend(); ++it) {
+        minRes = std::max(minRes, it.key() + 1);
+    }
+    int minChain = 1;
+    for (auto it = m_chains.cbegin(); it != m_chains.cend(); ++it) {
+        minChain = std::max(minChain, it.key() + 1);
+    }
+    int minConn = 1;
+    for (const BiopolymerConnection& conn : m_connections) {
+        minConn = std::max(minConn, conn.id + 1);
+    }
+    int minTerm = 1;
+    for (auto it = m_terminals.cbegin(); it != m_terminals.cend(); ++it) {
+        minTerm = std::max(minTerm, it.key() + 1);
+    }
+    int minMod = 1;
+    for (auto it = m_modifications.cbegin(); it != m_modifications.cend(); ++it) {
+        minMod = std::max(minMod, it.key() + 1);
+    }
+    m_nextResidueId = std::max(nextResidueId, minRes);
+    m_nextChainId = std::max(nextChainId, minChain);
+    m_nextConnectionId = std::max(nextConnectionId, minConn);
+    m_nextTerminalId = std::max(nextTerminalId, minTerm);
+    m_nextModificationId = std::max(nextModificationId, minMod);
 }
 
 BiopolymerState::IdCounters BiopolymerState::idCounters() const {

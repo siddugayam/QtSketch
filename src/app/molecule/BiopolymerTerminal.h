@@ -10,7 +10,7 @@
 // Forward declarations to break circular dependencies
 enum class PolymerType;
 class BiopolymerState;
-class BiopolymerModification;
+struct BiopolymerModification;
 
 // ========== Terminal Type ==========
 

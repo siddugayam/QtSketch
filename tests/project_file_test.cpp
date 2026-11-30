@@ -371,6 +371,33 @@ static void test_emptyMolfileClearsPreexistingMoleculeAndRoundTripsMetadata() {
           "plain project loads cleanly via fromJsonWithBiopolymer");
     CHECK(!loadedBio.hasBiopolymerData(),
           "loading a plain project clears previous biopolymerState chains");
+
+    // Explicit atomRxnRoles and below-only reaction arrow conditions round-trip
+    EditableMolecule rxnRoleMol;
+    AtomId catAtom = rxnRoleMol.addAtom("Pd", 0.0, 5.0);
+    rxnRoleMol.setAtomRxnRole(catAtom, 2);
+    RxnArrowId belowArrow = rxnRoleMol.addRxnArrow(-1.0, 0.0, 2.0, 0.0);
+    rxnRoleMol.setRxnArrowConditions(belowArrow, QString(), QStringLiteral("EtOH, 80 C"));
+    QJsonObject rxnRoleJson = ProjectFile::toJson(rxnRoleMol, style, page);
+    EditableMolecule rxnRoleLoaded;
+    CHECK(ProjectFile::fromJson(rxnRoleJson, rxnRoleLoaded, loadedStyle, loadedPage),
+          "project with explicit atomRxnRoles and below-only arrow conditions loads");
+    const QList<AtomId> rxnRoleAtoms = rxnRoleLoaded.atomIdsInIndigoOrder();
+    const QList<RxnArrowId> rxnRoleArrows = rxnRoleLoaded.rxnArrowIds();
+    CHECK(rxnRoleAtoms.size() == 1 && rxnRoleLoaded.atomRxnRole(rxnRoleAtoms[0]) == 2,
+          "explicit atomRxnRoles round-trips across .qtsketch");
+    CHECK(rxnRoleArrows.size() == 1 &&
+              rxnRoleLoaded.rxnArrowConditionsAbove(rxnRoleArrows[0]).isEmpty() &&
+              rxnRoleLoaded.rxnArrowConditionsBelow(rxnRoleArrows[0]) == QStringLiteral("EtOH, 80 C"),
+          "below-only reaction arrow condition round-trips across .qtsketch");
+
+    // BiopolymerState::resetIdCounters never rewinds below existing live IDs
+    BiopolymerState clampBio;
+    clampBio.addChain(QStringLiteral("PepA"), PolymerType::Peptide);
+    const int secondChainId = clampBio.addChain(QStringLiteral("PepB"), PolymerType::Peptide);
+    clampBio.resetIdCounters(1, 1, 1, 1, 1);
+    CHECK(clampBio.allocateChainId() > secondChainId,
+          "BiopolymerState::resetIdCounters clamps counters above existing live chain IDs");
 }
 
 int main() {

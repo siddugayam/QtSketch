@@ -42,7 +42,9 @@ void SpectrumPlotItem::wheelEvent(QWheelEvent* event) {
 }
 
 void SpectrumPlotItem::mousePressEvent(QMouseEvent* event) {
-    if (!event || m_sortedPeaks.empty()) return;
+    if (!event) return;
+    forceActiveFocus(Qt::MouseFocusReason);
+    if (m_sortedPeaks.empty()) return;
     const QRectF plotRect = plotAreaRect();
     if (!plotRect.contains(event->position())) {
         event->ignore();

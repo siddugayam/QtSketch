@@ -13,6 +13,7 @@
 #include "app/molecule/DrawingStyle.h"
 #include "app/molecule/PageSettings.h"
 #include <QTemporaryDir>
+#include <QFile>
 #include <QSvgRenderer>
 
 static int g_pass = 0, g_fail = 0;
@@ -487,6 +488,103 @@ int main(int argc, char** argv) {
               "wide y=-2.0 bar renders at the top of PNG and collapsed superatom renders at the bottom");
         CHECK(midStemInkPixels > 0,
               "connecting stem bond between molecule and collapsed superatom renders ink in middle corridor");
+    }
+
+    // Test 14: R-group atom label remains legible (not obliterated by badge) & PngExporter guards extreme DPI
+    std::printf("--- Test 14: R-group badge legibility, multitail bounds, and PngExporter DPI guard ---\n");
+    {
+        RenderPrimitives p;
+        AtomPrim rg;
+        rg.id = 1;
+        rg.x = 0.0;
+        rg.y = 0.0;
+        rg.label = QStringLiteral("R1");
+        rg.element = QStringLiteral("R1");
+        rg.isRGroup = true;
+        p.atoms.append(rg);
+
+        MultitailArrowPrim ma;
+        ma.id = 1;
+        ma.headX = 2.0;
+        ma.headY = 0.0;
+        ma.height = 4.5;
+        ma.headOffsetX = 3.0;
+        ma.headOffsetY = 0.0;
+        ma.tails.append(QPointF(-1.0, 2.0));
+        p.multitailArrows.append(ma);
+
+        DrawingStyle colorStyle = style;
+        colorStyle.monochrome = false;
+        RenderScene s;
+        CHECK(s.build(p, colorStyle, page), "scene with R-group atom and multitail arrow builds");
+        CHECK(s.modelBounds().right() >= 5.0 && s.modelBounds().bottom() >= 4.5,
+              "modelBounds covers multitail arrow head offset and spine height");
+
+        QTemporaryDir dir;
+        PngExporter badPng;
+        badPng.setResolution(100000);
+        CHECK(!badPng.exportToFile(s, dir.filePath("huge.png")),
+              "PngExporter rejects out-of-range DPI cleanly without overflow");
+
+        PngExporter okPng;
+        okPng.setResolution(300);
+        const QString rgPath = dir.filePath("rgroup.png");
+        CHECK(okPng.exportToFile(s, rgPath), "PngExporter renders R-group + multitail scene at 300 DPI");
+        QImage img(rgPath);
+        int whiteInterior = 0, purpleInk = 0;
+        for (int y = 0; y < img.height(); ++y) {
+            for (int x = 0; x < img.width() / 2; ++x) {
+                const QColor c = img.pixelColor(x, y);
+                if (c.red() > 245 && c.green() > 245 && c.blue() > 245) ++whiteInterior;
+                if (c.blue() > c.green() + 30 && c.red() < 200) ++purpleInk;
+            }
+        }
+        CHECK(!img.isNull() && whiteInterior > 20 && purpleInk > 10,
+              "R-group badge renders purple stroke/text over white interior instead of solid obliterating circle");
+    }
+
+    // Multitail head bounds and the zero-offset spine case.
+    {
+        RenderPrimitives p;
+        MultitailArrowPrim ma{};
+        ma.height = 4.0;
+        ma.headOffsetX = 3.0;
+        ma.headOffsetY = -4.0;
+        p.multitailArrows.append(ma);
+        RenderScene s;
+        CHECK(s.build(p, style, page), "diagonal multitail arrow builds");
+        const QRectF bounds = s.modelBounds();
+        CHECK(bounds.right() > 3.3 && bounds.top() < -4.4,
+              "multitail arrow bounds include the tip and its stroke");
+        // The vertical head has wings extending past both sides of its shaft.
+        p.multitailArrows[0].headOffsetX = 0.0;
+        DrawingStyle arrowStyle = style;
+        arrowStyle.bondLength = 0.5;
+        CHECK(s.build(p, arrowStyle, page), "vertical multitail arrow builds");
+        CHECK(s.modelBounds().left() < -0.3 && s.modelBounds().right() > 0.3,
+              "multitail arrow bounds include both wings and their stroke");
+        p.multitailArrows[0].headOffsetY = 0.0;
+        CHECK(s.build(p, arrowStyle, page), "spine-only multitail arrow builds");
+        CHECK(s.modelBounds().top() <= 0.0 && s.modelBounds().top() > -0.3
+                  && s.modelBounds().bottom() >= 4.0 && s.modelBounds().bottom() < 4.3
+                  && s.modelBounds().width() < 0.6,
+              "zero head offset bounds only the spine");
+    }
+
+    {
+        RenderPrimitives p;
+        BracketPrim bracket;
+        bracket.minX = bracket.minY = 0;
+        bracket.maxX = 1e7;
+        bracket.maxY = 1;
+        p.brackets.append(bracket);
+        RenderScene s;
+        CHECK(s.build(p, style, page), "scene wider than the SVG limit builds");
+        QTemporaryDir dir;
+        SvgExporter svg;
+        const QString path = dir.filePath("oversize.svg");
+        CHECK(dir.isValid() && !svg.exportToFile(s, path) && !svg.lastError().isEmpty()
+                  && !QFile::exists(path), "oversize SVG fails without creating a clipped file");
     }
 
     std::printf("\nSummary: %d passed, %d failed.\n", g_pass, g_fail);

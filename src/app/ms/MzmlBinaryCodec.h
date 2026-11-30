@@ -10,6 +10,8 @@ enum class MzmlFloatPrecision {
     Unknown = 0,
     Float32,
     Float64,
+    Int32,
+    Int64,
     UnsupportedInteger
 };
 
@@ -23,6 +25,13 @@ enum class MzmlCompressionMode {
 class MzmlBinaryCodec {
 public:
     static constexpr int kMaxPointsPerSpectrum = 5000000;
+
+    static bool decodeRawBinaryPayload(const QString& base64Text,
+                                       int expectedCount,
+                                       int elemSize,
+                                       MzmlCompressionMode compression,
+                                       QByteArray& outRawBytes,
+                                       QString& errorOut);
 
     static bool decodeBase64Floats(const QString& base64Text,
                                    int expectedCount,

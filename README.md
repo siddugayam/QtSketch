@@ -9,7 +9,7 @@
 [![C++20](https://img.shields.io/badge/C%2B%2B-20-00599C?logo=cplusplus&logoColor=white)](https://isocpp.org/)
 [![Indigo](https://img.shields.io/badge/Indigo-1.45.0-007ACC)](https://github.com/epam/Indigo)
 [![Imago OCR](https://img.shields.io/badge/Imago-Structure%20OCR-5C2D91)](https://github.com/epam/Imago)
-[![CTest](https://img.shields.io/badge/CTest-28%2F28%20passing-brightgreen)](#-tests)
+[![CTest](https://img.shields.io/badge/CTest-29%2F29%20passing-brightgreen)](#-tests)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 
 ---
@@ -42,7 +42,7 @@
 
 | Platform | Toolchain | Indigo | Imago OCR | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| 🍎 **macOS `arm64`** | Homebrew Qt 6, Xcode CLT | EPAM `epam.indigo` 1.45.0 wheel | ✅ `packaging/macos/build_imago.sh` | Prebuilt `.dmg` in [`releases/`](releases/), native macOS window chrome, `28/28` tests pass |
+| 🍎 **macOS `arm64`** | Homebrew Qt 6, Xcode CLT | EPAM `epam.indigo` 1.45.0 wheel | ✅ `packaging/macos/build_imago.sh` | Prebuilt `.dmg` in [`releases/`](releases/), native macOS window chrome, `29/29` tests pass |
 | 🐧 **Linux `x86_64`, `arm64`** | System Qt 6.6+ or Qt 6.8 (`aqtinstall`), native or Docker | EPAM `epam.indigo` 1.45.0 wheel | ✅ `packaging/linux/build_imago.sh` | One-step `./install_and_build.sh`, Docker `.AppImage`, and GitHub Actions CI |
 | 🪟 **Windows `x64`** *(MinGW)* | Qt 6.6+ MinGW 64-bit kit | MinGW build in `indigo/` | ✅ `imago/lib/imago.dll` | Primary Windows development & release toolchain |
 | 🪟 **Windows `x64`** *(MSVC)* | Qt 6.6+ MSVC kit | EPAM `indigo-libs-windows-x86_64` | ➖ Optional (`QTSKETCH_WITH_IMAGO=OFF`) | CMake MSVC configuration supported |
@@ -51,7 +51,7 @@
 
 ## ⚡ Quick Setup and Build (macOS and Linux)
 
-[`install_and_build.sh`](install_and_build.sh) installs missing OS packages, fetches Indigo (with SHA-256 verification), compiles Imago from source, builds QtSketch, runs all 28 CTest suites, and packages a self-contained `.dmg` (macOS) or `.AppImage` (Linux):
+[`install_and_build.sh`](install_and_build.sh) installs missing OS packages, fetches Indigo (with SHA-256 verification), compiles Imago from source, builds QtSketch, runs all 29 CTest suites, and packages a self-contained `.dmg` (macOS) or `.AppImage` (Linux):
 
 ```bash
 ./install_and_build.sh
@@ -73,19 +73,12 @@ Prebuilt macOS `.dmg` and Linux `x86_64` / `aarch64` `.AppImage` installers are 
 
 ---
 
-<!-- coderabbit-ai-generated:v1 -->
-
-<!-- coderabbit-ai-generated-section:v1:c835c5168a637677d5f59c4e0491abb8eb714c9f1a0560b0d5ba71388c1a5b49 -->
-
 ## 📦 Requirements (Manual Builds)
-
-Install zlib headers and libraries (such as `zlib1g-dev` on Ubuntu) for mzML support. On Windows, use a zlib build that matches your Qt compiler and pass its installation prefix to CMake with `-DZLIB_ROOT=<path>`. If zlib is shared, put its DLL on `PATH` before launching.
-
-<!-- /coderabbit-ai-generated:v1 -->
 
 - **Qt 6.6+** with `Core`, `Gui`, `Qml`, `Quick`, `QuickControls2`, `Concurrent`, `Svg`, `SvgWidgets`, and `Test`
 - **CMake 3.24+** and **Ninja** (or MinGW Makefiles on Windows)
 - **C++20 compiler** matching your Qt kit (Apple Clang on macOS, GCC/Clang on Linux, MinGW GCC or MSVC on Windows)
+- **zlib** development headers/libraries (e.g. `zlib1g-dev` on Ubuntu/Debian; resolved automatically via Qt's `WrapZLIB` fallback on Windows)
 - **Indigo 1.43+** C API headers and shared libraries in `indigo/` (fetched automatically on macOS/Linux)
 - **Imago** *(optional, enabled automatically when `imago/lib/` is present)* — built from source on macOS/Linux via `packaging/{macos,linux}/build_imago.sh`
 
@@ -179,7 +172,7 @@ If you switch generators or toolchains, delete `build\CMakeCache.txt` and `build
 
 ## 🧪 Tests
 
-**28 automated CTest suites** are registered with CMake and built alongside the app:
+**29 automated CTest suites** are registered with CMake and built alongside the app:
 
 ```bash
 QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
@@ -189,7 +182,7 @@ QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
 | :--- | :--- |
 | 🏷️ **IUPAC Naming** | `iupac_namer_test`, `iupac_golden_test`, `naming_validation_test`, `fused_ring_orientation_test`, `fused_ring_direction_detector_test`, `fused_system_topology_test`, `peripheral_numbering_test`, `system_locant_test`, `fusion_construction_test`, `retained_ring_registry_test`, `retained_ring_matcher_test` |
 | 🧬 **Document & Biopolymers** | `editable_molecule_test`, `document_state_test`, `biopolymer_state_test`, `placement_engines_test`, `bond_angle_suggester_test`, `clipboard_preview_test` |
-| 💾 **Files & Settings** | `project_file_test`, `settings_service_test`, `sdf_batch_test` |
+| 💾 **Files, MS & Settings** | `project_file_test`, `ms_spectrum_io_test`, `settings_service_test`, `sdf_batch_test` |
 | 🎨 **Rendering & Export** | `render_scene_test`, `export_manager_test`, `render_primitives_test`, `render_primitives_to_variant_test`, `biopolymer_sequence_view_test` |
 | 🔎 **Guards & Image OCR** | `bio_input_guards_test`, `imago_service_test`, `imago_service_stub_test` |
 
@@ -200,14 +193,14 @@ QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
 ```text
 QtSketch/
 ├── src/app/               C++20 backend: DocumentState, EditableMolecule, IndigoService,
-│                          ImagoService, IupacNamer, vector/raster rendering & export
+│                          ImagoService, IupacNamer, ms/, vector/raster rendering & export
 ├── src/v8_process.*       QML command bridge (historical name; invokes DocumentState directly)
 ├── *.qml, components/,    Qt Quick / QML user interface, toolbars, canvas & dialogs
 │   dialogs/, js/
 ├── templates/             Chemical ring & functional-group template library
 ├── assets/, icons/,       Monomer library (monomer_library.ket), 250+ SVG icons, icon font
 │   fonts/
-├── tests/                 28 CTest executables and IUPAC Blue Book golden datasets
+├── tests/                 29 CTest executables and IUPAC Blue Book golden datasets
 ├── install_and_build.sh   One-command OS setup, build, test, and .dmg/.AppImage packager
 ├── releases/              Prebuilt macOS Apple Silicon .dmg installer and SHA-256 checksum
 ├── packaging/

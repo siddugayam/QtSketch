@@ -498,12 +498,12 @@ void V8Process::requestStructure(const QString& fmt, const QString& reqId) {
     emit structureReady(reqId, getStructure(fmt));
 }
 void V8Process::requestSelectionStructure(const QString& reqId) {
-    m_docClipboardMol = m_docState->copySelection();
-    if (m_docClipboardMol.isEmpty()) {
+    const QString selectionMol = m_docState->copySelection();
+    if (selectionMol.isEmpty()) {
         emit structureReady(reqId, QString());
         return;
     }
-    EditableMolecule mol(m_docClipboardMol);
+    EditableMolecule mol(selectionMol);
     emit structureReady(reqId, mol.isValid() ? mol.toKetJson() : QString());
 }
 void V8Process::requestSerialize(const QString& reqId) {

@@ -10,7 +10,7 @@ RUN echo 'Acquire::http::User-Agent "qtsketch-build";' > /etc/apt/apt.conf.d/90u
 RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential cmake ninja-build git curl ca-certificates file patchelf \
         desktop-file-utils squashfs-tools zsync libfuse2t64 \
-        python3 python3-pip python3-venv \
+        python3 python3-pip python3-venv zlib1g-dev \
         libgl1-mesa-dev libopengl0 libglx0 libegl1 \
         libxkbcommon0 libxkbcommon-x11-0 libfontconfig1 libfreetype6 libfreetype-dev \
         libdbus-1-3 libglib2.0-0 \

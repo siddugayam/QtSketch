@@ -210,6 +210,8 @@ public:
     // Constructor
     explicit BiopolymerExportSession(const BiopolymerState& state, 
                                       const BiopolymerWorkspace& workspace);
+    explicit BiopolymerExportSession(const BiopolymerState& state,
+                                      const BiopolymerWorkspace* workspace = nullptr);
     
     // Initialize session with document information
     void initialize(int documentId, quint64 documentRevision, const QString& documentName);
@@ -294,7 +296,8 @@ public:
     
     // Get biopolymer state
     const BiopolymerState& state() const;
-    const BiopolymerWorkspace& workspace() const;
+    const BiopolymerWorkspace* workspacePtr() const;
+    bool hasWorkspace() const;
     
     // Get summary information
     int chainCount() const;
@@ -354,7 +357,7 @@ private:
     // ========== Private Members ==========
     
     const BiopolymerState& m_state;
-    const BiopolymerWorkspace& m_workspace;
+    const BiopolymerWorkspace* m_workspace = nullptr;
     
     int m_documentId = -1;
     quint64 m_documentRevision = 0;

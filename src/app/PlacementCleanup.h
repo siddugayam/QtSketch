@@ -20,7 +20,8 @@ public:
     // Returns the list of atoms that were actually moved
     static QList<AtomId> cleanupPlacement(EditableMolecule& mol, 
                                          const QList<AtomId>& newlyPlacedAtoms,
-                                         double targetBondLength);
+                                         double targetBondLength,
+                                         EditableMolecule::MergeResult* outMergeResult = nullptr);
 
 private:
     // Helper: find pairs of atoms that are too close together

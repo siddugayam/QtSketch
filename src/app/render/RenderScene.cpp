@@ -28,6 +28,15 @@ namespace {
     const double kArrowheadSize = 0.5;
     const double kArrowLineWidth = 0.6;
     const double kPlusSignSize = 0.6;
+
+    QPolygonF arrowheadPolygon(const QPointF& tip, const QPointF& from, double size) {
+        QPointF dir = tip - from;
+        const double length = std::hypot(dir.x(), dir.y());
+        if (length < 0.001) return {};
+        dir /= length;
+        const QPointF wing = QPointF(-dir.y(), dir.x()) * (size * 0.6);
+        return QPolygonF() << tip + dir * size << tip + wing << tip - wing;
+    }
     
     // Bracket rendering
     const double kBracketPadding = 0.3;
@@ -198,6 +207,10 @@ bool RenderScene::build(const RenderPrimitives& prims,
             const QSizeF sz = measureText(QString::number(atom.isotope));
             includeBox(atom.x - (halfLabelPt + sz.width() / 2) * ptToModelUnits, superY, sz);
         }
+        if (atom.isRGroup) {
+            const double radius = kRGroupCircleRadius * 0.5;
+            includeRect(atom.x - radius, atom.y - radius, atom.x + radius, atom.y + radius);
+        }
         if (atom.radical > 0 && ptToModelUnits > 0.0) {
             const double dotR = std::max(0.035, 1.5 * ptToModelUnits);
             const double dotY = atom.y - (m_regularFontMetrics.height() * 0.5 + 2.0) * ptToModelUnits - dotR;
@@ -223,7 +236,8 @@ bool RenderScene::build(const RenderPrimitives& prims,
         includeRect(img.x, img.y, img.x + img.w, img.y + img.h);
     }
     for (const BracketPrim& br : m_prims.brackets) {
-        includeRect(br.minX, br.minY, br.maxX, br.maxY);
+        includeRect(br.minX - kBracketPadding, br.minY - kBracketPadding,
+                    br.maxX + kBracketPadding, br.maxY + kBracketPadding);
     }
     for (const RxnArrowPrim& arrow : m_prims.rxnArrows) {
         includePoint(arrow.p1x, arrow.p1y);
@@ -247,8 +261,23 @@ bool RenderScene::build(const RenderPrimitives& prims,
     }
     for (const MultitailArrowPrim& ma : m_prims.multitailArrows) {
         includePoint(ma.headX, ma.headY);
+        includePoint(ma.headX, ma.headY + ma.height);
+        if (ma.headOffsetX != 0.0 || ma.headOffsetY != 0.0) {
+            const double tipX = ma.headX + ma.headOffsetX;
+            const double tipY = ma.headY + ma.headOffsetY;
+            includePoint(tipX, tipY);
+            const QPolygonF head = arrowheadPolygon(QPointF(tipX, tipY), QPointF(ma.headX, ma.headY),
+                                                    kArrowheadSize);
+            // The default bevel join stays within half a pen width of the vertices.
+            const double halfStroke = kArrowLineWidth * ptToModelUnits / 2;
+            for (const QPointF& vertex : head) {
+                includeRect(vertex.x() - halfStroke, vertex.y() - halfStroke,
+                            vertex.x() + halfStroke, vertex.y() + halfStroke);
+            }
+        }
         for (const QPointF& tail : ma.tails) {
             includePoint(tail.x(), tail.y());
+            includePoint(ma.headX, tail.y());
         }
     }
     // Include stereo wedge/hash wide-end vertices and double/triple-bond offset lines
@@ -429,11 +458,24 @@ void RenderScene::paintAtoms(QPainter* painter, double ptToModel) const {
         const QPointF pos(atom.x, atom.y);
         const QString visLabel = effectiveAtomLabel(atom);
 
+        // Draw R-group circle behind R-group atom label so the label text remains legible
+        if (atom.isRGroup) {
+            painter->save();
+            const QColor badgeColor = monochrome ? Qt::black : QColor(QStringLiteral("#7B68EE"));
+            painter->setBrush(Qt::white);
+            painter->setPen(QPen(badgeColor, lineWidth));
+            const double radius = kRGroupCircleRadius * 0.5;
+            painter->drawEllipse(pos, radius, radius);
+            painter->restore();
+        }
+
         // Draw atom label
         if (!visLabel.isEmpty()) {
             painter->save();
-            QColor color = monochrome ? Qt::black
-                                      : (!atom.color.isEmpty() ? QColor(atom.color) : Qt::black);
+            QColor color = monochrome
+                ? Qt::black
+                : (atom.isRGroup ? QColor(QStringLiteral("#7B68EE"))
+                                 : (!atom.color.isEmpty() ? QColor(atom.color) : Qt::black));
             painter->setPen(QPen(color, lineWidth));
             drawLabel(painter, m_regularFont, pos, visLabel, Qt::AlignHCenter | Qt::AlignVCenter);
             painter->restore();
@@ -442,20 +484,6 @@ void RenderScene::paintAtoms(QPainter* painter, double ptToModel) const {
         // Charge and isotope sit at the label's upper corners.
         const double halfLabelPt = visLabel.isEmpty() ? 0.0 : measureText(visLabel).width() / 2;
         const double superPt = -m_regularFontMetrics.ascent() / 2;
-        
-        // Draw R-group circle for R-group atoms
-        if (atom.isRGroup) {
-            painter->save();
-            QColor bgColor = QColor(QStringLiteral("#7B68EE"));  // Medium purple
-            if (monochrome) bgColor = Qt::black;
-            
-            painter->setBrush(bgColor);
-            painter->setPen(Qt::NoPen);
-            
-            const double radius = kRGroupCircleRadius * 0.5;
-            painter->drawEllipse(pos, radius, radius);
-            painter->restore();
-        }
         
         // Draw charge, isotope, radical markers
         if (atom.charge != 0) {
@@ -821,18 +849,26 @@ void RenderScene::paintMultitailArrows(QPainter* painter, double ptToModel) cons
     const double lineWidth = kArrowLineWidth * ptToModel;
     
     for (const MultitailArrowPrim& arrow : m_prims.multitailArrows) {
-        QPointF head(arrow.headX, arrow.headY);
+        const QPointF spineTop(arrow.headX, arrow.headY);
+        const QPointF spineBot(arrow.headX, arrow.headY + arrow.height);
         
         painter->save();
         painter->setPen(QPen(Qt::black, lineWidth));
-        
-        // Draw head point
         painter->setBrush(Qt::black);
-        painter->drawEllipse(head, 0.15, 0.15);
         
-        // Draw tails
+        // Vertical spine
+        painter->drawLine(spineTop, spineBot);
+        
+        // Horizontal tails into spine
         for (const QPointF& tail : arrow.tails) {
-            painter->drawLine(head, tail);
+            painter->drawLine(tail, QPointF(arrow.headX, tail.y()));
+        }
+
+        // Arrow shaft + filled arrowhead from spine top to head offset
+        if (arrow.headOffsetX != 0.0 || arrow.headOffsetY != 0.0) {
+            const QPointF headTip(arrow.headX + arrow.headOffsetX, arrow.headY + arrow.headOffsetY);
+            painter->drawLine(spineTop, headTip);
+            drawArrowhead(painter, headTip, spineTop, kArrowheadSize);
         }
         
         painter->restore();
@@ -848,13 +884,21 @@ void RenderScene::paintBrackets(QPainter* painter, double ptToModel) const {
     for (const BracketPrim& bracket : m_prims.brackets) {
         QRectF rect(bracket.minX, bracket.minY, bracket.maxX - bracket.minX, bracket.maxY - bracket.minY);
         rect = rect.marginsAdded(QMarginsF(padding, padding, padding, padding));
+        const double arm = std::min(0.3, std::max(0.1, rect.width() * 0.15));
         
         painter->save();
         painter->setPen(QPen(Qt::black, lineWidth));
-        
-        // Draw rounded rectangle for bracket
         painter->setBrush(Qt::NoBrush);
-        painter->drawRoundedRect(rect, 0.3, 0.3);
+        
+        // Left square bracket '['
+        painter->drawLine(QPointF(rect.left() + arm, rect.top()), QPointF(rect.left(), rect.top()));
+        painter->drawLine(QPointF(rect.left(), rect.top()), QPointF(rect.left(), rect.bottom()));
+        painter->drawLine(QPointF(rect.left(), rect.bottom()), QPointF(rect.left() + arm, rect.bottom()));
+
+        // Right square bracket ']'
+        painter->drawLine(QPointF(rect.right() - arm, rect.top()), QPointF(rect.right(), rect.top()));
+        painter->drawLine(QPointF(rect.right(), rect.top()), QPointF(rect.right(), rect.bottom()));
+        painter->drawLine(QPointF(rect.right(), rect.bottom()), QPointF(rect.right() - arm, rect.bottom()));
         
         painter->restore();
     }
@@ -892,26 +936,8 @@ void RenderScene::paintRGroups(QPainter* painter) const {
 }
 
 void RenderScene::drawArrowhead(QPainter* painter, const QPointF& tip, const QPointF& from, double size) const {
-    // Calculate arrowhead direction
-    QPointF dir = tip - from;
-    double length = std::sqrt(dir.x() * dir.x() + dir.y() * dir.y());
-    if (length < 0.001) return;
-    
-    dir /= length;
-    
-    // Perpendicular directions
-    QPointF perp1(-dir.y(), dir.x());
-    QPointF perp2(dir.y(), -dir.x());
-    
-    // Calculate arrowhead points
-    QPointF p1 = tip + dir * size;
-    QPointF p2 = tip + perp1 * size * 0.6;
-    QPointF p3 = tip + perp2 * size * 0.6;
-    
-    // Draw filled triangle
-    QPolygonF triangle;
-    triangle << p1 << p2 << p3;
-    painter->drawPolygon(triangle);
+    const QPolygonF triangle = arrowheadPolygon(tip, from, size);
+    if (!triangle.isEmpty()) painter->drawPolygon(triangle);
 }
 
 void RenderScene::drawLabel(QPainter* painter, const QFont& font, const QPointF& modelPos,

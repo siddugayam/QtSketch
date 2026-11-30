@@ -119,7 +119,13 @@ static QVariantMap imagePrimToVariant(const ImagePrim& img) {
     m["y"] = img.y;
     m["w"] = img.w;
     m["h"] = img.h;
-    m["bitmap"] = QString::fromUtf8(img.bitmap);
+    if (img.bitmap.startsWith("data:image/")) {
+        m["bitmap"] = QString::fromLatin1(img.bitmap);
+    } else if (!img.bitmap.isEmpty()) {
+        m["bitmap"] = QStringLiteral("data:image/png;base64,") + QString::fromLatin1(img.bitmap.toBase64());
+    } else {
+        m["bitmap"] = QString();
+    }
     return m;
 }
 

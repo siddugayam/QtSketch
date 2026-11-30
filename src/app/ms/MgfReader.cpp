@@ -154,8 +154,9 @@ MSIOResult MgfReader::parseDevice(QIODevice* device,
 
         // Inside BEGIN IONS ... END IONS
         if (line.compare("END IONS", Qt::CaseInsensitive) == 0) {
-            if (curSpec.precursors.empty() &&
-                (precursorDefaults.hasChargeState || !precursorDefaults.activationMethod.isEmpty())) {
+            if (curSpec.msLevel >= 2 && curSpec.precursors.empty() &&
+                (precursorDefaults.hasChargeState || !precursorDefaults.activationMethod.isEmpty() ||
+                 precursorDefaults.hasCollisionEnergy)) {
                 curSpec.precursors.push_back(precursorDefaults);
             }
             for (MSPrecursorInfo& prec : curSpec.precursors) {
@@ -212,11 +213,13 @@ MSIOResult MgfReader::parseDevice(QIODevice* device,
                 if (parts.size() >= 3) {
                     int z = 0;
                     MSPolarity pol = MSPolarity::Unknown;
-                    if (parseMgfCharge(QString::fromUtf8(parts[2]), z, pol)) {
-                        curPrec.hasChargeState = true;
-                        curPrec.chargeState = z;
-                        curSpec.polarity = pol;
+                    if (!parseMgfCharge(QString::fromUtf8(parts[2]), z, pol)) {
+                        res.error = QStringLiteral("MGF line %1: invalid PEPMASS charge '%2'").arg(lineNum).arg(val);
+                        return res;
                     }
+                    curPrec.hasChargeState = true;
+                    curPrec.chargeState = z;
+                    curSpec.polarity = pol;
                 }
                 curSpec.precursors.push_back(std::move(curPrec));
             } else if (key == QLatin1String("CHARGE")) {
@@ -292,11 +295,23 @@ MSIOResult MgfReader::parseDevice(QIODevice* device,
                             .arg(QString::fromUtf8(line.left(80)));
             return res;
         }
+        if (static_cast<int>(curSpec.peaks.size()) >= 5000000) {
+            res.error = QStringLiteral("MGF line %1: spectrum exceeds maximum supported peak count (5000000)").arg(lineNum);
+            return res;
+        }
         MSPeak pk;
         pk.id = nextPeakId++;
         pk.mz = mz;
         pk.intensity = intensity;
-        curSpec.peaks.push_back(pk);
+        if (cols.size() >= 3) {
+            QByteArray extra;
+            for (qsizetype ci = 2; ci < cols.size(); ++ci) {
+                if (!extra.isEmpty()) extra.append(' ');
+                extra.append(cols[ci]);
+            }
+            pk.annotation = QString::fromUtf8(extra);
+        }
+        curSpec.peaks.push_back(std::move(pk));
     }
 
     if (inIons) {

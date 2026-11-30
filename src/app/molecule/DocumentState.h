@@ -37,6 +37,9 @@ namespace BiopolymerImportMode {
 class DocumentState {
 public:
     explicit DocumentState(const QString& initialStructure = {});
+    ~DocumentState();
+    DocumentState(const DocumentState&) = delete;
+    DocumentState& operator=(const DocumentState&) = delete;
 
     EditableMolecule& molecule();
     const EditableMolecule& molecule() const;
@@ -725,6 +728,7 @@ private:
     // all in redo(): stale rotate/scale snapshot state surviving an undo lets a
     // later live call re-apply a transform computed from positions the undo has
     // already invalidated, corrupting coordinates. Called by undo() and redo().
+    bool rollbackMove();
     void resetAllDragState();
     void reconcileSelectionAfterCommand();
 

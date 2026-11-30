@@ -25,25 +25,62 @@ QByteArray stripAsciiWhitespace(const QString& text) {
     return out;
 }
 
+bool inflateZlibExact(const QByteArray& compressed,
+                      qsizetype expectedBytes,
+                      QByteArray& outRawBytes,
+                      QString& errorOut) {
+    const qsizetype maxCompressed = std::max<qsizetype>(65536, expectedBytes * 2 + 1024);
+    if (compressed.size() > maxCompressed) {
+        errorOut = QStringLiteral("Compressed zlib stream exceeds safety bound (%1 bytes)").arg(compressed.size());
+        return false;
+    }
+    if (expectedBytes == 0 && compressed.isEmpty()) {
+        return true;
+    }
+
+    outRawBytes.resize(expectedBytes + 1);
+    z_stream strm{};
+    strm.next_in = reinterpret_cast<Bytef*>(const_cast<char*>(compressed.constData()));
+    strm.avail_in = static_cast<uInt>(compressed.size());
+    strm.next_out = reinterpret_cast<Bytef*>(outRawBytes.data());
+    strm.avail_out = static_cast<uInt>(outRawBytes.size());
+
+    if (inflateInit(&strm) != Z_OK) {
+        errorOut = QStringLiteral("Failed to initialize zlib decoder");
+        return false;
+    }
+    const int rc = inflate(&strm, Z_FINISH);
+    const uInt remIn = strm.avail_in;
+    const qsizetype produced = static_cast<qsizetype>(outRawBytes.size()) - static_cast<qsizetype>(strm.avail_out);
+    inflateEnd(&strm);
+
+    if (rc == Z_BUF_ERROR || (rc == Z_STREAM_END && produced != expectedBytes)) {
+        errorOut = QStringLiteral("Decompressed zlib byte length mismatch (expected %1 bytes)").arg(expectedBytes);
+        return false;
+    }
+    if (rc != Z_STREAM_END || remIn != 0) {
+        errorOut = QStringLiteral("Corrupt, truncated, or trailing-garbage zlib stream in binaryDataArray");
+        return false;
+    }
+    outRawBytes.truncate(expectedBytes);
+    return true;
+}
+
 } // namespace
 
-bool MzmlBinaryCodec::decodeBase64Floats(const QString& base64Text,
-                                         int expectedCount,
-                                         MzmlFloatPrecision precision,
-                                         MzmlCompressionMode compression,
-                                         std::vector<double>& outValues,
-                                         QString& errorOut) {
-    outValues.clear();
+bool MzmlBinaryCodec::decodeRawBinaryPayload(const QString& base64Text,
+                                             int expectedCount,
+                                             int elemSize,
+                                             MzmlCompressionMode compression,
+                                             QByteArray& outRawBytes,
+                                             QString& errorOut) {
+    outRawBytes.clear();
     if (expectedCount < 0 || expectedCount > kMaxPointsPerSpectrum) {
         errorOut = QStringLiteral("Invalid spectrum defaultArrayLength: %1").arg(expectedCount);
         return false;
     }
-
-    const int elemSize = (precision == MzmlFloatPrecision::Float64) ? 8
-                       : (precision == MzmlFloatPrecision::Float32) ? 4
-                                                                    : 0;
-    if (elemSize == 0) {
-        errorOut = QStringLiteral("Missing or unsupported floating-point precision CV in binaryDataArray");
+    if (elemSize <= 0) {
+        errorOut = QStringLiteral("Missing or unsupported precision CV in binaryDataArray");
         return false;
     }
     if (compression != MzmlCompressionMode::None && compression != MzmlCompressionMode::Zlib) {
@@ -71,7 +108,6 @@ bool MzmlBinaryCodec::decodeBase64Floats(const QString& base64Text,
     }
     const qsizetype expectedBytes = static_cast<qsizetype>(expectedByteCount64);
 
-    QByteArray rawBytes;
     if (compression == MzmlCompressionMode::None) {
         if (rawOrCompressed.size() != expectedBytes) {
             errorOut = QStringLiteral("Uncompressed binaryDataArray byte length mismatch (expected %1 bytes, got %2)")
@@ -79,32 +115,34 @@ bool MzmlBinaryCodec::decodeBase64Floats(const QString& base64Text,
                            .arg(rawOrCompressed.size());
             return false;
         }
-        rawBytes = rawOrCompressed;
-    } else {
-        // mzML MS:1000574 stores an RFC 1950 zlib stream with no length prefix.
-        const qsizetype maxCompressed = std::max<qsizetype>(65536, expectedBytes * 2 + 1024);
-        if (rawOrCompressed.size() > maxCompressed) {
-            errorOut = QStringLiteral("Compressed zlib stream exceeds safety bound (%1 bytes)").arg(rawOrCompressed.size());
-            return false;
-        }
-        if (expectedBytes == 0 && rawOrCompressed.isEmpty()) {
-            return true;
-        }
-        // Allow one extra byte to detect oversized output, even for a declared length of zero.
-        rawBytes.resize(expectedBytes + 1);
-        uLongf outputSize = static_cast<uLongf>(rawBytes.size());
-        const int status = uncompress(reinterpret_cast<Bytef*>(rawBytes.data()), &outputSize,
-                                      reinterpret_cast<const Bytef*>(rawOrCompressed.constData()),
-                                      static_cast<uLong>(rawOrCompressed.size()));
-        if (status == Z_BUF_ERROR || (status == Z_OK && outputSize != static_cast<uLongf>(expectedBytes))) {
-            errorOut = QStringLiteral("Decompressed zlib byte length mismatch (expected %1 bytes)").arg(expectedBytes);
-            return false;
-        }
-        if (status != Z_OK) {
-            errorOut = QStringLiteral("Corrupt or truncated zlib stream in binaryDataArray");
-            return false;
-        }
-        rawBytes.truncate(expectedBytes);
+        outRawBytes = rawOrCompressed;
+        return true;
+    }
+
+    return inflateZlibExact(rawOrCompressed, expectedBytes, outRawBytes, errorOut);
+}
+
+bool MzmlBinaryCodec::decodeBase64Floats(const QString& base64Text,
+                                         int expectedCount,
+                                         MzmlFloatPrecision precision,
+                                         MzmlCompressionMode compression,
+                                         std::vector<double>& outValues,
+                                         QString& errorOut) {
+    outValues.clear();
+    const int elemSize = (precision == MzmlFloatPrecision::Float64) ? 8
+                       : (precision == MzmlFloatPrecision::Float32) ? 4
+                                                                    : 0;
+    if (elemSize == 0) {
+        errorOut = QStringLiteral("Missing or unsupported floating-point precision CV in binaryDataArray");
+        return false;
+    }
+
+    QByteArray rawBytes;
+    if (!decodeRawBinaryPayload(base64Text, expectedCount, elemSize, compression, rawBytes, errorOut)) {
+        return false;
+    }
+    if (expectedCount == 0) {
+        return true;
     }
 
     outValues.resize(static_cast<size_t>(expectedCount));
@@ -137,7 +175,7 @@ bool MzmlBinaryCodec::decodeBase64Floats(const QString& base64Text,
 QByteArray MzmlBinaryCodec::encodeBase64Floats(const std::vector<double>& values,
                                                bool use64Bit,
                                                bool zlibCompress) {
-    if (values.empty()) {
+    if (values.empty() && !zlibCompress) {
         return {};
     }
     const qsizetype elemSize = use64Bit ? 8 : 4;
@@ -162,10 +200,16 @@ QByteArray MzmlBinaryCodec::encodeBase64Floats(const std::vector<double>& values
 
     QByteArray payload = raw;
     if (zlibCompress) {
-        // Qt's qCompress prepends a 4-byte big-endian uncompressed length header;
-        // mzML MS:1000574 requires a pure RFC 1950 zlib stream without that prefix.
-        const QByteArray qtCompressed = qCompress(raw, 6);
-        payload = (qtCompressed.size() > 4) ? qtCompressed.mid(4) : QByteArray();
+        const uLong srcLen = static_cast<uLong>(raw.size());
+        uLongf bound = compressBound(srcLen);
+        QByteArray compressed(static_cast<qsizetype>(bound), '\0');
+        const Bytef emptyDummy = 0;
+        const Bytef* srcPtr = raw.isEmpty() ? &emptyDummy : reinterpret_cast<const Bytef*>(raw.constData());
+        if (compress2(reinterpret_cast<Bytef*>(compressed.data()), &bound, srcPtr, srcLen, 6) != Z_OK) {
+            return {};
+        }
+        compressed.truncate(static_cast<qsizetype>(bound));
+        payload = std::move(compressed);
     }
     return payload.toBase64();
 }

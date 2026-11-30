@@ -5,7 +5,7 @@ import QtQuick.Layouts
 Popup {
     id: root
     width: 400
-    height: Math.min(600, 60 + listView.contentHeight)
+    height: Math.min(600, 76 + filteredCommands.length * 36)
     x: parent ? (parent.width - width) / 2 : 0
     y: parent ? (parent.height - height) / 4 : 0
     modal: true
