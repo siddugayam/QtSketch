@@ -311,6 +311,49 @@ if (INDIGO_RUNTIME_FILES)
     )
 endif()
 
+# Deploy Qt6's own DLLs/plugins next to sketch.exe on every build, so the exe
+# runs standalone (double-click, no Qt on PATH needed) instead of only via
+# run_sketch.bat's PATH trick. windeployqt lives next to qmake in the same
+# Qt install CMake already found.
+if (WIN32)
+    get_target_property(QTSKETCH_QMAKE_EXE Qt6::qmake IMPORTED_LOCATION)
+    get_filename_component(QTSKETCH_QT_BIN_DIR "${QTSKETCH_QMAKE_EXE}" DIRECTORY)
+    find_program(QTSKETCH_WINDEPLOYQT windeployqt HINTS "${QTSKETCH_QT_BIN_DIR}")
+    if (QTSKETCH_WINDEPLOYQT)
+        get_filename_component(QTSKETCH_COMPILER_BIN_DIR "${CMAKE_CXX_COMPILER}" DIRECTORY)
+        add_custom_command(TARGET sketch POST_BUILD
+            # --no-compiler-runtime: windeployqt's own libstdc++-6.dll/
+            # libgcc_s_seh-1.dll/libwinpthread-1.dll come from Qt's bundled
+            # MinGW toolchain, not CMAKE_CXX_COMPILER's (C:/mingw64). Those
+            # versions mismatch (confirmed: different hash/date, missing
+            # exports like nanosleep64) what indigo.dll/imago.dll were built
+            # against and actually need, and Windows resolves same-named
+            # DLLs from this directory before PATH - so letting windeployqt
+            # overwrite them here breaks Imago at runtime. Copy the correct
+            # ones from the real compiler's own bin dir instead, below.
+            COMMAND "${QTSKETCH_WINDEPLOYQT}" --no-compiler-runtime --qmldir "${CMAKE_CURRENT_SOURCE_DIR}" $<TARGET_FILE:sketch>
+            # windeployqt only deploys the "windows" platform plugin sketch.exe
+            # itself needs. Test executables living in this same flat build/
+            # dir use QT_QPA_PLATFORM=offscreen and, once Qt DLLs are bundled
+            # here, resolve their platform plugin from this directory too
+            # (Windows DLL search favors the local dir over Qt's own install) -
+            # so without this, deploying Qt for sketch.exe breaks every other
+            # Qt-based test binary's offscreen run.
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${QTSKETCH_QT_BIN_DIR}/../plugins/platforms/qoffscreen.dll"
+                $<TARGET_FILE_DIR:sketch>/platforms/qoffscreen.dll
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${QTSKETCH_COMPILER_BIN_DIR}/libstdc++-6.dll"
+                "${QTSKETCH_COMPILER_BIN_DIR}/libgcc_s_seh-1.dll"
+                "${QTSKETCH_COMPILER_BIN_DIR}/libwinpthread-1.dll"
+                $<TARGET_FILE_DIR:sketch>
+            COMMENT "Deploying Qt6 DLLs next to sketch.exe"
+        )
+    else()
+        message(WARNING "windeployqt not found next to qmake - sketch.exe won't have Qt6 DLLs bundled")
+    endif()
+endif()
+
 add_custom_command(TARGET sketch POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E make_directory
         ${CMAKE_CURRENT_SOURCE_DIR}/indigo/data/molecules/basic
