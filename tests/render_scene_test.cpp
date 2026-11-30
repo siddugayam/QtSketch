@@ -13,6 +13,7 @@
 #include "app/molecule/DrawingStyle.h"
 #include "app/molecule/PageSettings.h"
 #include <QTemporaryDir>
+#include <QFile>
 #include <QSvgRenderer>
 
 static int g_pass = 0, g_fail = 0;
@@ -540,6 +541,50 @@ int main(int argc, char** argv) {
         }
         CHECK(!img.isNull() && whiteInterior > 20 && purpleInk > 10,
               "R-group badge renders purple stroke/text over white interior instead of solid obliterating circle");
+    }
+
+    // Multitail head bounds and the zero-offset spine case.
+    {
+        RenderPrimitives p;
+        MultitailArrowPrim ma{};
+        ma.height = 4.0;
+        ma.headOffsetX = 3.0;
+        ma.headOffsetY = -4.0;
+        p.multitailArrows.append(ma);
+        RenderScene s;
+        CHECK(s.build(p, style, page), "diagonal multitail arrow builds");
+        const QRectF bounds = s.modelBounds();
+        CHECK(bounds.right() > 3.3 && bounds.top() < -4.4,
+              "multitail arrow bounds include the tip and its stroke");
+        // The vertical head has wings extending past both sides of its shaft.
+        p.multitailArrows[0].headOffsetX = 0.0;
+        DrawingStyle arrowStyle = style;
+        arrowStyle.bondLength = 0.5;
+        CHECK(s.build(p, arrowStyle, page), "vertical multitail arrow builds");
+        CHECK(s.modelBounds().left() < -0.3 && s.modelBounds().right() > 0.3,
+              "multitail arrow bounds include both wings and their stroke");
+        p.multitailArrows[0].headOffsetY = 0.0;
+        CHECK(s.build(p, arrowStyle, page), "spine-only multitail arrow builds");
+        CHECK(s.modelBounds().top() <= 0.0 && s.modelBounds().top() > -0.3
+                  && s.modelBounds().bottom() >= 4.0 && s.modelBounds().bottom() < 4.3
+                  && s.modelBounds().width() < 0.6,
+              "zero head offset bounds only the spine");
+    }
+
+    {
+        RenderPrimitives p;
+        BracketPrim bracket;
+        bracket.minX = bracket.minY = 0;
+        bracket.maxX = 1e7;
+        bracket.maxY = 1;
+        p.brackets.append(bracket);
+        RenderScene s;
+        CHECK(s.build(p, style, page), "scene wider than the SVG limit builds");
+        QTemporaryDir dir;
+        SvgExporter svg;
+        const QString path = dir.filePath("oversize.svg");
+        CHECK(dir.isValid() && !svg.exportToFile(s, path) && !svg.lastError().isEmpty()
+                  && !QFile::exists(path), "oversize SVG fails without creating a clipped file");
     }
 
     std::printf("\nSummary: %d passed, %d failed.\n", g_pass, g_fail);

@@ -310,6 +310,39 @@ private slots:
         QCOMPARE(counters.nextConnectionId, 2);
     }
 
+    void testCancelledTaskDoesNotStart() {
+        DocumentState doc;
+        BiopolymerWorkspace ws(doc);
+        ExportTask task(OperationId(1), ws, "fasta", doc.biopolymerState());
+        QSignalSpy startedSpy(&task, &AsyncTask::started);
+        QSignalSpy finishedSpy(&task, &AsyncTask::finished);
+        task.cancel();
+        task.execute();
+        QCOMPARE(task.progress().status, OperationStatus::Cancelled);
+        QCOMPARE(startedSpy.count(), 0);
+        QCOMPARE(finishedSpy.count(), 0);
+    }
+
+    void testStartedDeliveryAfterCleanup() {
+        DocumentState doc;
+        BiopolymerWorkspace ws(doc);
+        BiopolymerAsyncOperations asyncOps(ws);
+        QSignalSpy startedSpy(&asyncOps, &BiopolymerAsyncOperations::operationStarted);
+        asyncOps.startValidation(doc.biopolymerState());
+
+        // Delete the completed task before delivering its queued started signal.
+        QElapsedTimer deadline;
+        deadline.start();
+        while (!asyncOps.allOperationIds().isEmpty() && deadline.elapsed() < 3000) {
+            asyncOps.cleanupFinishedOperations();
+            QThread::msleep(1);
+        }
+        QVERIFY(asyncOps.allOperationIds().isEmpty());
+        QCOMPARE(startedSpy.count(), 0);
+        QTRY_COMPARE_WITH_TIMEOUT(startedSpy.count(), 1, 3000);
+        QCOMPARE(startedSpy.at(0).at(1).value<AsyncOperationType>(), AsyncOperationType::ValidateStructure);
+    }
+
     void testExportCommandsWithoutWorkspaceAndAsyncLifecycle() {
         DocumentState doc;
         QCOMPARE(doc.bioWorkspace(), nullptr);

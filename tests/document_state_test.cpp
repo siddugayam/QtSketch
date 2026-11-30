@@ -956,6 +956,25 @@ static void test_dragStateResetOnUndoRedo() {
     // canUndo() would flip to true. An equality-against-a-captured-bool check
     // cannot detect that, because both states are "true".
 
+    // An unrelated edit records the already applied move as its own history entry.
+    {
+        DocumentState doc;
+        const AtomId atom = doc.molecule().addAtom(QStringLiteral("C"), 0, 0);
+        doc.selectAtom(atom);
+        doc.moveSelectionLive(1, 2);
+        doc.changeAtomCharge(atom, 1);
+        doc.undo();
+        double x = 0, y = 0;
+        CHECK(doc.molecule().atomCharge(atom) == 0 && doc.molecule().atomPos(atom, x, y)
+                  && x == 1 && y == 2, "undoing the charge leaves the committed move in place");
+        doc.undo();
+        CHECK(doc.molecule().atomPos(atom, x, y) && x == 0 && y == 0,
+              "undoing the implicit move restores the original position");
+        doc.redo();
+        CHECK(doc.molecule().atomPos(atom, x, y) && x == 1 && y == 2,
+              "redo reapplies the implicit move once");
+    }
+
     // Move: an uncommitted gesture must not survive an undo.
     {
         DocumentState doc;
@@ -967,6 +986,9 @@ static void test_dragStateResetOnUndoRedo() {
         doc.moveSelectionLive(1, 0);           // gesture in flight, uncommitted
         doc.undo();                            // undoes the charge AND must clear drag state
         CHECK(!doc.canUndo(), "history is empty after undoing the only entry");
+        double x = 0, y = 0;
+        CHECK(doc.molecule().atomPos(a1, x, y) && x == 0 && y == 0,
+              "undo rolls back the pending move before undoing the charge");
         doc.commitMove();
         CHECK(!doc.canUndo(),
               "commitMove after undo pushes nothing -- move drag state was cleared");

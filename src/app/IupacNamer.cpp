@@ -29860,7 +29860,7 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                         bool allStereoChars = true;
                         for (int si = 1; si < closeIdx; ++si) {
                             QChar ch = chainName[si];
-                            if (!ch.isDigit() && ch != ',' && ch != 'R' && ch != 'S' && ch != 'E' && ch != 'Z') {
+                            if (!ch.isDigit() && ch != ',' && ch != 'R' && ch != 'S' && ch != 'r' && ch != 's' && ch != 'E' && ch != 'Z') {
                                 allStereoChars = false;
                                 break;
                             }

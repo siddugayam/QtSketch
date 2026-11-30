@@ -340,9 +340,9 @@ void AsyncTask::markWorkerDone() {
 }
 
 void AsyncTask::cancel() {
-    m_cancellationToken.cancel();
     {
         QMutexLocker locker(&m_progressMutex);
+        m_cancellationToken.cancel();
         m_progress.status = OperationStatus::Cancelled;
     }
     emit statusChanged(m_id, OperationStatus::Cancelled);
@@ -384,19 +384,23 @@ void AsyncTask::updateStep(int current, int total, const QString& description) {
     emit stepChanged(m_id, current, total, description);
 }
 
-void AsyncTask::markRunning() {
+bool AsyncTask::markRunning() {
     {
         QMutexLocker locker(&m_progressMutex);
+        if (shouldStop()) return false;
         m_progress.status = OperationStatus::Running;
         m_progress.startTime = QDateTime::currentDateTime();
     }
+    emit started(m_id);
+    if (shouldStop()) return false;
     emit statusChanged(m_id, OperationStatus::Running);
+    return !shouldStop();
 }
 
 void AsyncTask::reportSuccess(const QString& result, const QMap<QString, QVariant>& metadata) {
-    if (shouldStop()) return;
     {
         QMutexLocker locker(&m_progressMutex);
+        if (shouldStop()) return;
         m_progress.resultData = result;
         m_progress.metadata = metadata;
         m_progress.status = OperationStatus::Completed;
@@ -408,9 +412,9 @@ void AsyncTask::reportSuccess(const QString& result, const QMap<QString, QVarian
 }
 
 void AsyncTask::reportError(const QString& error) {
-    if (shouldStop()) return;
     {
         QMutexLocker locker(&m_progressMutex);
+        if (shouldStop()) return;
         m_progress.errorMessage = error;
         m_progress.status = OperationStatus::Failed;
         m_progress.endTime = QDateTime::currentDateTime();
@@ -497,8 +501,8 @@ OperationId BiopolymerAsyncOperations::startImport(const QString& format,
     ImportTask* task = new ImportTask(id, m_workspace, format, seqType, data);
     
     // Connect signals
-    connect(task, &AsyncTask::started, this, [this, id, task]() {
-        emit operationStarted(id, task->type());
+    connect(task, &AsyncTask::started, this, [this, type = task->type()](OperationId id) {
+        emit operationStarted(id, type);
     });
     connect(task, static_cast<void (AsyncTask::*)(OperationId, int, const QString&)>(&AsyncTask::progress),
             this, &BiopolymerAsyncOperations::operationProgress);
@@ -523,8 +527,8 @@ OperationId BiopolymerAsyncOperations::startExport(const QString& format,
     
     ExportTask* task = new ExportTask(id, m_workspace, format, state);
     
-    connect(task, &AsyncTask::started, this, [this, id, task]() {
-        emit operationStarted(id, task->type());
+    connect(task, &AsyncTask::started, this, [this, type = task->type()](OperationId id) {
+        emit operationStarted(id, type);
     });
     connect(task, static_cast<void (AsyncTask::*)(OperationId, int, const QString&)>(&AsyncTask::progress),
             this, &BiopolymerAsyncOperations::operationProgress);
@@ -551,8 +555,8 @@ OperationId BiopolymerAsyncOperations::startVectorExport(
     
     VectorExportTask* task = new VectorExportTask(id, m_workspace, format, state, options);
     
-    connect(task, &AsyncTask::started, this, [this, id, task]() {
-        emit operationStarted(id, task->type());
+    connect(task, &AsyncTask::started, this, [this, type = task->type()](OperationId id) {
+        emit operationStarted(id, type);
     });
     connect(task, static_cast<void (AsyncTask::*)(OperationId, int, const QString&)>(&AsyncTask::progress),
             this, &BiopolymerAsyncOperations::operationProgress);
@@ -576,8 +580,8 @@ OperationId BiopolymerAsyncOperations::startValidation(const BiopolymerState& st
     
     ValidationTask* task = new ValidationTask(id, m_workspace, state);
     
-    connect(task, &AsyncTask::started, this, [this, id, task]() {
-        emit operationStarted(id, task->type());
+    connect(task, &AsyncTask::started, this, [this, type = task->type()](OperationId id) {
+        emit operationStarted(id, type);
     });
     connect(task, static_cast<void (AsyncTask::*)(OperationId, int, const QString&)>(&AsyncTask::progress),
             this, &BiopolymerAsyncOperations::operationProgress);
@@ -809,10 +813,7 @@ ImportTask::ImportTask(OperationId id, const BiopolymerWorkspace& workspace,
 }
 
 void ImportTask::execute() {
-    if (shouldStop()) return;
-    emit started(id());
-    
-    markRunning();
+    if (!markRunning()) return;
     
     try {
         ImportOptions options;
@@ -883,9 +884,7 @@ ExportTask::ExportTask(OperationId id, const BiopolymerWorkspace& workspace,
 }
 
 void ExportTask::execute() {
-    emit started(id());
-    
-    markRunning();
+    if (!markRunning()) return;
     
     try {
         // Create export session
@@ -928,9 +927,7 @@ VectorExportTask::VectorExportTask(OperationId id, const BiopolymerWorkspace& wo
 }
 
 void VectorExportTask::execute() {
-    emit started(id());
-    
-    markRunning();
+    if (!markRunning()) return;
     
     try {
         // Note: This is a placeholder implementation
@@ -988,9 +985,7 @@ ValidationTask::ValidationTask(OperationId id, const BiopolymerWorkspace& worksp
 }
 
 void ValidationTask::execute() {
-    emit started(id());
-    
-    markRunning();
+    if (!markRunning()) return;
     
     try {
         // Validate the state

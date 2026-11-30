@@ -159,6 +159,8 @@ const EditableMolecule& DocumentState::molecule() const {
 
 void DocumentState::executeCommand(EditCommand cmd) {
     if (m_inCommand || !cmd.execute || !cmd.invert) return;
+    // Record live movement before the next edit can change the moved objects.
+    if (m_dragDeltaX != 0.0 || m_dragDeltaY != 0.0) commitMove();
     // Remove any future redo states -- matches executeCommand's
     // `_history.splice(_historyPointer + 1)` exactly.
     if (m_historyPointer + 1 < static_cast<int>(m_history.size())) {
@@ -202,7 +204,7 @@ void DocumentState::executeCommand(EditCommand cmd) {
 void DocumentState::undo() {
     if (m_inCommand) return;
     if (m_historyPointer < 0) return;
-    const bool affectsChem = m_history[m_historyPointer].affectsChemistry;
+    const bool affectsChem = rollbackMove() || m_history[m_historyPointer].affectsChemistry;
     {
         InCommandGuard guard(m_inCommand);
         m_history[m_historyPointer].invert();
@@ -218,8 +220,9 @@ void DocumentState::undo() {
 void DocumentState::redo() {
     if (m_inCommand) return;
     if (m_historyPointer >= static_cast<int>(m_history.size()) - 1) return;
+    const bool rolledBackMove = rollbackMove();
     ++m_historyPointer;
-    const bool affectsChem = m_history[m_historyPointer].affectsChemistry;
+    const bool affectsChem = rolledBackMove || m_history[m_historyPointer].affectsChemistry;
     {
         InCommandGuard guard(m_inCommand);
         m_history[m_historyPointer].execute();
@@ -1808,9 +1811,21 @@ void DocumentState::commitMove() {
             *isFirst = false;
             self->applyMoveDelta(atomIds, arrowIds, plusIds, mtaIds, -dx, -dy);
         };
+        resetMoveDragState();
         executeCommand(std::move(cmd));
+    } else {
+        resetMoveDragState();
+    }
+}
+
+bool DocumentState::rollbackMove() {
+    const bool moved = m_dragDeltaX != 0.0 || m_dragDeltaY != 0.0;
+    if (moved) {
+        applyMoveDelta(m_dragAtomIds, m_dragArrowIds, m_dragPlusIds, m_dragMultitailIds,
+                       -m_dragDeltaX, -m_dragDeltaY);
     }
     resetMoveDragState();
+    return moved;
 }
 
 QList<DocumentState::TransformPoint> DocumentState::snapshotSelectionPoints() const {

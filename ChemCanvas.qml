@@ -1935,7 +1935,16 @@ Item {
         visible: hasSelection
         
         x: tbBBox ? Math.max(4, Math.min(root.width - width - 4, (tbBBox.minX + tbBBox.maxX) / 2 - width / 2)) : 0
-        y: tbBBox ? (tbBBox.minY - height - 38 > 4 ? tbBBox.minY - height - 38 : tbBBox.maxY + 14) : 0
+        y: {
+            if (!tbBBox) return 0
+            const maxY = Math.max(0, root.height - height)
+            const upper = tbBBox.minY - height - 38
+            const lower = tbBBox.maxY + 14
+            if (upper > 4 && upper <= maxY) return upper
+            if (lower >= 0 && lower <= maxY) return lower
+            if (upper >= 0 && upper <= maxY) return upper
+            return Math.max(0, Math.min(maxY, lower))
+        }
         
         width: tbRow.width + 16
         height: tbRow.height + 16

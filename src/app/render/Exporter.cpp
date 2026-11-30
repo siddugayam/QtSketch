@@ -194,19 +194,22 @@ bool SvgExporter::exportToFile(const RenderScene& scene, const QString& filePath
         setError(QStringLiteral("Cannot export empty or invalid scene bounds to SVG"));
         return false;
     }
-    const double clampedPtW = std::min(rawPtW, 1000000.0);
-    const double clampedPtH = std::min(rawPtH, 1000000.0);
+    constexpr double maxSvgDimension = 1000000.0;
+    if (rawPtW > maxSvgDimension || rawPtH > maxSvgDimension) {
+        setError(QStringLiteral("SVG export dimensions exceed the supported limit"));
+        return false;
+    }
     QSize sizePt(
-        std::max(1, static_cast<int>(std::ceil(clampedPtW))),
-        std::max(1, static_cast<int>(std::ceil(clampedPtH)))
+        std::max(1, static_cast<int>(std::ceil(rawPtW))),
+        std::max(1, static_cast<int>(std::ceil(rawPtH)))
     );
     generator.setSize(sizePt);
     
     // the painter maps the scene to (0,0)-(width,height)
     generator.setViewBox(QRectF(
         0, 0,
-        clampedPtW,
-        clampedPtH
+        rawPtW,
+        rawPtH
     ));
     
     // Add metadata if requested

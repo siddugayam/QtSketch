@@ -297,8 +297,8 @@ protected:
     void updateProgress(int progress, const QString& description = QString());
     void updateStep(int current, int total, const QString& description = QString());
     
-    // Mark the task as running (sets status, startTime, emits statusChanged)
-    void markRunning();
+    // Start the task unless cancelled, and notify listeners of the transition.
+    bool markRunning();
     
     // Report completion
     void reportSuccess(const QString& result, const QMap<QString, QVariant>& metadata = QMap<QString, QVariant>());
@@ -490,8 +490,8 @@ OperationId BiopolymerAsyncOperations::startOperation(Args&&... args) {
     Task* task = new Task(id, m_workspace, std::forward<Args>(args)...);
     
     // Connect signals
-    connect(task, &AsyncTask::started, this, [this, id, task]() {
-        emit operationStarted(id, task->type());
+    connect(task, &AsyncTask::started, this, [this, type = task->type()](OperationId id) {
+        emit operationStarted(id, type);
     });
     connect(task, &AsyncTask::progress, this, [this](OperationId id, int progress, const QString& desc) {
         emit operationProgress(id, progress, desc);

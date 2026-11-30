@@ -28,6 +28,15 @@ namespace {
     const double kArrowheadSize = 0.5;
     const double kArrowLineWidth = 0.6;
     const double kPlusSignSize = 0.6;
+
+    QPolygonF arrowheadPolygon(const QPointF& tip, const QPointF& from, double size) {
+        QPointF dir = tip - from;
+        const double length = std::hypot(dir.x(), dir.y());
+        if (length < 0.001) return {};
+        dir /= length;
+        const QPointF wing = QPointF(-dir.y(), dir.x()) * (size * 0.6);
+        return QPolygonF() << tip + dir * size << tip + wing << tip - wing;
+    }
     
     // Bracket rendering
     const double kBracketPadding = 0.3;
@@ -257,10 +266,13 @@ bool RenderScene::build(const RenderPrimitives& prims,
             const double tipX = ma.headX + ma.headOffsetX;
             const double tipY = ma.headY + ma.headOffsetY;
             includePoint(tipX, tipY);
-            const double len = std::hypot(ma.headOffsetX, ma.headOffsetY);
-            const double tip = kArrowheadSize + kArrowLineWidth * ptToModelUnits;
-            if (len > 1e-9) {
-                includePoint(tipX + ma.headOffsetX / len * tip, tipY + ma.headOffsetY / len * tip);
+            const QPolygonF head = arrowheadPolygon(QPointF(tipX, tipY), QPointF(ma.headX, ma.headY),
+                                                    kArrowheadSize);
+            // The default bevel join stays within half a pen width of the vertices.
+            const double halfStroke = kArrowLineWidth * ptToModelUnits / 2;
+            for (const QPointF& vertex : head) {
+                includeRect(vertex.x() - halfStroke, vertex.y() - halfStroke,
+                            vertex.x() + halfStroke, vertex.y() + halfStroke);
             }
         }
         for (const QPointF& tail : ma.tails) {
@@ -924,26 +936,8 @@ void RenderScene::paintRGroups(QPainter* painter) const {
 }
 
 void RenderScene::drawArrowhead(QPainter* painter, const QPointF& tip, const QPointF& from, double size) const {
-    // Calculate arrowhead direction
-    QPointF dir = tip - from;
-    double length = std::sqrt(dir.x() * dir.x() + dir.y() * dir.y());
-    if (length < 0.001) return;
-    
-    dir /= length;
-    
-    // Perpendicular directions
-    QPointF perp1(-dir.y(), dir.x());
-    QPointF perp2(dir.y(), -dir.x());
-    
-    // Calculate arrowhead points
-    QPointF p1 = tip + dir * size;
-    QPointF p2 = tip + perp1 * size * 0.6;
-    QPointF p3 = tip + perp2 * size * 0.6;
-    
-    // Draw filled triangle
-    QPolygonF triangle;
-    triangle << p1 << p2 << p3;
-    painter->drawPolygon(triangle);
+    const QPolygonF triangle = arrowheadPolygon(tip, from, size);
+    if (!triangle.isEmpty()) painter->drawPolygon(triangle);
 }
 
 void RenderScene::drawLabel(QPainter* painter, const QFont& font, const QPointF& modelPos,
