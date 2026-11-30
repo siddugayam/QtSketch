@@ -9221,8 +9221,8 @@ int main() {
             {"Task 6A branch stereo LOVASTATIN (downstream ester alkyl gate)", "CC[C@@H](C(O[C@@H]1[C@H]2C(C=C[C@@H]([C@@H]2CC[C@H]2OC(=O)C[C@H](O)C2)C)=C[C@H](C)C1)=O)C", "", true, "Unsupported ester alkyl group."},
             {"Task 6A branch stereo SIMVASTATIN (downstream ester alkyl gate)", "CCC(C(O[C@@H]1[C@H]2C(C=C[C@@H]([C@@H]2CC[C@H]2OC(=O)C[C@H](O)C2)C)=C[C@H](C)C1)=O)(C)C", "", true, "Unsupported ester alkyl group."},
             {"Task 6A branch stereo COLCHICINE (downstream amide N-branch gate)", "COc1c(OC)c(OC)c2-c3c([C@H](CCc2c1)NC(=O)C)cc(=O)c(OC)cc3", "", true, "Branched or ring N-substituents on amides are not supported"},
-            {"Task 6A branch stereo CHLORAMPHENICOL (downstream amide N-branch gate)", "O=C(C(Cl)Cl)N[C@@H]([C@@H](c1ccc([N+]([O-])=O)cc1)O)CO", "", true, "Branched or ring N-substituents on amides are not supported"},
-            {"Task 6A branch stereo SELEGILINE (downstream amine N-branch gate)", "C#CCN([C@@H](Cc1ccccc1)C)C", "", true, "Branched or ring N-substituents on amines are not supported"},
+            {"Task 6A branch stereo CHLORAMPHENICOL", "O=C(C(Cl)Cl)N[C@@H]([C@@H](c1ccc([N+]([O-])=O)cc1)O)CO", "N-[(1R,2R)-2-(4-nitrophenyl)-1-(hydroxymethyl)-2-hydroxyethyl]-2,2-dichloroethanamide", false, ""},
+            {"Task 6A branch stereo SELEGILINE", "C#CCN([C@@H](Cc1ccccc1)C)C", "N-methyl-N-[(1R)-1-methyl-2-phenylethyl]prop-2-yn-1-amine", false, ""},
             {"Task 6A bicyclic+quinoline branch stereo (QUININE)", "C=C[C@@H]1[C@@H]2C[C@@H]([C@@H](c3c4c(ccc(c4)OC)ncc3)O)N(CC2)C1", "(1R)-((2S,4S,5R)-5-ethenyl-1-azabicyclo[2.2.2]octan-2-yl)(6-methoxyquinolin-4-yl)methanol", false, ""},
             {"Task 6A sugar ester ring+branch stereo (AZARIBINE)", "CC(OC[C@@H]1[C@@H](OC(=O)C)[C@@H](OC(=O)C)[C@H]([n]2c(=O)[nH]c(=O)cn2)O1)=O", "[(2R,3R,4R,5R)-5-(2,4-dioxo-1,3,6-triazin-1-yl)-3,4-diethanoyloxytetrahydrofuran-2-ylmethyl] ethanoate", false, ""},
             {"Task 6A Review Focus two stereocenters in one branch", "O=C(O)c1ccc([C@H](O)[C@@H](Cl)CC)cc1", "4-[(1S,2S)-2-chloro-1-hydroxybutyl]benzenecarboxylic acid", false, ""},
@@ -9770,6 +9770,78 @@ int main() {
                 indigoFree(m);
             } else {
                 std::cout << "[FAIL] WS6D2 " << c.label << " failed to load SMILES\n";
+                failed++;
+            }
+        }
+    }
+
+    // Phase 6D WS3: Branched/Functional N-Substituents & Secondary Amino Side Chains
+    {
+        struct Ws6d3Case {
+            const char *label;
+            const char *smiles;
+            const char *expected;
+        };
+        const std::vector<Ws6d3Case> cases = {
+            {"CHLORAMPHENICOL",
+             "O=C(C(Cl)Cl)N[C@@H]([C@@H](c1ccc([N+]([O-])=O)cc1)O)CO",
+             "N-[(1R,2R)-2-(4-nitrophenyl)-1-(hydroxymethyl)-2-hydroxyethyl]-2,2-dichloroethanamide"},
+            {"PRENYLAMINE",
+             "CC(NCCC(c1ccccc1)c1ccccc1)Cc1ccccc1",
+             "N-(1-methyl-2-phenylethyl)-3,3-diphenylpropan-1-amine"},
+            {"FENOTEROL",
+             "CC(NCC(c1cc(O)cc(O)c1)O)Cc1ccc(O)cc1",
+             "1-(3,5-dihydroxyphenyl)-2-[(2-(4-hydroxyphenyl)-1-methylethyl)amino]ethanol"},
+            {"PROTOKYLOL",
+             "CC(NCC(c1cc(O)c(O)cc1)O)Cc1cc2OCOc2cc1",
+             "1-(3,4-dihydroxyphenyl)-2-[(2-(2H-[1,3]benzodioxol-5-yl)-1-methylethyl)amino]ethanol"},
+            {"LACOSAMIDE",
+             "COC[C@H](C(NCc1ccccc1)=O)NC(=O)C",
+             "(2R)-N-(phenylmethyl)-2-ethanamido-3-methoxypropanamide"},
+            {"SELEGILINE",
+             "C#CCN([C@@H](Cc1ccccc1)C)C",
+             "N-methyl-N-[(1R)-1-methyl-2-phenylethyl]prop-2-yn-1-amine"},
+            {"ALISKIREN",
+             "COCCCOc1c(OC)ccc(C[C@H](C(C)C)C[C@@H]([C@H](C[C@@H](C(C)C)C(NCC(C(=O)N)(C)C)=O)O)N)c1",
+             "(2S,4S,5S,7S)-N-(3-amino-2,2-dimethyl-3-oxopropyl)-5-amino-4-hydroxy-8-methyl-2-(1-methylethyl)-7-[{3-[(3-methoxypropyl)oxy]-4-methoxyphenyl}methyl]nonanamide"},
+            {"LISDEXAMFETAMINE",
+             "C[C@H](NC([C@H](CCCCN)N)=O)Cc1ccccc1",
+             "(2S)-N-[(1S)-1-methyl-2-phenylethyl]-2,6-diaminohexanamide"},
+            {"NIROGACESTAT",
+             "CCC[C@@H](C(Nc1nc[n](C(CNCC(C)(C)C)(C)C)c1)=O)N[C@@H]1Cc2c(cc(cc2F)F)CC1",
+             "(2S)-N-{1-(2-[(2,2-dimethylpropyl)amino]-1,1-dimethylethyl)imidazol-4-yl}-2-[((2S)-6,8-difluoro-1,2,3,4-tetrahydronaphthalen-2-yl)amino]pentanamide"},
+            {"ELIGLUSTAT",
+             "CCCCCCCC(N[C@@H]([C@@H](c1cc2OCCOc2cc1)O)CN1CCCC1)=O",
+             "N-[(1R,2R)-2-(2,3-dihydro-1,4-benzodioxin-6-yl)-1-(pyrrolidin-1-ylmethyl)-2-hydroxyethyl]octanamide"},
+            {"MEFENOREX",
+             "CC(NCCCCl)Cc1ccccc1",
+             "N-(1-methyl-2-phenylethyl)-3-chloropropan-1-amine"},
+            {"FENPROPOREX",
+             "CC(NCCC#N)Cc1ccccc1",
+             "3-[(1-methyl-2-phenylethyl)amino]propanenitrile"},
+            {"SACUBITRIL",
+             "CCOC([C@@H](C[C@H](NC(CCC(O)=O)=O)Cc1ccc(-c2ccccc2)cc1)C)=O",
+             "4-[((1R,3R)-1-[(4-phenylphenyl)methyl]-4-ethoxy-3-methyl-4-oxobutyl)amino]-4-oxobutanoic acid"},
+            {"VORASIDENIB",
+             "C[C@H](C(F)(F)F)Nc1nc(-c2nc(Cl)ccc2)nc(N[C@@H](C(F)(F)F)C)n1",
+             "6-(6-chloropyridin-2-yl)-N-[(1R)-2,2,2-trifluoro-1-methylethyl]-N'-[(1R)-2,2,2-trifluoro-1-methylethyl]-1,3,5-triazine-2,4-diamine"},
+        };
+        for (const auto &c : cases) {
+            int m = indigoLoadMoleculeFromString(c.smiles);
+            if (m > 0) {
+                auto result = IupacNamer::generateName(m);
+                if (result.success && result.name == QString::fromUtf8(c.expected)) {
+                    std::cout << "[PASS] WS6D3 " << c.label << " -> " << result.name.toStdString() << "\n";
+                    passed++;
+                } else {
+                    std::cout << "[FAIL] WS6D3 " << c.label << " (expected '" << c.expected
+                              << "', got success=" << result.success << " '"
+                              << (result.success ? result.name.toStdString() : result.error.toStdString()) << "')\n";
+                    failed++;
+                }
+                indigoFree(m);
+            } else {
+                std::cout << "[FAIL] WS6D3 " << c.label << " failed to load SMILES\n";
                 failed++;
             }
         }

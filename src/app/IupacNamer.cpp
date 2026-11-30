@@ -7210,6 +7210,16 @@ QString nameRingSystemAsSubstituent(
 
 static thread_local bool t_allowSubordinateAmineTiebreak = false;
 
+struct ScopedSubordinateAmineTiebreak {
+    bool prev;
+    explicit ScopedSubordinateAmineTiebreak(bool enable = true) : prev(t_allowSubordinateAmineTiebreak) {
+        t_allowSubordinateAmineTiebreak = enable;
+    }
+    ~ScopedSubordinateAmineTiebreak() { t_allowSubordinateAmineTiebreak = prev; }
+    ScopedSubordinateAmineTiebreak(const ScopedSubordinateAmineTiebreak &) = delete;
+    ScopedSubordinateAmineTiebreak &operator=(const ScopedSubordinateAmineTiebreak &) = delete;
+};
+
 QString nameBranchGraph(const Graph &g, int rootIdx, int parentIdx, const std::vector<std::set<int>> &allIndependentRings, const std::set<int> &forbiddenNodes,
                          const std::map<int, QChar> &stereoByGraphId, std::set<int> *handledBranchStereoIds,
                          int mol,
@@ -9542,6 +9552,32 @@ static QString formatSortedNFragments(const std::vector<std::pair<QString, QStri
     return strs.join("-");
 }
 
+// Prepends an N-substituent prefix right after any leading stereodescriptor "(1R,...)-"
+// on a chain parent name, adding a hyphen before a digit-led parent (e.g. "2-ethanamido...").
+static QString joinNPrefixWithChainName(const QString &nPrefix, QString chainName)
+{
+    QString leadStereo;
+    if (chainName.startsWith("(")) {
+        int closeIdx = chainName.indexOf(")-");
+        if (closeIdx > 1) {
+            bool allStereoChars = true;
+            for (int si = 1; si < closeIdx; ++si) {
+                QChar ch = chainName[si];
+                if (!ch.isDigit() && ch != ',' && ch != 'R' && ch != 'S' && ch != 'E' && ch != 'Z') {
+                    allStereoChars = false;
+                    break;
+                }
+            }
+            if (allStereoChars) {
+                leadStereo = chainName.left(closeIdx + 2);
+                chainName = chainName.mid(closeIdx + 2);
+            }
+        }
+    }
+    QString sep = (!chainName.isEmpty() && chainName[0].isDigit()) ? "-" : "";
+    return leadStereo + nPrefix + sep + chainName;
+}
+
 // Counts principal nitrogens carrying at least one heavy-atom substituent
 // so callers can confirm tryBuildPrincipalNSubstituentPrefix covered every
 // substituted N atom (preventing partial truncation on gem-diamines/amidines).
@@ -9603,6 +9639,8 @@ static NSubstituentPrefixResult tryBuildPrincipalNSubstituentPrefix(
         out.handled = true;
         return out;
     }
+
+    ScopedSubordinateAmineTiebreak tiebreakGuard(true);
 
     auto inAnySSSRRing = [&](int node) -> bool {
         for (const auto &r : allSSSRRings) {
@@ -10783,6 +10821,7 @@ QString nameAmineSubstituentPrefix(int nNode, int fromNode, const Graph &g,
     for (const auto &ring : allIndependentRings) {
         if (ring.count(nNode)) return "";
     }
+    ScopedSubordinateAmineTiebreak tiebreakGuard(true);
     std::vector<int> heavyNeighbors;
     for (int nei : g.nodes[nNode].neighbors) {
         if (nei != fromNode && g.nodes[nei].atomicNumber > 1) heavyNeighbors.push_back(nei);
@@ -16924,11 +16963,9 @@ static QString formatMultiEsterAlkylPrefix(
         if (isPlainBenzeneRing(mol, g, indigoToGraphIdx, ar, sO)) {
             an = QStringLiteral("phenyl");
         } else {
-            bool prevTie = t_allowSubordinateAmineTiebreak;
-            t_allowSubordinateAmineTiebreak = true;
+            ScopedSubordinateAmineTiebreak tiebreakGuard(true);
             an = nameBranchGraph(g, ar, sO, allSSSRRings, {}, stereoByGraphId, handledBranchStereoIds, mol, branchBondStereo, handledBranchBonds);
             an = spliceAcyclicBranchStereo(an, g, ar, sO, allSSSRRings, stereoByGraphId, handledBranchStereoIds, branchBondStereo, handledBranchBonds);
-            t_allowSubordinateAmineTiebreak = prevTie;
         }
         if (an.isEmpty()) return QString();
         counts[an]++;
@@ -25917,26 +25954,7 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                     auto nsub = tryBuildPrincipalNSubstituentPrefix(g, activePCarbons, combinedWinner, allSSSRRings, {}, mol,
                                                                      stereoByGraphId, &handledBranchStereoIds, chainBondStereo, &handledChainBonds, ensureStereo);
                     if (nsub.handled && !nsub.fragments.empty() && static_cast<int>(nsub.fragments.size()) >= subNCount) {
-                        QString nPrefix = formatSortedNFragments(nsub.fragments);
-                        QString leadStereo;
-                        if (chainName.startsWith("(")) {
-                            int closeIdx = chainName.indexOf(")-");
-                            if (closeIdx > 1) {
-                                bool allStereoChars = true;
-                                for (int si = 1; si < closeIdx; ++si) {
-                                    QChar ch = chainName[si];
-                                    if (!ch.isDigit() && ch != ',' && ch != 'R' && ch != 'S' && ch != 'E' && ch != 'Z') {
-                                        allStereoChars = false; break;
-                                    }
-                                }
-                                if (allStereoChars) {
-                                    leadStereo = chainName.left(closeIdx + 2);
-                                    chainName = chainName.mid(closeIdx + 2);
-                                }
-                            }
-                        }
-                        QString sep = (!chainName.isEmpty() && chainName[0].isDigit()) ? "-" : "";
-                        chainName = leadStereo + nPrefix + sep + chainName;
+                        chainName = joinNPrefixWithChainName(formatSortedNFragments(nsub.fragments), chainName);
                         handledN = true;
                     }
                 }
@@ -25947,38 +25965,51 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                 outRes = {true, chainName, ""};
                 return true;
             }
-            // Ring attached on principal N-substituent side (e.g. AGOMELATINE, N-phenylmethanesulfonamide):
-            // name the unbranched acyclic C-chain at pc (if all non-N bonds are acyclic carbons) + N-prefix.
-            if (pCarbons.size() == 1) {
-                int pc = *pCarbons.begin();
-                if (!ringNodeSet.count(pc)) {
+            // Ring attached on principal N-substituent side (e.g. AGOMELATINE, SELEGILINE, LACOSAMIDE,
+            // CHLORAMPHENICOL, N-phenylmethanesulfonamide): name the acyclic C-chain parent at seedPCs
+            // (preserving cSidePureLinear fast-path when unbranched linear alkane) + N-prefix.
+            {
+                const std::set<int> &seedPCs = !selectedPC.empty() ? selectedPC : pCarbons;
+                bool arylAmineOnRing = false;
+                if (combinedWinner == GroupType::AMINE) {
+                    for (int rpc : pCarbons) {
+                        if (ringNodeSet.count(rpc)) { arylAmineOnRing = true; break; }
+                    }
+                }
+                bool seedsOutsideRings = !arylAmineOnRing && !seedPCs.empty();
+                for (int spc : seedPCs) {
+                    if (ringNodeSet.count(spc) || allSSSRNodes.count(spc)) { seedsOutsideRings = false; break; }
+                }
+                if (seedsOutsideRings && seedPCs.size() == 1) {
+                    int pc = *seedPCs.begin();
                     std::set<int> cSideNodes{pc};
                     std::vector<int> cQueue{pc};
-                    bool cSidePureLinear = true;
-                    for (size_t qi = 0; qi < cQueue.size() && cSidePureLinear; ++qi) {
+                    bool cSidePureLinear = (pCarbons.size() == 1);
+                    bool cSideTouchesRing = false;
+                    for (size_t qi = 0; qi < cQueue.size() && !cSideTouchesRing; ++qi) {
                         int u = cQueue[qi];
                         int cDeg = 0;
                         for (size_t j = 0; j < g.nodes[u].neighbors.size(); ++j) {
                             int v = g.nodes[u].neighbors[j];
                             int z = g.nodes[v].atomicNumber;
                             if (z == 1) continue;
-                            if (ringNodeSet.count(v)) { cSidePureLinear = false; break; }
+                            if (ringNodeSet.count(v) || allSSSRNodes.count(v)) { cSideTouchesRing = true; break; }
                             if (z == 6) {
-                                if (g.nodes[u].bondOrders[j] != 1) { cSidePureLinear = false; break; }
+                                if (g.nodes[u].bondOrders[j] != 1) cSidePureLinear = false;
                                 if (!cSideNodes.count(v)) {
                                     cSideNodes.insert(v);
                                     cQueue.push_back(v);
                                 }
                                 cDeg++;
                             } else if (u != pc) {
-                                cSidePureLinear = false; break;
+                                cSidePureLinear = false;
                             } else if (z != 7 && z != 8 && z != 16) {
-                                cSidePureLinear = false; break;
+                                cSidePureLinear = false;
                             }
                         }
                         if (cDeg > 2 || (u == pc && cDeg > 1)) cSidePureLinear = false;
                     }
-                    if (cSidePureLinear) {
+                    if (!cSideTouchesRing && cSidePureLinear) {
                         int k = static_cast<int>(cSideNodes.size());
                         QString cRoot = chainRoot(k);
                         if (!cRoot.isEmpty()) {
@@ -26006,6 +26037,34 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                                     outRes = {true, formatSortedNFragments(nsub.fragments) + suffix, ""};
                                     return true;
                                 }
+                            }
+                        }
+                    } else if (!cSideTouchesRing &&
+                               (combinedWinner == GroupType::AMIDE || combinedWinner == GroupType::THIOAMIDE ||
+                                combinedWinner == GroupType::SULFONAMIDE || combinedWinner == GroupType::SULFINAMIDE ||
+                                combinedWinner == GroupType::AMINE || combinedWinner == GroupType::HYDRAZIDE)) {
+                        ensureChainStereo();
+                        if (!chainEzRes.ok) {
+                            outRes = {false, "", chainEzRes.error};
+                            return true;
+                        }
+                        std::set<int> genNHandledStereo;
+                        std::set<std::pair<int, int>> genNHandledBonds;
+                        int subNCount = countSubstitutedPrincipalNitrogens(g, seedPCs, allSSSRNodes, combinedWinner);
+                        auto nsub = tryBuildPrincipalNSubstituentPrefix(g, seedPCs, combinedWinner, allSSSRRings, {}, mol,
+                                                                         stereoByGraphId, &genNHandledStereo, chainBondStereo, &genNHandledBonds, ensureChainStereo);
+                        if (nsub.handled && !nsub.fragments.empty() &&
+                            static_cast<int>(nsub.fragments.size()) >= subNCount) {
+                            QString genChainName = nameAcyclicChainParentWithSubstituents(
+                                g, seedPCs, seedPCs, allSSSRNodes, {}, combinedWinner, -1, mol,
+                                allSSSRRings, stereoByGraphId, &genNHandledStereo, chainBondStereo, &genNHandledBonds);
+                            if (!genChainName.isEmpty()) {
+                                if (genNHandledBonds.size() < chainBondStereo.size()) {
+                                    outRes = {false, "", "Stereogenic double bonds not on the primary substituent path are not supported in this phase."};
+                                    return true;
+                                }
+                                outRes = {true, joinNPrefixWithChainName(formatSortedNFragments(nsub.fragments), genChainName), ""};
+                                return true;
                             }
                         }
                     }
@@ -26779,10 +26838,10 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                                 &branchBondStereo, &entry.bondIds,
                                 &ringNodeSet, &entry.err, true
                             };
-                            bool prevTie = t_allowSubordinateAmineTiebreak;
-                            t_allowSubordinateAmineTiebreak = true;
-                            entry.name = nameSubstituentSubtree(nei, rNode, ringNodeSet, localMonoCtx);
-                            t_allowSubordinateAmineTiebreak = prevTie;
+                            {
+                                ScopedSubordinateAmineTiebreak tiebreakGuard(true);
+                                entry.name = nameSubstituentSubtree(nei, rNode, ringNodeSet, localMonoCtx);
+                            }
                             mIt = monoSubEdgeCache.emplace(mKey, std::move(entry)).first;
                         }
                         if (mIt->second.err) {
@@ -29301,12 +29360,9 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
         NSubstituentPrefixResult preNSubSection5;
         if (winningType == GroupType::AMINE || winningType == GroupType::AMIDE || winningType == GroupType::THIOAMIDE ||
             winningType == GroupType::SULFONAMIDE || winningType == GroupType::SULFINAMIDE || winningType == GroupType::HYDRAZIDE) {
-            std::set<int> effectivePrincipalCarbons = principalCarbons;
-            if (winningType == GroupType::AMINE) {
-                effectivePrincipalCarbons.clear();
-                for (int pc : principalCarbons) {
-                    if (chainSet.count(pc)) effectivePrincipalCarbons.insert(pc);
-                }
+            std::set<int> effectivePrincipalCarbons;
+            for (int pc : principalCarbons) {
+                if (chainSet.count(pc)) effectivePrincipalCarbons.insert(pc);
             }
             preNSubSection5 = tryBuildPrincipalNSubstituentPrefix(
                 g, effectivePrincipalCarbons, winningType, allSSSRRings, {}, mol,
@@ -29318,7 +29374,11 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
             }
         }
         if (!usedNSubSection5) {
-            auto res = checkPrincipalHeteroatomsUnsubstituted(g, principalCarbons, winningType);
+            std::set<int> effectiveCheckCarbons;
+            for (int pc : principalCarbons) {
+                if (chainSet.count(pc)) effectiveCheckCarbons.insert(pc);
+            }
+            auto res = checkPrincipalHeteroatomsUnsubstituted(g, effectiveCheckCarbons, winningType);
             if (res.hasError) return {false, "", res.msg};
         }
 
