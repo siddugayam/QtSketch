@@ -6,6 +6,7 @@
 #include <QCryptographicHash>
 #include <QHash>
 #include <QSaveFile>
+#include <QSet>
 #include <QStringList>
 #include <QXmlStreamWriter>
 #include <cmath>
@@ -33,10 +34,15 @@ MSExportResult MzmlWriter::writeBytes(const MSExperiment& experiment,
         return res;
     }
 
-    // Reserve source IDs before generating replacements so unique IDs keep their spelling.
+    // Reserve source IDs before generating replacements so unique IDs keep their spelling,
+    // while keeping sourceIdCounts strictly reflecting original spectrum IDs for spectrumRef checks.
     QHash<QString, qsizetype> sourceIdCounts;
+    QSet<QString> reservedIds;
     for (const MSSpectrum& spec : experiment.spectra) {
-        if (!spec.id.isEmpty()) ++sourceIdCounts[spec.id];
+        if (!spec.id.isEmpty()) {
+            ++sourceIdCounts[spec.id];
+            reservedIds.insert(spec.id);
+        }
     }
     std::vector<QString> spectrumIds(experiment.spectra.size());
     for (size_t i = 0; i < experiment.spectra.size(); ++i) {
@@ -45,8 +51,8 @@ MSExportResult MzmlWriter::writeBytes(const MSExperiment& experiment,
             spectrumIds[i] = id;
         } else if (id.isEmpty()) {
             const QString fallback = QStringLiteral("scan=%1").arg(i + 1);
-            if (!sourceIdCounts.contains(fallback)) {
-                sourceIdCounts.insert(fallback, 1);
+            if (!reservedIds.contains(fallback)) {
+                reservedIds.insert(fallback);
                 spectrumIds[i] = fallback;
             }
         }
@@ -56,7 +62,8 @@ MSExportResult MzmlWriter::writeBytes(const MSExperiment& experiment,
         if (!id.isEmpty()) continue;
         do {
             id = QStringLiteral("index=%1").arg(nextId++);
-        } while (sourceIdCounts.contains(id));
+        } while (reservedIds.contains(id));
+        reservedIds.insert(id);
     }
 
     // Check for metadata loss before and during serialization

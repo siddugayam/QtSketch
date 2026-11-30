@@ -1497,27 +1497,28 @@ QString BiopolymerImportSession::normalizeSequence(const QString& sequence) {
 // ========== Format Registry ==========
 
 QMap<ImportFormat, ImportFormatRegistry::FormatInfo>& ImportFormatRegistry::registry() {
-    static QMap<ImportFormat, FormatInfo> instance;
-    static bool initialized = false;
-    
-    if (!initialized) {
-        // Register default parsers
-        registerParser(ImportFormat::FASTA, "FASTA", 
-                      [](const QString& text, const ImportOptions& options) {
-                          return BiopolymerImportSession::parseFasta(text, options);
-                      });
-        registerParser(ImportFormat::Sequence, "Sequence",
-                      [](const QString& text, const ImportOptions& options) {
-                          return BiopolymerImportSession::parseSequence(text, options);
-                      });
-        registerParser(ImportFormat::Simple, "Simple",
-                      [](const QString& text, const ImportOptions& options) {
-                          return BiopolymerImportSession::parseSimple(text, options);
-                      });
-        
-        initialized = true;
-    }
-    
+    static QMap<ImportFormat, FormatInfo> instance = []() {
+        QMap<ImportFormat, FormatInfo> m;
+        m.insert(ImportFormat::FASTA, {
+            QStringLiteral("FASTA"),
+            [](const QString& text, const ImportOptions& options) {
+                return BiopolymerImportSession::parseFasta(text, options);
+            }
+        });
+        m.insert(ImportFormat::Sequence, {
+            QStringLiteral("Sequence"),
+            [](const QString& text, const ImportOptions& options) {
+                return BiopolymerImportSession::parseSequence(text, options);
+            }
+        });
+        m.insert(ImportFormat::Simple, {
+            QStringLiteral("Simple"),
+            [](const QString& text, const ImportOptions& options) {
+                return BiopolymerImportSession::parseSimple(text, options);
+            }
+        });
+        return m;
+    }();
     return instance;
 }
 
@@ -1547,8 +1548,9 @@ QString ImportFormatRegistry::formatName(ImportFormat format) {
 }
 
 ImportFormat ImportFormatRegistry::formatByName(const QString& name) {
+    const QString trimmed = name.trimmed();
     for (auto it = registry().begin(); it != registry().end(); ++it) {
-        if (it->name == name) {
+        if (it->name.compare(trimmed, Qt::CaseInsensitive) == 0) {
             return it.key();
         }
     }

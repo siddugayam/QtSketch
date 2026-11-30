@@ -14,6 +14,8 @@ AnchoredPicker {
     property string statusText: ""
     property bool statusIsError: false
 
+    onOpened: smartsInput.forceActiveFocus()
+
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: Theme.marginLarge

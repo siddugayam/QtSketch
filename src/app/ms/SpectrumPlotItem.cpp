@@ -52,6 +52,8 @@ void SpectrumPlotItem::setSpectrum(std::shared_ptr<const ms::MSSpectrum> spectru
     m_sortedPeaks.clear();
     m_selectedPeakId = -1;
     m_hoveredPeakId = -1;
+    const bool wasHoverActive = m_hoverActive;
+    m_hoverActive = false;
     m_dragMode = DragMode::None;
 
     if (m_spectrum && !m_spectrum->peaks.empty()) {
@@ -61,21 +63,22 @@ void SpectrumPlotItem::setSpectrum(std::shared_ptr<const ms::MSSpectrum> spectru
             std::sort(m_sortedPeaks.begin(), m_sortedPeaks.end(),
                       [](const ms::MSPeak& a, const ms::MSPeak& b) { return a.mz < b.mz; });
         }
-        const double rawMin = m_sortedPeaks.front().mz;
-        const double rawMax = m_sortedPeaks.back().mz;
+        constexpr double kMaxCoord = 1e300;
+        const double rawMin = std::clamp(m_sortedPeaks.front().mz, 0.0, kMaxCoord);
+        const double rawMax = std::clamp(m_sortedPeaks.back().mz, rawMin, kMaxCoord);
         const double span = std::max(1.0, rawMax - rawMin);
-        const double pad = span * 0.04;
+        const double pad = std::min(span * 0.04, kMaxCoord * 0.04);
         m_fullMinMz = std::max(0.0, rawMin - pad);
-        m_fullMaxMz = rawMax + pad;
+        m_fullMaxMz = std::min(kMaxCoord * 1.1, rawMax + pad);
         if (m_fullMaxMz <= m_fullMinMz) {
-            m_fullMaxMz = m_fullMinMz + 10.0;
+            m_fullMaxMz = m_fullMinMz + std::max(10.0, m_fullMinMz * 1e-6);
         }
 
         double maxInt = 0.0;
         for (const ms::MSPeak& pk : m_sortedPeaks) {
             if (pk.intensity > maxInt) maxInt = pk.intensity;
         }
-        m_globalMaxIntensity = (maxInt > 0.0) ? maxInt : 1.0;
+        m_globalMaxIntensity = (maxInt > 0.0) ? std::min(maxInt, kMaxCoord) : 1.0;
     } else {
         m_fullMinMz = 0.0;
         m_fullMaxMz = 500.0;
@@ -88,6 +91,9 @@ void SpectrumPlotItem::setSpectrum(std::shared_ptr<const ms::MSSpectrum> spectru
 
     emit spectrumChanged();
     emit selectedPeakIdChanged();
+    if (wasHoverActive) {
+        emit hoverChanged();
+    }
     emit viewRangeChanged();
     update();
 }
@@ -125,9 +131,9 @@ void SpectrumPlotItem::resetZoom() {
 void SpectrumPlotItem::zoomToMzRange(double minMz, double maxMz) {
     if (!std::isfinite(minMz) || !std::isfinite(maxMz)) return;
     if (maxMz < minMz) std::swap(minMz, maxMz);
-    const double minSpan = 0.01;
+    const double mid = 0.5 * (minMz + maxMz);
+    const double minSpan = std::max(0.01, std::abs(mid) * 1e-9);
     if (maxMz - minMz < minSpan) {
-        const double mid = 0.5 * (minMz + maxMz);
         minMz = mid - minSpan * 0.5;
         maxMz = mid + minSpan * 0.5;
     }
@@ -233,18 +239,22 @@ void SpectrumPlotItem::paint(QPainter* painter) {
         return;
     }
 
-    const double visMaxInt = visibleMaxIntensity();
+    const double visMaxInt = std::min(visibleMaxIntensity(), 1e300);
     const double yMaxDisplay = m_relativeIntensity
         ? (visMaxInt / m_globalMaxIntensity) * 100.0
         : visMaxInt;
-    const double safeYMax = (yMaxDisplay > 0.0) ? (yMaxDisplay / 0.90) : 100.0;
+    const double safeYMax = (yMaxDisplay > 0.0 && std::isfinite(yMaxDisplay)) ? (yMaxDisplay / 0.90) : 100.0;
 
-    // Horizontal Y gridlines & labels
+    // Horizontal Y gridlines & labels (bounded integer loop avoids FP accumulator stalls)
     const double yStep = niceTickStep(safeYMax, 4);
-    for (double yVal = 0.0; yVal <= safeYMax * 1.0001; yVal += yStep) {
+    const int maxYTicks = (yStep > 0.0 && std::isfinite(safeYMax / yStep))
+        ? std::min(32, static_cast<int>(std::floor((safeYMax * 1.0001) / yStep)))
+        : 0;
+    for (int yi = 0; yi <= maxYTicks; ++yi) {
+        const double yVal = static_cast<double>(yi) * yStep;
         const double py = plotRect.bottom() - (yVal / safeYMax) * plotRect.height();
         if (py < plotRect.top() - 1.0) break;
-        if (yVal > 0.0) {
+        if (yi > 0) {
             painter->setPen(QPen(QColor(0xF0, 0xF0, 0xF0), 1.0));
             painter->drawLine(QPointF(plotRect.left(), py), QPointF(plotRect.right(), py));
         }
@@ -256,14 +266,19 @@ void SpectrumPlotItem::paint(QPainter* painter) {
                           Qt::AlignRight | Qt::AlignVCenter, yLbl);
     }
 
-    // Vertical X (m/z) ticks & labels
-    const double mzSpan = std::max(1e-6, m_viewMaxMz - m_viewMinMz);
+    // Vertical X (m/z) ticks & labels (bounded integer loop avoids ULP stalls at high m/z)
+    const double mzSpan = std::max({1e-6, m_viewMaxMz - m_viewMinMz, std::abs(m_viewMaxMz) * 1e-12});
     const int targetXTicks = std::max(3, static_cast<int>(plotRect.width() / 90.0));
     const double xStep = niceTickStep(mzSpan, targetXTicks);
-    const double firstTick = std::ceil(m_viewMinMz / xStep) * xStep;
+    const double firstTickIdx = std::ceil(m_viewMinMz / xStep);
+    const double rawTickSpan = std::floor((m_viewMaxMz - firstTickIdx * xStep) / xStep + 0.001);
+    const int maxXTicks = (std::isfinite(rawTickSpan) && rawTickSpan >= 0.0)
+        ? std::min(64, static_cast<int>(rawTickSpan))
+        : -1;
     const int decimals = (xStep < 0.01) ? 4 : (xStep < 0.1) ? 3 : (xStep < 1.0) ? 2 : (xStep < 10.0) ? 1 : 0;
 
-    for (double mzTick = firstTick; mzTick <= m_viewMaxMz + xStep * 0.001; mzTick += xStep) {
+    for (int xi = 0; xi <= maxXTicks; ++xi) {
+        const double mzTick = (firstTickIdx + static_cast<double>(xi)) * xStep;
         const double px = mzToX(mzTick, plotRect);
         if (px < plotRect.left() - 0.5 || px > plotRect.right() + 0.5) continue;
         painter->setPen(QPen(QColor(0xF3, 0xF3, 0xF3), 1.0));
@@ -309,11 +324,22 @@ void SpectrumPlotItem::paint(QPainter* painter) {
         const ptrdiff_t visCount = std::distance(profStart, profEnd);
         const int plotWidthPx = std::max(1, static_cast<int>(std::ceil(plotRect.width())));
 
+        auto clampPx = [&](double x) -> double {
+            return std::clamp(x, plotRect.left() - 64.0, plotRect.right() + 64.0);
+        };
+        auto clampPy = [&](double y) -> double {
+            return std::clamp(y, plotRect.top() - 64.0, plotRect.bottom() + 64.0);
+        };
+        auto pxToBinCol = [&](double px) -> int {
+            const double rel = std::clamp(std::floor(px - plotRect.left()), 0.0, static_cast<double>(plotWidthPx + 1));
+            return static_cast<int>(rel);
+        };
+
         QPolygonF poly;
         if (visCount <= static_cast<ptrdiff_t>(plotWidthPx) * 2) {
             poly.reserve(static_cast<qsizetype>(visCount));
             for (auto it = profStart; it != profEnd; ++it) {
-                poly.append(QPointF(mzToX(it->mz, plotRect), intensityToY(it->intensity)));
+                poly.append(QPointF(clampPx(mzToX(it->mz, plotRect)), clampPy(intensityToY(it->intensity))));
             }
         } else {
             // Per-pixel-column min/max envelope binning so 100k+ profile spectra
@@ -327,9 +353,9 @@ void SpectrumPlotItem::paint(QPainter* painter) {
             };
             std::vector<Bin> bins(static_cast<size_t>(plotWidthPx + 2));
             for (auto it = profStart; it != profEnd; ++it) {
-                const double px = mzToX(it->mz, plotRect);
-                const double py = intensityToY(it->intensity);
-                const int col = std::clamp(static_cast<int>(px - plotRect.left()), 0, plotWidthPx + 1);
+                const double px = clampPx(mzToX(it->mz, plotRect));
+                const double py = clampPy(intensityToY(it->intensity));
+                const int col = pxToBinCol(px);
                 Bin& b = bins[static_cast<size_t>(col)];
                 if (!b.used) {
                     b.used = true;
@@ -404,7 +430,8 @@ void SpectrumPlotItem::paint(QPainter* painter) {
             std::vector<const ms::MSPeak*> colBest(static_cast<size_t>(plotWidthPx + 2), nullptr);
             for (auto it = itBegin; it != itEnd; ++it) {
                 const double px = mzToX(it->mz, plotRect);
-                const int col = std::clamp(static_cast<int>(px - plotRect.left()), 0, plotWidthPx + 1);
+                const double rel = std::clamp(std::floor(px - plotRect.left()), 0.0, static_cast<double>(plotWidthPx + 1));
+                const int col = static_cast<int>(rel);
                 const ms::MSPeak*& slot = colBest[static_cast<size_t>(col)];
                 if (!slot || it->intensity > slot->intensity) {
                     slot = &(*it);

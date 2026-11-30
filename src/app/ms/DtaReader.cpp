@@ -137,6 +137,10 @@ MSIOResult DtaReader::parseDevice(QIODevice* device,
                                 .arg(QString::fromUtf8(trimmed.left(80)));
                 return res;
             }
+            if (static_cast<int>(curSpec.peaks.size()) >= 5000000) {
+                res.error = QStringLiteral("DTA line %1: spectrum exceeds maximum supported peak count (5000000)").arg(lineNum);
+                return res;
+            }
             MSPeak pk;
             pk.id = nextPeakId++;
             pk.mz = mz;

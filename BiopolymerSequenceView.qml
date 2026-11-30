@@ -69,10 +69,19 @@ TaskDialog {
     }
 
     // Export the current view as SVG
+    function _escapeXml(str) {
+        return String(str || "")
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;")
+            .replace(/'/g, "&apos;")
+    }
+
     function exportAsSvg() {
         if (!root.snapshot || !root.snapshot.monomers) return ""
         
-        const originX = 24, originY = 24
+        const originX = 60, originY = 24
         const half = root.boxSize / 2
         
         // Calculate bounds
@@ -84,9 +93,10 @@ TaskDialog {
             minY = Math.min(minY, m.y)
             maxY = Math.max(maxY, m.y + root.boxSize)
         }
+        if (!isFinite(minX)) { minX = 0; maxX = 0; minY = 0; maxY = 0 }
         
-        const width = Math.max(800, (maxX - minX + 40) * 2)
-        const height = Math.max(600, (maxY - minY + 40) * 2)
+        const width = Math.max(800, (originX + maxX + 40) * 2)
+        const height = Math.max(600, (originY + maxY + 40) * 2)
         
         let svg = '<?xml version="1.0" encoding="UTF-8"?>\n'
         svg += `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">\n`
@@ -113,12 +123,13 @@ TaskDialog {
             const y = originY + m.y
             const color = root.monomerColor(m.monomerClass)
             const isSelected = m.id === root.selectedMonomerId
+            const safeLabel = root._escapeXml(m.label)
             
             // Box
             svg += `<rect x="${x * 2}" y="${y * 2}" width="${root.boxSize * 2}" height="${root.boxSize * 2}" fill="${color}" stroke="${isSelected ? '#000000' : Qt.darker(color, 1.3)}" stroke-width="${isSelected ? 3 : 1}" rx="6" ry="6"/>`
             
             // Label
-            svg += `<text x="${(x + half / 2) * 2}" y="${(y + half) * 2}" font-family="Segoe UI" font-size="12" text-anchor="middle" dominant-baseline="central" fill="#FFFFFF">${m.label}</text>`
+            svg += `<text x="${(x + half) * 2}" y="${(y + half) * 2}" font-family="Segoe UI" font-size="12" text-anchor="middle" dominant-baseline="central" fill="#FFFFFF">${safeLabel}</text>`
             
             // Number
             svg += `<text x="${(x + 2) * 2}" y="${(y + 10) * 2}" font-family="Segoe UI" font-size="10" text-anchor="start" dominant-baseline="hanging" fill="#000000">${i + 1}</text>`
@@ -127,9 +138,8 @@ TaskDialog {
         // Add direction indicator
         if (monomers.length > 0) {
             const first = monomers[0]
-            const last = monomers[monomers.length - 1]
             const isProtein = root.snapshot.seqType === 'PEPTIDE'
-            const direction = isProtein ? 'N→C' : "5'→3'"
+            const direction = root._escapeXml(isProtein ? 'N→C' : "5'→3'")
             
             svg += `<line x1="${(originX + first.x - 20) * 2}" y1="${(originY + first.y + half) * 2}" x2="${(originX + first.x - 5) * 2}" y2="${(originY + first.y + half) * 2}" stroke="#0066CC" stroke-width="2"/>`
             svg += `<text x="${(originX + first.x - 25) * 2}" y="${(originY + first.y + half - 5) * 2}" font-family="Segoe UI" font-size="10" text-anchor="end" dominant-baseline="central" fill="#0066CC">${direction}</text>`

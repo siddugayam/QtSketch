@@ -219,6 +219,7 @@ Item {
         id: msExportDialog
         title: "Export Spectrum as mzML"
         fileMode: FileDialog.SaveFile
+        defaultSuffix: "mzML"
         nameFilters: ["Indexed mzML 1.1 (*.mzML *.mzml)"]
         onAccepted: {
             if (win.activeSketch && win.activeSketch.ms) {

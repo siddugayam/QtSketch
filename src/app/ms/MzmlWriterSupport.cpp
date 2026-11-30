@@ -81,6 +81,10 @@ QString activationAccessionForMethod(const MSPrecursorInfo& precursor,
         resolvedName = QStringLiteral("photodissociation");
         return QStringLiteral("MS:1000435");
     }
+    if (method == QLatin1String("IN-SOURCE CID") || method == QLatin1String("ISCID")) {
+        resolvedName = QStringLiteral("in-source collision-induced dissociation");
+        return QStringLiteral("MS:1001880");
+    }
     return {};
 }
 

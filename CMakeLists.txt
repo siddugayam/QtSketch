@@ -670,7 +670,18 @@ qt_add_executable(render_primitives_to_variant_test tests/render_primitives_to_v
 target_link_libraries(render_primitives_to_variant_test PRIVATE molecule_model)
 add_test(NAME render_primitives_to_variant_test COMMAND render_primitives_to_variant_test)
 
-find_package(ZLIB REQUIRED)
+find_package(ZLIB QUIET)
+if(TARGET ZLIB::ZLIB)
+    set(QTSKETCH_ZLIB_TARGET ZLIB::ZLIB)
+else()
+    find_package(WrapZLIB QUIET)
+    if(TARGET WrapZLIB::WrapZLIB)
+        set(QTSKETCH_ZLIB_TARGET WrapZLIB::WrapZLIB)
+    else()
+        find_package(ZLIB REQUIRED)
+        set(QTSKETCH_ZLIB_TARGET ZLIB::ZLIB)
+    endif()
+endif()
 add_library(ms_engine STATIC
     src/app/ms/MSTypes.h
     src/app/ms/MzmlBinaryCodec.h
@@ -697,7 +708,7 @@ target_include_directories(ms_engine PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src/app
     ${CMAKE_CURRENT_SOURCE_DIR}/src/app/ms
 )
-target_link_libraries(ms_engine PUBLIC Qt6::Core PRIVATE ZLIB::ZLIB)
+target_link_libraries(ms_engine PUBLIC Qt6::Core PRIVATE ${QTSKETCH_ZLIB_TARGET})
 target_compile_options(ms_engine PRIVATE
     $<$<CXX_COMPILER_ID:MSVC>:$<$<NOT:$<CONFIG:Debug>>:/O2>>
     $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-O2>

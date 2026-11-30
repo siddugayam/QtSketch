@@ -11,6 +11,7 @@
 #include <map>
 #include <set>
 #include <cmath>
+#include <chrono>
 
 struct GraphNode {
     int id;
@@ -9770,6 +9771,123 @@ int main() {
                 indigoFree(m);
             } else {
                 std::cout << "[FAIL] WS6D2 " << c.label << " failed to load SMILES\n";
+                failed++;
+            }
+        }
+    }
+
+    // Post-merge Phase 6C/6D bug-sweep regressions
+    {
+        struct ExactRegCase {
+            const char *label;
+            const char *smiles;
+            const char *expected;
+        };
+        const std::vector<ExactRegCase> exactCases = {
+            {"PERI_FUSED_EXPLICIT_H_NO_OOB",
+             "[H]c1cc(C)c2cccc3cccnc1c23",
+             "9-methylnaphtho[1,8a,8-bc]azepine"},
+            {"BICYCLO_CHAIN_WINS_N_METHYL_AMIDE",
+             "C1CC2CCC1C2CC(=O)NC",
+             "N-methyl-2-(bicyclo[2.2.1]heptan-7-yl)ethanamide"},
+            {"BICYCLO_N_METHYL_AMIDE_LOWERCASE_S",
+             "CNC(=O)[C@](C1CC2CCC1C2)([C@H](F)C)[C@@H](F)C",
+             "(2s,3R)-N-methyl-2-(bicyclo[2.2.1]heptan-2-yl)-3-fluoro-2-[(1S)-1-fluoroethyl]butanamide"},
+            {"BICYCLO_N_METHYL_AMIDE_LOWERCASE_R",
+             "CNC(=O)[C@@](C1CC2CCC1C2)([C@H](F)C)[C@@H](F)C",
+             "(2r,3R)-N-methyl-2-(bicyclo[2.2.1]heptan-2-yl)-3-fluoro-2-[(1S)-1-fluoroethyl]butanamide"},
+            {"BICYCLO_CHAIN_WINS_2E_ALKENOIC_ACID",
+             "C1CC2CCC1C2/C=C/C(=O)O",
+             "(2E)-3-(bicyclo[2.2.1]heptan-7-yl)prop-2-enoic acid"},
+            {"NAPHTHALENE_CHAIN_WINS_2E_ALKENOIC_ACID",
+             "O=C(O)/C=C/c1ccc2ccccc2c1",
+             "(2E)-3-(naphthalen-2-yl)prop-2-enoic acid"},
+            {"BRANCH_SIDECHAIN_3R_PRESERVED",
+             "O=C(O)c1ccc(C(CCC)C(F)(F)[C@H](Cl)C)cc1",
+             "4-[(3R)-3-chloro-2,2-difluoro-1-propylbutyl]benzenecarboxylic acid"},
+            {"BRANCH_ACHIRAL_CF2_NO_BOGUS_2R",
+             "O=C(O)c1ccc(C([C@H](Cl)C)C(F)(F)C)cc1",
+             "4-(1-[(1R)-1-chloroethyl]-2,2-difluoropropyl)benzenecarboxylic acid"},
+            {"SYMMETRIC_CHIRAL_PAIR_6R_PRESERVED",
+             "O=C1CCC[C@H](CC[C@H]2CCCC(=O)N2)N1",
+             "(6R)-6-(2-[(2R)-6-oxopiperidin-2-yl]ethyl)piperidin-2-one"},
+            {"DIVALENT_1Z_ETHENE_LINKER",
+             "O=C(O)c1ccc(/C=C\\c2ccc(C(=O)O)cc2)cc1",
+             "4,4'-[(1Z)-eth-1-ene-1,2-diyl]bis(benzenecarboxylic acid)"},
+            {"WS3_WS2_ACETAMIDE_ALKENYL_NAPHTHALENE",
+             "CC(=O)Nc1ccc2cc(/C=C/C)ccc2c1",
+             "N-(6-[(1E)-prop-1-en-1-yl]naphthalen-2-yl)ethanamide"},
+            {"ISOSELENAZOLO_PYRIDINE_SPELLING",
+             "c1cnc2c(c1)cn[se]2",
+             "isoselenazolo[5,4-b]pyridine"},
+            {"RING_N_DICARBOXAMIDE_ORDER_A",
+             "O=C(NC)C1CCN(CC1)C(=O)N",
+             "N-methylpiperidine-1,4-dicarboxamide"},
+            {"RING_N_DICARBOXAMIDE_ORDER_B",
+             "NC(=O)N1CCC(CC1)C(=O)NC",
+             "N-methylpiperidine-1,4-dicarboxamide"},
+        };
+        for (const auto &c : exactCases) {
+            int m = indigoLoadMoleculeFromString(c.smiles);
+            if (m > 0) {
+                auto result = IupacNamer::generateName(m);
+                if (result.success && result.name == QString::fromUtf8(c.expected)) {
+                    std::cout << "[PASS] SWEEP " << c.label << " -> " << result.name.toStdString() << "\n";
+                    passed++;
+                } else {
+                    std::cout << "[FAIL] SWEEP " << c.label << " (expected '" << c.expected
+                              << "', got success=" << result.success << " '"
+                              << (result.success ? result.name.toStdString() : result.error.toStdString()) << "')\n";
+                    failed++;
+                }
+                indigoFree(m);
+            } else {
+                std::cout << "[FAIL] SWEEP " << c.label << " failed to load SMILES\n";
+                failed++;
+            }
+        }
+
+        // Rejection & complexity-cap regressions (must reject without deleting groups or hanging)
+        for (const char *rejSmi : {
+                 "C1CC2CCC1C2CC(O)OC",
+                 "C1C2CC3CC1CC(C2)(C3)CC(O)OC",
+                 "O=C(O)c1ccc(C(CCC)/C=C/C)cc1"}) {
+            int m = indigoLoadMoleculeFromString(rejSmi);
+            if (m > 0) {
+                auto res = IupacNamer::generateName(m);
+                if (!res.success) {
+                    std::cout << "[PASS] SWEEP reject " << rejSmi << "\n";
+                    passed++;
+                } else {
+                    std::cout << "[FAIL] SWEEP expected rejection for " << rejSmi
+                              << ", got '" << res.name.toStdString() << "'\n";
+                    failed++;
+                }
+                indigoFree(m);
+            } else {
+                failed++;
+            }
+        }
+
+        // Dodecahedrane (R=11) von Baeyer guard: must reject in < 500 ms
+        {
+            int m = indigoLoadMoleculeFromString("C12C3C4C5C1C6C7C2C8C3C9C4C%10C5C6C%11C7C8C9C%10%11");
+            if (m > 0) {
+                const auto t0 = std::chrono::steady_clock::now();
+                auto res = IupacNamer::generateName(m);
+                const auto elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                           std::chrono::steady_clock::now() - t0)
+                                           .count();
+                if (!res.success && elapsedMs < 500) {
+                    std::cout << "[PASS] SWEEP dodecahedrane rejected in " << elapsedMs << " ms\n";
+                    passed++;
+                } else {
+                    std::cout << "[FAIL] SWEEP dodecahedrane success=" << res.success
+                              << " elapsedMs=" << elapsedMs << "\n";
+                    failed++;
+                }
+                indigoFree(m);
+            } else {
                 failed++;
             }
         }

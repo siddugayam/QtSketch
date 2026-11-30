@@ -75,16 +75,22 @@ Item {
                     text: "B"
                     font.bold: true
                     checkable: true
-                    checked: textDialog.isBold
-                    onClicked: textDialog.isBold = checked
+                    Binding on checked {
+                        value: textDialog.isBold
+                        restoreMode: Binding.RestoreNone
+                    }
+                    onToggled: textDialog.isBold = checked
                     implicitWidth: 32
                 }
                 Button {
                     text: "I"
                     font.italic: true
                     checkable: true
-                    checked: textDialog.isItalic
-                    onClicked: textDialog.isItalic = checked
+                    Binding on checked {
+                        value: textDialog.isItalic
+                        restoreMode: Binding.RestoreNone
+                    }
+                    onToggled: textDialog.isItalic = checked
                     implicitWidth: 32
                 }
             }
@@ -192,7 +198,8 @@ Item {
                         win.messageDialogsGroup.workerErrorDialog.open()
                     }
                 } else {
-                    win.tagAsync("layout")
+                    win._loadInputLabel = "Load from SMILES"
+                    win.tagAsync("load_input")
                     win.indigoSvc.layout(smi)
                 }
             }
@@ -288,7 +295,8 @@ Item {
             // layout step here isn't optional the way it might seem.
             const txt = inchiLoadInput.text.trim()
             if (txt && win.beginJob()) {
-                win.tagAsync("layout")
+                win._loadInputLabel = "Load from InChI"
+                win.tagAsync("load_input")
                 win.indigoSvc.layout(txt)
             }
         }
@@ -380,7 +388,7 @@ Item {
         ListView {
             id: rgroupResultsList
             width: parent.width
-            height: Math.min(300, contentHeight)
+            height: Math.min(300, Math.max(44, count * 44))
             clip: true
             model: win._rgroupPerMoleculeResults || []
             spacing: 4

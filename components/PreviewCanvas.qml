@@ -35,6 +35,13 @@ Canvas {
         // Normalize scale relative to the bond length already baked into `primitives`
         const baseBondLen = currentBondLength > 0 ? currentBondLength : 1.5
         const effScale = scale * (draftBondLength > 0 ? (draftBondLength / baseBondLen) : 1.0)
+        const midX = (primitives.bbox && primitives.bbox.minX !== undefined)
+            ? (primitives.bbox.minX + primitives.bbox.maxX) / 2
+            : 0
+        const midY = (primitives.bbox && primitives.bbox.minY !== undefined)
+            ? (primitives.bbox.minY + primitives.bbox.maxY) / 2
+            : 0
+        const safeFontFamily = '"' + String(draftFontFamily || "Arial").replace(/"/g, "") + '"'
 
         // Draw bonds
         for (let i = 0; i < primitives.bonds.length; i++) {
@@ -44,10 +51,10 @@ Canvas {
             if (!a1 || !a2) continue
             
             // Scale coordinates
-            const x1 = centerX + a1.x * effScale * 40
-            const y1 = centerY + a1.y * effScale * 40
-            const x2 = centerX + a2.x * effScale * 40
-            const y2 = centerY + a2.y * effScale * 40
+            const x1 = centerX + (a1.x - midX) * effScale * 40
+            const y1 = centerY + (a1.y - midY) * effScale * 40
+            const x2 = centerX + (a2.x - midX) * effScale * 40
+            const y2 = centerY + (a2.y - midY) * effScale * 40
             
             // Set line width based on draft settings
             ctx.lineWidth = draftLineWidth * scale
@@ -62,11 +69,11 @@ Canvas {
         // Draw atoms
         for (let i = 0; i < primitives.atoms.length; i++) {
             const a = primitives.atoms[i]
-            const x = centerX + a.x * effScale * 40
-            const y = centerY + a.y * effScale * 40
+            const x = centerX + (a.x - midX) * effScale * 40
+            const y = centerY + (a.y - midY) * effScale * 40
             
             // Set font based on draft settings
-            ctx.font = (a.bold ? "bold " : "") + (a.italic ? "italic " : "") + draftFontSize + "px " + draftFontFamily
+            ctx.font = (a.bold ? "bold " : "") + (a.italic ? "italic " : "") + draftFontSize + "px " + safeFontFamily
             ctx.fillStyle = draftMonochrome ? "#000000" : (a.color || "#000000")
             ctx.textAlign = "center"
             ctx.textBaseline = "middle"

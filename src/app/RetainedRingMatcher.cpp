@@ -118,8 +118,14 @@ bool matchesRetainedSystem(int mol, const std::set<int> &ringAtoms,
 
     int refAtomCount = 0;
     int refIter = indigoIterateAtoms(refMol);
-    while (indigoNext(refIter)) refAtomCount++;
-    indigoFree(refIter);
+    if (refIter >= 0) {
+        int a = 0;
+        while ((a = indigoNext(refIter)) > 0) {
+            refAtomCount++;
+            indigoFree(a);
+        }
+        indigoFree(refIter);
+    }
     if (static_cast<int>(ringAtoms.size()) != refAtomCount) {
         indigoFree(refMol);
         return false;
@@ -130,7 +136,16 @@ bool matchesRetainedSystem(int mol, const std::set<int> &ringAtoms,
     // clone's own atom indices back to real `mol` atom indices.
     std::vector<int> verts(ringAtoms.begin(), ringAtoms.end());
     int sub = indigoGetSubmolecule(mol, static_cast<int>(verts.size()), verts.data());
+    if (sub < 0) {
+        indigoFree(refMol);
+        return false;
+    }
     int clone = indigoClone(sub);
+    if (clone < 0) {
+        indigoFree(sub);
+        indigoFree(refMol);
+        return false;
+    }
     indigoAromatize(clone);
 
     int mapping = indigoExactMatch(refMol, clone, "");
@@ -139,15 +154,26 @@ bool matchesRetainedSystem(int mol, const std::set<int> &ringAtoms,
         outAtomMap.clear();
         int qIter = indigoIterateAtoms(refMol);
         int qPos = 0;
-        while (int qAtom = indigoNext(qIter)) {
-            int tAtom = indigoMapAtom(mapping, qAtom);
-            if (tAtom == 0) { success = false; indigoFree(qAtom); break; }
-            int cloneIdx = indigoIndex(tAtom);
-            outAtomMap[qPos] = verts[cloneIdx]; // clone index -> real mol atom index
-            ++qPos;
-            indigoFree(qAtom);
+        if (qIter >= 0) {
+            int qAtom = 0;
+            while ((qAtom = indigoNext(qIter)) > 0) {
+                int tAtom = indigoMapAtom(mapping, qAtom);
+                if (tAtom <= 0) { success = false; indigoFree(qAtom); break; }
+                int cloneIdx = indigoIndex(tAtom);
+                indigoFree(tAtom);
+                if (cloneIdx < 0 || cloneIdx >= static_cast<int>(verts.size())) {
+                    success = false;
+                    indigoFree(qAtom);
+                    break;
+                }
+                outAtomMap[qPos] = verts[cloneIdx]; // clone index -> real mol atom index
+                ++qPos;
+                indigoFree(qAtom);
+            }
+            indigoFree(qIter);
+        } else {
+            success = false;
         }
-        indigoFree(qIter);
     }
     if (mapping > 0) indigoFree(mapping);
 
@@ -214,8 +240,11 @@ static QString buildAnyBondElementSmarts(int refMol, std::vector<int> &outDfsOrd
     int n = 0;
     {
         int it = indigoIterateAtoms(refMol);
-        while (indigoNext(it)) ++n;
-        indigoFree(it);
+        if (it >= 0) {
+            int a = 0;
+            while ((a = indigoNext(it)) > 0) { ++n; indigoFree(a); }
+            indigoFree(it);
+        }
     }
     if (n <= 0) return QString();
 
@@ -328,8 +357,11 @@ bool skeletonMatchRetainedSystem(int mol, const std::set<int> &ringAtoms,
     int refAtomCount = 0;
     {
         int it = indigoIterateAtoms(refMol);
-        while (indigoNext(it)) ++refAtomCount;
-        indigoFree(it);
+        if (it >= 0) {
+            int a = 0;
+            while ((a = indigoNext(it)) > 0) { ++refAtomCount; indigoFree(a); }
+            indigoFree(it);
+        }
     }
     if (refAtomCount != static_cast<int>(ringAtoms.size())) {
         indigoFree(refMol);
@@ -425,22 +457,25 @@ bool skeletonMatchRetainedSystem(int mol, const std::set<int> &ringAtoms,
         int qAtom;
         while ((qAtom = indigoNext(qIter)) != 0) {
             int tAtom = indigoMapAtom(match, qAtom);
-            if (tAtom == 0) {
+            if (tAtom <= 0) {
                 success = false;
                 indigoFree(qAtom);
                 break;
             }
             int cloneIdx = indigoIndex(tAtom);
-            int realIdx = verts[cloneIdx];
-            if (qLocalPos >= static_cast<int>(dfsOrderToQPos.size())) {
+            if (cloneIdx < 0 || cloneIdx >= static_cast<int>(verts.size()) ||
+                qLocalPos >= static_cast<int>(dfsOrderToQPos.size())) {
+                indigoFree(tAtom);
                 success = false;
                 indigoFree(qAtom);
                 break;
             }
+            int realIdx = verts[cloneIdx];
             int qPos = dfsOrderToQPos[qLocalPos];
             baseAtomMap[qPos] = realIdx;
 
             int actualH = indigoCountImplicitHydrogens(tAtom);
+            indigoFree(tAtom);
             int expectedH = (qPos >= 0 && qPos < static_cast<int>(refTotalH.size())) ? refTotalH[qPos] : -1;
             if (expectedH >= 0 && actualH > expectedH) {
                 saturatedQPos.push_back(qPos);
@@ -857,35 +892,51 @@ static bool buildRingAdjacency(int mol,
 static Graph buildGraphForWholeNumbering(int mol) {
     Graph g;
     int atomCount = 0;
+    int maxIndigoIdx = -1;
     {
         int it = indigoIterateAtoms(mol);
-        while (indigoNext(it)) ++atomCount;
-        indigoFree(it);
+        if (it >= 0) {
+            int a = 0;
+            while ((a = indigoNext(it)) > 0) {
+                ++atomCount;
+                maxIndigoIdx = std::max(maxIndigoIdx, indigoIndex(a));
+                indigoFree(a);
+            }
+            indigoFree(it);
+        }
     }
-    g.nodes.resize(atomCount);
-    for (int i = 0; i < atomCount; ++i) {
+    const int nodeSlots = std::max(atomCount, maxIndigoIdx + 1);
+    g.nodes.resize(nodeSlots);
+    for (int i = 0; i < nodeSlots; ++i) {
         g.nodes[i].id = i;
         g.nodes[i].indigoIdx = i;
         g.nodes[i].atomicNumber = 0;
         g.nodes[i].totalH = 0;
     }
     int it = indigoIterateAtoms(mol);
-    int a;
-    while ((a = indigoNext(it)) != 0) {
-        int idx = indigoIndex(a);
-        if (idx >= 0 && idx < atomCount) {
-            g.nodes[idx].atomicNumber = indigoAtomicNumber(a);
-            int neiIter = indigoIterateNeighbors(a);
-            int nei;
-            while ((nei = indigoNext(neiIter)) != 0) {
-                g.nodes[idx].neighbors.push_back(indigoIndex(nei));
-                indigoFree(nei);
+    if (it >= 0) {
+        int a = 0;
+        while ((a = indigoNext(it)) > 0) {
+            int idx = indigoIndex(a);
+            if (idx >= 0 && idx < nodeSlots) {
+                g.nodes[idx].atomicNumber = indigoAtomicNumber(a);
+                int neiIter = indigoIterateNeighbors(a);
+                if (neiIter >= 0) {
+                    int nei = 0;
+                    while ((nei = indigoNext(neiIter)) > 0) {
+                        int nIdx = indigoIndex(nei);
+                        if (nIdx >= 0 && nIdx < nodeSlots) {
+                            g.nodes[idx].neighbors.push_back(nIdx);
+                        }
+                        indigoFree(nei);
+                    }
+                    indigoFree(neiIter);
+                }
             }
-            indigoFree(neiIter);
+            indigoFree(a);
         }
-        indigoFree(a);
+        indigoFree(it);
     }
-    indigoFree(it);
     return g;
 }
 
@@ -1589,7 +1640,7 @@ std::optional<RingSystemNameResult> tryRetainedBaseDecomposition(
             if (!pRem.isPlainBenzo && !pRem.sys->indicatedHydrogenLocant.isEmpty()) return std::nullopt;
             if (!sRem.isPlainBenzo && !sRem.sys->indicatedHydrogenLocant.isEmpty()) return std::nullopt;
 
-            FusedRingSystemInput wholeInput = detectFusedRingDirections(mol);
+            FusedRingSystemInput wholeInput = detectFusedRingDirections(mol, &sssrRings);
             if (static_cast<int>(wholeInput.ringSizes.size()) != N ||
                 static_cast<int>(wholeInput.ringAtoms.size()) != N) {
                 return std::nullopt;
@@ -2026,7 +2077,7 @@ std::optional<RingSystemNameResult> tryRetainedBaseDecomposition(
             return std::nullopt;
         }
 
-        FusedRingSystemInput wholeInput = detectFusedRingDirections(mol);
+        FusedRingSystemInput wholeInput = detectFusedRingDirections(mol, &sssrRings);
         // Review Focus requirement: verify the assembled structure's own
         // ring/atom count exactly matches the real input's subgraph before
         // trusting any numbering derived from it. This also catches

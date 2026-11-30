@@ -181,9 +181,15 @@ void MSFacade::cancelActiveJob() {
         m_activeCancelToken->store(true, std::memory_order_relaxed);
         m_activeCancelToken.reset();
     }
-    if (m_busy) {
-        m_busy = false;
+    const bool wasBusy = m_busy;
+    m_busy = false;
+    const bool hadStatus = !m_statusMessage.isEmpty();
+    if (wasBusy) {
+        m_statusMessage.clear();
         emit busyChanged();
+        if (hadStatus) {
+            emit statusChanged();
+        }
     }
 }
 
@@ -263,16 +269,17 @@ void MSFacade::attachPlotItem(SpectrumPlotItem* plotItem) {
     if (MSFacade* prevOwner = plotItem->attachedFacade(); prevOwner && prevOwner != this) {
         prevOwner->attachPlotItem(nullptr);
     }
+    const qint64 savedSelectedId = m_selectedPeakId;
     m_plotItem = plotItem;
     m_plotItem->setAttachedFacade(this);
+    m_plotItem->setSpectrum(m_activeSpectrumPtr);
+    m_plotItem->setSelectedPeakId(savedSelectedId);
     connect(m_plotItem, &SpectrumPlotItem::selectedPeakIdChanged, this, [this]() {
         if (m_plotItem && m_selectedPeakId != m_plotItem->selectedPeakId()) {
             m_selectedPeakId = m_plotItem->selectedPeakId();
             emit selectedPeakIdChanged();
         }
     });
-    m_plotItem->setSpectrum(m_activeSpectrumPtr);
-    m_plotItem->setSelectedPeakId(m_selectedPeakId);
 }
 
 void MSFacade::setPeakFilter(double minRelIntensityPct,
@@ -301,9 +308,10 @@ void MSFacade::importFromUrl(const QUrl& fileUrl) {
     QPointer<MSFacade> self(this);
     (void)QtConcurrent::run([self, fileUrl, gen, cancelToken]() {
         ms::MSIOResult ioRes = ms::SpectrumIO::readUrl(fileUrl, cancelToken.get());
-        if (!qApp || !self) return;
+        QCoreApplication* app = QCoreApplication::instance();
+        if (!app || cancelToken->load(std::memory_order_relaxed)) return;
 
-        QMetaObject::invokeMethod(self, [self, gen, ioRes = std::move(ioRes)]() mutable {
+        QMetaObject::invokeMethod(app, [self, gen, ioRes = std::move(ioRes)]() mutable {
             if (!self || self->m_jobGeneration != gen) return;
             self->m_busy = false;
             self->m_activeCancelToken.reset();
@@ -374,9 +382,10 @@ void MSFacade::exportMzmlToUrl(const QUrl& fileUrl,
     QPointer<MSFacade> self(this);
     (void)QtConcurrent::run([self, gen, expSnapshot, fileUrl, opts, cancelToken]() {
         ms::MSExportResult expRes = ms::SpectrumIO::writeMzmlUrl(*expSnapshot, fileUrl, opts, cancelToken.get());
-        if (!qApp || !self || cancelToken->load(std::memory_order_relaxed)) return;
+        QCoreApplication* app = QCoreApplication::instance();
+        if (!app || cancelToken->load(std::memory_order_relaxed)) return;
 
-        QMetaObject::invokeMethod(self, [self, gen, fileUrl, expRes = std::move(expRes)]() mutable {
+        QMetaObject::invokeMethod(app, [self, gen, fileUrl, expRes = std::move(expRes)]() mutable {
             if (!self || self->m_jobGeneration != gen) return;
             self->m_busy = false;
             self->m_activeCancelToken.reset();
