@@ -670,6 +670,15 @@ qt_add_executable(render_primitives_to_variant_test tests/render_primitives_to_v
 target_link_libraries(render_primitives_to_variant_test PRIVATE molecule_model)
 add_test(NAME render_primitives_to_variant_test COMMAND render_primitives_to_variant_test)
 
+# Vendored zlib (used by ms_engine's mzML gzip codec) - built from source into
+# zlib/build_mingw; same "kept on disk, not in history" treatment as indigo/
+# and imago/ above. See THIRD-PARTY-NOTICES.md - source: https://github.com/madler/zlib
+set(ZLIB_INCLUDE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/zlib ${CMAKE_CURRENT_SOURCE_DIR}/zlib/build_mingw)
+if(WIN32)
+    set(ZLIB_LIBRARY ${CMAKE_CURRENT_SOURCE_DIR}/zlib/build_mingw/libzlibstatic.a)
+else()
+    set(ZLIB_LIBRARY ${CMAKE_CURRENT_SOURCE_DIR}/zlib/build_mingw/libz.a)
+endif()
 find_package(ZLIB REQUIRED)
 add_library(ms_engine STATIC
     src/app/ms/MSTypes.h

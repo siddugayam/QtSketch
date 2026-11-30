@@ -46,6 +46,15 @@ QtSketch uses the following third-party components.
   made from the current Apache-2.0 source, per the upstream `LICENSE` and `LICENSE-history`
   files. Imago builds on OpenCV, which is also Apache-2.0.
 
+## zlib (Jean-loup Gailly and Mark Adler)
+
+- **What is used:** the zlib compression library, statically linked into `ms_engine` for
+  decoding gzip-compressed binary streams in mzML mass-spectrometry files. The source is
+  not in the repository; it is placed in `zlib/` and built at build time (see CMakeLists.txt).
+- **Source:** https://github.com/madler/zlib (v1.3.1)
+- **License:** zlib License
+- **Copyright:** © 1995-2024 Jean-loup Gailly and Mark Adler
+
 ## Ketcher (EPAM Systems)
 
 - **What is used:** the SVG icons in `icons/` come from the Ketcher user interface. The

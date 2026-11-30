@@ -87,6 +87,11 @@ Journal Templates/
 # treatment as indigo/ and imago/ above.
 archive/js-engine/
 
+# Vendored zlib source + build (used by ms_engine's mzML gzip codec) - same
+# "kept on disk, not in history" treatment as indigo/ and imago/ above.
+# See THIRD-PARTY-NOTICES.md - source: https://github.com/madler/zlib
+/zlib/
+
 # Packaged outputs and local Qt bootstrap (install_and_build.sh)
 /dist/
 /.qt/
