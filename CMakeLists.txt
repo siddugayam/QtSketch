@@ -179,6 +179,7 @@ qt_add_qml_module(sketch
 
         components/FocusRing.qml
         components/IconCell.qml
+        components/FlyoutToolButton.qml
         components/ThumbnailGridItem.qml
         components/StatusPlaceholder.qml
         components/PopupHeader.qml

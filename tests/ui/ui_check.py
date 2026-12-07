@@ -249,6 +249,69 @@ class Sketch:
         w = self.win.rectangle()
         return (rect.left - w.left, rect.top - w.top, rect.right - w.left, rect.bottom - w.top)
 
+    def _is_locked(self):
+        return ctypes.windll.user32.GetForegroundWindow() == 0
+
+    def _target_hwnd_for_point(self, sx, sy):
+        for w in self.app.windows():
+            if w.handle != self.win.handle and w.is_visible() and "UAC" not in w.class_name():
+                wr = w.rectangle()
+                if wr.left <= sx < wr.right and wr.top <= sy < wr.bottom:
+                    return w.handle
+        return self.win.handle
+
+    def click(self, ctrl, coords=None):
+        if not self._is_locked():
+            if coords is None:
+                ctrl.click_input()
+            else:
+                ctrl.click_input(coords=coords)
+            return
+        r = ctrl.rectangle()
+        sx = (r.left + coords[0]) if coords is not None else ((r.left + r.right) // 2)
+        sy = (r.top + coords[1]) if coords is not None else ((r.top + r.bottom) // 2)
+        hwnd = self._target_hwnd_for_point(sx, sy)
+        user32 = ctypes.windll.user32
+        pt = ctypes.wintypes.POINT(sx, sy)
+        user32.ScreenToClient(hwnd, ctypes.byref(pt))
+        lp = ((pt.y & 0xFFFF) << 16) | (pt.x & 0xFFFF)
+        user32.PostMessageW(hwnd, 0x0200, 0, lp)       # WM_MOUSEMOVE
+        user32.PostMessageW(hwnd, 0x0201, 1, lp)       # WM_LBUTTONDOWN
+        time.sleep(0.03)
+        user32.PostMessageW(hwnd, 0x0202, 0, lp)       # WM_LBUTTONUP
+
+    def keys(self, target, seq):
+        if not self._is_locked():
+            target.type_keys(seq)
+            return
+        vk_map = {
+            "DOWN": 0x28, "RIGHT": 0x27, "LEFT": 0x25, "UP": 0x26,
+            "ENTER": 0x0D, "RETURN": 0x0D, "SPACE": 0x20,
+            "ESC": 0x1B, "ESCAPE": 0x1B, "HOME": 0x24, "TAB": 0x09,
+        }
+        user32 = ctypes.windll.user32
+        hwnd = self.win.handle
+        for w in self.app.windows():
+            if w.handle != self.win.handle and w.is_visible() and "UAC" not in w.class_name():
+                hwnd = w.handle
+                break
+        i = 0
+        while i < len(seq):
+            if seq[i] == "{":
+                end = seq.index("}", i)
+                tok = seq[i + 1:end].upper()
+                i = end + 1
+                vk = vk_map[tok]
+            else:
+                ch = seq[i]
+                i += 1
+                vk = user32.VkKeyScanW(ord(ch)) & 0xFF
+            sc = user32.MapVirtualKeyW(vk, 0)
+            ext = 0x01000000 if vk in (0x24, 0x25, 0x26, 0x27, 0x28) else 0
+            user32.PostMessageW(hwnd, 0x0100, vk, (sc << 16) | ext | 1)
+            user32.PostMessageW(hwnd, 0x0101, vk, (sc << 16) | ext | 0xC0000001)
+            time.sleep(0.03)
+
 
 @contextmanager
 def sketch(env_extra=None):
@@ -365,6 +428,45 @@ def check_text_tools_render_inside_cells():
             l, t, r, b = s.local(s.button(name).rectangle())
             assert min_lum(img, (l + 2, t + 2, r - 2, b - 2)) < 60, f"{name}: no dark icon pixels"
             assert min_lum(img, (l - 4, t + 4, l - 1, b - 4)) > 200, f"{name}: content spills left of its cell"
+
+
+@check
+def check_bond_flyout_pick_and_remember():
+    with clean_settings_group("toolFlyouts"):
+        with sketch() as s:
+            names = [b.window_text() for b in s.controls("Button")]
+            assert "Single bond (B)" in names and "Wedge bond" not in names   # variants hidden
+            b = s.button("Single bond (B)")
+            r = b.rectangle()
+            s.click(b, coords=(r.width() - 3, r.height() - 3))                # corner
+            time.sleep(0.4)
+            s.click(s.button("Wedge bond"))
+            time.sleep(0.4)
+            assert s.button("Wedge bond").get_toggle_state() == 1
+        with sketch() as s:                                                   # remembered after restart
+            s.button("Wedge bond")
+
+
+@check
+def check_flyout_bad_saved_id_falls_back():
+    with clean_settings_group("toolFlyouts"):
+        set_setting("toolFlyouts", "bonds", "BOND_DOES_NOT_EXIST")
+        with sketch() as s:
+            s.button("Single bond (B)")
+
+
+@check
+def check_flyout_keyboard():
+    with clean_settings_group("toolFlyouts"):
+        with sketch() as s:
+            b = s.button("Single bond (B)")
+            b.set_focus()
+            s.keys(b, "{DOWN}")
+            time.sleep(0.4)
+            # Navigate inside the popup using keyboard only (no UIA focus jump)
+            s.keys(s.win, "{RIGHT}{RIGHT}{ENTER}")
+            time.sleep(0.4)
+            assert s.button("Triple bond").get_toggle_state() == 1
 
 
 def _capture_baseline():

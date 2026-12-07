@@ -81,7 +81,8 @@ T.AbstractButton {
             source: root.iconSource !== "" ? "../" + root.iconSource : ""
             width: root.iconSize
             height: root.iconSize
-            sourceSize: Qt.size(root.iconSize, root.iconSize)
+            sourceSize: Qt.size(Math.round(root.iconSize * (Screen.devicePixelRatio || 1)),
+                                Math.round(root.iconSize * (Screen.devicePixelRatio || 1)))
             mirror: root.mirrorIcon
             opacity: root.enabled ? 1.0 : Theme.disabledOpacity
             onStatusChanged: {

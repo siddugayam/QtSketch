@@ -178,29 +178,32 @@ Rectangle {
                 anchors.top: parent.top
                 anchors.horizontalCenter: parent.horizontalCenter
                 columns: 3
-            columnSpacing: Theme.toolGridGap
-            rowSpacing: Theme.toolGridGap
-            Repeater {
-                model: [
-                    { id: "BOND_1", icon: "single_bond.svg", tip: "Single bond (B)" },
-                    { id: "BOND_2", icon: "double_bond.svg", tip: "Double bond" },
-                    { id: "BOND_3", icon: "triple_bond.svg", tip: "Triple bond" },
-                    { id: "BOND_UP", icon: "up_bond.svg", tip: "Wedge bond" },
-                    { id: "BOND_DOWN", icon: "down_bond.svg", tip: "Dash bond" },
-                    { id: "BOND_UPDOWN", icon: "updown_bond.svg", tip: "Wavy bond" },
-                    { id: "CHAIN", icon: "chain.svg", tip: "Chain (drag to lay a carbon chain)" }
-                ]
-                delegate: IconCell {
-                    required property var modelData
+                columnSpacing: Theme.toolGridGap
+                rowSpacing: Theme.toolGridGap
+
+                FlyoutToolButton {
                     Layout.alignment: Qt.AlignHCenter
-                    iconSource: modelData.icon.indexOf(".svg") !== -1 ? "icons/" + modelData.icon : ""
-                    glyph: modelData.icon.indexOf(".svg") === -1 ? modelData.icon : ""
-                    tip: modelData.tip
-                    selected: root.currentTool === modelData.id
-                    onClicked: root.toolSelected(modelData.id)
+                    settingsKey: "bonds"
+                    currentTool: root.currentTool
+                    variants: [
+                        { id: "BOND_1",      icon: "single_bond.svg", tip: "Single bond (B)" },
+                        { id: "BOND_2",      icon: "double_bond.svg", tip: "Double bond" },
+                        { id: "BOND_3",      icon: "triple_bond.svg", tip: "Triple bond" },
+                        { id: "BOND_UP",     icon: "up_bond.svg",     tip: "Wedge bond" },
+                        { id: "BOND_DOWN",   icon: "down_bond.svg",   tip: "Dash bond" },
+                        { id: "BOND_UPDOWN", icon: "updown_bond.svg", tip: "Wavy bond" }
+                    ]
+                    onToolSelected: (id) => root.toolSelected(id)
+                }
+
+                IconCell {
+                    Layout.alignment: Qt.AlignHCenter
+                    iconSource: "icons/chain.svg"
+                    tip: "Chain (drag to lay a carbon chain)"
+                    selected: root.currentTool === "CHAIN"
+                    onClicked: root.toolSelected("CHAIN")
                 }
             }
-        }
         }
 
         // ── Rings section ────────────────────────────────────────────────────
