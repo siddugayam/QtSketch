@@ -732,6 +732,13 @@ else()
     # present when Qt itself was built with -qt-zlib, which no standard binary
     # Qt distribution (including this project's own Qt 6.11.1 mingw_64 install)
     # ships, so that fallback can never succeed and would hard-fail configure.
+    if(MSVC)
+        message(FATAL_ERROR "zlib not found. On MSVC, install zlib (for example "
+            "'vcpkg install zlib:x64-windows') and point CMake at it with "
+            "-DCMAKE_TOOLCHAIN_FILE=<vcpkg>/scripts/buildsystems/vcpkg.cmake, "
+            "-DZLIB_ROOT=<dir> or -DCMAKE_PREFIX_PATH=<dir>. The zlib/build_mingw "
+            "fallback is for MinGW only.")
+    endif()
     set(ZLIB_INCLUDE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/zlib ${CMAKE_CURRENT_SOURCE_DIR}/zlib/build_mingw)
     if(WIN32)
         set(ZLIB_LIBRARY ${CMAKE_CURRENT_SOURCE_DIR}/zlib/build_mingw/libzlibstatic.a)

@@ -1513,9 +1513,16 @@ Item {
             }
             if (resizingSelection) {
                 resizingSelection = false
-                if (selectedImageId < 0) sketch.commitScale()
+                if (selectedImageId >= 0) {
+                    const factor = currentResizeFactor
+                    if (Math.abs(factor - 1.0) >= 1e-3)
+                        sketch.sendCommand("resizeImage", [selectedImageId, factor])
+                    refresh()
+                } else {
+                    sketch.commitScale()
+                }
             }
-if (movingImage) {
+            if (movingImage) {
                 const dx = mouse.mouseX - startPressX
                 const dy = mouse.mouseY - startPressY
                 const chemDx = dx / root.chemScale
