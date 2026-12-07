@@ -645,10 +645,9 @@ ApplicationWindow {
     visible: true
     width: 1400
     height: 900
-    title: (Theme.isWindows
-            ? "sketch"
-            : "QtSketch \u2014 " + (window.titleRev, window.titleFor(DocumentManager.activeDocId)))
+    title: (window.titleRev, window.titleFor(DocumentManager.activeDocId))
            + (activeCanvas && activeCanvas.isDirty ? " *" : "")
+           + " \u2014 Sketch"
     color: Theme.background
 
     property bool _forceQuit: false
@@ -1275,12 +1274,16 @@ ApplicationWindow {
 
         // Document tabs
         RowLayout {
+            id: tabRow
             Layout.fillWidth: true
             spacing: 4
 
             Item {
                 id: docTabBarWrapper
-                Layout.fillWidth: true
+                clip: true
+                Layout.fillWidth: false
+                Layout.preferredWidth: docTabBar.contentWidth
+                Layout.maximumWidth: Math.max(0, tabRow.width - newTabBtn.implicitWidth - tabRow.spacing * 2)
                 implicitHeight: docTabBar.implicitHeight
 
                 TabBar {
@@ -1355,17 +1358,28 @@ ApplicationWindow {
                     height: 2
                     color: Theme.accent
                     y: docTabBar.height - height
-                    x: docTabBar.currentItem ? docTabBar.currentItem.x : 0
+                    x: docTabBar.currentItem ? (docTabBar.currentItem.x - (docTabBar.contentItem && docTabBar.contentItem.contentX !== undefined ? docTabBar.contentItem.contentX : 0)) : 0
                     width: docTabBar.currentItem ? docTabBar.currentItem.width : 0
                     Behavior on x { NumberAnimation { duration: Theme.durationFast; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easingDecelerate } }
                     Behavior on width { NumberAnimation { duration: Theme.durationFast; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easingDecelerate } }
                 }
             }
 
-            Button {
-                text: "+"
+            ToolButton {
+                id: newTabBtn
+                Layout.alignment: Qt.AlignVCenter
+                implicitWidth: Theme.controlHeight
+                implicitHeight: Theme.controlHeight
+                text: Theme.icon(0xE710, 0xF0415)
+                font { family: Theme.fontIcons; pixelSize: Theme.iconSize }
+                Accessible.name: "New document"
+                ToolTip.text: "New document"
+                ToolTip.visible: hovered
+                ToolTip.delay: 500
                 onClicked: DocumentManager.addDocument()
             }
+
+            Item { Layout.fillWidth: true }
         }
 
         RowLayout {

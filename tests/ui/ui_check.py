@@ -635,8 +635,8 @@ def check_stereo_flag_per_document():
     with _ui_setting("panelState", "docked"):
         with sketch() as s:
             _pick(s, "Stereo flag", "Relative")
-            s.click(s.button("+"))
-            time.sleep(1)   # Task 12 renames this button "New document"
+            s.click(s.button("New document"))
+            time.sleep(1)
             assert _combo_text(s, "Stereo flag") == "Absolute"
             # Switch back to the first tab and verify the flag follows the document
             tabs = [t for t in s.controls("TabItem")]
@@ -670,6 +670,25 @@ def check_menu_bar_order():
         top = [m for m in s.controls("MenuItem")]
         names = [m.window_text() for m in sorted(top, key=lambda m: m.rectangle().left)]
         assert names == ["File", "Edit", "View", "Structure", "Reaction", "Tools", "Help"], names
+
+
+@check
+def check_title_and_new_tab_button():
+    with sketch() as s:
+        assert s.win.window_text() == "Untitled 1 \u2014 Sketch", s.win.window_text()
+        w = s.win.rectangle()
+        assert s.button("New document").rectangle().left - w.left < 0.4 * w.width()
+
+
+@check
+def check_new_tab_button_with_many_tabs():
+    with sketch() as s:
+        for _ in range(7):
+            s.click(s.button("New document"))
+            time.sleep(0.4)
+        w = s.win.rectangle()
+        r = s.button("New document").rectangle()
+        assert w.left <= r.left and r.right <= w.right
 
 
 @check
