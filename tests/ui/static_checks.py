@@ -1,6 +1,8 @@
 import glob
 import os
+import re
 import sys
+import xml.etree.ElementTree as ET
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 RULES = []
@@ -55,6 +57,28 @@ def icon_fills_uniform():
             if "#605e5c" in f.read().lower():
                 bad.append(os.path.basename(p))
     assert not bad, f"light-fill icons remain: {bad}"
+
+
+@rule
+def toolpanel_has_no_text_icons():
+    src = read("ToolPanel.qml")
+    bad = [m for m in re.findall(r'icon:\s*"([^"]+)"', src) if not m.endswith(".svg")]
+    assert not bad, f"text placeholders still used as icons: {bad}"
+    assert 'glyph: "S&S"' not in src
+
+
+NEW_ICONS = ["select-ring.svg", "select-chain.svg", "text-numbering.svg", "pyridine.svg", "salts-solvents.svg"]
+
+
+@rule
+def new_icons_follow_spec():
+    # Only the icons this plan adds; legacy icons may use other viewBoxes.
+    for name in NEW_ICONS:
+        text = read("icons/" + name)
+        root = ET.fromstring(text)
+        assert root.attrib.get("viewBox") == "0 0 48 48", f"{name}: viewBox {root.attrib.get('viewBox')!r}"
+        assert "#605e5c" not in text.lower(), f"{name}: light fill"
+        assert "<text" not in text, f"{name}: uses <text>; draw glyphs as paths"
 
 
 def main():

@@ -137,13 +137,13 @@ Rectangle {
                 model: [
                     { id: "SELECT", icon: "select.svg", tip: "Selection tool (S)" },
                     { id: "SELECT_FRAGMENT", icon: "select-fragment.svg", tip: "Fragment Selection tool" },
-                    { id: "SELECT_RING", icon: "Ring", tip: "Ring Selection tool" },
-                    { id: "SELECT_CHAIN", icon: "Chain", tip: "Chain Selection tool" },
+                    { id: "SELECT_RING", icon: "select-ring.svg", tip: "Ring Selection tool" },
+                    { id: "SELECT_CHAIN", icon: "select-chain.svg", tip: "Chain Selection tool" },
                     { id: "SELECT_LASSO", icon: "select-lasso.svg", tip: "Lasso select tool - freeform selection" },
                     { id: "HAND", icon: "hand.svg", tip: "Hand tool - drag to pan canvas (H)" },
                     { id: "ERASE", icon: "erase.svg", tip: "Erase tool (E)" },
                     { id: "TEXT", icon: "text.svg", tip: "Text annotation (click canvas)" },
-                    { id: "TEXT_NUMBER", icon: "1a", tip: "Auto-numbering annotation" },
+                    { id: "TEXT_NUMBER", icon: "text-numbering.svg", tip: "Auto-numbering annotation" },
                     { id: "IMAGE", icon: "add-image.svg", tip: "Insert image" }
                 ]
                 delegate: IconCell {
@@ -229,7 +229,7 @@ Rectangle {
                     // template-N files are in Ketcher's palette order, not ring size:
                     // 0=benzene, 2=hexagon, 3=pentagon, 5=square, 4=triangle
                     { id: "TEMPLATE_BENZENE", icon: "template-0.svg", tip: "Benzene (R)" },
-                    { id: "LIB_Pyridine", icon: "Pyr", tip: "Pyridine" },
+                    { id: "LIB_Pyridine", icon: "pyridine.svg", tip: "Pyridine" },
                     { id: "TEMPLATE_6", icon: "template-2.svg", tip: "Cyclohexane" },
                     { id: "TEMPLATE_5", icon: "template-3.svg", tip: "Cyclopentane" },
                     { id: "TEMPLATE_4", icon: "template-5.svg", tip: "Cyclobutane" },
@@ -288,7 +288,7 @@ Rectangle {
                 // Salts & Solvents Tool
                 IconCell {
                     Layout.alignment: Qt.AlignHCenter
-                    glyph: "S&S"
+                    iconSource: "icons/salts-solvents.svg"
                     tip: "Salts & Solvents"
                     selected: root.currentTool.startsWith("SS_")
                     onClicked: {

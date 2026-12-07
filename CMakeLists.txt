@@ -260,6 +260,11 @@ qt_add_qml_module(sketch
         icons/file-thumbnail.svg
         icons/hand.svg
         icons/select-lasso.svg
+        icons/select-ring.svg
+        icons/select-chain.svg
+        icons/text-numbering.svg
+        icons/pyridine.svg
+        icons/salts-solvents.svg
         icons/add-image.svg
         icons/search.svg
 )

@@ -357,6 +357,16 @@ def check_ruler_ticks_one_pixel_at_100():
         assert runs and max(runs) == 1, f"tick widths {sorted(set(runs))}"
 
 
+@check
+def check_text_tools_render_inside_cells():
+    with sketch() as s:
+        img = s.shot()
+        for name in ("Ring Selection tool", "Chain Selection tool", "Auto-numbering annotation", "Pyridine", "Salts & Solvents"):
+            l, t, r, b = s.local(s.button(name).rectangle())
+            assert min_lum(img, (l + 2, t + 2, r - 2, b - 2)) < 60, f"{name}: no dark icon pixels"
+            assert min_lum(img, (l - 4, t + 4, l - 1, b - 4)) > 200, f"{name}: content spills left of its cell"
+
+
 def _capture_baseline():
     scratch_dir = os.environ.get("SKETCH_UI_SCRATCH", DEFAULT_SCRATCH)
     os.makedirs(scratch_dir, exist_ok=True)
