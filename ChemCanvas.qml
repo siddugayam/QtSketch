@@ -1515,9 +1515,15 @@ Item {
                 resizingSelection = false
                 if (selectedImageId < 0) sketch.commitScale()
             }
-            if (movingImage) {
+if (movingImage) {
+                const dx = mouse.mouseX - startPressX
+                const dy = mouse.mouseY - startPressY
+                const chemDx = dx / root.chemScale
+                const chemDy = dy / root.chemScale
                 movingImage = false
                 isDragging = false
+                if (dx * dx + dy * dy > 4)
+                    sketch.sendCommand("moveImage", [selectedImageId, chemDx, chemDy])
                 refresh()
             }
             if (movingSelection) {
