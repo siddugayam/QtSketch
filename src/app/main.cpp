@@ -142,6 +142,7 @@ int main(int argc, char *argv[])
 
     qInstallMessageHandler(myMessageOutput);
 
+    QQuickWindow::setTextRenderType(QQuickWindow::NativeTextRendering);
     QQmlApplicationEngine engine;
     if (!macBundleQmlDir.isEmpty()) {
         engine.addImportPath(macBundleQmlDir);

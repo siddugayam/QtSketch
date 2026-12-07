@@ -307,6 +307,28 @@ def check_launch_and_selected_state():
         assert s.button("Single bond (B)").get_toggle_state() == 0
 
 
+@check
+def check_icons_full_strength():
+    with clean_settings_group("toolFlyouts"), sketch() as s:
+        img = s.shot()
+        for name in ("Open", "Single bond (B)", "Selection tool (S)"):
+            l, t, r, b = s.local(s.button(name).rectangle())
+            assert min_lum(img, (l + 2, t + 2, r - 2, b - 2)) < 60, f"{name} icon too light"
+
+
+@check
+def check_text_sharper_than_baseline():
+    with open(BASELINE, encoding="utf-8") as f:
+        base = json.load(f)["text_solid_ratio"]
+    with sketch() as s:
+        img = s.shot()
+        cb = [c for c in s.controls("CheckBox") if c.window_text() == "Show Hydrogens"][0]
+        l, t, r, b = s.local(cb.rectangle())
+        label_box = (l + (b - t), t, r, b)   # exclude checkbox square
+        ratio = solid_ratio(img, label_box)
+        assert ratio > base + 0.05, f"solid ratio {ratio:.3f} not above baseline {base:.3f}"
+
+
 def _capture_baseline():
     scratch_dir = os.environ.get("SKETCH_UI_SCRATCH", DEFAULT_SCRATCH)
     os.makedirs(scratch_dir, exist_ok=True)

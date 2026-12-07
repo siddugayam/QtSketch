@@ -1,3 +1,4 @@
+import glob
 import os
 import sys
 
@@ -31,6 +32,29 @@ def all_qml_files():
 def iconcell_exposes_checked_state():
     src = read("components/IconCell.qml")
     assert "Accessible.checkable: true" in src and "Accessible.checked: root.selected" in src
+
+
+@rule
+def native_text_rendering():
+    assert "setTextRenderType(QQuickWindow::NativeTextRendering)" in read("src/app/main.cpp")
+
+
+@rule
+def no_press_scale_or_rest_opacity():
+    assert "scale:" not in read("components/IconCell.qml")
+    for rel in all_qml_files():
+        src = read(rel)
+        assert "restOpacity" not in src and "hoverOpacity" not in src, f"stale opacity token in {rel}"
+
+
+@rule
+def icon_fills_uniform():
+    bad = []
+    for p in glob.glob(os.path.join(ROOT, "icons", "*.svg")):
+        with open(p, encoding="utf-8") as f:
+            if "#605e5c" in f.read().lower():
+                bad.append(os.path.basename(p))
+    assert not bad, f"light-fill icons remain: {bad}"
 
 
 def main():

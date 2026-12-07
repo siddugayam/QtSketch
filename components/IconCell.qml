@@ -66,10 +66,6 @@ T.AbstractButton {
     Keys.onReturnPressed: root.clicked()
     Keys.onSpacePressed: root.clicked()
 
-    // Fluent tactile press cue: a subtle scale-down while held, springing back on release.
-    scale: root.pressed ? 0.94 : 1.0
-    Behavior on scale { NumberAnimation { duration: Theme.durationFast; easing.type: Easing.BezierSpline; easing.bezierCurve: root.pressed ? Theme.easingAccelerate : Theme.easingDecelerate } }
-
     background: Rectangle {
         radius: 4
         color: root.selected ? Theme.selected : (root.hovered && root.enabled ? Theme.hover : "transparent")
@@ -87,9 +83,7 @@ T.AbstractButton {
             height: root.iconSize
             sourceSize: Qt.size(root.iconSize, root.iconSize)
             mirror: root.mirrorIcon
-            opacity: !root.enabled ? Theme.disabledOpacity
-                     : root.selected ? 1.0
-                     : (root.hovered ? Theme.hoverOpacity : Theme.restOpacity)
+            opacity: root.enabled ? 1.0 : Theme.disabledOpacity
             onStatusChanged: {
                 if (status === Image.Error) {
                     console.warn("Failed to load icon:", root.iconSource, "(glyphFontFamily: " + root.glyphFontFamily + ")")
