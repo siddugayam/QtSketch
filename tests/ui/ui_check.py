@@ -646,6 +646,24 @@ def check_stereo_flag_per_document():
             assert _combo_text(s, "Stereo flag") == "Relative"
 
 
+TOOLBAR = ["Open", "Save", "Undo", "Redo", "Cut", "Copy", "Paste", "Clean 2D", "Layout",
+           "Aromatize", "Validate structure", "R-Groups\u2026 (Ctrl+R)", "Arrange"]
+
+
+@check
+def check_toolbar():
+    with sketch() as s:
+        top = s.button("Open").rectangle().top
+        row = sorted([b for b in s.controls("Button") if abs(b.rectangle().top - top) < 6
+                      and b.window_text() not in ("Minimize", "Maximize", "Close")],
+                     key=lambda b: b.rectangle().left)
+        assert [b.window_text() for b in row] == TOOLBAR, [b.window_text() for b in row]
+        s.click(s.button("Arrange"))
+        time.sleep(0.4)
+        items = [m.window_text() for m in s.menu_items()]
+        assert "Align left edges" in items and "Flip selection vertically" in items, items
+
+
 @check
 def check_bond_flyout_pick_and_remember():
     with clean_settings_group("toolFlyouts"):

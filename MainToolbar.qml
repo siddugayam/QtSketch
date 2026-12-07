@@ -7,14 +7,6 @@ Rectangle {
     id: root
     required property var win
 
-    // Material Design Icons font, used only by the align/distribute glyph
-    // icons in this toolbar's Repeater below (moved here from MainWindow.qml
-    // during the toolbar extraction -- it had no other consumer).
-    FontLoader {
-        id: mdiFont
-        source: "fonts/materialdesignicons-webfont.ttf"
-    }
-
     Layout.fillWidth: true
     Layout.preferredHeight: Theme.toolbarHeight + 6
     color: Theme.surface
@@ -105,8 +97,11 @@ Rectangle {
         // STRUCTURE GROUP
         Repeater {
             model: [
-                { id: "check",       icon: "check.svg",        tip: "Validate structure" },
-                { id: "rgroups",     icon: "rgroup-label.svg", tip: "R-Groups… (Ctrl+R)" }
+                { id: "clean2d",   icon: "clean.svg",        tip: "Clean 2D" },
+                { id: "layout",    icon: "layout.svg",       tip: "Layout" },
+                { id: "aromatize", icon: "arom.svg",         tip: "Aromatize" },
+                { id: "check",     icon: "check.svg",        tip: "Validate structure" },
+                { id: "rgroups",   icon: "rgroup-label.svg", tip: "R-Groups… (Ctrl+R)" }
             ]
             delegate: IconCell {
                 id: structOpDelegate
@@ -123,52 +118,48 @@ Rectangle {
             }
         }
 
-        Rectangle { width: 1; height: 20; color: Theme.outline; opacity: 0.6 }
+        Rectangle { width: 1; height: 24; color: Theme.outline; Layout.alignment: Qt.AlignVCenter; Layout.leftMargin: 4; Layout.rightMargin: 4 }
 
-        Repeater {
-            model: [
-                { mode: "left",       fn: "align",       glyph: "\u{f11c2}", tip: "Align left edges",  minAtoms: 2 },
-                { mode: "right",      fn: "align",       glyph: "\u{f11c4}", tip: "Align right edges", minAtoms: 2 },
-                { mode: "top",        fn: "align",       glyph: "\u{f11c7}", tip: "Align top edges",   minAtoms: 2 },
-                { mode: "bottom",     fn: "align",       glyph: "\u{f11c5}", tip: "Align bottom edges", minAtoms: 2 },
-                { mode: "horizontal", fn: "distribute",  glyph: "\u{f11c9}", tip: "Distribute horizontally", minAtoms: 3 },
-                { mode: "vertical",   fn: "distribute",  glyph: "\u{f11cc}", tip: "Distribute vertically",   minAtoms: 3 }
-            ]
-            delegate: IconCell {
-                id: alignDelegate
-                required property var modelData
-                Layout.alignment: Qt.AlignVCenter
-                glyph: alignDelegate.modelData.glyph
-                glyphFontFamily: mdiFont.name
-                glyphIsIcon: true
-                tip: alignDelegate.modelData.tip
-                enabled: Selection.hasAtoms(root.win.activeSketch, alignDelegate.modelData.minAtoms)
-                onClicked: {
-                    if (!root.win.activeSketch) return
-                    if (alignDelegate.modelData.fn === "align") root.win.activeSketch.alignAtoms(alignDelegate.modelData.mode)
-                    else root.win.activeSketch.distributeAtoms(alignDelegate.modelData.mode)
+        ToolButton {
+            id: arrangeButton
+            Layout.alignment: Qt.AlignVCenter
+            implicitHeight: Theme.controlHeight
+            leftPadding: 8
+            rightPadding: 8
+            text: "Arrange"
+            Accessible.name: "Arrange"
+            contentItem: Row {
+                spacing: 4
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    textFormat: Text.PlainText
+                    text: "Arrange"
+                    color: Theme.textPrimary
+                    font { pixelSize: Theme.fontSizeLabel; family: Theme.fontFamily }
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    textFormat: Text.PlainText
+                    text: Theme.icon(0xE70D, 0xF0140)
+                    color: Theme.textSecondary
+                    font { family: Theme.fontIcons; pixelSize: Theme.fontSizeCaption }
                 }
             }
-        }
+            onClicked: arrangeMenu.popup(arrangeButton, 0, arrangeButton.height)
 
-        Rectangle { width: 1; height: 20; color: Theme.outline; opacity: 0.6 }
-
-        Repeater {
-            model: [
-                { mode: "rotate_ccw", icon: "transform-rotate.svg", tip: "Rotate selection 90° counter-clockwise", mirror: false },
-                { mode: "rotate_cw", icon: "transform-rotate.svg", tip: "Rotate selection 90° clockwise", mirror: true },
-                { mode: "flip_h", icon: "transform-flip-h.svg", tip: "Flip selection horizontally", mirror: false },
-                { mode: "flip_v", icon: "transform-flip-v.svg", tip: "Flip selection vertically", mirror: false }
-            ]
-            delegate: IconCell {
-                id: xformDelegate
-                required property var modelData
-                Layout.alignment: Qt.AlignVCenter
-                iconSource: "icons/" + xformDelegate.modelData.icon
-                tip: xformDelegate.modelData.tip
-                mirrorIcon: xformDelegate.modelData.mirror
-                enabled: Selection.hasAtoms(root.win.activeSketch, 2)
-                onClicked: if (root.win.activeSketch) root.win.activeSketch.transformSelection(xformDelegate.modelData.mode)
+            Menu {
+                id: arrangeMenu
+                MenuItem { text: "Align left edges";  enabled: Selection.hasAtoms(root.win.activeSketch, 2); onTriggered: if (root.win.activeSketch) root.win.activeSketch.alignAtoms("left") }
+                MenuItem { text: "Align right edges"; enabled: Selection.hasAtoms(root.win.activeSketch, 2); onTriggered: if (root.win.activeSketch) root.win.activeSketch.alignAtoms("right") }
+                MenuItem { text: "Align top edges";   enabled: Selection.hasAtoms(root.win.activeSketch, 2); onTriggered: if (root.win.activeSketch) root.win.activeSketch.alignAtoms("top") }
+                MenuItem { text: "Align bottom edges"; enabled: Selection.hasAtoms(root.win.activeSketch, 2); onTriggered: if (root.win.activeSketch) root.win.activeSketch.alignAtoms("bottom") }
+                MenuItem { text: "Distribute horizontally"; enabled: Selection.hasAtoms(root.win.activeSketch, 3); onTriggered: if (root.win.activeSketch) root.win.activeSketch.distributeAtoms("horizontal") }
+                MenuItem { text: "Distribute vertically";   enabled: Selection.hasAtoms(root.win.activeSketch, 3); onTriggered: if (root.win.activeSketch) root.win.activeSketch.distributeAtoms("vertical") }
+                MenuSeparator {}
+                MenuItem { text: "Rotate selection 90° counter-clockwise"; enabled: Selection.hasAtoms(root.win.activeSketch, 2); onTriggered: if (root.win.activeSketch) root.win.activeSketch.transformSelection("rotate_ccw") }
+                MenuItem { text: "Rotate selection 90° clockwise";         enabled: Selection.hasAtoms(root.win.activeSketch, 2); onTriggered: if (root.win.activeSketch) root.win.activeSketch.transformSelection("rotate_cw") }
+                MenuItem { text: "Flip selection horizontally"; enabled: Selection.hasAtoms(root.win.activeSketch, 2); onTriggered: if (root.win.activeSketch) root.win.activeSketch.transformSelection("flip_h") }
+                MenuItem { text: "Flip selection vertically";   enabled: Selection.hasAtoms(root.win.activeSketch, 2); onTriggered: if (root.win.activeSketch) root.win.activeSketch.transformSelection("flip_v") }
             }
         }
     } // end RowLayout
