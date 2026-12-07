@@ -6,7 +6,6 @@ import "js/Selection.js" as Selection
 Rectangle {
     id: root
     required property var win
-    property alias pageSizeCombo: pageSizeCombo
 
     // Material Design Icons font, used only by the align/distribute glyph
     // icons in this toolbar's Repeater below (moved here from MainWindow.qml
@@ -124,41 +123,6 @@ Rectangle {
             }
         }
 
-        Rectangle { width: 1; height: 24; color: Theme.outline; Layout.alignment: Qt.AlignVCenter; Layout.leftMargin: 4; Layout.rightMargin: 4 }
-
-        Text {
-            text: "STYLE"
-            color: Theme.textSecondary
-            font { pixelSize: Theme.fontSizeCaption; bold: true; letterSpacing: 2; family: Theme.fontFamily }
-            Layout.alignment: Qt.AlignVCenter
-        }
-        SegmentedControl {
-            Layout.alignment: Qt.AlignVCenter
-            model: StyleSheets.sheetNames
-            currentValue: StyleSheets.currentName
-            onValueSelected: (value) => StyleSheets.applySheet(value)
-        }
-
-        Text {
-            text: "CHIRAL"
-            color: Theme.textSecondary
-            font { pixelSize: Theme.fontSizeCaption; bold: true; letterSpacing: 2; family: Theme.fontFamily }
-            Layout.alignment: Qt.AlignVCenter
-        }
-        ComboBox {
-            id: stereoFlagsCombo
-            model: ["Absolute", "Relative"]
-            currentIndex: 0
-            Layout.preferredWidth: 116
-            Layout.preferredHeight: Theme.controlHeight
-            Layout.alignment: Qt.AlignVCenter
-            onActivated: if (root.win.activeSketch) root.win.activeSketch.setStereoFlags(currentIndex === 0 ? "abs" : "rel", 0)
-            Binding on currentIndex {
-                value: (root.win.activeSketch && root.win.activeSketch.primitives && root.win.activeSketch.primitives.stereoFlags && root.win.activeSketch.primitives.stereoFlags.type === "rel") ? 1 : 0
-                restoreMode: Binding.RestoreBinding
-            }
-        }
-
         Rectangle { width: 1; height: 20; color: Theme.outline; opacity: 0.6 }
 
         Repeater {
@@ -206,27 +170,6 @@ Rectangle {
                 enabled: Selection.hasAtoms(root.win.activeSketch, 2)
                 onClicked: if (root.win.activeSketch) root.win.activeSketch.transformSelection(xformDelegate.modelData.mode)
             }
-        }
-
-        Item { Layout.fillWidth: true } // spacer
-
-        Text {
-            text: "PAGE"
-            color: Theme.textSecondary
-            font { pixelSize: Theme.fontSizeCaption; bold: true; letterSpacing: 2; family: Theme.fontFamily }
-            Layout.alignment: Qt.AlignVCenter
-        }
-
-        ComboBox {
-            id: pageSizeCombo
-            model: ["A4", "A3", "A5", "Letter"]
-            currentIndex: 0
-            // Sized to its longest entry ("Letter") rather than left at the
-            // style's default minimum, which reserved ~140px for a 2-character
-            // value and made the control the heaviest thing in the toolbar.
-            Layout.preferredWidth: 104
-            Layout.preferredHeight: Theme.controlHeight
-            Layout.alignment: Qt.AlignVCenter
         }
     } // end RowLayout
     } // end Flickable

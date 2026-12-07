@@ -73,6 +73,32 @@ def set_setting(group, key, value):
 
 
 @contextmanager
+def _ui_setting(key, temp_value=None):
+    """Snapshot a single key under the 'ui' group, optionally override it, and restore afterwards."""
+    path = SETTINGS_KEY + "\\ui"
+    saved = None
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path) as k:
+            saved = winreg.QueryValueEx(k, key)
+    except FileNotFoundError:
+        pass
+    if temp_value is not None:
+        set_setting("ui", key, temp_value)
+    try:
+        yield
+    finally:
+        if saved is None:
+            try:
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path, 0, winreg.KEY_SET_VALUE) as k:
+                    winreg.DeleteValue(k, key)
+            except FileNotFoundError:
+                pass
+        else:
+            with winreg.CreateKey(winreg.HKEY_CURRENT_USER, path) as k:
+                winreg.SetValueEx(k, key, 0, saved[1], saved[0])
+
+
+@contextmanager
 def clean_settings_group(name):
     """Snapshot a flat settings group, clear it for the test, and restore afterwards."""
     saved = {}
@@ -550,6 +576,74 @@ def check_density_toggle_visible():
         btn = [b for b in s.controls("Button") if b.window_text().startswith("Switch to")][0]
         l, t, r, b = s.local(btn.rectangle())
         assert min_lum(img, (l + 2, t + 2, r - 2, b - 2)) < 100, "density toggle renders blank"
+
+
+def _combo(s, name):
+    m = [c for c in s.controls("ComboBox") if c.window_text() == name]
+    assert len(m) == 1, f"combo {name!r}: {len(m)}"
+    return m[0]
+
+
+def _combo_text(s, name):
+    cb = _combo(s, name)
+    return cb.selected_text() or (cb.texts() or [""])[0]
+
+
+def _pick(s, name, item):
+    # QML ComboBox list items are not exposed to UIA until the popup is open, so UIA
+    # .select() is unreliable. Open the popup, then click the item by name; fall back
+    # to keyboard selection if the item still is not exposed.
+    s.click(_combo(s, name))
+    time.sleep(0.4)
+    hits = [
+        c for w in s.app.windows() for c in w.descendants()
+        if c.is_visible() and c.window_text() == item
+        and c.element_info.control_type in ("ListItem", "MenuItem", "Button")
+    ]
+    if hits:
+        s.click(hits[0])
+    else:
+        s.keys(s.win, "{HOME}")
+        for _ in range(10):
+            if _combo_text(s, name) == item:
+                break
+            s.keys(s.win, "{DOWN}")
+            time.sleep(0.1)
+        s.keys(s.win, "{ENTER}")
+    time.sleep(0.4)
+    assert _combo_text(s, name) == item, f"{name}: could not select {item!r}"
+
+
+@check
+def check_document_settings_in_panel():
+    # Never wipe the "ui" group: it holds the developer's real recent files and density.
+    # Snapshot only panelState (ensure docked for the check) and pageSize.
+    with _ui_setting("panelState", "docked"), _ui_setting("pageSize", "A4"):
+        with sketch() as s:
+            assert not any(b.window_text() == "ACD/ChemSketch" for b in s.controls("Button"))
+            ruler = [c for c in s.controls("Image") if c.window_text() == "Horizontal ruler"][0]
+            for n in ("Drawing style", "Stereo flag", "Page size"):
+                assert _combo(s, n).rectangle().left > ruler.rectangle().right
+            _pick(s, "Page size", "A3")
+            time.sleep(0.6)   # let QtCore Settings write
+        with sketch() as s:
+            assert _combo_text(s, "Page size") == "A3"
+
+
+@check
+def check_stereo_flag_per_document():
+    with _ui_setting("panelState", "docked"):
+        with sketch() as s:
+            _pick(s, "Stereo flag", "Relative")
+            s.click(s.button("+"))
+            time.sleep(1)   # Task 12 renames this button "New document"
+            assert _combo_text(s, "Stereo flag") == "Absolute"
+            # Switch back to the first tab and verify the flag follows the document
+            tabs = [t for t in s.controls("TabItem")]
+            assert len(tabs) >= 2
+            s.click(tabs[0])
+            time.sleep(0.4)
+            assert _combo_text(s, "Stereo flag") == "Relative"
 
 
 @check

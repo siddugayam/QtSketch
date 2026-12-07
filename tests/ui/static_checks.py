@@ -103,6 +103,13 @@ def status_bar_not_monospace():
     assert '"Tool: "' not in src and '"Atoms: "' not in src
 
 
+@rule
+def no_settings_in_toolbar():
+    tb = read("MainToolbar.qml")
+    assert "letterSpacing" not in tb and "pageSizeCombo" not in tb and "stereoFlagsCombo" not in tb
+    assert "pageSizeCombo" not in read("MainWindow.qml")
+
+
 def main():
     failed = 0
     for fn in RULES:

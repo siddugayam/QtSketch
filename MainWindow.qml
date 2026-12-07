@@ -567,6 +567,7 @@ ApplicationWindow {
         property string panelState: "docked"
         property real floatingPanelX: -1
         property real floatingPanelY: -1
+        property string pageSize: "A4"
     }
     Component.onCompleted: {
         Theme.compactDensity = uiSettings.compactDensity
@@ -1424,7 +1425,7 @@ ApplicationWindow {
                         property real zoom: window.zoomLevel
                         property real docX: docRect.x
                         property var margins: window.pageMargins
-                        property string pageSize: mainToolbar.pageSizeCombo.currentText
+                        property string pageSize: uiSettings.pageSize
 
                         readonly property real cmPixels: window.pixelsPerCm * zoom
                         readonly property real startX: docX - scrollX
@@ -1499,7 +1500,7 @@ ApplicationWindow {
                             ctx.globalAlpha = 0.15;
                             ctx.fillStyle = Theme.rulerColor;
 
-                            const pWidthMm = window.pageSizeMm(mainToolbar.pageSizeCombo.currentText).w;
+                            const pWidthMm = window.pageSizeMm(uiSettings.pageSize).w;
                             const marginLeftPx = startX + (window.pageMargins.left * cmPixels);
                             const marginRightPx = startX + ((pWidthMm/10 - window.pageMargins.right) * cmPixels);
                             const pageWidthPx = startX + ((pWidthMm/10) * cmPixels);
@@ -1544,7 +1545,7 @@ ApplicationWindow {
                                     let deltaCm = deltaX / parent.cmPixels
                                     let newMargin = marginStartX + deltaCm
 
-                                    let pWidthCm = window.pageSizeMm(mainToolbar.pageSizeCombo.currentText).w / 10
+                                    let pWidthCm = window.pageSizeMm(uiSettings.pageSize).w / 10
                                     let maxMargin = pWidthCm - window.pageMargins.right - 1.0
                                     newMargin = Math.max(0.0, Math.min(newMargin, maxMargin))
 
@@ -1564,7 +1565,7 @@ ApplicationWindow {
                             width: 6
                             height: parent.height
                             x: {
-                                let pWidthCm = window.pageSizeMm(mainToolbar.pageSizeCombo.currentText).w / 10
+                                let pWidthCm = window.pageSizeMm(uiSettings.pageSize).w / 10
                                 return parent.startX + ((pWidthCm - window.pageMargins.right) * parent.cmPixels) - 3
                             }
                             y: 0
@@ -1586,7 +1587,7 @@ ApplicationWindow {
                                     let deltaCm = deltaX / parent.cmPixels
                                     let newMargin = marginStartX - deltaCm
 
-                                    let pWidthCm = window.pageSizeMm(mainToolbar.pageSizeCombo.currentText).w / 10
+                                    let pWidthCm = window.pageSizeMm(uiSettings.pageSize).w / 10
                                     let maxMargin = pWidthCm - window.pageMargins.left - 1.0
                                     newMargin = Math.max(0.0, Math.min(newMargin, maxMargin))
 
@@ -1629,7 +1630,7 @@ ApplicationWindow {
                             property real zoom: window.zoomLevel
                             property real docY: docRect.y
                             property var margins: window.pageMargins
-                            property string pageSize: mainToolbar.pageSizeCombo.currentText
+                            property string pageSize: uiSettings.pageSize
 
                             readonly property real cmPixels: window.pixelsPerCm * zoom
                             readonly property real startY: docY - scrollY
@@ -1704,7 +1705,7 @@ ApplicationWindow {
                                 ctx.globalAlpha = 0.15;
                                 ctx.fillStyle = Theme.rulerColor;
 
-                                const pHeightMm = window.pageSizeMm(mainToolbar.pageSizeCombo.currentText).h;
+                                const pHeightMm = window.pageSizeMm(uiSettings.pageSize).h;
                                 const marginTopPx = startY + (window.pageMargins.top * cmPixels);
                                 const marginBottomPx = startY + ((pHeightMm/10 - window.pageMargins.bottom) * cmPixels);
                                 const pageHeightPx = startY + ((pHeightMm/10) * cmPixels);
@@ -1749,7 +1750,7 @@ ApplicationWindow {
                                         let deltaCm = deltaY / parent.cmPixels
                                         let newMargin = marginStartY + deltaCm
 
-                                        let pHeightCm = window.pageSizeMm(mainToolbar.pageSizeCombo.currentText).h / 10
+                                        let pHeightCm = window.pageSizeMm(uiSettings.pageSize).h / 10
                                         let maxMargin = pHeightCm - window.pageMargins.bottom - 1.0
                                         newMargin = Math.max(0.0, Math.min(newMargin, maxMargin))
 
@@ -1770,7 +1771,7 @@ ApplicationWindow {
                                 height: 6
                                 x: 0
                                 y: {
-                                    const pHeightCm = window.pageSizeMm(mainToolbar.pageSizeCombo.currentText).h / 10
+                                    const pHeightCm = window.pageSizeMm(uiSettings.pageSize).h / 10
                                     return parent.startY + ((pHeightCm - window.pageMargins.bottom) * parent.cmPixels) - 3
                                 }
                                 cursorShape: Qt.SizeVerCursor
@@ -1791,7 +1792,7 @@ ApplicationWindow {
                                         let deltaCm = deltaY / parent.cmPixels
                                         let newMargin = marginStartY - deltaCm
 
-                                        let pHeightCm = window.pageSizeMm(mainToolbar.pageSizeCombo.currentText).h / 10
+                                        let pHeightCm = window.pageSizeMm(uiSettings.pageSize).h / 10
                                         let maxMargin = pHeightCm - window.pageMargins.top - 1.0
                                         newMargin = Math.max(0.0, Math.min(newMargin, maxMargin))
 
@@ -1857,7 +1858,7 @@ ApplicationWindow {
                             Rectangle {
                                 id: docRect
                                 width: {
-                                    switch(mainToolbar.pageSizeCombo.currentText) {
+                                    switch(uiSettings.pageSize) {
                                         case "A4": return 794;
                                         case "A3": return 1123;
                                         case "A5": return 559;
@@ -1866,7 +1867,7 @@ ApplicationWindow {
                                     }
                                 }
                                 height: {
-                                    switch(mainToolbar.pageSizeCombo.currentText) {
+                                    switch(uiSettings.pageSize) {
                                         case "A4": return 1123;
                                         case "A3": return 1587;
                                         case "A5": return 794;
@@ -2016,6 +2017,7 @@ ApplicationWindow {
                 Layout.fillHeight: true
                 visible: uiSettings.panelState === "docked"
                 canvas: activeCanvas
+                win: window
             }
 
             // Slim re-expand tab, shown only when the panel isn't docked (covers
@@ -2131,6 +2133,7 @@ ApplicationWindow {
             id: floatingPropPanel
             anchors.fill: parent
             canvas: activeCanvas
+            win: window
             isFloating: true
         }
     }
