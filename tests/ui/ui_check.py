@@ -665,6 +665,14 @@ def check_toolbar():
 
 
 @check
+def check_menu_bar_order():
+    with sketch() as s:
+        top = [m for m in s.controls("MenuItem")]
+        names = [m.window_text() for m in sorted(top, key=lambda m: m.rectangle().left)]
+        assert names == ["File", "Edit", "View", "Structure", "Reaction", "Tools", "Help"], names
+
+
+@check
 def check_bond_flyout_pick_and_remember():
     with clean_settings_group("toolFlyouts"):
         with sketch() as s:

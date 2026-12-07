@@ -110,6 +110,12 @@ def no_settings_in_toolbar():
     assert "pageSizeCombo" not in read("MainWindow.qml")
 
 
+@rule
+def palette_names_match_menus():
+    src = read("CommandPalette.qml")
+    assert '"Copy:' not in src and '"Tools: Compare Similarity' in src
+
+
 def main():
     failed = 0
     for fn in RULES:

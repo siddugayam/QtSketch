@@ -13,6 +13,7 @@ T.AbstractButton {
     height: parent.height
 
     Accessible.role: Accessible.MenuItem
+    Accessible.name: control.text
     Keys.onReturnPressed: clicked()
     Keys.onSpacePressed: clicked()
 
