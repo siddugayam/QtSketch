@@ -125,8 +125,8 @@ QtObject {
     readonly property real toolCellSize: compactDensity ? 24 : 32
     readonly property real toolIconSize: 16
     readonly property real toolGridGap: 4
-    // Wide enough for three toolCellSize columns + gaps + scrollbar
-    readonly property real toolPanelWidth: compactDensity ? 96 : 120
+    // One tool cell + margins
+    readonly property real toolPanelWidth: compactDensity ? 40 : 48
     readonly property real propertyPanelWidth: compactDensity ? 208 : 248
 
     // Fluent corner radii: 4px on controls, 8px on cards/dialogs/flyouts.

@@ -249,6 +249,9 @@ class Sketch:
         w = self.win.rectangle()
         return (rect.left - w.left, rect.top - w.top, rect.right - w.left, rect.bottom - w.top)
 
+    def move_window(self, x, y, w, h):
+        ctypes.windll.user32.MoveWindow(self.win.handle, x, y, w, h, True)
+
     def _is_locked(self):
         return ctypes.windll.user32.GetForegroundWindow() == 0
 
@@ -420,14 +423,78 @@ def check_ruler_ticks_one_pixel_at_100():
         assert runs and max(runs) == 1, f"tick widths {sorted(set(runs))}"
 
 
+def open_flyout(s, name):
+    b = s.button(name)
+    r = b.rectangle()
+    s.click(b, coords=(r.width() - 3, r.height() - 3))
+    time.sleep(0.4)
+
+
 @check
 def check_text_tools_render_inside_cells():
-    with sketch() as s:
-        img = s.shot()
-        for name in ("Ring Selection tool", "Chain Selection tool", "Auto-numbering annotation", "Pyridine", "Salts & Solvents"):
+    with clean_settings_group("toolFlyouts"), sketch() as s:
+        def check_cell(name, img):
             l, t, r, b = s.local(s.button(name).rectangle())
             assert min_lum(img, (l + 2, t + 2, r - 2, b - 2)) < 60, f"{name}: no dark icon pixels"
             assert min_lum(img, (l - 4, t + 4, l - 1, b - 4)) > 200, f"{name}: content spills left of its cell"
+
+        open_flyout(s, "Selection tool (S)")
+        img = s.shot()
+        check_cell("Ring Selection tool", img)
+        check_cell("Chain Selection tool", img)
+        s.keys(s.win, "{ESC}")
+        time.sleep(0.3)
+
+        open_flyout(s, "Benzene (R)")
+        check_cell("Pyridine", s.shot())
+        s.keys(s.win, "{ESC}")
+        time.sleep(0.3)
+
+        open_flyout(s, "Text annotation (click canvas)")
+        check_cell("Auto-numbering annotation", s.shot())
+        s.keys(s.win, "{ESC}")
+
+
+PALETTE = [
+    "Selection tool (S)", "Erase tool (E)", "Hand tool - drag to pan canvas (H)",
+    "Single bond (B)", "Draw carbon chain (drag)", "Benzene (R)", "Templates",
+    "Charge Plus", "Text annotation (click canvas)", "Insert image",
+    "Reaction Arrow", "Reaction Plus", "Atom-Atom Mapping",
+]
+
+
+def _palette(s):
+    ruler = [c for c in s.controls("Image") if c.window_text() == "Vertical ruler"][0]
+    rrect = ruler.rectangle()
+    edge = rrect.left
+    btns = [
+        b for b in s.controls("Button")
+        if b.rectangle().right <= edge
+        and rrect.top - 40 < b.rectangle().top
+        and b.rectangle().bottom <= rrect.bottom + 10
+    ]
+    return [b.window_text() for b in sorted(btns, key=lambda b: b.rectangle().top)], btns
+
+
+@check
+def check_palette_order():
+    with clean_settings_group("toolFlyouts"), sketch() as s:
+        names, _ = _palette(s)
+        assert names == PALETTE, names
+
+
+@check
+def check_palette_fits_small_window():
+    with clean_settings_group("toolFlyouts"), sketch() as s:
+        scale = dpi_scale()
+        s.move_window(0, 0, int(1024 * scale), int(700 * scale))
+        time.sleep(1)
+        w = s.win.rectangle()
+        _, btns = _palette(s)
+        assert len(btns) == len(PALETTE), [b.window_text() for b in btns]
+        for b in btns:
+            r = b.rectangle()
+            assert r.top >= w.top and r.bottom <= w.bottom, f"{b.window_text()} clipped"
 
 
 @check

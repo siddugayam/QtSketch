@@ -81,6 +81,16 @@ def new_icons_follow_spec():
         assert "<text" not in text, f"{name}: uses <text>; draw glyphs as paths"
 
 
+@rule
+def reaction_tools_not_in_menu():
+    assert "RXN_ARROW" not in read("AppMenus.qml")
+
+
+@rule
+def charge_not_in_status_bar():
+    assert "CHARGE_PLUS" not in read("MainWindow.qml")
+
+
 def main():
     failed = 0
     for fn in RULES:

@@ -2156,9 +2156,7 @@ ApplicationWindow {
                         { id: "ATOM_S",  icon: "S",  tip: "Sulfur" },
                         { id: "ATOM_F",  icon: "F",  tip: "Fluorine" },
                         { id: "ATOM_Cl", icon: "Cl", tip: "Chlorine" },
-                        { id: "ATOM_ANY", icon: "period-table.svg", tip: "Periodic Table" },
-                        { id: "CHARGE_PLUS",  icon: "charge-plus.svg", tip: "Charge Plus" },
-                        { id: "CHARGE_MINUS", icon: "charge-minus.svg", tip: "Charge Minus" }
+                        { id: "ATOM_ANY", icon: "period-table.svg", tip: "Periodic Table" }
                     ]
                     delegate: IconCell {
                         id: atomBarCell

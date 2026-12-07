@@ -81,36 +81,6 @@ AppMenuBar {
             width: 210
             spacing: 6
 
-            GridLayout {
-                columns: 4
-                columnSpacing: Theme.spacingSmall
-                Layout.alignment: Qt.AlignHCenter
-                Repeater {
-                    model: [
-                        { id: "RXN_ARROW", icon: "reaction-arrow-open-angle.svg", tip: "Reaction Arrow" },
-                        { id: "MULTITAIL_ARROW", icon: "reaction-arrow-multitail.svg", tip: "Multi-tail Arrow" },
-                        { id: "RXN_PLUS", icon: "reaction-plus.svg", tip: "Reaction Plus" },
-                        { id: "AAM", icon: "reaction-map.svg", tip: "Atom-Atom Mapping" }
-                    ]
-                    delegate: IconCell {
-                        id: rxnToolCell
-                        required property var modelData
-                        cellWidth: 44
-                        cellHeight: Theme.toolCellSize
-                        iconSource: "icons/" + rxnToolCell.modelData.icon
-                        tip: rxnToolCell.modelData.tip
-                        selected: !!(root.win.activeCanvas && root.win.activeCanvas.currentTool === rxnToolCell.modelData.id)
-                        onClicked: {
-                            if (!root.win.activeCanvas) return
-                            root.win.activeCanvas.currentTool = root.win.activeCanvas.currentTool === rxnToolCell.modelData.id ? "SELECT" : rxnToolCell.modelData.id
-                            reactionsMenuTrigger.close()
-                        }
-                    }
-                }
-            }
-
-            Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.outline }
-
             Text {
                 text: "Arrow style"
                 color: Theme.textSecondary
