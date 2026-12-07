@@ -91,6 +91,12 @@ def charge_not_in_status_bar():
     assert "CHARGE_PLUS" not in read("MainWindow.qml")
 
 
+@rule
+def query_menu_gone():
+    src = read("AppMenus.qml")
+    assert 'text: "Query"' not in src and 'ATOM_A"' not in src
+
+
 def main():
     failed = 0
     for fn in RULES:

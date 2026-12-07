@@ -164,6 +164,7 @@ qt_add_qml_module(sketch
         SelectionLayer.qml
         LabelLayer.qml
         ToolPanel.qml
+        AtomBar.qml
         PropertyPanel.qml
         ToolOverlay.qml
         Theme.qml

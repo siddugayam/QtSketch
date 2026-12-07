@@ -497,6 +497,43 @@ def check_palette_fits_small_window():
             assert r.top >= w.top and r.bottom <= w.bottom, f"{b.window_text()} clipped"
 
 
+ATOMS = [
+    "Hydrogen", "Carbon", "Nitrogen", "Oxygen", "Sulfur", "Phosphorus", "Fluorine",
+    "Chlorine", "Bromine", "Iodine", "Periodic Table", "Any atom", "R-group R1",
+]
+
+
+def _atom_bar(s):
+    ruler = [c for c in s.controls("Image") if c.window_text() == "Horizontal ruler"][0]
+    right = ruler.rectangle().right
+    btns = [b for b in s.controls("Button") if b.rectangle().left >= right - 2 and b.window_text() in ATOMS]
+    return sorted(btns, key=lambda b: b.rectangle().top)
+
+
+@check
+def check_atom_bar():
+    with clean_settings_group("toolFlyouts"), sketch() as s:
+        assert [b.window_text() for b in _atom_bar(s)] == ATOMS, [b.window_text() for b in _atom_bar(s)]
+        assert sum(1 for b in s.controls("Button") if b.window_text() == "Carbon") == 1
+        s.click(s.button("Bromine"))
+        time.sleep(0.3)
+        assert s.button("Bromine").get_toggle_state() == 1
+
+
+@check
+def check_atom_bar_fits_small_window():
+    with clean_settings_group("toolFlyouts"), sketch() as s:
+        scale = dpi_scale()
+        s.move_window(0, 0, int(1024 * scale), int(700 * scale))
+        time.sleep(1)
+        w = s.win.rectangle()
+        bars = _atom_bar(s)
+        assert len(bars) == len(ATOMS), [b.window_text() for b in bars]
+        for b in bars:
+            r = b.rectangle()
+            assert w.left <= r.left and r.right <= w.right and r.bottom <= w.bottom, f"{b.window_text()} clipped"
+
+
 @check
 def check_bond_flyout_pick_and_remember():
     with clean_settings_group("toolFlyouts"):

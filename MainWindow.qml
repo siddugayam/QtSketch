@@ -601,6 +601,17 @@ ApplicationWindow {
         onTriggered: messageDialogsGroup.recoveryDialog.open()
     }
 
+    function selectTool(toolId) {
+        if (!activeCanvas) return
+        if (toolId === "ATOM_ANY") {
+            periodicTablePopup.open()
+        } else if (activeCanvas.currentTool === toolId) {
+            activeCanvas.currentTool = "SELECT"
+        } else {
+            activeCanvas.currentTool = toolId
+        }
+    }
+
     // Scrolls the workspace so the page's center is centered in the visible
     // viewport. ChemCanvas.fitToMolecule() centers a molecule within the whole
     // A4 page (794x1123 at 100%), but the page is taller than the viewport, so
@@ -1367,18 +1378,7 @@ ApplicationWindow {
                 sketch: window.activeSketch
                 win: window
                 currentTool: activeCanvas ? activeCanvas.currentTool : "SELECT"
-                onToolSelected: (toolId) => {
-                    if (!activeCanvas) return
-                    if (toolId === "ATOM_ANY") {
-                        periodicTablePopup.open()
-                    } else {
-                        if (activeCanvas.currentTool === toolId) {
-                            activeCanvas.currentTool = "SELECT"
-                        } else {
-                            activeCanvas.currentTool = toolId
-                        }
-                    }
-                }
+                onToolSelected: (toolId) => window.selectTool(toolId)
             }
 
             // Thin separator
@@ -1988,6 +1988,19 @@ ApplicationWindow {
                 }
             }
 
+            Rectangle {
+                Layout.preferredWidth: 1
+                Layout.fillHeight: true
+                color: Theme.outline
+            }
+
+            AtomBar {
+                Layout.preferredWidth: Theme.toolPanelWidth
+                Layout.fillHeight: true
+                currentTool: activeCanvas ? activeCanvas.currentTool : "SELECT"
+                onToolSelected: (id) => window.selectTool(id)
+            }
+
             // Thin separator (hidden when the docked panel is collapsed/floating --
             // there's nothing for it to separate from in that state).
             Rectangle {
@@ -2147,40 +2160,6 @@ ApplicationWindow {
                     verticalCenter: parent ? parent.verticalCenter : undefined
                 }
                 spacing: Theme.spacingSmall
-
-                Repeater {
-                    model: [
-                        { id: "ATOM_C",  icon: "C",  tip: "Carbon" },
-                        { id: "ATOM_N",  icon: "N",  tip: "Nitrogen" },
-                        { id: "ATOM_O",  icon: "O",  tip: "Oxygen" },
-                        { id: "ATOM_S",  icon: "S",  tip: "Sulfur" },
-                        { id: "ATOM_F",  icon: "F",  tip: "Fluorine" },
-                        { id: "ATOM_Cl", icon: "Cl", tip: "Chlorine" },
-                        { id: "ATOM_ANY", icon: "period-table.svg", tip: "Periodic Table" }
-                    ]
-                    delegate: IconCell {
-                        id: atomBarCell
-                        required property var modelData
-                        iconSource: atomBarCell.modelData.icon.indexOf(".svg") !== -1 ? "icons/" + atomBarCell.modelData.icon : ""
-                        glyph: atomBarCell.modelData.icon.indexOf(".svg") === -1 ? atomBarCell.modelData.icon : ""
-                        hasGlyphColorOverride: atomBarCell.modelData.icon.indexOf(".svg") === -1
-                        glyphColor: atomBarCell.modelData.icon === "C" ? Theme.textPrimary : Theme.getElementColor(atomBarCell.modelData.icon)
-                        tip: atomBarCell.modelData.tip
-                        selected: !!(activeCanvas && activeCanvas.currentTool === atomBarCell.modelData.id)
-                        onClicked: {
-                            if (!activeCanvas) return
-                            if (atomBarCell.modelData.id === "ATOM_ANY") {
-                                periodicTablePopup.open()
-                            } else if (activeCanvas.currentTool === atomBarCell.modelData.id) {
-                                activeCanvas.currentTool = "SELECT"
-                            } else {
-                                activeCanvas.currentTool = atomBarCell.modelData.id
-                            }
-                        }
-                    }
-                }
-
-                Rectangle { width: 1; height: 20; color: Theme.outline; opacity: 0.6 }
 
                 Text {
                     text: activeCanvas ? "Tool: " + ToolLabels.label(activeCanvas.currentTool) : "No document"

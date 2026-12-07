@@ -100,7 +100,9 @@ T.AbstractButton {
                    : root.hasGlyphColorOverride ? root.glyphColor
                    : root.selected ? root.accentColor : Theme.textPrimary
             font {
-                pixelSize: root.glyphIsIcon ? root.iconSize : (root.glyph.length > 2 ? 12 : 18)
+                pixelSize: root.glyphIsIcon
+                           ? root.iconSize
+                           : (root.glyph.length > 2 ? 11 : Math.min(18, Math.round(root.cellHeight * (root.glyph.length > 1 ? 0.5 : 0.67))))
                 bold: !root.glyphIsIcon
                 family: root.glyphFontFamily
             }
