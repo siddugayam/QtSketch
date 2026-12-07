@@ -28,6 +28,8 @@ public:
     Q_INVOKABLE void handleDragStart(const QString& toolId, int hitAtomId, double pressX, double pressY, double chemX, double chemY);
     Q_INVOKABLE void handleDrag(double mouseX, double mouseY, double chemScale, double bondLength);
     Q_INVOKABLE bool handleDragEnd();
+    // Drops the placement preview without adding anything (used when the grab is lost)
+    Q_INVOKABLE void cancelDrag();
 
     // Chain tool's live drag preview - deliberately independent of handleDragStart/handleDrag/
     // handleDragEnd and PlacementPreviewManager: those are gated on dragging from an existing

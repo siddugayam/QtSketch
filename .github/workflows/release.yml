@@ -47,7 +47,10 @@ jobs:
       - name: Package & verify .app and .dmg
         run: |
           packaging/macos/make_app.sh build_mac
-          ! (find dist/QtSketch.app/Contents -type f \( -name "*.dylib" -o -path "*.framework/Versions/*/*" -o -path "*/MacOS/*" \) -exec otool -l {} \; 2>/dev/null | awk '/LC_LOAD_DYLIB/{getline; getline; print $2}' | grep -E "^(/opt/homebrew|/usr/local|/tmp|/private/tmp)")
+          if find dist/QtSketch.app/Contents -type f \( -name "*.dylib" -o -path "*.framework/Versions/*/*" -o -path "*/MacOS/*" \) -exec otool -l {} \; 2>/dev/null | awk '/LC_LOAD_DYLIB/{getline; getline; print $2}' | grep -E "^(/opt/homebrew|/usr/local|/tmp|/private/tmp)"; then
+            echo "Bundle links to a non-relocatable path (listed above)"
+            exit 1
+          fi
           test -s dist/QtSketch.app/Contents/Resources/indigo/data/molecules/basic/monomer_library.ket
           test -s dist/QtSketch.app/Contents/Resources/templates/fg.sdf
           test -s dist/QtSketch.app/Contents/Resources/licenses/LGPL-3.0-only.txt
@@ -163,9 +166,10 @@ jobs:
       - name: Publish Release Assets
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
-          if gh release view "$TAG" >/dev/null 2>&1; then
+          if gh release view "$TAG" >/dev/null; then
             gh release upload "$TAG" \
               release-assets/QtSketch-*.dmg \
               release-assets/QtSketch-*.dmg.sha256 \

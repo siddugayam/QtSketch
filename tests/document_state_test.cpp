@@ -975,7 +975,8 @@ static void test_dragStateResetOnUndoRedo() {
               "redo reapplies the implicit move once");
     }
 
-    // Move: an uncommitted gesture must not survive an undo.
+    // Move: undo during an uncommitted gesture cancels the gesture only; the
+    // committed edit before it stays until the next undo.
     {
         DocumentState doc;
         AtomId a1 = doc.molecule().addAtom(QStringLiteral("C"), 0, 0);
@@ -984,14 +985,17 @@ static void test_dragStateResetOnUndoRedo() {
         doc.addAtomToSelection(a2);
         doc.changeAtomCharge(a1, 1);           // the one and only history entry
         doc.moveSelectionLive(1, 0);           // gesture in flight, uncommitted
-        doc.undo();                            // undoes the charge AND must clear drag state
-        CHECK(!doc.canUndo(), "history is empty after undoing the only entry");
+        doc.undo();                            // cancels the gesture, must clear drag state
         double x = 0, y = 0;
         CHECK(doc.molecule().atomPos(a1, x, y) && x == 0 && y == 0,
-              "undo rolls back the pending move before undoing the charge");
+              "undo rolls back the pending move");
+        CHECK(doc.selection().atoms.isEmpty(), "cancel-only undo also clears the selection");
+        CHECK(doc.molecule().atomCharge(a1) == 1 && doc.canUndo(),
+              "undo during a live move does not also undo the previous edit");
         doc.commitMove();
-        CHECK(!doc.canUndo(),
-              "commitMove after undo pushes nothing -- move drag state was cleared");
+        doc.undo();
+        CHECK(doc.molecule().atomCharge(a1) == 0 && !doc.canUndo(),
+              "commitMove after the cancel pushed nothing -- move drag state was cleared");
     }
 
     // Rotate: the snapshot must be discarded too (the real JS never clears it).

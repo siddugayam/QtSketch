@@ -707,6 +707,7 @@ Rectangle {
             TextField {
                 id: atomChargeInput
                 Layout.fillWidth: true
+                validator: IntValidator { bottom: -3; top: 3 }
                 font { pixelSize: Theme.fontSizeBody; family: Theme.fontMono }
                 onEditingFinished: {
                     if (root.selAtom && !root.selAtom.isSgroup) {

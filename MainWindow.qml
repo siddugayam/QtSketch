@@ -490,7 +490,8 @@ ApplicationWindow {
             const addedId = restored > 0 ? DocumentManager.addDocument() : -1
             let path = appData + "/recovery/" + sortedFiles[i]
             const fwd = path.replace(/\\/g, "/")
-            const url = Qt.url((fwd.startsWith("/") ? "file://" : "file:///") + fwd)
+            // appData is already a file: URL, so don't prefix a scheme again
+            const url = Qt.url(fwd.startsWith("file:") ? fwd : (fwd.startsWith("/") ? "file://" : "file:///") + fwd)
             const ok = window.loadFromFile(url)
             // Keep an unreadable or unloadable recovery file for the next launch.
             if (!ok) {
@@ -2384,6 +2385,12 @@ ApplicationWindow {
         }
     }
 
+    function showOpenReadError(fileUrl) {
+        messageDialogsGroup.workerErrorDialog.errorText = "Open failed: could not read " + fileUrl.toString()
+        messageDialogsGroup.workerErrorDialog.severe = false
+        messageDialogsGroup.workerErrorDialog.open()
+    }
+
     function loadFromFile(fileUrl) {
         const fileStrEarly = fileUrl.toString().toLowerCase()
         if (fileStrEarly.endsWith(".mzml") || fileStrEarly.endsWith(".mgf") ||
@@ -2423,14 +2430,27 @@ ApplicationWindow {
         } else if (fileStrEarly.endsWith(".rxn")) {
             const data = fileIO.read(fileUrl)
             let ok = false
-            if (data !== "" && activeSketch) {
+            if (data === "") {
+                showOpenReadError(fileUrl)
+            } else if (activeSketch) {
+                // clearCanvas() resets the view; keep it to restore after a failed import
+                const savedView = activeCanvas ? { s: activeCanvas.scale, x: activeCanvas.offsetX, y: activeCanvas.offsetY } : null
                 if (activeCanvas) activeCanvas.clearCanvas()
                 ok = activeSketch.importReaction(data)
                 if (ok) {
                     window.centerViewOnPage()
                     setImportedDocTitle(DocumentManager.activeDocId, fileUrl)
                 } else {
-                    messageDialogsGroup.workerErrorDialog.errorText = "Open Reaction: the file does not contain a valid reaction. The canvas was cleared before the import attempt -- press Ctrl+Z to restore your previous content."
+                    // The clear is undoable: roll it back so a bad file keeps the canvas.
+                    if (activeCanvas) {
+                        activeCanvas.undo()
+                        if (savedView) {
+                            activeCanvas.scale = savedView.s
+                            activeCanvas.offsetX = savedView.x
+                            activeCanvas.offsetY = savedView.y
+                        }
+                    }
+                    messageDialogsGroup.workerErrorDialog.errorText = "Open Reaction: the file does not contain a valid reaction. The canvas was left unchanged."
                     messageDialogsGroup.workerErrorDialog.severe = false
                     messageDialogsGroup.workerErrorDialog.open()
                 }
@@ -2438,7 +2458,10 @@ ApplicationWindow {
             return ok
         }
         const data = fileIO.read(fileUrl)
-        if (data === "") return false
+        if (data === "") {
+            showOpenReadError(fileUrl)
+            return false
+        }
         const fileStr = fileUrl.toString().toLowerCase()
         if (fileStr.endsWith(".fasta") || fileStr.endsWith(".fa")) {
             biopolymerDialog.open()

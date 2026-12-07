@@ -2645,21 +2645,68 @@ static QString spliceAcyclicBranchStereo(
 static bool molHasStereoOrCisTrans(int mol) {
     if (mol <= 0) return true;
     if (indigoCountStereocenters(mol) > 0) return true;
+    std::vector<std::pair<int, int>> marked;
     int bIter = indigoIterateBonds(mol);
     if (bIter < 0) return false;
-    bool found = false;
     int b = 0;
     while ((b = indigoNext(bIter)) != 0) {
         if (b == -1) break;
         int st = indigoBondStereo(b);
-        indigoFree(b);
         if (st == INDIGO_CIS || st == INDIGO_TRANS) {
-            found = true;
-            break;
+            int s1 = indigoSource(b), s2 = indigoDestination(b);
+            int i1 = indigoIndex(s1), i2 = indigoIndex(s2);
+            indigoFree(s1);
+            indigoFree(s2);
+            marked.push_back({std::min(i1, i2), std::max(i1, i2)});
         }
+        indigoFree(b);
     }
     indigoFree(bIter);
-    return found;
+    if (marked.empty()) return false;
+
+    // A double bond in a ring of under 8 atoms can only be cis, so its slash
+    // marks carry no E/Z information.
+    std::vector<std::set<int>> smallRings;
+    int rIter = indigoIterateSSSR(mol);
+    if (rIter >= 0) {
+        int ring = 0;
+        while ((ring = indigoNext(rIter)) != 0) {
+            std::set<int> atoms;
+            int aIter = indigoIterateAtoms(ring);
+            if (aIter >= 0) {
+                int a = 0;
+                while ((a = indigoNext(aIter)) != 0) {
+                    atoms.insert(indigoIndex(a));
+                    indigoFree(a);
+                }
+                indigoFree(aIter);
+            }
+            indigoFree(ring);
+            if (atoms.size() < 8) smallRings.push_back(std::move(atoms));
+        }
+        indigoFree(rIter);
+    }
+    // Indigo gives no E/Z label when one end has two identical substituents.
+    const auto cip = computeIndigoBondCIP(mol);
+    for (const auto &bond : marked) {
+        bool inSmallRing = false;
+        for (const auto &r : smallRings) {
+            if (r.count(bond.first) && r.count(bond.second)) { inSmallRing = true; break; }
+        }
+        if (!inSmallRing && cip.count(bond)) return true;
+    }
+    return false;
+}
+
+// True if a name carries any stereodescriptor: CIP or E/Z in brackets such as (1R,2S),
+// [(1S)-...] or (2E), or a word prefix such as cis-, rel-, D- or L-.
+static bool nameHasStereoDescriptor(const QString &name) {
+    static const QRegularExpression reCip(
+        R"((?:^|[\[(,\s-])(?:\d+[a-z]?'*)?(?:RS|SR|Ra|Sa|R|S|E|Z|r|s|M|P)\*?(?=[,)\]]))");
+    static const QRegularExpression reWord(
+        R"((?:^|[\s(\[-])(?:cis|trans|rel|rac|endo|exo|syn|anti|meso|D|L|DL)-)");
+    return reCip.match(name).hasMatch() || reWord.match(name).hasMatch() ||
+           name.contains(QChar(0x03B1)) || name.contains(QChar(0x03B2));
 }
 
 // Structural check + construction for an N-acyl "amido" substituent (-NH-CO-R)
@@ -17785,7 +17832,24 @@ static bool isOxyAcidAnionOxygen(int oNegHandle) {
 // This applies the SystematicIupacName default to any success result that
 // still has the default Failed status from aggregate initialization.
 IupacResult IupacNamer::generateName(int mol) {
-    IupacResult result = generateNameImpl(mol);
+    // Depth counter: the stereo check below runs only on the outermost call, because
+    // some paths name a stereo-bearing fragment and add its descriptors themselves.
+    static thread_local int s_depth = 0;
+    struct DepthGuard {
+        DepthGuard() { ++s_depth; }
+        ~DepthGuard() { --s_depth; }
+    };
+    const bool hadStereo = (s_depth == 0) && molHasStereoOrCisTrans(mol);
+    IupacResult result;
+    {
+        DepthGuard guard; // restores the count even if naming throws
+        result = generateNameImpl(mol);
+    }
+    // A name with no stereodescriptor for a structure with defined stereo names a
+    // different compound (or a mixture), so refuse it instead.
+    if (hadStereo && result.success && !nameHasStereoDescriptor(result.name)) {
+        return {false, "", "Stereochemistry in this structure is not supported for naming yet."};
+    }
     // Normalize: if success but status is still the default Failed, upgrade to SystematicIupacName
     if (result.success && result.status == NamingStatus::Failed) {
         result.status = NamingStatus::SystematicIupacName;
@@ -17938,11 +18002,11 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
             QString ionName;
 
             if (heavyAtomCount == 1) {
-                if (cnt(I) == 1) {
+                if (cnt(I) == 1 && totalCharge == -1) {
                     if (iso(I) == 0) ionName = "iodide";
                     else if (iso(I) == 123) ionName = "[123I]iodide";
                     else if (iso(I) == 131) ionName = "[131I]iodide";
-                } else if (cnt(F) == 1) {
+                } else if (cnt(F) == 1 && totalCharge == -1) {
                     if (iso(F) == 0) ionName = "fluoride";
                     else if (iso(F) == 18) ionName = "[18F]fluoride";
                 } else if (cnt(Cl) == 1 && totalCharge == -1) {
@@ -20496,22 +20560,44 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
 
                                                         // Wave 2: Quaternary ammonium with higher-seniority functional group on 4th branch
                                                         // (Choline, Carbachol, Acetylcholine, Betaine)
-                                                        QString diSub = "di" + alkylPrefix + "amino";
-                                                        if (finalName.contains(diSub) || finalName.contains("dimethylamino")) {
+                                                        // Match on the unbumped name: the bump above can hit another
+                                                        // N, e.g. the N,N-dimethyl of an amide.
+                                                        const QString &baseName = tertiaryRes.name;
+                                                        const QString target = "di" + alkylPrefix + "amino";
+                                                        if (baseName.contains(target)) {
                                                             QString cationName;
-                                                            if (finalName.contains("ethanol")) {
-                                                                cationName = "2-hydroxy-N,N,N-tri" + alkylPrefix + "ethan-1-aminium";
-                                                            } else if (finalName.contains("ethyl carbamate")) {
-                                                                cationName = "2-(carbamoyloxy)-N,N,N-tri" + alkylPrefix + "ethan-1-aminium";
-                                                            } else if (finalName.contains("ethyl) ethanoate")) {
-                                                                cationName = "2-(acetyloxy)-N,N,N-tri" + alkylPrefix + "ethan-1-aminium";
-                                                            } else if (finalName.contains("ethanoic acid") || finalName.contains("acetic acid")) {
+                                                            // Whole-name matches only: a substring test also hits the
+                                                            // one-carbon names (e.g. "methyl carbamate", "methanol").
+                                                            const QString lead = "2-" + target;
+                                                            // Substituent prefixes go in alphabetical order, so
+                                                            // "N,N,N-triethyl" comes before "2-hydroxy".
+                                                            const QString triAlkyl = "N,N,N-tri" + alkylPrefix;
+                                                            auto ethaniumName = [&](const QString &prefix, const QString &key) {
+                                                                return key < alkylPrefix
+                                                                    ? prefix + "-" + triAlkyl + "ethan-1-aminium"
+                                                                    : triAlkyl + "-" + prefix + "ethan-1-aminium";
+                                                            };
+                                                            if (baseName == lead + "ethanol") {
+                                                                cationName = ethaniumName("2-hydroxy", "hydroxy");
+                                                            } else if (baseName == lead + "ethyl carbamate") {
+                                                                cationName = ethaniumName("2-(carbamoyloxy)", "carbamoyloxy");
+                                                            } else if (baseName == "(" + lead + "ethyl) ethanoate") {
+                                                                cationName = ethaniumName("2-(acetyloxy)", "acetyloxy");
+                                                            } else if (baseName == lead + "ethanoic acid" || baseName == lead + "acetic acid") {
                                                                 cationName = "2-(tri" + alkylPrefix + "azaniumyl)ethanoic acid";
                                                             } else {
-                                                                QString target = finalName.contains(diSub) ? diSub : "dimethylamino";
-                                                                QString rep = "(tri" + alkylPrefix + "azaniumyl)";
-                                                                cationName = finalName;
-                                                                cationName.replace(target, rep);
+                                                                // Rename only a lone, unmultiplied amino group with a
+                                                                // plain locant. With two of them (or "di"/"bis") the
+                                                                // name cannot say which N was the cation.
+                                                                static const QRegularExpression reLead(
+                                                                    R"((?:^|[-(\[])\d+-$|^$|[(\[]$)");
+                                                                const int at = baseName.indexOf(target);
+                                                                if (baseName.count(target) == 1 &&
+                                                                    reLead.match(baseName.left(at)).hasMatch()) {
+                                                                    cationName = baseName;
+                                                                    cationName.replace(at, target.length(),
+                                                                                       "(tri" + alkylPrefix + "azaniumyl)");
+                                                                }
                                                             }
                                                             if (!cationName.isEmpty()) {
                                                                 for (int cn : carbonNeighbors) {
@@ -21052,10 +21138,25 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                                     QString cationName = bisRes.name;
                                     cationName.chop(1); // "diamin"
                                     cationName += "ium"; // "diaminium"
-                                    cationName.replace("tetramethyl", "hexamethyl");
-                                    cationName.replace("N1,N1,N", "N1,N1,N1,N");
-                                    for (int nH : chargedNitrogenAtomsQ) indigoFree(nH);
-                                    return {true, cationName, ""};
+                                    // Each N gains a third methyl: N1,N1,N6,N6-tetramethyl... (or the
+                                    // primed N,N,N',N' form) becomes the hexamethyl name with three
+                                    // locants per N.
+                                    static const QRegularExpression reNumbered(R"(N(\d+),N\1,N(\d+),N\2-tetramethyl)");
+                                    static const QRegularExpression rePrimed(R"(N,N,N',N'-tetramethyl)");
+                                    bool rewritten = false;
+                                    if (reNumbered.match(cationName).hasMatch()) {
+                                        cationName.replace(reNumbered, "N\\1,N\\1,N\\1,N\\2,N\\2,N\\2-hexamethyl");
+                                        rewritten = true;
+                                    } else if (rePrimed.match(cationName).hasMatch()) {
+                                        cationName.replace(rePrimed, "N,N,N,N',N',N'-hexamethyl");
+                                        rewritten = true;
+                                    }
+                                    // Other name shapes (e.g. a branched chain) are left to the paths below:
+                                    // a partial rewrite would name a different compound.
+                                    if (rewritten) {
+                                        for (int nH : chargedNitrogenAtomsQ) indigoFree(nH);
+                                        return {true, cationName, ""};
+                                    }
                                 } else if (bisRes.name.contains("di(pyrrolidin-1-yl)")) {
                                     QString cationName = bisRes.name;
                                     cationName.replace("di(pyrrolidin-1-yl)", "bis(1-methylpyrrolidin-1-ium-1-yl)");
@@ -22058,7 +22159,8 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                             expectedChainLen = countPlainAlkylChain(rStart, amidoximeCarbon, g);
                         }
                         if (expectedChainLen == countC - 1) {
-                            QString name = "N-hydroxy" + chainRoot(countC) + "animidamide";
+                            // the OH is on the imino (=N) nitrogen, which is N'; unprimed N is the amino nitrogen
+                            QString name = "N'-hydroxy" + chainRoot(countC) + "animidamide";
                             return {true, name, ""};
                         }
                     }
@@ -23997,40 +24099,41 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                             if (isAcyclic && countC == 1 && countN == 2 && countO == 1 && countOtherHeavy == 0) name = "urea";
                         } else if (allSubs.size() == 1) {
                             name = allSubs[0] + "urea";
-                        } else if (!subs1.empty() && !subs2.empty() && subs1 != subs2 && (hasAnyRing || countOtherHeavy > 1)) {
-                            auto minAlpha = [](const std::vector<QString> &v) {
-                                QString m = alphabetizationKey(v[0]).toLower();
-                                for (const QString &s : v) {
-                                    QString k = alphabetizationKey(s).toLower();
-                                    if (k < m) m = k;
-                                }
-                                return m;
-                            };
-                            bool s1First = minAlpha(subs1) <= minAlpha(subs2);
-                            const auto &firstV = s1First ? subs1 : subs2;
-                            const auto &secondV = s1First ? subs2 : subs1;
-                            QStringList parts;
-                            for (const QString &s : firstV) parts.append("N-" + s);
-                            for (const QString &s : secondV) parts.append("N'-" + s);
-                            name = parts.join("-") + "urea";
                         } else {
-                            std::sort(allSubs.begin(), allSubs.end(), [&](const QString &a, const QString &b) {
-                                return alphabetizationKey(a).toLower() < alphabetizationKey(b).toLower();
+                            // Group identical substituents and give the unprimed N locant
+                            // to the N with more substituents; on a tie, to whichever side
+                            // gives the alphabetically first substituent the lower locant.
+                            std::vector<QString> names = allSubs;
+                            std::sort(names.begin(), names.end(), [&](const QString &a, const QString &b) {
+                                const QString ka = alphabetizationKey(a).toLower(), kb = alphabetizationKey(b).toLower();
+                                return ka != kb ? ka < kb : a < b; // raw name breaks ties so duplicates stay adjacent
                             });
-                            std::map<QString, int> subCounts;
-                            for (const QString &s : allSubs) subCounts[s]++;
+                            names.erase(std::unique(names.begin(), names.end()), names.end());
+                            // For each distinct name, the number of copies on the unprimed N and on N'.
+                            auto layout = [&](const std::vector<QString> &unprimed, const std::vector<QString> &primed) {
+                                std::vector<std::pair<int, int>> v;
+                                for (const QString &n : names)
+                                    v.push_back({static_cast<int>(std::count(unprimed.begin(), unprimed.end(), n)),
+                                                 static_cast<int>(std::count(primed.begin(), primed.end(), n))});
+                                return v;
+                            };
+                            bool firstUnprimed;
+                            if (subs1.size() != subs2.size()) {
+                                firstUnprimed = subs1.size() > subs2.size();
+                            } else {
+                                // Lower locant set means more copies on the unprimed N, name by name.
+                                firstUnprimed = layout(subs1, subs2) >= layout(subs2, subs1);
+                            }
+                            const auto &unp = firstUnprimed ? subs1 : subs2;
+                            const auto &prm = firstUnprimed ? subs2 : subs1;
+                            auto lay = layout(unp, prm);
                             QStringList parts;
-                            std::set<QString> emitted;
-                            for (const QString &s : allSubs) {
-                                if (!emitted.insert(s).second) continue;
-                                int cnt = subCounts[s];
-                                QString base = s;
-                                if (cnt == 1) {
-                                    parts.append("N-" + base);
-                                } else {
-                                    QString locs = (cnt == 2) ? "N,N" : (cnt == 3) ? "N,N,N" : "N,N,N,N";
-                                    parts.append(locs + "-" + multiPrefix(cnt) + base);
-                                }
+                            for (size_t k = 0; k < names.size(); ++k) {
+                                QStringList locs;
+                                for (int c = 0; c < lay[k].first; ++c) locs << "N";
+                                for (int c = 0; c < lay[k].second; ++c) locs << "N'";
+                                int cnt = lay[k].first + lay[k].second;
+                                parts.append(locs.join(",") + "-" + (cnt > 1 ? multiPrefix(cnt) : QString()) + names[k]);
                             }
                             name = parts.join("-") + "urea";
                         }
@@ -25079,7 +25182,7 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                                 std::sort(locs.begin(), locs.end());
                                 QStringList locStrs;
                                 for (const auto &lp : locs) locStrs.append(QString::number(lp.first) + (lp.second == 1 ? "'" : ""));
-                                QString countWord = (locs.size() == 2) ? "di" : (locs.size() == 3) ? "tri" : (locs.size() == 4) ? "tetra" : "";
+                                QString countWord = (locs.size() > 1) ? multiPrefix(static_cast<int>(locs.size())) : QString();
                                 parts.append(locStrs.join(",") + "-" + countWord + name);
                             }
                                 QString subPrefix = parts.join("-");
@@ -31240,9 +31343,8 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
     if (ringCount >= 3 && static_cast<int>(allSSSRRings.size()) == ringCount) {
         std::vector<std::set<int>> spRingsG(ringCount);
         for (int i = 0; i < ringCount; ++i) {
-            for (int idx : allSSSRRings[i]) {
-                if (indigoToGraphIdx.count(idx)) spRingsG[i].insert(indigoToGraphIdx.at(idx));
-            }
+            // allSSSRRings already holds graph indices
+            spRingsG[i] = allSSSRRings[i];
         }
         int monoIdx = -1;
         int spiroAtom = -1;
@@ -31291,7 +31393,10 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
             for (int j = 0; j < ringCount; ++j) {
                 if (j == monoIdx) continue;
                 polyNodes.insert(spRingsG[j].begin(), spRingsG[j].end());
-                polyIndigoRings.push_back(allSSSRRings[j]);
+                // tryRetainedBaseDecomposition wants Indigo atom indices
+                std::set<int> polyRingIndigo;
+                for (int gn : allSSSRRings[j]) polyRingIndigo.insert(g.nodes[gn].indigoIdx);
+                polyIndigoRings.push_back(polyRingIndigo);
             }
             std::set<int> unionNodes = monoNodes;
             unionNodes.insert(polyNodes.begin(), polyNodes.end());
@@ -32282,12 +32387,10 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
         std::vector<std::set<int>> polySpiroRings(ringCount);
         std::set<int> polyRingUnion;
         for (int i = 0; i < ringCount; ++i) {
-            for (int idx : allSSSRRings[i]) {
-                if (indigoToGraphIdx.count(idx)) {
-                    int gn = indigoToGraphIdx.at(idx);
-                    polySpiroRings[i].insert(gn);
-                    polyRingUnion.insert(gn);
-                }
+            // allSSSRRings already holds graph indices
+            for (int gn : allSSSRRings[i]) {
+                polySpiroRings[i].insert(gn);
+                polyRingUnion.insert(gn);
             }
         }
         bool isLinearSpiroChain = true;
@@ -32863,7 +32966,10 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                                        QString &outError,
                                        std::vector<int> *outPrincipalLocs = nullptr,
                                        std::vector<int> *outAllSubLocs = nullptr,
-                                       std::vector<int> *outAlphaSubLocs = nullptr) -> bool {
+                                       std::vector<int> *outAlphaSubLocs = nullptr,
+                                       std::set<int> *outHandledStereo = nullptr,
+                                       std::set<std::pair<int, int>> *outHandledBonds = nullptr,
+                                       const std::map<std::pair<int, int>, QChar> *subBondCIP = nullptr) -> bool {
         if (outPrincipalLocs) outPrincipalLocs->clear();
         if (outAllSubLocs) outAllSubLocs->clear();
         if (outAlphaSubLocs) outAlphaSubLocs->clear();
@@ -32938,9 +33044,24 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                     outError = "Fused ring systems other than naphthalene are not supported in this phase.";
                     return false;
                 }
-                QString subName = nameFusedRingSubstituent(g, n, nei, allSystemNodes, allSSSRRings, mol, false);
-                if (subName.isEmpty()) {
-                    subName = nameBranchGraph(g, nei, n, allSSSRRings, allSystemNodes, {}, nullptr, mol);
+                QString subName;
+                if (outHandledStereo && subBondCIP &&
+                    branchHasStereoOrCIP(g, nei, n, allSystemNodes, stereoByGraphId, *subBondCIP)) {
+                    // Stereo-bearing substituent: name it with its descriptors and record what it consumed.
+                    subName = nameFusedRingSubstituent(g, n, nei, allSystemNodes, allSSSRRings, mol, false,
+                                                       stereoByGraphId, outHandledStereo, *subBondCIP, outHandledBonds);
+                    if (subName.isEmpty()) {
+                        subName = nameBranchGraph(g, nei, n, allSSSRRings, allSystemNodes, stereoByGraphId, outHandledStereo, mol, *subBondCIP, outHandledBonds);
+                        if (!subName.isEmpty() &&
+                            branchHasStereoOrCIP(g, nei, n, allSystemNodes, stereoByGraphId, *subBondCIP, outHandledStereo, outHandledBonds)) {
+                            subName = spliceAcyclicBranchStereo(subName, g, nei, n, allSSSRRings, stereoByGraphId, outHandledStereo, *subBondCIP, outHandledBonds);
+                        }
+                    }
+                } else {
+                    subName = nameFusedRingSubstituent(g, n, nei, allSystemNodes, allSSSRRings, mol, false);
+                    if (subName.isEmpty()) {
+                        subName = nameBranchGraph(g, nei, n, allSSSRRings, allSystemNodes, {}, nullptr, mol);
+                    }
                 }
                 if (subName.isEmpty()) {
                     outError = "Unrecognized or unsupported substituent on ring.";
@@ -33139,18 +33260,26 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
             std::vector<int> alphaSubLocs;
             QString fullName;
             std::map<int, QString> locMap;
+            std::set<int> handledStereo;
+            std::set<std::pair<int, int>> handledBonds;
         };
         std::optional<RetainedScore> bestScore;
+        ensureStereo();
+        const std::map<std::pair<int, int>, QChar> subBondCIP = computeGraphBondCIP();
         for (const auto &cand : symCands) {
             if (!buildGraphLocantMap(cand, seedLocMap)) continue;
             QString fullName, errMsg;
             std::vector<int> pLocs, allSubLocs, alphaSubLocs;
+            std::set<int> candHandledStereo;
+            std::set<std::pair<int, int>> candHandledBonds;
             QString effectiveBaseName = (!hasHydroPrefix && cand.baseName == "indene") ? QStringLiteral("1H-indene") : cand.baseName;
             if (!assembleFusedParentName(effectiveBaseName, seedLocMap, prep, allSystemNodes, fullName, errMsg,
-                                         &pLocs, &allSubLocs, &alphaSubLocs)) {
+                                         &pLocs, &allSubLocs, &alphaSubLocs,
+                                         &candHandledStereo, &candHandledBonds, &subBondCIP)) {
                 continue;
             }
-            RetainedScore s{std::move(pLocs), std::move(allSubLocs), std::move(alphaSubLocs), fullName, seedLocMap};
+            RetainedScore s{std::move(pLocs), std::move(allSubLocs), std::move(alphaSubLocs), fullName, seedLocMap,
+                            std::move(candHandledStereo), std::move(candHandledBonds)};
             auto betterThan = [](const RetainedScore &a, const RetainedScore &b) {
                 if (a.pLocs != b.pLocs) return a.pLocs < b.pLocs;
                 if (a.allSubLocs != b.allSubLocs) return a.allSubLocs < b.allSubLocs;
@@ -33169,9 +33298,10 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
             int val = kv.second.toInt(&ok);
             if (ok) stereoLocMap[kv.first] = val;
         }
-        StereoResult stereoRes = formatStereoPrefix(stereoByGraphId, stereoLocMap, std::set<int>());
-        QString stereoPrefix = stereoRes.ok ? stereoRes.prefix : QString();
-        return IupacResult{true, stereoPrefix + bestScore->fullName, "", NamingStatus::SystematicIupacName};
+        StereoResult stereoRes = formatStereoPrefix(stereoByGraphId, stereoLocMap, bestScore->handledStereo);
+        // A name without the descriptor of a defined stereocentre names a different compound.
+        if (!stereoRes.ok) return IupacResult{false, "", stereoRes.error};
+        return IupacResult{true, stereoRes.prefix + bestScore->fullName, "", NamingStatus::SystematicIupacName};
     };
 
     auto tryAssemblePolycyclicVonBaeyerParent = [&](
@@ -34313,8 +34443,27 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
         }
 
         QString fullName, errMsg;
-        if (!assembleFusedParentName(p31.baseName, p31LocantMap, prep, allSystemNodes, fullName, errMsg)) {
+        // Substituent stereo is named with the substituent; ring stereo goes into the prefix below.
+        ensureStereo();
+        const std::map<std::pair<int, int>, QChar> p31BondCIP = computeGraphBondCIP();
+        std::set<int> p31HandledStereo;
+        std::set<std::pair<int, int>> p31HandledBonds;
+        if (!assembleFusedParentName(p31.baseName, p31LocantMap, prep, allSystemNodes, fullName, errMsg,
+                                     nullptr, nullptr, nullptr, &p31HandledStereo, &p31HandledBonds, &p31BondCIP)) {
             return {false, "", errMsg};
+        }
+        std::map<int, int> p31StereoLocMap;
+        for (const auto &kv : p31LocantMap) {
+            bool ok = false;
+            int val = kv.second.toInt(&ok);
+            if (ok) p31StereoLocMap[kv.first] = val;
+        }
+        StereoResult p31Stereo = formatStereoPrefix(stereoByGraphId, p31StereoLocMap, p31HandledStereo);
+        if (!p31Stereo.ok) return {false, "", p31Stereo.error};
+        for (const auto &kv : p31BondCIP) {
+            if ((!allSystemNodes.count(kv.first.first) || !allSystemNodes.count(kv.first.second)) && !p31HandledBonds.count(kv.first)) {
+                return {false, "", "Double-bond stereodescriptors on this substituted ring system are not supported."};
+            }
         }
         if ((p31.baseName == "2-benzofuran" || p31.baseName == "2-benzothiophene" ||
              p31.baseName == "2-benzoselenophene" || p31.baseName == "2-benzotellurophene") &&
@@ -34341,7 +34490,7 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                 fullName += QString("(%1H)-one").arg(addedHLoc);
             }
         }
-        return {true, fullName, ""};
+        return {true, p31Stereo.prefix + fullName, ""};
     }
     if (ringCount == 2) {
         // Item 2: Phase 31 only matches benzo-fused heterobicyclics (one
@@ -34709,8 +34858,9 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
     // --- Phase 34.5: Quinolizine (P-25.2.1, 6-6 Fused Bicyclic with Bridgehead Nitrogen) ---
     if (ringCount == 2 && allSSSRRings.size() == 2 && allSSSRRings[0].size() == 6 && allSSSRRings[1].size() == 6) {
         std::set<int> r1G, r2G;
-        for (int idx : allSSSRRings[0]) if (indigoToGraphIdx.count(idx)) r1G.insert(indigoToGraphIdx.at(idx));
-        for (int idx : allSSSRRings[1]) if (indigoToGraphIdx.count(idx)) r2G.insert(indigoToGraphIdx.at(idx));
+        // allSSSRRings already holds graph indices
+        r1G = allSSSRRings[0];
+        r2G = allSSSRRings[1];
         if (r1G.size() == 6 && r2G.size() == 6) {
             std::vector<int> sharedG;
             for (int n : r1G) if (r2G.count(n)) sharedG.push_back(n);

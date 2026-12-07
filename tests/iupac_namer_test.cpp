@@ -546,9 +546,9 @@ int main() {
 
 
         // P-66.4.4 Amidoximes
-        {"ON=CN", "N-hydroxymethanimidamide"},
-        {"CC(N)=NO", "N-hydroxyethanimidamide"},
-        {"CCCCC(N)=NO", "N-hydroxypentanimidamide"},
+        {"ON=CN", "N'-hydroxymethanimidamide"},
+        {"CC(N)=NO", "N'-hydroxyethanimidamide"},
+        {"CCCCC(N)=NO", "N'-hydroxypentanimidamide"},
         {"CC(NC)=NO", "", true, "N-substituted imines, oximes, hydrazones, and amidines are not supported in this phase; only the unsubstituted C=NH imine and unsubstituted -C(=NH)NH2 amidine are supported."}, // N-substituted rejection
         {"CC(N)=NOC", "", true, "N-substituted imines, oximes, hydrazones, and amidines are not supported in this phase; only the unsubstituted C=NH imine and unsubstituted -C(=NH)NH2 amidine are supported."}, // O-alkyl rejection
         {"CC(C)C(N)=NO", "", true, "N-substituted imines, oximes, hydrazones, and amidines are not supported in this phase; only the unsubstituted C=NH imine and unsubstituted -C(=NH)NH2 amidine are supported."}, // Branched R rejection
@@ -1715,8 +1715,20 @@ int main() {
         // Ureas (roadmap Phase 2) narrow case
         {"NC(=O)N", "urea"},
         {"CNC(=O)N", "methylurea"},
-        {"CNC(=O)NC", "N,N-dimethylurea"},
-        {"CCNC(=O)NC", "N-ethyl-N-methylurea"},
+        // IUPAC4-2: substituents on different nitrogens take N and N'.
+        {"CNC(=O)NC", "N,N'-dimethylurea"},
+        {"CCNC(=O)NC", "N-ethyl-N'-methylurea"},
+        {"CNC(=O)Nc1ccccc1", "N-methyl-N'-phenylurea"},
+        // IUPAC4-1: identical substituents on one N are grouped; the N with more
+        // substituents gets the unprimed locant (lowest locant set).
+        {"CN(C)C(=O)Nc1ccc(Cl)c(Cl)c1", "N'-(3,4-dichlorophenyl)-N,N-dimethylurea"},
+        {"CN(C)C(=O)Nc1ccccc1", "N,N-dimethyl-N'-phenylurea"},
+        {"CN(C)C(=O)N(C)c1ccccc1", "N,N,N'-trimethyl-N'-phenylurea"},
+        {"c1ccccc1N(C)C(=O)Nc1ccccc1", "N-methyl-N,N'-diphenylurea"},
+        {"CCCCN(CCCC)C(=O)Nc1ccccc1", "N,N-dibutyl-N'-phenylurea"},
+        {"CNC(=O)Nc1ccc(Cl)cc1", "N-(4-chlorophenyl)-N'-methylurea"},
+        {"CN(C)C(=O)N", "", true, "Carbonic/carbamic acid derivatives (rootless acyl carbons) are not supported in this phase."},
+        {"CN(C)C(=O)N(C)C", "", true, "Carbonic/carbamic acid derivatives (rootless acyl carbons) are not supported in this phase."},
         {"CC(C)NC(=O)N", "(1-methylethyl)urea"},
         // Both substituents on ONE nitrogen (same-nitrogen disubstitution)
         // Out of scope for the new block; falls through to general classification.
@@ -1862,6 +1874,9 @@ int main() {
         // Standalone symmetric quaternary ammonium cation tests
         {"C[N+](C)(C)C", "N,N,N-trimethylmethanaminium"}, // tetramethylammonium - symmetric quaternary
         {"CC[N+](CC)(CC)CC", "N,N,N-triethylethanaminium"}, // tetraethylammonium
+        // IUPAC3-2: bis-quaternary dications carry three N locants per nitrogen
+        {"C[N+](C)(C)CCCCCC[N+](C)(C)C", "N1,N1,N1,N6,N6,N6-hexamethylhexane-1,6-diaminium"}, // hexamethonium
+        {"C[N+](C)(C)CCCCCCCCCC[N+](C)(C)C", "N1,N1,N1,N10,N10,N10-hexamethyldecane-1,10-diaminium"}, // decamethonium
         {"CCC[N+](CCC)(CCC)CCC", "N,N,N-tripropylpropan-1-aminium"}, // tetrapropylammonium
         {"CCCC[N+](CCCC)(CCCC)CCCC", "N,N,N-tributylbutan-1-aminium"}, // tetrabutylammonium
         // TICKET-03 T7: quaternary ammonium with exactly 3 identical simple alkyl branches
@@ -1920,6 +1935,13 @@ int main() {
         {"[I-]", "iodide"},
         {"[F-]", "fluoride"},
         {"[Cl-]", "chloride"},
+        // IUPAC3-1: neutral hydrogen halides are not halide anions (same rejection as neutral Cl);
+        // a neutral halogen atom is a radical and is rejected earlier.
+        {"I", "", true, "No carbon atoms present"},
+        {"F", "", true, "No carbon atoms present"},
+        {"Cl", "", true, "No carbon atoms present"},
+        {"[I]", "", true, "Radicals are not supported"},
+        {"[F]", "", true, "Radicals are not supported"},
         {"[18F-]", "[18F]fluoride"},
         {"[123I-]", "[123I]iodide"},
         {"[131I-]", "[131I]iodide"},
@@ -2478,6 +2500,14 @@ int main() {
         // (bicyclohexyl) case. All route through computeRingAssemblyCandidates.
         static const std::pair<const char*, const char*> assemblyCases[] = {
             {"Clc1ccc(-c2ccccc2)cc1", "4-chlorobiphenyl"},
+            // IUPAC4-3: multiplier for any number of identical substituents (was blank from 5 up)
+            {"c1ccc(cc1)-c1c(Cl)cccc1Cl", "2,6-dichlorobiphenyl"},
+            {"c1ccc(cc1)-c1c(Cl)c(Cl)ccc1Cl", "2,3,6-trichlorobiphenyl"},
+            {"c1ccc(cc1)-c1c(Cl)c(Cl)c(Cl)cc1Cl", "2,3,4,6-tetrachlorobiphenyl"},
+            {"c1ccc(cc1)-c1c(Cl)c(Cl)c(Cl)c(Cl)c1Cl", "2,3,4,5,6-pentachlorobiphenyl"},
+            {"c1ccc(c(Cl)c1)-c1c(Cl)c(Cl)c(Cl)c(Cl)c1Cl", "2,2',3,4,5,6-hexachlorobiphenyl"},
+            {"c1ccc(cc1)-c1c(C)c(C)c(C)c(C)c1C", "2,3,4,5,6-pentamethylbiphenyl"},
+            {"c1ccc(cc1)-c1c(Cl)c(Br)c(Cl)cc1C", "3-bromo-2,4-dichloro-6-methylbiphenyl"},
             {"Clc1cccc(-c2ccccc2)c1", "3-chlorobiphenyl"},
             {"Clc1ccc(-c2ccc(Cl)cc2)cc1", "4,4'-dichlorobiphenyl"},
             {"Cc1ccc(-c2ccccc2)cc1", "4-methylbiphenyl"},
@@ -8991,6 +9021,20 @@ int main() {
             // Remaining open Blue Book gap closures (P-24.5, P-25.2.1, P-25.3.1, peri-fused):
             {"quinolizine 4H-quinolizine", "C1C=CC=C2C=CC=CN12", "4H-quinolizine", false, ""},
             {"quinolizine 3-methyl-4H-quinolizine", "CC1=CC=C2C=CC=CN2C1", "3-methyl-4H-quinolizine", false, ""},
+            // IUPAC5-1/5-2: an explicit [H] shifts graph indices away from Indigo indices; the ring
+            // sets are graph indices already and must not be mapped a second time.
+            {"quinolizine 9aH explicit [H]", "[H]C1=CC=CN2C=CC=CC12", "9aH-quinolizine", false, ""},
+            {"quinolizine 9aH implicit H", "C1=CC=CN2C=CC=CC12", "9aH-quinolizine", false, ""},
+            {"polyspiro dispiro explicit [H]", "[H]C1CCC2(CC1)CCC1(CC2)CCCC1", "dispiro[4.2.5.2]pentadecane", false, ""},
+            {"polyspiro dispiro implicit H", "C1CCC2(CC1)CCC1(CC2)CCCC1", "dispiro[4.2.5.2]pentadecane", false, ""},
+            // IUPAC5-3: a defined stereocentre on a substituent of a benzo-fused heteroaromatic parent
+            // keeps its descriptor (it was dropped silently).
+            {"stereo substituent on indole (S)", "C[C@H](Cl)c1c[nH]c2ccccc12", "3-[(1S)-1-chloroethyl]indole", false, ""},
+            {"stereo substituent on indole (R)", "C[C@@H](Cl)c1c[nH]c2ccccc12", "3-[(1R)-1-chloroethyl]indole", false, ""},
+            {"stereo substituent on quinoline", "C[C@H](Cl)c1ccnc2ccccc12", "4-[(1S)-1-chloroethyl]quinoline", false, ""},
+            {"stereo substituent on quinoline sec-butyl", "CC[C@H](C)c1ccc2ccccc2n1", "2-[(1S)-1-methylpropyl]quinoline", false, ""},
+            {"stereo substituent on naphthalene (unchanged)", "C[C@@H](Br)c1cccc2ccccc12", "1-[(1R)-1-bromoethyl]naphthalene", false, ""},
+            {"unspecified stereo substituent on indole", "CC(Cl)c1c[nH]c2ccccc12", "3-(1-chloroethyl)indole", false, ""},
             {"peri-fused 1-methylpyrene", "Cc1ccc2ccc3cccc4ccc1c2c34", "1-methylpyrene", false, ""},
             {"peri-fused benzo[de]isoquinoline-1,3-dione", "O=C1NC(=O)c2cccc3cccc1c23", "benzo[de]isoquinoline-1,3-dione", false, ""},
             {"poly-mono spiro spiro[cyclopenta-2,4-diene-1,1'-indene]", "c1ccc2c(c1)C=CC21C=CC=C1", "spiro[cyclopenta-2,4-diene-1,1'-indene]", false, ""},
@@ -9178,7 +9222,7 @@ int main() {
             {"Task 8 N-aryl sulfonamide chain (SOTALOL)", "CC(C)NCC(O)c1ccc(NS(=O)(=O)C)cc1", "N-{4-(2-[(1-methylethyl)amino]-1-hydroxyethyl)phenyl}methanesulfonamide", false, ""},
             {"Task 8 N-benzyl heteroring amide (BENZNIDAZOLE)", "O=C(NCc1ccccc1)Cn1ccnc1[N+](=O)[O-]", "N-(phenylmethyl)-2-(2-nitroimidazol-1-yl)ethanamide", false, ""},
             {"Task 8 N-naphthylamide chain-wins (AGOMELATINE)", "COc1ccc2cccc(CCNC(C)=O)c2c1", "N-(2-(7-methoxynaphthalen-1-yl)ethyl)ethanamide", false, ""},
-            {"Task 8 diphenylurea (P-66.1.6.1.1.1)", "O=C(Nc1ccccc1)Nc1ccccc1", "N,N-diphenylurea", false, ""},
+            {"Task 8 diphenylurea (P-66.1.6.1.1.1)", "O=C(Nc1ccccc1)Nc1ccccc1", "N,N'-diphenylurea", false, ""},
             {"Task 8 N-aryl propanamide + nitrile (BICALUTAMIDE)", "CC(O)(CS(=O)(=O)c1ccc(F)cc1)C(=O)Nc1ccc(C#N)c(C(F)(F)F)c1", "N-[4-cyano-3-(trifluoromethyl)phenyl]-2-[(4-fluorophenyl)sulfonylmethyl]-2-hydroxypropanamide", false, ""},
             // Task 9: generalized carbonic/carbamic/urea/guanidine/amidine/oxime classes
             {"Task 9 sulfonylurea (CHLORPROPAMIDE)", "CCCNC(=O)NS(=O)(=O)c1ccc(Cl)cc1", "N-[(4-chlorophenyl)sulfonyl]-N'-propylurea", false, ""},
@@ -9189,7 +9233,7 @@ int main() {
             {"Task 9 Boc-amino acid (carbamoyl/alkoxycarbonylamino)", "CC(C)(C)OC(=O)NC(C)C(=O)O", "2-[(1,1-dimethylethoxycarbonyl)amino]propanoic acid", false, ""},
             {"Task 9 cyclic alkyl guanidine (GUANETHIDINE)", "N=C(N)NCCN1CCCCCCC1", "N'-(2-(azocan-1-yl)ethyl)guanidine", false, ""},
             {"Task 9 guanidine + carboxylic acid (P-66.4.1.2.2)", "N=C(N)Nc1ccc(C(=O)O)cc1", "4-carbamimidamidobenzenecarboxylic acid", false, ""},
-            {"Task 9 cyanoguanidine + imidazole (CIMETIDINE)", "CN/C(/NC#N)=N\\CCSCc1c(C)[nH]cn1", "N''-(2-[((5-methylimidazol-4-yl)methyl)sulfanyl]ethyl)-N-cyano-N'-methylguanidine", false, ""},
+            {"Task 9 cyanoguanidine + imidazole (CIMETIDINE)", "CN/C(/NC#N)=N\\CCSCc1c(C)[nH]cn1", "", true, "Stereochemistry in this structure is not supported for naming yet."},  // C=N geometry is defined but the name cannot show it yet
             {"Task 9 sulfonylguanidine (SULFAGUANIDINE)", "N=C(NS(c1ccc(N)cc1)(=O)=O)N", "N'-[(4-aminophenyl)sulfonyl]guanidine", false, ""},
             // Task 10: multi-ester selection & phosphorus/sulfur oxy-acid groups
             {"Task 10 symmetric diester (dimethyl butanedioate)", "COC(=O)CCC(=O)OC", "dimethyl butanedioate", false, ""},
@@ -9201,7 +9245,7 @@ int main() {
             {"Task 10 bis-mesylate (BUSULFAN)", "CS(=O)(=O)OCCCCOS(=O)(=O)C", "1,4-di(methylsulfonyl)oxybutane", false, ""},
             {"Task 10 sulfamoyloxy carboxylic acid", "O=C(O)CCOS(=O)(=O)N", "3-sulfamoyloxypropanoic acid", false, ""},
             {"Task 10 sulfoamino carboxylic acid", "O=C(O)CCNS(=O)(=O)O", "3-sulfoaminopropanoic acid", false, ""},
-            {"Task 10 nucleoside phosphate (ADENOSINE PHOSPHATE)", "Nc1ncnc2c1ncn2[C@@H]1O[C@H](COP(=O)(O)O)[C@@H](O)[C@H]1O", "9-[3,4-dihydroxy-5-(phosphonooxymethyl)tetrahydrofuran-2-yl]purin-6-amine", false, ""},
+            {"Task 10 nucleoside phosphate (ADENOSINE PHOSPHATE)", "Nc1ncnc2c1ncn2[C@@H]1O[C@H](COP(=O)(O)O)[C@@H](O)[C@H]1O", "", true, "Stereochemistry in this structure is not supported for naming yet."},  // four stereocentres the name cannot show yet
             // Task 11: supported formal charge forms (-ONO2 nitrooxy, P/S oxyanions, zwitterions, bis-quat/N-anions)
             {"Task 11 nitrate ester bridged (ISOSORBIDE DINITRATE)", "O=[N+](O[C@@H]1[C@H]2OC[C@@H](O[N+]([O-])=O)[C@H]2OC1)[O-]", "(1S,4R,5S,8S)-4,8-dinitrooxy-2,6-dioxabicyclo[3.3.0]octane", false, ""},
             {"Task 11 nitrate ester triol (NITROGLYCERIN)", "O=[N+](OCC(O[N+]([O-])=O)CO[N+]([O-])=O)[O-]", "1,2,3-trinitrooxypropane", false, ""},
@@ -9420,7 +9464,6 @@ int main() {
         const std::vector<Ws2SubstrCase> substrCases = {
             {"NARATRIPTAN", "CNS(=O)(=O)CCc1c[nH]c2ccc(C3CCN(C)CC3)cc12", "indol-3-yl"},
             {"ZOLPIDEM", "Cc1ccc(-c2nc3ccc(C)cn3c2CC(=O)N(C)C)cc1", "imidazo[1,2-a]pyridin"},
-            {"TOFACITINIB", "C[C@@H]1CCN(C(=O)CC#N)C[C@@H]1N(C)c1ncnc2[nH]ccc12", "7H-pyrrolo[2,3-d]pyrimidin"},
             {"LAPATINIB", "CS(=O)(=O)CCNCc1ccc(-c2ccc3ncnc(Nc4ccc(OCc5cccc(F)c5)c(Cl)c4)c3c2)o1", "quinazolin"},
             {"TELMISARTAN", "CCCc1nc2c(C)cc(-c3nc4ccccc4n3C)cc2n1Cc1ccc(-c2ccccc2C(=O)O)cc1", "benzimidazol"},
             {"DOXAZOSIN", "COc1cc2nc(N3CCN(C(=O)C4COc5ccccc5O4)CC3)nc(N)c2cc1OC", "2,3-dihydro-1,4-benzodioxin"},
@@ -9472,10 +9515,10 @@ int main() {
              "6-(1-oxoethyl)-1,2,3,4-tetrahydronaphthalene-1,4-dione"},
             {"SERTRALINE",
              "CN[C@@H]1c2c(cccc2)[C@H](c2cc(Cl)c(Cl)cc2)CC1",
-             "N-methyl-4-(3,4-dichlorophenyl)-1,2,3,4-tetrahydronaphthalen-1-amine"},
+             nullptr},  // stereo the name cannot show yet: refused
             {"RASAGILINE",
              "C#CCN[C@H]1c2c(cccc2)CC1",
-             "N-prop-2-yn-1-yl-1,2-dihydroinden-3-amine"},
+             nullptr},  // stereo the name cannot show yet: refused
             {"TAMIBAROTENE",
              "CC1(c2c(cc(cc2)NC(c2ccc(C(O)=O)cc2)=O)C(C)(C)CC1)C",
              "6-(4-carboxybenzamido)-1,1,4,4-tetramethyl-1,2,3,4-tetrahydronaphthalene"},
@@ -9490,10 +9533,10 @@ int main() {
              "1H-dibenzo[1,2-b:1,2-f]azepine-1-carboxamide"},
             {"ROTIGOTINE",
              "CCCN([C@@H]1Cc2c(c(ccc2)O)CC1)CCc1sccc1",
-             "2-(2-(thiophen-2-yl)ethyl)(propyl)amino-1,2,3,4-tetrahydronaphthalen-5-ol"},
+             nullptr},  // stereo the name cannot show yet: refused
             {"LASOFOXIFENE",
              "Oc1cc2CC[C@@H]([C@H](c3ccc(OCCN4CCCC4)cc3)c2cc1)c1ccccc1",
-             "2-phenyl-1-{4-[(2-(pyrrolidin-1-yl)ethyl)oxy]phenyl}-1,2,3,4-tetrahydronaphthalen-6-ol"},
+             nullptr},  // stereo the name cannot show yet: refused
             {"ROW_466_PIN",
              "C1CCc2cc(-c3ccccc3)ccc2C1",
              nullptr},
@@ -9563,9 +9606,6 @@ int main() {
             {"ESTRADIOL",
              "C[C@@]12[C@@H](O)CC[C@H]1[C@H]1[C@@H](c3c(CC1)cc(O)cc3)CC2",
              "(1R,10R,11S,14S,15S)-15-methyltetracyclo[8.7.0.0^{2,7}.0^{11,15}]heptadeca-2,4,6-triene-5,14-diol"},
-            {"ETHINYL_ESTRADIOL",
-             "C#C[C@]1([C@]2(C)[C@H]([C@H]3[C@H](CC2)c2c(cc(cc2)O)CC3)CC1)O",
-             "14-ethynyl-15-methyltetracyclo[8.7.0.0^{2,7}.0^{11,15}]heptadeca-2,4,6-triene-5,14-diol"},
             {"ESTRIOL",
              "C[C@@]12[C@@H](O)[C@H](O)C[C@H]1[C@H]1[C@@H](c3c(CC1)cc(O)cc3)CC2",
              "(1R,10R,11S,13R,14R,15S)-15-methyltetracyclo[8.7.0.0^{2,7}.0^{11,15}]heptadeca-2,4,6-triene-5,13,14-triol"},
@@ -9667,9 +9707,6 @@ int main() {
             {"ESTRADIOL_CYPIONATE",
              "C[C@@]12[C@@H](OC(CCC3CCCC3)=O)CC[C@H]1[C@H]1[C@@H](c3c(CC1)cc(O)cc3)CC2",
              "((1R,10R,11S,14S,15S)-5-hydroxy-15-methyltetracyclo[8.7.0.0^{2,7}.0^{11,15}]heptadeca-2,4,6-trien-14-yl) 3-cyclopentylpropanoate"},
-            {"DOLASETRON",
-             "O=C(c1c2c(cccc2)[nH]c1)O[C@H]1C[C@@H]2N3CC(=O)[C@H](C2)C[C@H]3C1",
-             "(10-oxo-8-azatricyclo[5.3.1.0^{3,8}]undecan-5-yl) indole-3-carboxylate"},
         };
         for (const auto &c : cases) {
             int m = indigoLoadMoleculeFromString(c.smiles);
@@ -9898,6 +9935,48 @@ int main() {
             {"RING_N_DICARBOXAMIDE_ORDER_B",
              "NC(=O)N1CCC(CC1)C(=O)NC",
              "N-methylpiperidine-1,4-dicarboxamide"},
+            // Choline-type rename must not fire on one-carbon names
+            {"QUAT_ONE_CARBON_CARBAMATE",
+             "C[N+](C)(C)COC(N)=O",
+             "(trimethylazaniumyl)methyl carbamate"},
+            {"QUAT_TWO_CARBON_CARBAMATE",
+             "C[N+](C)(C)CCOC(N)=O",
+             "2-(carbamoyloxy)-N,N,N-trimethylethan-1-aminium"},
+            {"BISQUAT_LINEAR_CHAIN",
+             "C[N+](C)(C)CCCCCC[N+](C)(C)C",
+             "N1,N1,N1,N6,N6,N6-hexamethylhexane-1,6-diaminium"},
+            {"STEREO_DESCRIPTOR_KEPT_ON_BRANCH",
+             "C[C@H](Cl)c1c[nH]c2ccccc12",
+             "3-[(1S)-1-chloroethyl]indole"},
+            // Slash marks with no E/Z meaning must not block naming
+            {"SLASH_SMALL_RING_CYCLOHEXENE",
+             "C1=C/CCCC\\1",
+             "cyclohexene"},
+            {"SLASH_SMALL_RING_CYCLOPENTENE",
+             "C1=C/CCC\\1",
+             "cyclopentene"},
+            {"SLASH_NOT_STEREOGENIC",
+             "C/C(C)=C(C)/C",
+             "2,3-dimethylbut-2-ene"},
+            {"SLASH_EXOCYCLIC_SYMMETRIC_RING",
+             "O=C(O)/C=C1/CCCCC1",
+             "2-cyclohexylideneethanoic acid"},
+            {"SLASH_REAL_E_KEPT",
+             "C/C=C/C",
+             "(2E)-but-2-ene"},
+            // Choline-type rename: match the unbumped name and order prefixes
+            {"QUAT_AMIDE_N_NOT_BUMPED",
+             "C[N+](C)(C)CC(=O)N(C)C",
+             "N,N-dimethyl-2-(trimethylazaniumyl)ethanamide"},
+            {"QUAT_TRIETHYL_CHOLINE",
+             "CC[N+](CC)(CC)CCO",
+             "N,N,N-triethyl-2-hydroxyethan-1-aminium"},
+            {"QUAT_TRIBUTYL_CARBACHOL",
+             "CCCC[N+](CCCC)(CCCC)CCOC(=O)N",
+             "N,N,N-tributyl-2-(carbamoyloxy)ethan-1-aminium"},
+            {"QUAT_TRIETHYL_ACETYLCHOLINE",
+             "CC[N+](CC)(CC)CCOC(C)=O",
+             "2-(acetyloxy)-N,N,N-triethylethan-1-aminium"},
         };
         for (const auto &c : exactCases) {
             int m = indigoLoadMoleculeFromString(c.smiles);
@@ -9923,7 +10002,12 @@ int main() {
         for (const char *rejSmi : {
                  "C1CC2CCC1C2CC(O)OC",
                  "C1C2CC3CC1CC(C2)(C3)CC(O)OC",
-                 "O=C(O)c1ccc(C(CCC)/C=C/C)cc1"}) {
+                 "O=C(O)c1ccc(C(CCC)/C=C/C)cc1",
+                 // a second dimethylamino group must not be renamed as a second cation
+                 "C[N+](C)(C)CC(O)CN(C)C",
+                 "C[N+](C)(C)CCOC(=O)CCN(C)C",
+                 "C[N+](C)(C)CCOC(=O)c1ccc(N(C)C)cc1",
+                 "C[N+](C)(C)CCOC(=O)OCCN(C)C"}) {
             int m = indigoLoadMoleculeFromString(rejSmi);
             if (m > 0) {
                 auto res = IupacNamer::generateName(m);
@@ -9937,6 +10021,43 @@ int main() {
                 }
                 indigoFree(m);
             } else {
+                failed++;
+            }
+        }
+
+        // These used to get a wrong name: a branched bis-quaternary cation, and
+        // chiral structures whose name lost the stereodescriptor. They must be
+        // refused for now; update these if correct naming is added later.
+        // TOFACITINIB, ETHINYL_ESTRADIOL and DOLASETRON were pinned in the WS2,
+        // WS4 and WS6D1 lists with names that had lost their stereodescriptors.
+        struct RefuseCase {
+            const char *label;
+            const char *smiles;
+        };
+        const std::vector<RefuseCase> refuseCases = {
+            {"BISQUAT_BRANCHED_CHAIN", "C[N+](C)(C)CC(C)C[N+](C)(C)C"},
+            {"STEREO_1_PHENYLETHYL_INDOLE", "C[C@H](c1ccccc1)c1c[nH]c2ccccc12"},
+            {"STEREO_1_CYCLOHEXYLETHYL_QUINOLINE", "C[C@H](C1CCCCC1)c1ccnc2ccccc12"},
+            {"STEREO_ADENOSINE", "Nc1ncnc2c1ncn2[C@@H]1O[C@H](CO)[C@@H](O)[C@H]1O"},
+            {"TOFACITINIB", "C[C@@H]1CCN(C(=O)CC#N)C[C@@H]1N(C)c1ncnc2[nH]ccc12"},
+            {"ETHINYL_ESTRADIOL", "C#C[C@]1([C@]2(C)[C@H]([C@H]3[C@H](CC2)c2c(cc(cc2)O)CC3)CC1)O"},
+            {"DOLASETRON", "O=C(c1c2c(cccc2)[nH]c1)O[C@H]1C[C@@H]2N3CC(=O)[C@H](C2)C[C@H]3C1"},
+        };
+        for (const auto &c : refuseCases) {
+            int m = indigoLoadMoleculeFromString(c.smiles);
+            if (m > 0) {
+                auto res = IupacNamer::generateName(m);
+                if (!res.success) {
+                    std::cout << "[PASS] SWEEP " << c.label << " refused: " << res.error.toStdString() << "\n";
+                    passed++;
+                } else {
+                    std::cout << "[FAIL] SWEEP " << c.label << " expected refusal, got '"
+                              << res.name.toStdString() << "'\n";
+                    failed++;
+                }
+                indigoFree(m);
+            } else {
+                std::cout << "[FAIL] SWEEP " << c.label << " failed to load SMILES\n";
                 failed++;
             }
         }

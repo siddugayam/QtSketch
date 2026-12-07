@@ -37,7 +37,7 @@ def is_valid_smiles(s):
     if not s:
         return False
     # Must only contain valid SMILES characters
-    if re.search(r'[^BCNOPSFIClBriHbcno()\[\]\\/=#@%+-*0-9]', s):
+    if re.search(r'[^BCNOPSFIClBriHbcno()\[\]\\/=#@%+*0-9-]', s):
         return False
     # Must not start with a digit or lowercase letter (unless it's a valid organic subset)
     if re.match(r'^\d|[^BCNOPSFIClBriHbcno]', s):

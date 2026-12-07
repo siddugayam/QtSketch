@@ -578,6 +578,33 @@ static void test_postMergeSweepRegressions() {
               "0-peak spectrum with zlibCompress=true emits valid RFC 1950 stream and round-trips");
     }
 
+    // 1b. A peak above float32 range is promoted to 64-bit instead of becoming inf
+    {
+        ms::MSExperiment bigExp;
+        bigExp.id = QStringLiteral("big_peak");
+        ms::MSSpectrum s;
+        s.index = 0;
+        s.id = QStringLiteral("scan=1");
+        s.msLevel = 1;
+        ms::MSPeak p;
+        p.mz = 100.0;
+        p.intensity = 1e39;
+        s.peaks.push_back(p);
+        bigExp.spectra.push_back(s);
+
+        ms::MSExportOptions opts;
+        opts.use64BitMz = false;
+        opts.use64BitIntensity = false;
+        opts.zlibCompress = false;
+        QByteArray outBytes;
+        const auto wRes = ms::MzmlWriter::writeBytes(bigExp, outBytes, opts);
+        const auto rRes = ms::MzmlReader::readBytes(outBytes);
+        CHECK(wRes.ok && rRes.ok && rRes.experiment.spectra.size() == 1 &&
+                  rRes.experiment.spectra[0].peaks.size() == 1 &&
+                  rRes.experiment.spectra[0].peaks[0].intensity == 1e39,
+              "intensity 1e39 is promoted to 64-bit and round-trips exactly");
+    }
+
     // 2. Trailing garbage after zlib stream is rejected
     {
         const std::vector<double> vals = {100.0, 200.0};

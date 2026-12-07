@@ -41,7 +41,7 @@ Canvas {
         const midY = (primitives.bbox && primitives.bbox.minY !== undefined)
             ? (primitives.bbox.minY + primitives.bbox.maxY) / 2
             : 0
-        const safeFontFamily = '"' + String(draftFontFamily || "Arial").replace(/"/g, "") + '"'
+        const safeFontFamily = '"' + String(draftFontFamily || "Arial").replace(/"/g, "") + '", sans-serif'
 
         // Draw bonds
         for (let i = 0; i < primitives.bonds.length; i++) {

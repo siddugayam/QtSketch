@@ -342,13 +342,18 @@ if (WIN32)
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
                 "${QTSKETCH_QT_BIN_DIR}/../plugins/platforms/qoffscreen.dll"
                 $<TARGET_FILE_DIR:sketch>/platforms/qoffscreen.dll
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                "${QTSKETCH_COMPILER_BIN_DIR}/libstdc++-6.dll"
-                "${QTSKETCH_COMPILER_BIN_DIR}/libgcc_s_seh-1.dll"
-                "${QTSKETCH_COMPILER_BIN_DIR}/libwinpthread-1.dll"
-                $<TARGET_FILE_DIR:sketch>
             COMMENT "Deploying Qt6 DLLs next to sketch.exe"
         )
+        # MinGW runtime DLLs exist only for MinGW; MSVC has no such files.
+        if (NOT MSVC)
+            add_custom_command(TARGET sketch POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    "${QTSKETCH_COMPILER_BIN_DIR}/libstdc++-6.dll"
+                    "${QTSKETCH_COMPILER_BIN_DIR}/libgcc_s_seh-1.dll"
+                    "${QTSKETCH_COMPILER_BIN_DIR}/libwinpthread-1.dll"
+                    $<TARGET_FILE_DIR:sketch>
+            )
+        endif()
     else()
         message(WARNING "windeployqt not found next to qmake - sketch.exe won't have Qt6 DLLs bundled")
     endif()
@@ -732,6 +737,11 @@ else()
         set(ZLIB_LIBRARY ${CMAKE_CURRENT_SOURCE_DIR}/zlib/build_mingw/libzlibstatic.a)
     else()
         set(ZLIB_LIBRARY ${CMAKE_CURRENT_SOURCE_DIR}/zlib/build_mingw/libz.a)
+    endif()
+    if(NOT EXISTS "${ZLIB_LIBRARY}")
+        message(FATAL_ERROR "zlib not found. Install system zlib (zlib1g-dev, Homebrew zlib), "
+            "or build zlib from https://github.com/madler/zlib into zlib/build_mingw "
+            "(expected ${ZLIB_LIBRARY}); the zlib/ directory is not in the repository.")
     endif()
     find_package(ZLIB REQUIRED)
     set(QTSKETCH_ZLIB_TARGET ZLIB::ZLIB)

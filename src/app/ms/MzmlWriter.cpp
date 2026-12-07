@@ -10,6 +10,7 @@
 #include <QStringList>
 #include <QXmlStreamWriter>
 #include <cmath>
+#include <limits>
 
 namespace ms {
 namespace {
@@ -386,10 +387,10 @@ MSExportResult MzmlWriter::writeBytes(const MSExperiment& experiment,
         for (size_t pi = 0; pi < spec.peaks.size(); ++pi) {
             mzVec[pi] = spec.peaks[pi].mz;
             intVec[pi] = spec.peaks[pi].intensity;
-            if (!specUse64Mz && !std::isfinite(static_cast<float>(mzVec[pi]))) {
+            if (!specUse64Mz && (!std::isfinite(mzVec[pi]) || std::fabs(mzVec[pi]) > std::numeric_limits<float>::max())) {
                 specUse64Mz = true;
             }
-            if (!specUse64Int && !std::isfinite(static_cast<float>(intVec[pi]))) {
+            if (!specUse64Int && (!std::isfinite(intVec[pi]) || std::fabs(intVec[pi]) > std::numeric_limits<float>::max())) {
                 specUse64Int = true;
             }
         }

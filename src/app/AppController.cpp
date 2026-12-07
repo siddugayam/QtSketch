@@ -52,6 +52,10 @@ void AppController::handleDrag(double mouseX, double mouseY, double chemScale, d
     }
 }
 
+void AppController::cancelDrag() {
+    if (m_previewManager) m_previewManager->cancelPreview();
+}
+
 bool AppController::handleDragEnd() {
     if (m_previewManager) {
         PlacementResult result = m_previewManager->commitPreview();

@@ -203,8 +203,16 @@ void DocumentState::executeCommand(EditCommand cmd) {
 
 void DocumentState::undo() {
     if (m_inCommand) return;
+    // A live move drag is not in history: undo cancels the drag and stops there.
+    if (rollbackMove()) {
+        resetAllDragState();
+        m_selection.clear();
+        ++m_editRevision;
+        ++m_chemistryRevision;
+        return;
+    }
     if (m_historyPointer < 0) return;
-    const bool affectsChem = rollbackMove() || m_history[m_historyPointer].affectsChemistry;
+    const bool affectsChem = m_history[m_historyPointer].affectsChemistry;
     {
         InCommandGuard guard(m_inCommand);
         m_history[m_historyPointer].invert();
@@ -219,10 +227,16 @@ void DocumentState::undo() {
 
 void DocumentState::redo() {
     if (m_inCommand) return;
+    if (rollbackMove()) {
+        resetAllDragState();
+        m_selection.clear();
+        ++m_editRevision;
+        ++m_chemistryRevision;
+        return;
+    }
     if (m_historyPointer >= static_cast<int>(m_history.size()) - 1) return;
-    const bool rolledBackMove = rollbackMove();
     ++m_historyPointer;
-    const bool affectsChem = rolledBackMove || m_history[m_historyPointer].affectsChemistry;
+    const bool affectsChem = m_history[m_historyPointer].affectsChemistry;
     {
         InCommandGuard guard(m_inCommand);
         m_history[m_historyPointer].execute();

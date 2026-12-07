@@ -856,6 +856,7 @@ Item {
         property real currentResizeFactor: 1.0
 
         onWheel: (wheel) => {
+            if (wheel.angleDelta.y === 0) return  // horizontal scroll must not zoom
             const factor = wheel.angleDelta.y > 0 ? 1.15 : (1.0 / 1.15)
             zoomAt(wheel.x, wheel.y, factor)
         }
@@ -1498,6 +1499,53 @@ Item {
             }
         }
 
+        // The grab was lost (e.g. window deactivated). Moves, rotations and resizes are
+        // already on screen, so they are committed; drawing and placement drags are dropped.
+        onCanceled: {
+            if (panning) {
+                panning = false
+                _panningActive = false
+                _renderVersion++
+            }
+            if (rotatingSelection) {
+                rotatingSelection = false
+                if (selectedImageId < 0 && rotateAppliedTotal !== 0) sketch.commitRotate()
+            }
+            if (resizingSelection) {
+                resizingSelection = false
+                if (selectedImageId < 0) sketch.commitScale()
+            }
+            if (movingImage) {
+                movingImage = false
+                isDragging = false
+                refresh()
+            }
+            if (movingSelection) {
+                movingSelection = false
+                if (moveThresholdMet) {
+                    moveThresholdMet = false
+                    sketch.commitMove()
+                }
+            }
+            moveThresholdMet = false
+            if (isDragging && currentTool === "CHAIN") AppController.clearChainPreview()
+            if (isAppControllerDragging) {
+                isAppControllerDragging = false
+                AppController.cancelDrag()
+            }
+            if (isDragging) {
+                isDragging = false
+                setOverlayState({
+                    hoverAtomId: sketch.overlayState.hoverAtomId,
+                    hoverBondId: sketch.overlayState.hoverBondId,
+                    dragRect: null,
+                    bondPreview: null,
+                    lassoPath: null
+                })
+                refresh()
+            }
+        }
+
         onReleased: (m) => {
             if (panning) {
                 panning = false
@@ -1518,7 +1566,9 @@ Item {
                 resizingSelection = false
                 if (selectedImageId >= 0) {
                     const factor = currentResizeFactor
-                    sketch.sendCommand("resizeImage", [selectedImageId, factor])
+                    // A factor of ~1 is a no-op that would only add an empty undo step
+                    if (Math.abs(factor - 1.0) >= 1e-3)
+                        sketch.sendCommand("resizeImage", [selectedImageId, factor])
                     refresh()
                 } else {
                     sketch.commitScale()
