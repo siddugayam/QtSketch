@@ -2159,44 +2159,67 @@ ApplicationWindow {
                     leftMargin: 10
                     verticalCenter: parent ? parent.verticalCenter : undefined
                 }
-                spacing: Theme.spacingSmall
+                spacing: Theme.spacingMedium
 
                 Text {
-                    text: activeCanvas ? "Tool: " + ToolLabels.label(activeCanvas.currentTool) : "No document"
+                    id: statusToolText
+                    text: activeCanvas ? ToolLabels.label(activeCanvas.currentTool) : "No document"
                     color: Theme.textSecondary
-                    font { pixelSize: Theme.fontSizeBody; family: Theme.fontMono }
+                    font { pixelSize: Theme.fontSizeCaption; family: Theme.fontFamily }
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: text
                 }
+
+                Rectangle {
+                    Layout.preferredWidth: 1
+                    Layout.preferredHeight: 16
+                    Layout.alignment: Qt.AlignVCenter
+                    color: Theme.outline
+                    visible: statusCountsText.visible
+                }
+
                 // text: bindings evaluate even while visible is false, so every
                 // dereference below stays guarded down to the leaf array.
                 Text {
-                    visible: !!(activeSketch && activeSketch.primitives && activeSketch.primitives.atoms)
-                    text: "Atoms: " + ((activeSketch && activeSketch.primitives && activeSketch.primitives.atoms) ? activeSketch.primitives.atoms.length : 0)
+                    id: statusCountsText
+                    visible: !!(activeSketch && activeSketch.primitives && activeSketch.primitives.atoms && activeSketch.primitives.bonds)
+                    text: {
+                        if (!activeSketch || !activeSketch.primitives || !activeSketch.primitives.atoms || !activeSketch.primitives.bonds) return ""
+                        const na = activeSketch.primitives.atoms.length
+                        const nb = activeSketch.primitives.bonds.length
+                        return na + (na === 1 ? " atom" : " atoms") + " \u00b7 " + nb + (nb === 1 ? " bond" : " bonds")
+                    }
                     color: Theme.textSecondary
-                    font { pixelSize: Theme.fontSizeBody; family: Theme.fontMono }
+                    font { pixelSize: Theme.fontSizeCaption; family: Theme.fontFamily }
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: text
                 }
-                Text {
-                    visible: !!(activeSketch && activeSketch.primitives && activeSketch.primitives.bonds)
-                    text: "Bonds: " + ((activeSketch && activeSketch.primitives && activeSketch.primitives.bonds) ? activeSketch.primitives.bonds.length : 0)
-                    color: Theme.textSecondary
-                    font { pixelSize: Theme.fontSizeBody; family: Theme.fontMono }
+
+                Rectangle {
+                    Layout.preferredWidth: 1
+                    Layout.preferredHeight: 16
+                    Layout.alignment: Qt.AlignVCenter
+                    color: Theme.outline
+                    visible: statusSelectionText.visible
                 }
+
                 Text {
-                    visible: !!(activeSketch && activeSketch.selection && activeSketch.selection.atom_ids)
-                    // Split atoms/bonds instead of one summed count -- the summed
-                    // form ("Selected: 29") contradicted the Selection Summary
-                    // panel ("14 atoms, 15 bonds selected") for the same state.
+                    id: statusSelectionText
+                    visible: !!(activeSketch && activeSketch.selection && Selection.totalCount(activeSketch) > 0)
                     text: {
                         const sel = activeSketch ? activeSketch.selection : null
                         if (!sel) return ""
                         const na = sel.atom_ids ? sel.atom_ids.length : 0
                         const nb = sel.bond_ids ? sel.bond_ids.length : 0
                         const rest = Selection.totalCount(activeSketch) - na - nb
-                        let parts = "Selected: " + na + "a " + nb + "b"
+                        let parts = na + (na === 1 ? " atom, " : " atoms, ") + nb + (nb === 1 ? " bond" : " bonds") + " selected"
                         if (rest > 0) parts += " +" + rest
                         return parts
                     }
                     color: Theme.textSecondary
-                    font { pixelSize: Theme.fontSizeBody; family: Theme.fontMono }
+                    font { pixelSize: Theme.fontSizeCaption; family: Theme.fontFamily }
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: text
                 }
 
                 Rectangle {
@@ -2275,8 +2298,7 @@ ApplicationWindow {
                     // ViewAll (large cells) when compact is active, GridView
                     // (dense cells) when comfortable is — the icon shows the
                     // layout the click switches TO, matching the tooltip.
-                    // Blank on Windows as before; MDI view-module / view-comfy elsewhere.
-                    text: Theme.isWindows ? "" : Theme.icon(0, Theme.compactDensity ? 0xF0573 : 0xF0E6A)
+                    text: Theme.icon(Theme.compactDensity ? 0xE8A9 : 0xF0E2, Theme.compactDensity ? 0xF0573 : 0xF0E6A)
                     font { family: Theme.fontIcons; pixelSize: Theme.iconSize }
                     implicitWidth: Theme.controlHeight
                     implicitHeight: Theme.controlHeight

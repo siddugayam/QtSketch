@@ -97,6 +97,12 @@ def query_menu_gone():
     assert 'text: "Query"' not in src and 'ATOM_A"' not in src
 
 
+@rule
+def status_bar_not_monospace():
+    src = read("MainWindow.qml")
+    assert '"Tool: "' not in src and '"Atoms: "' not in src
+
+
 def main():
     failed = 0
     for fn in RULES:

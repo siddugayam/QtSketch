@@ -535,6 +535,24 @@ def check_atom_bar_fits_small_window():
 
 
 @check
+def check_status_bar_texts():
+    with sketch() as s:
+        texts = [t.window_text() for t in s.controls("Text")]
+        assert any(re.fullmatch(r"\d+ atoms? \u00b7 \d+ bonds?", t) for t in texts), texts
+        assert not any(t.startswith("Tool:") for t in texts)
+        assert "Selection" in texts
+
+
+@check
+def check_density_toggle_visible():
+    with sketch() as s:
+        img = s.shot()
+        btn = [b for b in s.controls("Button") if b.window_text().startswith("Switch to")][0]
+        l, t, r, b = s.local(btn.rectangle())
+        assert min_lum(img, (l + 2, t + 2, r - 2, b - 2)) < 100, "density toggle renders blank"
+
+
+@check
 def check_bond_flyout_pick_and_remember():
     with clean_settings_group("toolFlyouts"):
         with sketch() as s:
