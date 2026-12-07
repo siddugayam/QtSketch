@@ -1,0 +1,351 @@
+import ctypes
+import glob
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from contextlib import contextmanager
+
+if sys.platform == "win32":
+    import ctypes.wintypes
+    import winreg
+    from PIL import Image, ImageGrab
+    from pywinauto import Application
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+EXE = os.path.join(ROOT, "build", "sketch.exe")
+BASELINE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "baseline.json")
+SETTINGS_KEY = r"Software\sketch\sketch"   # QSettings org "sketch", app "sketch" (main.cpp)
+DEFAULT_SCRATCH = os.path.join(ROOT, "Testing")
+CHECKS = {}
+
+
+def check(fn):
+    CHECKS[fn.__name__] = fn
+    return fn
+
+
+def dpi_scale():
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)  # Per-monitor DPI aware
+    except Exception:
+        pass
+    hdc = ctypes.windll.user32.GetDC(0)
+    dpi = ctypes.windll.gdi32.GetDeviceCaps(hdc, 88)    # LOGPIXELSX
+    ctypes.windll.user32.ReleaseDC(0, hdc)
+    return dpi / 96.0
+
+
+def _delete_tree(root, path):
+    try:
+        with winreg.OpenKey(root, path, 0, winreg.KEY_ALL_ACCESS) as k:
+            while True:
+                try:
+                    sub = winreg.EnumKey(k, 0)
+                except OSError:
+                    break
+                _delete_tree(root, path + "\\" + sub)
+        winreg.DeleteKey(root, path)
+    except FileNotFoundError:
+        pass
+
+
+def delete_settings_group(name):
+    _delete_tree(winreg.HKEY_CURRENT_USER, SETTINGS_KEY + "\\" + name)
+
+
+def get_setting(group, key):
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, SETTINGS_KEY + "\\" + group) as k:
+            val, _ = winreg.QueryValueEx(k, key)
+            return val
+    except FileNotFoundError:
+        return None
+
+
+def set_setting(group, key, value):
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, SETTINGS_KEY + "\\" + group) as k:
+        winreg.SetValueEx(k, key, 0, winreg.REG_SZ, value)
+
+
+@contextmanager
+def clean_settings_group(name):
+    """Snapshot a flat settings group, clear it for the test, and restore afterwards."""
+    saved = {}
+    path = SETTINGS_KEY + "\\" + name
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path) as k:
+            i = 0
+            while True:
+                try:
+                    kname, kval, ktype = winreg.EnumValue(k, i)
+                    saved[kname] = (kval, ktype)
+                    i += 1
+                except OSError:
+                    break
+    except FileNotFoundError:
+        pass
+    delete_settings_group(name)
+    try:
+        yield
+    finally:
+        delete_settings_group(name)
+        if saved:
+            with winreg.CreateKey(winreg.HKEY_CURRENT_USER, path) as k:
+                for kname, (kval, ktype) in saved.items():
+                    winreg.SetValueEx(k, kname, 0, ktype, kval)   # keep original registry type
+
+
+@contextmanager
+def _stash_recovery():
+    """Temporarily move autosave recovery files aside so no modal recovery prompt blocks UIA."""
+    appdata = os.environ.get("APPDATA", "")
+    recovery_dir = os.path.join(appdata, "sketch", "sketch", "recovery") if appdata else ""
+    moved = []
+    stash = None
+    if recovery_dir and os.path.isdir(recovery_dir):
+        try:
+            files = glob.glob(os.path.join(recovery_dir, "*"))
+            if files:
+                stash = tempfile.mkdtemp(prefix="sketch_recovery_stash_")
+                for f in files:
+                    dst = os.path.join(stash, os.path.basename(f))
+                    shutil.move(f, dst)
+                    moved.append((dst, f))
+        except OSError:
+            pass
+    try:
+        yield
+    finally:
+        if recovery_dir and os.path.isdir(recovery_dir):
+            try:
+                for f in glob.glob(os.path.join(recovery_dir, "*")):
+                    if not any(f == orig for _, orig in moved):
+                        os.remove(f)
+                for dst, orig in moved:
+                    if os.path.exists(dst):
+                        shutil.move(dst, orig)
+            except OSError:
+                pass
+        if stash:
+            shutil.rmtree(stash, ignore_errors=True)
+
+
+def _print_window_capture(hwnd, rect):
+    """Capture a window via PrintWindow(PW_RENDERFULLCONTENT=2) when BitBlt/screen grab is unavailable."""
+    user32 = ctypes.windll.user32
+    gdi32 = ctypes.windll.gdi32
+    w, h = rect.width(), rect.height()
+
+    class BITMAPINFOHEADER(ctypes.Structure):
+        _fields_ = [
+            ("biSize", ctypes.c_uint32), ("biWidth", ctypes.c_int32), ("biHeight", ctypes.c_int32),
+            ("biPlanes", ctypes.c_uint16), ("biBitCount", ctypes.c_uint16), ("biCompression", ctypes.c_uint32),
+            ("biSizeImage", ctypes.c_uint32), ("biXPelsPerMeter", ctypes.c_int32), ("biYPelsPerMeter", ctypes.c_int32),
+            ("biClrUsed", ctypes.c_uint32), ("biClrImportant", ctypes.c_uint32),
+        ]
+
+    hdc_win = user32.GetWindowDC(hwnd)
+    hdc_mem = gdi32.CreateCompatibleDC(hdc_win)
+    hbmp = gdi32.CreateCompatibleBitmap(hdc_win, w, h)
+    old = gdi32.SelectObject(hdc_mem, hbmp)
+    user32.PrintWindow(hwnd, hdc_mem, 2)
+    bmi = BITMAPINFOHEADER()
+    bmi.biSize = ctypes.sizeof(BITMAPINFOHEADER)
+    bmi.biWidth = w
+    bmi.biHeight = -h
+    bmi.biPlanes = 1
+    bmi.biBitCount = 32
+    bmi.biCompression = 0
+    buf = ctypes.create_string_buffer(w * h * 4)
+    gdi32.GetDIBits(hdc_mem, hbmp, 0, h, buf, ctypes.byref(bmi), 0)
+    gdi32.SelectObject(hdc_mem, old)
+    gdi32.DeleteObject(hbmp)
+    gdi32.DeleteDC(hdc_mem)
+    user32.ReleaseDC(hwnd, hdc_win)
+    return Image.frombuffer("RGBA", (w, h), buf, "raw", "BGRA", 0, 1).convert("RGB")
+
+
+class Sketch:
+    def __init__(self, env_extra=None):
+        dpi_scale()
+        env = dict(os.environ)
+        env["PATH"] = os.path.dirname(EXE) + ";" + env["PATH"]
+        env.update(env_extra or {})
+        self.proc = subprocess.Popen([EXE], env=env)
+        try:
+            self.app = Application(backend="uia").connect(process=self.proc.pid, timeout=20)
+            deadline = time.time() + 20
+            main_win = None
+            while time.time() < deadline:
+                wins = [
+                    w for w in self.app.windows()
+                    if "UAC" not in w.class_name() and (
+                        "MainWindow" in w.class_name() or w.rectangle().width() > 200
+                    )
+                ]
+                if wins:
+                    main_win = wins[0]
+                    break
+                time.sleep(0.25)
+            assert main_win is not None, f"main window not found; windows={[ (w.window_text(), w.class_name()) for w in self.app.windows(visible_only=False) ]}"
+            self.win = self.app.window(handle=main_win.handle)
+            self.win.wait("visible ready", timeout=20)
+            time.sleep(2)                      # first QML scene paint
+        except Exception:
+            self.close()
+            raise
+
+    def close(self):
+        # Close cleanly first so QSettings flushes pending writes on Component.onDestruction.
+        # A dirty document may raise a save prompt; answer "Don't save" so close never blocks.
+        try:
+            if hasattr(self, "win"):
+                self.win.close()
+            for _ in range(10):
+                if self.proc.poll() is not None:
+                    return
+                if hasattr(self, "app"):
+                    for w in self.app.windows():
+                        for b in w.descendants(control_type="Button"):
+                            if b.window_text() in ("Don't Save", "Don't save", "Discard", "No"):
+                                b.click_input()
+                                break
+                time.sleep(0.3)
+            self.proc.wait(timeout=2)
+        except Exception:
+            self.proc.kill()
+            self.proc.wait()
+
+    def controls(self, control_type):
+        return [c for c in self.win.descendants(control_type=control_type) if c.is_visible()]
+
+    def menu_items(self):
+        # FluentWinUI3 Menu popups may be top-level Popup.Window siblings of self.win.
+        items = []
+        for w in self.app.windows():
+            if w.is_visible():
+                items.extend(c for c in w.descendants(control_type="MenuItem") if c.is_visible())
+        return items
+
+    def button(self, name):
+        m = [c for c in self.controls("Button") if c.window_text() == name]
+        assert len(m) == 1, f"expected 1 visible button {name!r}, found {len(m)}"
+        return m[0]
+
+    def shot(self):
+        self.win.set_focus()
+        time.sleep(0.4)
+        try:
+            return self.win.capture_as_image()
+        except OSError:
+            return _print_window_capture(self.win.handle, self.win.rectangle())
+
+    def local(self, rect):
+        w = self.win.rectangle()
+        return (rect.left - w.left, rect.top - w.top, rect.right - w.left, rect.bottom - w.top)
+
+
+@contextmanager
+def sketch(env_extra=None):
+    with _stash_recovery():
+        s = Sketch(env_extra)
+        try:
+            yield s
+        finally:
+            s.close()
+
+
+def lum(px):
+    r, g, b = px[:3]
+    return 0.299 * r + 0.587 * g + 0.114 * b
+
+
+def _crop(img, box):
+    l, t, r, b = box
+    assert r > l and b > t, f"invalid crop box {box}"
+    return img.crop(box).convert("RGB")
+
+
+def _pixels(crop):
+    return crop.get_flattened_data() if hasattr(crop, "get_flattened_data") else crop.getdata()
+
+
+def min_lum(img, box):
+    return min(lum(p) for p in _pixels(_crop(img, box)))
+
+
+def solid_ratio(img, box):
+    ink = [lum(p) for p in _pixels(_crop(img, box)) if lum(p) < 235]
+    return sum(1 for l in ink if l < 100) / max(1, len(ink))
+
+
+def ink_runs(img, y, x0, x1, threshold=200):
+    rgb = img.convert("RGB")
+    runs, n = [], 0
+    for x in range(x0, x1):
+        if lum(rgb.getpixel((x, y))) < threshold:
+            n += 1
+        elif n:
+            runs.append(n)
+            n = 0
+    if n:
+        runs.append(n)
+    return runs
+
+
+@check
+def check_launch_and_selected_state():
+    with clean_settings_group("toolFlyouts"), sketch() as s:
+        assert s.win.window_text() != ""
+        s.button("Open")
+        assert s.button("Selection tool (S)").get_toggle_state() == 1
+        assert s.button("Single bond (B)").get_toggle_state() == 0
+
+
+def _capture_baseline():
+    scratch_dir = os.environ.get("SKETCH_UI_SCRATCH", DEFAULT_SCRATCH)
+    os.makedirs(scratch_dir, exist_ok=True)
+    with sketch() as s:
+        img = s.shot()
+        before_path = os.path.join(scratch_dir, "ui_before.png")
+        img.save(before_path)
+        cbs = [c for c in s.controls("CheckBox") if c.window_text() == "Show Hydrogens"]
+        assert len(cbs) == 1, f"expected 1 'Show Hydrogens' CheckBox, found {len(cbs)}"
+        l, t, r, b = s.local(cbs[0].rectangle())
+        label_box = (l + (b - t), t, r, b)   # exclude checkbox square
+        ratio = solid_ratio(img, label_box)
+    with open(BASELINE, "w", encoding="utf-8") as f:
+        json.dump({"text_solid_ratio": ratio}, f, indent=2)
+        f.write("\n")
+    print(f"Wrote {BASELINE}: text_solid_ratio={ratio:.4f}, before screenshot={before_path}")
+
+
+def main():
+    if sys.platform != "win32":
+        print("SKIP ui_check: requires Windows UI Automation (pywinauto)")
+        return 0
+
+    args = sys.argv[1:]
+    if "--baseline" in args:
+        _capture_baseline()
+        return 0
+
+    selected = [CHECKS[name] for name in args] if args else list(CHECKS.values())
+    failed = 0
+    for fn in selected:
+        try:
+            fn()
+            print(f"PASS {fn.__name__}")
+        except Exception as e:
+            print(f"FAIL {fn.__name__} - {e}")
+            failed += 1
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -53,8 +53,13 @@ T.AbstractButton {
     implicitHeight: cellHeight
     hoverEnabled: true
     focusPolicy: Qt.TabFocus
+    checkable: true
+    checked: root.selected
+    onToggled: root.checked = Qt.binding(function() { return root.selected })
 
     Accessible.role: Accessible.Button
+    Accessible.checkable: true
+    Accessible.checked: root.selected
     Accessible.name: root.accessibleName
     Accessible.onPressAction: root.clicked()
 
