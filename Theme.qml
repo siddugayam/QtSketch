@@ -212,6 +212,16 @@ QtObject {
         return Math.max(fontSizeMin, Math.min(fontSizeMax, size * scaleFactor))
     }
 
+    function snapLine(v, dpr) {
+        const d = dpr || 1
+        return (Math.floor(v * d) + 0.5) / d
+    }
+
+    function snapSize(v, dpr) {
+        const d = dpr || 1
+        return Math.round(v * d) / d
+    }
+
     readonly property var elementColors: {
         "nonmetal": "#A0E6FF",
         "alkali": "#FFB5B5",

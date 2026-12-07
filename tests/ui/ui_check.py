@@ -329,6 +329,34 @@ def check_text_sharper_than_baseline():
         assert ratio > base + 0.05, f"solid ratio {ratio:.3f} not above baseline {base:.3f}"
 
 
+def _ruler_tick_widths(s):
+    img = s.shot()
+    ruler = [c for c in s.controls("Image") if c.window_text() == "Horizontal ruler"][0]
+    l, t, r, b = s.local(ruler.rectangle())
+    return ink_runs(img, b - 3, l + 2, r - 2)
+
+
+@check
+def check_ruler_ticks_one_pixel():
+    with sketch() as s:
+        runs = _ruler_tick_widths(s)
+        assert runs and max(runs) == 1, f"tick widths {sorted(set(runs))}"
+
+
+@check
+def check_ruler_ticks_one_pixel_at_150():
+    with sketch({"QT_SCALE_FACTOR": "1.2"}) as s:      # 1.25 x 1.2 = 1.5
+        runs = _ruler_tick_widths(s)
+        assert runs and max(runs) == 1, f"tick widths {sorted(set(runs))}"
+
+
+@check
+def check_ruler_ticks_one_pixel_at_100():
+    with sketch({"QT_SCALE_FACTOR": "0.8"}) as s:      # 1.25 x 0.8 = 1.0
+        runs = _ruler_tick_widths(s)
+        assert runs and max(runs) == 1, f"tick widths {sorted(set(runs))}"
+
+
 def _capture_baseline():
     scratch_dir = os.environ.get("SKETCH_UI_SCRATCH", DEFAULT_SCRATCH)
     os.makedirs(scratch_dir, exist_ok=True)
