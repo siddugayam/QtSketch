@@ -52,6 +52,9 @@ static QString getInchiKeyForMol(int mol) {
     return QString();
 }
 
+
+
+
 std::map<int, QString> computePeripheralNumbering(
     const Graph &g,
     const std::set<int> &ring1Nodes,
@@ -315,6 +318,9 @@ QString isocyanateSubstituentPrefix(int nNode, int fromCarbon, const Graph &g) {
     if (tz == 16) return QStringLiteral("isothiocyanato");
     return QString();
 }
+
+
+
 
 // Structural check for a nitroso nitrogen (-N=O) singly bonded to `fromCarbon`
 bool isNitrosoNitrogen(int nNode, int fromCarbon, const Graph &g) {
@@ -9423,6 +9429,28 @@ QString nameAcyclicChainParentWithSubstituents(
                 }
             }
         }
+        // Exocyclic double bonds (e.g. C=ring ylidene) attached directly to a
+        // parent-chain carbon cite their descriptor at that chain atom's locant.
+        if (!extraSubstituents.empty()) {
+            for (size_t nl = 0; nl < bestSig.parentChain.size(); ++nl) {
+                int u = bestSig.parentChain[nl];
+                if (parentStereoMap.count(u)) continue;
+                for (size_t ni = 0; ni < g.nodes[u].neighbors.size(); ++ni) {
+                    int exo = g.nodes[u].neighbors[ni];
+                    if (g.nodes[u].bondOrders[ni] != 2 || !excludeNodes.count(exo)) continue;
+                    auto bKey = std::make_pair(std::min(u, exo), std::max(u, exo));
+                    auto bIt = branchBondStereo.find(bKey);
+                    if (bIt != branchBondStereo.end() && !bestSig.handledBondIds.count(bKey)) {
+                        parentStereoMap[u] = bIt->second;
+                        bestSig.handledBondIds.insert(bKey);
+                        if (handledBranchBonds) {
+                            handledBranchBonds->insert(bKey);
+                        }
+                        break;
+                    }
+                }
+            }
+        }
         std::set<int> combinedHandled = bestSig.handledStereoIds;
         if (handledBranchStereoIds) {
             combinedHandled.insert(handledBranchStereoIds->begin(), handledBranchStereoIds->end());
@@ -15012,9 +15040,33 @@ std::vector<RingSystemNameResult> nameBranchingFusion(
             else if (degree[i] > 2) hasBranching = true;
         }
 
+        // Reject peri-fused / cyclic ring-adjacency topologies: this mechanism builds
+        // a BFS tree over ortho-fused components and cannot represent interior atoms
+        // (shared by >=3 rings) or ring-adjacency cycles.
+        if (validFusion && hasBranching) {
+            std::map<int, int> atomRingMembership;
+            int orthoEdgeDoubled = 0;
+            for (int i = 0; i < N; ++i) {
+                orthoEdgeDoubled += degree[i];
+                for (int a : sssrRings[i]) {
+                    if (++atomRingMembership[a] >= 3) {
+                        validFusion = false;
+                        break;
+                    }
+                }
+                if (!validFusion) break;
+            }
+            if ((orthoEdgeDoubled / 2) >= N) {
+                validFusion = false;
+            }
+        }
+
         if (validFusion && hasBranching) { // Branching case: valid ortho-fusion but at least one ring has degree > 2
             // Call detectFusedRingDirections to get proper orientation
             FusedRingSystemInput detectedInput = detectFusedRingDirections(mol, ringSubsetOverride);
+            if (!detectedInput.interiorAtoms.empty()) {
+                return {RingSystemNameResult{false, "Branching fusion: no match", "", {}}};
+            }
             if (detectedInput.ringSizes.empty()) {
                 // detectFusedRingDirections only handles 6-membered rings
                 // Fall through to the standard rejection for non-6-membered systems
@@ -17713,12 +17765,36 @@ static QString neutralAcidOrAlcoholToAnionName(QString mainNm, int anionCount = 
     } else if (anionCount == 1 && mainNm.count("phosphonooxy") == 1 && !mainNm.contains("phosphonooxyphenyl")) {
         mainNm.replace("phosphonooxy", "(hydroxyphosphonato)oxy");
         return mainNm;
-    } else if (anionCount == 1 && mainNm.count("sulfooxy") == 1) {
+    } else if (anionCount == 1 && mainNm.count("(hydroxy)phosphoryl") == 1) {
+        mainNm.replace("(hydroxy)phosphoryl", "(oxido)phosphoryl");
+        return mainNm;
+    } else if (anionCount == 4 && mainNm.count("diphosphonooxy") == 1) {
+        mainNm.replace("diphosphonooxy", "bis(phosphonatooxy)");
+        return mainNm;
+    } else if ((anionCount == 1 || (anionCount == 2 && (mainNm.contains("di(") || mainNm.contains("bis("))))
+               && mainNm.count("sulfooxy") == 1 && !mainNm.contains("disulfooxy") && !mainNm.contains("trisulfooxy")) {
         mainNm.replace("sulfooxy", "sulfonatooxy");
         return mainNm;
+    } else if (anionCount == 2 && (mainNm.contains("bis(") || mainNm.contains("di("))) {
+        if (mainNm.endsWith("carboxylic acid)")) {
+            mainNm.chop(16);
+            return mainNm + "carboxylate)";
+        } else if (mainNm.endsWith("sulfonic acid)")) {
+            mainNm.chop(14);
+            return mainNm + "sulfonate)";
+        } else if (mainNm.endsWith("oic acid)") && !mainNm.endsWith("dioic acid)")) {
+            mainNm.chop(9);
+            return mainNm + "oate)";
+        } else if (mainNm.endsWith("phenol)")) {
+            mainNm.chop(7);
+            return mainNm + "phenolate)";
+        }
     }
     return QString();
 }
+
+
+
 
 static bool isOxyAcidAnionOxygen(int oNegHandle) {
     int neiIter = indigoIterateNeighbors(oNegHandle);
@@ -17763,7 +17839,8 @@ static bool isOxyAcidAnionOxygen(int oNegHandle) {
                         if (oSubIter >= 0) {
                             int oSub = 0;
                             while ((oSub = indigoNext(oSubIter)) != 0) {
-                                if (indigoAtomicNumber(oSub) == 6) hasOrganicLink = true;
+                                int oSubZ = indigoAtomicNumber(oSub);
+                                if (oSubZ != 1 && oSubZ != 8) hasOrganicLink = true;
                                 indigoFree(oSub);
                             }
                             indigoFree(oSubIter);
@@ -17778,6 +17855,813 @@ static bool isOxyAcidAnionOxygen(int oNegHandle) {
     }
     if (centralAtom != -1) indigoFree(centralAtom);
     return valid;
+}
+
+static bool buildLocalGraphForChargeHandler(int mol,
+                                            Graph &outG,
+                                            std::map<int, int> &outIndigoToGraph,
+                                            std::vector<std::set<int>> &outRings) {
+    outG = Graph{};
+    outIndigoToGraph.clear();
+    outRings.clear();
+
+    std::vector<int> heavyIndices;
+    std::map<int, int> expHCounts;
+    int aIter = indigoIterateAtoms(mol);
+    if (aIter < 0) return false;
+    int ah = 0;
+    while ((ah = indigoNext(aIter)) != 0) {
+        int z = indigoAtomicNumber(ah);
+        int idx = indigoIndex(ah);
+        if (z == 1) {
+            int nIt = indigoIterateNeighbors(ah);
+            if (nIt >= 0) {
+                int nei = 0;
+                while ((nei = indigoNext(nIt)) != 0) {
+                    expHCounts[indigoIndex(nei)]++;
+                    indigoFree(nei);
+                }
+                indigoFree(nIt);
+            }
+        } else {
+            heavyIndices.push_back(idx);
+        }
+        indigoFree(ah);
+    }
+    indigoFree(aIter);
+
+    for (size_t i = 0; i < heavyIndices.size(); ++i) {
+        int idx = heavyIndices[i];
+        outIndigoToGraph[idx] = static_cast<int>(i);
+        int atomObj = indigoGetAtom(mol, idx);
+        int impH = indigoCountImplicitHydrogens(atomObj);
+        if (impH < 0) impH = 0;
+        GraphNode node;
+        node.id = static_cast<int>(i);
+        node.indigoIdx = idx;
+        node.atomicNumber = indigoAtomicNumber(atomObj);
+        node.totalH = impH + expHCounts[idx];
+        outG.nodes.push_back(node);
+        indigoFree(atomObj);
+    }
+
+    int bIter = indigoIterateBonds(mol);
+    if (bIter >= 0) {
+        int bh = 0;
+        while ((bh = indigoNext(bIter)) != 0) {
+            int sH = indigoSource(bh);
+            int dH = indigoDestination(bh);
+            int sIdx = indigoIndex(sH);
+            int dIdx = indigoIndex(dH);
+            int ord = indigoBondOrder(bh);
+            indigoFree(sH);
+            indigoFree(dH);
+            indigoFree(bh);
+            if (outIndigoToGraph.count(sIdx) && outIndigoToGraph.count(dIdx)) {
+                int u = outIndigoToGraph[sIdx];
+                int v = outIndigoToGraph[dIdx];
+                outG.nodes[u].neighbors.push_back(v);
+                outG.nodes[u].bondOrders.push_back(ord);
+                outG.nodes[v].neighbors.push_back(u);
+                outG.nodes[v].bondOrders.push_back(ord);
+                outG.bonds.push_back({u, v, ord});
+            }
+        }
+        indigoFree(bIter);
+    }
+
+    if (indigoCountSSSR(mol) > 0) {
+        int sssrIt = indigoIterateSSSR(mol);
+        if (sssrIt >= 0) {
+            int subM = 0;
+            while ((subM = indigoNext(sssrIt)) != 0) {
+                std::set<int> rNodes;
+                int rIt = indigoIterateAtoms(subM);
+                if (rIt >= 0) {
+                    int ra = 0;
+                    while ((ra = indigoNext(rIt)) != 0) {
+                        int idx = indigoIndex(ra);
+                        if (outIndigoToGraph.count(idx)) rNodes.insert(outIndigoToGraph[idx]);
+                        indigoFree(ra);
+                    }
+                    indigoFree(rIt);
+                }
+                outRings.push_back(rNodes);
+                indigoFree(subM);
+            }
+            indigoFree(sssrIt);
+        }
+    }
+    return !outG.nodes.empty();
+}
+
+static bool collectBranchForQuatRemoval(const Graph &g,
+                                        int startG,
+                                        int blockG,
+                                        const std::vector<std::set<int>> &rings,
+                                        const std::set<int> &forbiddenIndigoIdx,
+                                        std::vector<int> &outIndigoIndices,
+                                        int &outRingAtoms,
+                                        bool &outHitsForbidden) {
+    outIndigoIndices.clear();
+    outRingAtoms = 0;
+    outHitsForbidden = false;
+    std::set<int> ringAtomSet;
+    for (const auto &r : rings) ringAtomSet.insert(r.begin(), r.end());
+
+    std::set<int> visited;
+    std::vector<int> q = {startG};
+    visited.insert(startG);
+    std::map<int, int> parent;
+    parent[startG] = blockG;
+
+    for (size_t qi = 0; qi < q.size(); ++qi) {
+        int u = q[qi];
+        int origIdx = g.nodes[u].indigoIdx;
+        outIndigoIndices.push_back(origIdx);
+        if (ringAtomSet.count(u)) outRingAtoms++;
+        if (forbiddenIndigoIdx.count(origIdx)) outHitsForbidden = true;
+        for (int v : g.nodes[u].neighbors) {
+            if (v == blockG) {
+                if (u != startG) return false; // Cycles back to N -> not an exocyclic branch
+                continue;
+            }
+            if (!visited.count(v)) {
+                visited.insert(v);
+                parent[v] = u;
+                q.push_back(v);
+            }
+        }
+    }
+    return !outIndigoIndices.empty();
+}
+
+static QString upgradeNeutralRingToQuatToken(const QString &baseName,
+                                             const QString &remName,
+                                             int ringBondCount,
+                                             bool nIsAttach,
+                                             const QString &expectedStem = QString()) {
+    auto hasOuterWrap = [](const QString &s, QChar openCh, QChar closeCh) -> bool {
+        if (s.length() < 2 || s.front() != openCh || s.back() != closeCh) return false;
+        int depth = 0;
+        for (int i = 0; i < s.length(); ++i) {
+            if (s[i] == '(' || s[i] == '[') depth++;
+            else if (s[i] == ')' || s[i] == ']') {
+                depth--;
+                if (depth == 0 && i < s.length() - 1) return false;
+            }
+        }
+        return depth == 0;
+    };
+    auto wrapForLocant = [&](const QString &s) -> QString {
+        if (!s.contains('-') && !s.contains('(') && !s.contains('[') && !s.contains(',')) {
+            return s;
+        }
+        if (hasOuterWrap(s, '(', ')') || hasOuterWrap(s, '[', ']')) return s;
+        if (s.contains('(')) return "[" + s + "]";
+        return "(" + s + ")";
+    };
+    auto precededByMultiplicative = [&](int matchStart) -> bool {
+        QString before = baseName.left(matchStart);
+        static const QRegularExpression reMult(QStringLiteral("(?:^|[^a-z])(?:di|bis|tri|tris|tetra|tetrakis)[(\\[]?$"));
+        return reMult.match(before).hasMatch();
+    };
+    const QString remToken = wrapForLocant(remName);
+    const QString stemPat = expectedStem.isEmpty()
+                                ? QStringLiteral("piperidin|pyrrolidin|piperazin|morpholin|azepan")
+                                : QRegularExpression::escape(expectedStem);
+    const QString fullStemPat = expectedStem.isEmpty()
+                                    ? QStringLiteral("piperidine|pyrrolidine|piperazine|morpholine|azepane|piperidin|pyrrolidin|piperazin|morpholin|azepan")
+                                    : (QRegularExpression::escape(expectedStem) + "e|" + QRegularExpression::escape(expectedStem));
+
+    // Case 1: Bridged / bicyclic bridgehead azabicyclo[...]<ane> (ACLIDINIUM, UMECLIDINIUM).
+    if (ringBondCount == 3) {
+        QRegularExpression re(QStringLiteral("(?<![0-9,a-z]-)(?<![0-9,])(\\d+)-(aza(?:bi|tri)cyclo\\[[^\\]]+\\][a-z]+?)(an)(e\\b|-\\d+-yl\\b)"));
+        auto it = re.globalMatch(baseName);
+        if (!it.hasNext()) return QString();
+        auto m = it.next();
+        if (it.hasNext() || precededByMultiplicative(m.capturedStart())) return QString();
+        const QString loc = m.captured(1);
+        const QString stem = m.captured(2) + m.captured(3);
+        const QString tail = m.captured(4);
+        const QString iumTail = (tail == "e") ? QString("-%1-ium").arg(loc)
+                                              : QString("-%1-ium%2").arg(loc, tail);
+        QString repl = QString("%1-%2-%1-%3%4").arg(loc, remToken, stem, iumTail);
+        QString res = baseName;
+        res.replace(m.capturedStart(), m.capturedLength(), repl);
+        return res;
+    }
+
+    // Case 2: Removed N-methyl left another N-methyl on the same saturated N-ring
+    // (METHSCOPOLAMINE, TIOTROPIUM, 1,1-dimethylpiperidin-1-ium).
+    if (remName == "methyl") {
+        QRegularExpression reMe(QString(
+            "(?<![0-9,a-z]-)(?<![0-9,])(\\d+)-methyl(-?)((?:(?:[0-9]+-(?:oxa|aza|thia)-?)+[a-z]+\\[[^\\]]+\\][a-z]+|%1))(?=-?\\d+-yl\\b|$|\\s|\\))").arg(fullStemPat));
+        auto it = reMe.globalMatch(baseName);
+        if (it.hasNext()) {
+            auto m = it.next();
+            if (!it.hasNext() && !precededByMultiplicative(m.capturedStart())) {
+                const QString loc = m.captured(1);
+                QString stem = m.captured(3);
+                if (stem.endsWith('e')) stem.chop(1);
+                const QString midDash = stem.front().isDigit() ? QStringLiteral("-") : QString();
+                QString repl = QString("%1,%1-dimethyl%2%3-%1-ium").arg(loc, midDash, stem);
+                QString res = baseName;
+                res.replace(m.capturedStart(), m.capturedLength(), repl);
+                return res;
+            }
+        }
+    }
+
+    // Case 4 (run before bare -yl Case 3): Non-attachment ring N carried another substituent `otherSub`,
+    // add `remName` in alphabetical order (SOFPIRONIUM, FOSNETUPITANT, 1-ethyl-1-methylpiperidin-1-ium).
+    {
+        QRegularExpression reOther(QString(
+            "(?<![0-9,a-z]-)(?<![0-9,])(\\d+)-(\\[(?:[^\\[\\]]+|\\[[^\\]]*\\])*\\][a-z]*|\\((?:[^()]+|\\([^()]*\\))*\\)[a-z]*|[a-z]+(?:-[0-9]+-[a-z]+)*-[0-9]+-yl|[a-z]+)(-?)(%1)(e\\b|-\\d+-yl\\b|\\b)").arg(fullStemPat));
+        auto it = reOther.globalMatch(baseName);
+        if (it.hasNext()) {
+            auto m = it.next();
+            if (!it.hasNext() && !precededByMultiplicative(m.capturedStart())) {
+                const QString loc = m.captured(1);
+                const QString existingSub = m.captured(2);
+                QString stem = m.captured(4);
+                const QString tail = m.captured(5);
+                if (stem.endsWith('e') && tail.isEmpty()) stem.chop(1);
+                const QString existingRaw = (hasOuterWrap(existingSub, '(', ')') || hasOuterWrap(existingSub, '[', ']'))
+                                                ? existingSub.mid(1, existingSub.length() - 2)
+                                                : existingSub;
+                const QString existingTok = wrapForLocant(existingRaw);
+                if (existingRaw == remName) {
+                    QString repl = QString("%1,%1-di%2%3-%1-ium%4")
+                                       .arg(loc, existingTok, stem, (tail == "e") ? QString() : tail);
+                    QString res = baseName;
+                    res.replace(m.capturedStart(), m.capturedLength(), repl);
+                    return res;
+                }
+                bool remFirst = alphabetizationKey(remName).toLower() < alphabetizationKey(existingRaw).toLower();
+                QString firstSub = remFirst ? remToken : existingTok;
+                QString secondSub = remFirst ? existingTok : remToken;
+                QString repl = QString("%1-%2-%1-%3%4-%1-ium%5")
+                                   .arg(loc, firstSub, secondSub, stem, (tail == "e") ? QString() : tail);
+                QString res = baseName;
+                res.replace(m.capturedStart(), m.capturedLength(), repl);
+                return res;
+            }
+        }
+    }
+
+    // Case 3: Quaternized ring N carries NO remaining substituent on N because the surviving bond IS
+    // the ring's attachment to a parent scaffold (ROCURONIUM, PINAVERIUM).
+    if (nIsAttach) {
+        QRegularExpression reAtt(QString("(?:^|(?<=[\\(\\s\\[\\-]))(\\(|\\[)?(%1)-(\\d+)-yl\\b(\\)|\\])?").arg(stemPat));
+        auto it = reAtt.globalMatch(baseName);
+        if (it.hasNext()) {
+            auto m = it.next();
+            if (!it.hasNext() && !precededByMultiplicative(m.capturedStart())) {
+                const QString stem = m.captured(2);
+                const QString loc = m.captured(3);
+                QString inner = QString("%1-%2%3-%1-ium-%1-yl").arg(loc, remToken, stem);
+                if (!m.captured(1).isEmpty() && !m.captured(4).isEmpty()) {
+                    const QString outerL = inner.contains('(') ? QStringLiteral("[") : m.captured(1);
+                    const QString outerR = inner.contains('(') ? QStringLiteral("]") : m.captured(4);
+                    inner = outerL + inner + outerR;
+                } else if (m.captured(1).isEmpty() && m.captured(4).isEmpty()) {
+                    inner = (inner.contains('(') ? QStringLiteral("[") : QStringLiteral("("))
+                            + inner
+                            + (inner.contains('(') ? QStringLiteral("]") : QStringLiteral(")"));
+                }
+                QString res = baseName;
+                res.replace(m.capturedStart(), m.capturedLength(), inner);
+                return res;
+            }
+        }
+    }
+
+    return QString();
+}
+
+static bool tryNameAlkoxideOrBisPhenolateAnion(int mol, IupacResult &outRes) {
+    int chargedAtomCount = 0;
+    std::vector<int> chargedOxygenAtoms;
+    bool hasRadical = false;
+    bool hasIsotope = false;
+
+    int atomIterCheck = indigoIterateAtoms(mol);
+    if (atomIterCheck >= 0) {
+        int atomHandleCheck = 0;
+        while ((atomHandleCheck = indigoNext(atomIterCheck)) != 0) {
+            int rad = 0;
+            if (indigoGetRadicalElectrons(atomHandleCheck, &rad) == 1 && rad > 0) hasRadical = true;
+            if (indigoIsotope(atomHandleCheck) > 0) hasIsotope = true;
+            int charge = 0;
+            indigoGetCharge(atomHandleCheck, &charge);
+            if (charge != 0) {
+                chargedAtomCount++;
+                if (indigoAtomicNumber(atomHandleCheck) == 8 && charge == -1) {
+                    chargedOxygenAtoms.push_back(atomHandleCheck);
+                    continue;
+                }
+            }
+            indigoFree(atomHandleCheck);
+        }
+        indigoFree(atomIterCheck);
+    }
+
+    auto isSingleAlkoxideO = [](int oAtom) -> bool {
+        int neiIter = indigoIterateNeighbors(oAtom);
+        if (neiIter < 0) return false;
+        int nei = 0, neiCount = 0, carbonAtom = -1;
+        while ((nei = indigoNext(neiIter)) != 0) {
+            neiCount++;
+            int nZ = indigoAtomicNumber(nei);
+            int bondHandle = indigoBond(nei);
+            int order = bondHandle >= 0 ? indigoBondOrder(bondHandle) : 0;
+            if (bondHandle >= 0) indigoFree(bondHandle);
+            if (nZ == 6 && order == 1 && carbonAtom == -1) {
+                carbonAtom = nei;
+                continue;
+            }
+            indigoFree(nei);
+        }
+        indigoFree(neiIter);
+        bool ok = false;
+        if (neiCount == 1 && carbonAtom != -1) {
+            bool hasDoubleBondOxygen = false;
+            int carbonNeiIter = indigoIterateNeighbors(carbonAtom);
+            if (carbonNeiIter >= 0) {
+                int carbonNei = 0;
+                while ((carbonNei = indigoNext(carbonNeiIter)) != 0) {
+                    int cNeiZ = indigoAtomicNumber(carbonNei);
+                    int cBondHandle = indigoBond(carbonNei);
+                    int cOrder = cBondHandle >= 0 ? indigoBondOrder(cBondHandle) : 0;
+                    if (cBondHandle >= 0) indigoFree(cBondHandle);
+                    if (cNeiZ == 8 && cOrder == 2) hasDoubleBondOxygen = true;
+                    indigoFree(carbonNei);
+                }
+                indigoFree(carbonNeiIter);
+                ok = !hasDoubleBondOxygen;
+            }
+        }
+        if (carbonAtom != -1) indigoFree(carbonAtom);
+        return ok;
+    };
+
+    if (!chargedOxygenAtoms.empty() &&
+        chargedAtomCount == static_cast<int>(chargedOxygenAtoms.size()) &&
+        (chargedAtomCount == 1 || chargedAtomCount == 2) &&
+        !hasRadical && !hasIsotope) {
+        bool isAlkoxide = true;
+        std::vector<int> oIndices;
+        for (int ah : chargedOxygenAtoms) {
+            oIndices.push_back(indigoIndex(ah));
+            if (!isSingleAlkoxideO(ah)) isAlkoxide = false;
+            indigoFree(ah);
+        }
+        if (isAlkoxide) {
+            int cloned = indigoClone(mol);
+            if (cloned < 0) {
+                outRes = {false, "", "Failed to clone molecule for alkoxide anion naming."};
+                return true;
+            }
+            for (int oIdx : oIndices) {
+                int targetO = indigoGetAtom(cloned, oIdx);
+                if (targetO < 0) {
+                    indigoFree(cloned);
+                    outRes = {false, "", "Failed to find charged oxygen in cloned molecule for alkoxide."};
+                    return true;
+                }
+                indigoSetCharge(targetO, 0);
+                indigoFree(targetO);
+            }
+            indigoAromatize(cloned);
+            IupacResult neutralRes = IupacNamer::generateName(cloned);
+            indigoFree(cloned);
+            if (!neutralRes.success) {
+                outRes = {false, "", "Cannot name the neutral alcohol for alkoxide anion: " + neutralRes.error};
+                return true;
+            }
+            QString mainNm = neutralRes.name;
+            int anionCount = static_cast<int>(oIndices.size());
+            if (mainNm.contains("diol") || mainNm.contains("triol") || mainNm.contains("tetraol")) {
+                outRes = {false, "", "Charged atoms are not supported"};
+                return true;
+            }
+            QString anionName = neutralAcidOrAlcoholToAnionName(mainNm, anionCount);
+            if (anionName.isEmpty()) {
+                outRes = {false, "", "Failed to generate anion name for alkoxide."};
+                return true;
+            }
+            outRes = {true, anionName + QString("(%1-)").arg(anionCount), ""};
+            return true;
+        }
+    } else {
+        for (int ah : chargedOxygenAtoms) indigoFree(ah);
+    }
+    return false;
+}
+
+static bool tryNameHeteroAromaticAzinium(int mol, IupacResult &outRes) {
+    int chgCountPY = 0;
+    int nPosPY = -1, nIdxPY = -1;
+    int oNegPY = -1, oIdxPY = -1;
+    bool hasRadPY = false, hasIsoPY = false;
+    int itPY = indigoIterateAtoms(mol);
+    if (itPY >= 0) {
+        int ah = 0;
+        while ((ah = indigoNext(itPY)) != 0) {
+            int rad = 0;
+            if (indigoGetRadicalElectrons(ah, &rad) == 1 && rad > 0) hasRadPY = true;
+            if (indigoIsotope(ah) > 0) hasIsoPY = true;
+            int chg = 0;
+            indigoGetCharge(ah, &chg);
+            if (chg != 0) {
+                chgCountPY++;
+                int z = indigoAtomicNumber(ah);
+                if (z == 7 && chg == 1 && nPosPY == -1) {
+                    nPosPY = ah;
+                    nIdxPY = indigoIndex(ah);
+                    continue;
+                }
+                if (z == 8 && chg == -1 && oNegPY == -1) {
+                    oNegPY = ah;
+                    oIdxPY = indigoIndex(ah);
+                    continue;
+                }
+            }
+            indigoFree(ah);
+        }
+        indigoFree(itPY);
+    }
+
+    const bool singleAromCat = (chgCountPY == 1 && nPosPY != -1);
+    const bool aromZwitterion = (chgCountPY == 2 && nPosPY != -1 && oNegPY != -1 && isOxyAcidAnionOxygen(oNegPY));
+    if ((!singleAromCat && !aromZwitterion) || hasRadPY || hasIsoPY) {
+        if (nPosPY != -1) indigoFree(nPosPY);
+        if (oNegPY != -1) indigoFree(oNegPY);
+        return false;
+    }
+
+    std::set<int> aromRingIndices;
+    int aromRingBonds = 0, exoAtomIdx = -1, exoAtomCount = 0;
+    bool nInAromRing = false;
+    int sssrItPY = indigoIterateSSSR(mol);
+    if (sssrItPY >= 0) {
+        int rM = 0;
+        while ((rM = indigoNext(sssrItPY)) != 0) {
+            std::set<int> rIdxSet;
+            int rAIt = indigoIterateAtoms(rM);
+            if (rAIt >= 0) {
+                int ra = 0;
+                while ((ra = indigoNext(rAIt)) != 0) {
+                    rIdxSet.insert(indigoIndex(ra));
+                    indigoFree(ra);
+                }
+                indigoFree(rAIt);
+            }
+            if ((rIdxSet.size() == 5 || rIdxSet.size() == 6) && rIdxSet.count(nIdxPY)) {
+                bool allArom = true;
+                for (int idx : rIdxSet) {
+                    int a = indigoGetAtom(mol, idx);
+                    if (a >= 0) {
+                        int nIt = indigoIterateNeighbors(a);
+                        if (nIt >= 0) {
+                            int nei = 0;
+                            while ((nei = indigoNext(nIt)) != 0) {
+                                if (rIdxSet.count(indigoIndex(nei))) {
+                                    int bh = indigoBond(nei);
+                                    if (bh >= 0) {
+                                        if (indigoBondOrder(bh) != 4) allArom = false;
+                                        indigoFree(bh);
+                                    }
+                                }
+                                indigoFree(nei);
+                            }
+                            indigoFree(nIt);
+                        }
+                        indigoFree(a);
+                    }
+                }
+                if (allArom) {
+                    nInAromRing = true;
+                    aromRingIndices = rIdxSet;
+                }
+            }
+            indigoFree(rM);
+        }
+        indigoFree(sssrItPY);
+    }
+
+    if (nInAromRing && indigoCountImplicitHydrogens(nPosPY) == 0) {
+        int ringNCount = 0, ringOSCount = 0;
+        bool nBondedToOS = false;
+        for (int idx : aromRingIndices) {
+            int a = indigoGetAtom(mol, idx);
+            if (a >= 0) {
+                int z = indigoAtomicNumber(a);
+                if (z == 7) ringNCount++;
+                else if (z == 8 || z == 16) ringOSCount++;
+                indigoFree(a);
+            }
+        }
+        int nIt = indigoIterateNeighbors(nPosPY);
+        if (nIt >= 0) {
+            int nei = 0;
+            while ((nei = indigoNext(nIt)) != 0) {
+                int ni = indigoIndex(nei);
+                int nz = indigoAtomicNumber(nei);
+                int bh = indigoBond(nei);
+                int ord = bh >= 0 ? indigoBondOrder(bh) : 0;
+                if (bh >= 0) indigoFree(bh);
+                if (aromRingIndices.count(ni) && ord == 4) {
+                    aromRingBonds++;
+                    if (nz == 8 || nz == 16) nBondedToOS = true;
+                } else if (!aromRingIndices.count(ni) && ord == 1 && nz != 1) {
+                    exoAtomCount++;
+                    if (exoAtomIdx == -1) exoAtomIdx = ni;
+                } else {
+                    exoAtomCount += 99;
+                }
+                indigoFree(nei);
+            }
+            indigoFree(nIt);
+        }
+
+        if (aromRingBonds == 2 && exoAtomCount == 1 && exoAtomIdx != -1) {
+            int exoDeg = 0;
+            int eA = indigoGetAtom(mol, exoAtomIdx);
+            if (eA >= 0) {
+                int eIt = indigoIterateNeighbors(eA);
+                if (eIt >= 0) {
+                    int en = 0;
+                    while ((en = indigoNext(eIt)) != 0) {
+                        if (indigoAtomicNumber(en) != 1) exoDeg++;
+                        indigoFree(en);
+                    }
+                    indigoFree(eIt);
+                }
+                indigoFree(eA);
+            }
+            const bool nIsAttachToScaffold = (exoDeg >= 2);
+            int clonedPY = indigoClone(mol);
+            if (clonedPY >= 0) {
+                int nClone = indigoGetAtom(clonedPY, nIdxPY);
+                int oClone = aromZwitterion ? indigoGetAtom(clonedPY, oIdxPY) : -1;
+                if (nClone >= 0 && (!aromZwitterion || oClone >= 0)) {
+                    indigoSetCharge(nClone, 0);
+                    indigoFree(nClone);
+                    if (oClone >= 0) {
+                        indigoSetCharge(oClone, 0);
+                        indigoFree(oClone);
+                    }
+                    IupacResult neutPY = IupacNamer::generateName(clonedPY);
+                    indigoFree(clonedPY);
+                    if (neutPY.success) {
+                        QString nm = aromZwitterion ? neutralAcidOrAlcoholToAnionName(neutPY.name, 1)
+                                                    : neutPY.name;
+                        if (!nm.isEmpty()) {
+                            if (!aromZwitterion && ringNCount == 1) {
+                                if (aromRingIndices.size() == 6 && ringOSCount == 0 && nm.endsWith("pyridine")) {
+                                    nm.chop(1);
+                                    indigoFree(nPosPY);
+                                    if (oNegPY != -1) indigoFree(oNegPY);
+                                    outRes = {true, nm + "-1-ium", ""};
+                                    return true;
+                                }
+                                if (aromRingIndices.size() == 5 && ringOSCount == 1 &&
+                                    (nm.endsWith("thiazole") || nm.endsWith("oxazole"))) {
+                                    nm.chop(1);
+                                    const int nLoc = nBondedToOS ? 2 : 3;
+                                    indigoFree(nPosPY);
+                                    if (oNegPY != -1) indigoFree(oNegPY);
+                                    outRes = {true, nm + QString("-%1-ium").arg(nLoc), ""};
+                                    return true;
+                                }
+                            }
+                            if (nIsAttachToScaffold &&
+                                (aromZwitterion || (!nm.endsWith("amine") && !nm.endsWith("ol") && !nm.endsWith("aniline")))) {
+                                QRegularExpression reSub(QStringLiteral(
+                                    "(pyridin|quinolin|isoquinolin|1,2,3-triazol|1,2,4-triazol|imidazol|pyrazol|thiazol|oxazol)-(\\d+)-yl(?=methyl|ethyl|propyl|butyl|[^a-z0-9]|$)"));
+                                auto it = reSub.globalMatch(nm);
+                                if (it.hasNext()) {
+                                    auto m = it.next();
+                                    if (!it.hasNext()) {
+                                        QString rep = QString("%1-%2-ium-%2-yl").arg(m.captured(1), m.captured(2));
+                                        nm.replace(m.capturedStart(), m.capturedLength(), rep);
+                                        indigoFree(nPosPY);
+                                        if (oNegPY != -1) indigoFree(oNegPY);
+                                        outRes = {true, nm, ""};
+                                        return true;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    if (nClone >= 0) indigoFree(nClone);
+                    if (oClone >= 0) indigoFree(oClone);
+                    indigoFree(clonedPY);
+                }
+            }
+        }
+    }
+
+    indigoFree(nPosPY);
+    if (oNegPY != -1) indigoFree(oNegPY);
+    return false;
+}
+
+static bool tryNameCyclicOrZwitterionQuat(int mol, IupacResult &outRes) {
+    int chgCountSR = 0, nPosSR = -1, nIdxSR = -1, oNegSR = -1, oIdxSR = -1;
+    bool hasRadSR = false, hasIsoSR = false;
+    int itSR = indigoIterateAtoms(mol);
+    if (itSR >= 0) {
+        int ah = 0;
+        while ((ah = indigoNext(itSR)) != 0) {
+            int rad = 0;
+            if (indigoGetRadicalElectrons(ah, &rad) == 1 && rad > 0) hasRadSR = true;
+            if (indigoIsotope(ah) > 0) hasIsoSR = true;
+            int chg = 0;
+            indigoGetCharge(ah, &chg);
+            if (chg != 0) {
+                chgCountSR++;
+                int z = indigoAtomicNumber(ah);
+                if (z == 7 && chg == 1 && nPosSR == -1) {
+                    nPosSR = ah;
+                    nIdxSR = indigoIndex(ah);
+                    continue;
+                }
+                if (z == 8 && chg == -1 && oNegSR == -1) {
+                    oNegSR = ah;
+                    oIdxSR = indigoIndex(ah);
+                    continue;
+                }
+            }
+            indigoFree(ah);
+        }
+        indigoFree(itSR);
+    }
+
+    const bool singleCycCat = (chgCountSR == 1 && nPosSR != -1);
+    const bool cycZwit = (chgCountSR == 2 && nPosSR != -1 && oNegSR != -1 && isOxyAcidAnionOxygen(oNegSR));
+    if ((!singleCycCat && !cycZwit) || hasRadSR || hasIsoSR || indigoCountSSSR(mol) < 1) {
+        if (nPosSR != -1) indigoFree(nPosSR);
+        if (oNegSR != -1) indigoFree(oNegSR);
+        return false;
+    }
+
+    std::vector<int> cNeighborsIdx;
+    int totalValSR = indigoCountImplicitHydrogens(nPosSR);
+    bool allC1 = (totalValSR == 0);
+    int nItSR = indigoIterateNeighbors(nPosSR);
+    if (nItSR >= 0) {
+        int nei = 0;
+        while ((nei = indigoNext(nItSR)) != 0) {
+            int bh = indigoBond(nei);
+            int ord = bh >= 0 ? indigoBondOrder(bh) : 0;
+            if (bh >= 0) indigoFree(bh);
+            totalValSR += ord;
+            if (indigoAtomicNumber(nei) == 6 && ord == 1) cNeighborsIdx.push_back(indigoIndex(nei));
+            else allC1 = false;
+            indigoFree(nei);
+        }
+        indigoFree(nItSR);
+    }
+
+    if (allC1 && totalValSR == 4 && cNeighborsIdx.size() == 4) {
+        Graph locG;
+        std::map<int, int> locI2G;
+        std::vector<std::set<int>> locRings;
+        if (buildLocalGraphForChargeHandler(mol, locG, locI2G, locRings) && locI2G.count(nIdxSR)) {
+            const int nGIdx = locI2G.at(nIdxSR);
+            std::set<int> ringNeighborsOnN;
+            bool nInAromRing = false;
+            for (const auto &r : locRings) {
+                if (!r.count(nGIdx)) continue;
+                for (size_t k = 0; k < locG.nodes[nGIdx].neighbors.size(); ++k) {
+                    if (r.count(locG.nodes[nGIdx].neighbors[k])) {
+                        ringNeighborsOnN.insert(locG.nodes[nGIdx].neighbors[k]);
+                        if (locG.nodes[nGIdx].bondOrders[k] == 4) nInAromRing = true;
+                    }
+                }
+            }
+            const int ringBondCount = static_cast<int>(ringNeighborsOnN.size());
+            if (!nInAromRing && (ringBondCount == 2 || ringBondCount == 3)) {
+                std::vector<int> exoGIndices;
+                for (int cnIdx : cNeighborsIdx) {
+                    if (locI2G.count(cnIdx)) {
+                        int cg = locI2G.at(cnIdx);
+                        if (!ringNeighborsOnN.count(cg)) exoGIndices.push_back(cg);
+                    }
+                }
+                if (!exoGIndices.empty()) {
+                    struct ExoCandidate {
+                        int cGIdx;
+                        int ringAtoms;
+                        int atomCount;
+                        std::vector<int> indigoToRemove;
+                    };
+                    std::vector<ExoCandidate> candidates;
+                    std::set<int> forbiddenOrig;
+                    if (oIdxSR >= 0) forbiddenOrig.insert(oIdxSR);
+                    for (int cg : exoGIndices) {
+                        std::vector<int> remList;
+                        int rAtoms = 0;
+                        bool hitsForb = false;
+                        if (collectBranchForQuatRemoval(locG, cg, nGIdx, locRings, forbiddenOrig, remList, rAtoms, hitsForb) && !hitsForb) {
+                            candidates.push_back({cg, rAtoms, static_cast<int>(remList.size()), remList});
+                        }
+                    }
+                    std::sort(candidates.begin(), candidates.end(), [](const ExoCandidate &a, const ExoCandidate &b) {
+                        if (a.ringAtoms != b.ringAtoms) return a.ringAtoms < b.ringAtoms;
+                        return a.atomCount < b.atomCount;
+                    });
+                    for (const auto &cand : candidates) {
+                        if (cand.ringAtoms > 6) continue;
+                        int clonedSR = indigoClone(mol);
+                        if (clonedSR < 0) continue;
+                        std::vector<int> remClone;
+                        for (int origIdx : cand.indigoToRemove) {
+                            int h = indigoGetAtom(clonedSR, origIdx);
+                            if (h >= 0) {
+                                remClone.push_back(indigoIndex(h));
+                                indigoFree(h);
+                            }
+                        }
+                        if (remClone.size() != cand.indigoToRemove.size()) {
+                            indigoFree(clonedSR);
+                            continue;
+                        }
+                        int nClone = indigoGetAtom(clonedSR, nIdxSR);
+                        int oClone = cycZwit ? indigoGetAtom(clonedSR, oIdxSR) : -1;
+                        if (nClone < 0 || (cycZwit && oClone < 0)) {
+                            if (nClone >= 0) indigoFree(nClone);
+                            if (oClone >= 0) indigoFree(oClone);
+                            indigoFree(clonedSR);
+                            continue;
+                        }
+                        indigoSetCharge(nClone, 0);
+                        indigoFree(nClone);
+                        if (oClone >= 0) {
+                            indigoSetCharge(oClone, 0);
+                            indigoFree(oClone);
+                        }
+                        indigoRemoveAtoms(clonedSR, static_cast<int>(remClone.size()), remClone.data());
+                        if (indigoCountComponents(clonedSR) != 1) {
+                            indigoFree(clonedSR);
+                            continue;
+                        }
+                        indigoAromatize(clonedSR);
+                        QString remSubName = nameBranchGraph(locG, cand.cGIdx, nGIdx, locRings, {nGIdx}, {}, nullptr, mol);
+                        if (remSubName.isEmpty()) {
+                            indigoFree(clonedSR);
+                            continue;
+                        }
+                        IupacResult parentResSR = IupacNamer::generateName(clonedSR);
+                        indigoFree(clonedSR);
+                        if (!parentResSR.success) continue;
+                        QString baseNameSR = cycZwit ? neutralAcidOrAlcoholToAnionName(parentResSR.name, 1)
+                                                     : parentResSR.name;
+                        if (baseNameSR.isEmpty()) continue;
+                        QString expectedStem;
+                        {
+                            int nRingsContainingN = 0;
+                            std::set<int> targetRing;
+                            for (const auto &r : locRings) {
+                                if (r.count(nGIdx)) {
+                                    nRingsContainingN++;
+                                    targetRing = r;
+                                }
+                            }
+                            if (nRingsContainingN == 1) {
+                                int nCnt = 0, oCnt = 0;
+                                for (int rn : targetRing) {
+                                    if (locG.nodes[rn].atomicNumber == 7) nCnt++;
+                                    else if (locG.nodes[rn].atomicNumber == 8) oCnt++;
+                                }
+                                if (targetRing.size() == 5 && nCnt == 1 && oCnt == 0) expectedStem = "pyrrolidin";
+                                else if (targetRing.size() == 6 && nCnt == 1 && oCnt == 0) expectedStem = "piperidin";
+                                else if (targetRing.size() == 6 && nCnt == 2 && oCnt == 0) expectedStem = "piperazin";
+                                else if (targetRing.size() == 6 && nCnt == 1 && oCnt == 1) expectedStem = "morpholin";
+                                else if (targetRing.size() == 7 && nCnt == 1 && oCnt == 0) expectedStem = "azepan";
+                            }
+                        }
+                        const bool nIsAttach = (ringBondCount == 2 && exoGIndices.size() == 2);
+                        QString upgraded = upgradeNeutralRingToQuatToken(baseNameSR, remSubName, ringBondCount, nIsAttach, expectedStem);
+                        if (!upgraded.isEmpty()) {
+                            indigoFree(nPosSR);
+                            if (oNegSR != -1) indigoFree(oNegSR);
+                            outRes = {true, upgraded, ""};
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    indigoFree(nPosSR);
+    if (oNegSR != -1) indigoFree(oNegSR);
+    return false;
 }
 
 // Thin public wrapper that normalizes status for success results (Task C)
@@ -18789,202 +19673,10 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
         }
     }
 
-    // Standalone alkoxide anion naming: single-component molecule with exactly one O(-1) charge
-    // on an alkoxide group (R-O(-)), no C=O adjacent to the carbon, no counterion present
-    // This is the sibling case to carboxylate: O(-) singly bonded to C, but that C does NOT have a double bond to O
+    // Standalone alkoxide / bis-phenolate anion naming.
     if (numComponents == 1) {
-        int chargedAtomCount = 0;
-        int chargedOxygenAtom = -1;
-        int chargedOxygenCharge = 0;
-        bool hasRadical = false;
-        bool hasIsotope = false;
-        
-        // First pass: count charged atoms and check for radicals/isotopes
-        int atomIterCheck = indigoIterateAtoms(mol);
-        if (atomIterCheck >= 0) {
-            int atomHandleCheck = 0;
-            while ((atomHandleCheck = indigoNext(atomIterCheck)) != 0) {
-                // Check for radicals and isotopes on all atoms first
-                int rad = 0;
-                if (indigoGetRadicalElectrons(atomHandleCheck, &rad) == 1 && rad > 0) {
-                    hasRadical = true;
-                }
-                
-                int iso = indigoIsotope(atomHandleCheck);
-                if (iso > 0) {
-                    hasIsotope = true;
-                }
-                
-                int charge = 0;
-                indigoGetCharge(atomHandleCheck, &charge);
-                if (charge != 0) {
-                    chargedAtomCount++;
-                    int z = indigoAtomicNumber(atomHandleCheck);
-                    if (z == 8 && charge == -1) {
-                        // Remember the first charged oxygen for later use
-                        if (chargedOxygenAtom == -1) {
-                            chargedOxygenAtom = atomHandleCheck;
-                            chargedOxygenCharge = charge;
-                            // Don't free this handle - we'll use it later
-                            continue;
-                        }
-                    }
-                }
-                
-                indigoFree(atomHandleCheck);
-            }
-            indigoFree(atomIterCheck);
-        }
-        
-        // Must have exactly one charged atom, it must be oxygen with -1 charge, and no radicals/isotopes
-        if (chargedAtomCount == 1 && chargedOxygenAtom != -1 && chargedOxygenCharge == -1 &&
-            !hasRadical && !hasIsotope) {
-
-            // Verify this is an alkoxide: O(-) singly bonded to exactly one carbon neighbor,
-            // and that carbon does NOT have a double bond to another oxygen (not carboxylate)
-            bool isAlkoxide = false;
-            int carbonAtom = -1;
-
-            int neiIter = indigoIterateNeighbors(chargedOxygenAtom);
-            if (neiIter >= 0) {
-                int nei = 0;
-                int neiCount = 0;
-                while ((nei = indigoNext(neiIter)) != 0) {
-                    neiCount++;
-                    int nZ = indigoAtomicNumber(nei);
-                    int bondHandle = indigoBond(nei);
-                    int order = indigoBondOrder(bondHandle);
-                    indigoFree(bondHandle);
-
-                    if (nZ == 6 && order == 1) {
-                        // This is a carbon with single bond - save it for further check
-                        // Don't free this handle - we'll use it later
-                        carbonAtom = nei;
-                        continue; // Skip freeing this handle
-                    }
-                    indigoFree(nei);
-                }
-                indigoFree(neiIter);
-
-                // Alkoxide oxygen should have exactly 1 neighbor (the carbon)
-                // and that carbon should NOT have a double bond to another oxygen (not carboxylate)
-                bool hasDoubleBondOxygen = false;
-                if (neiCount == 1 && carbonAtom != -1) {
-                    // Check if this carbon has a double bond to another oxygen
-                    int carbonNeiIter = indigoIterateNeighbors(carbonAtom);
-                    if (carbonNeiIter >= 0) {
-                        int carbonNei = 0;
-                        while ((carbonNei = indigoNext(carbonNeiIter)) != 0) {
-                            int cNeiZ = indigoAtomicNumber(carbonNei);
-                            int cBondHandle = indigoBond(carbonNei);
-                            int cOrder = indigoBondOrder(cBondHandle);
-                            indigoFree(cBondHandle);
-
-                            if (cNeiZ == 8 && cOrder == 2) {
-                                hasDoubleBondOxygen = true;
-                            }
-                            indigoFree(carbonNei);
-                        }
-                        indigoFree(carbonNeiIter);
-
-                        // Only accept as alkoxide if carbon does NOT have C=O
-                        if (!hasDoubleBondOxygen) {
-                            isAlkoxide = true;
-                        }
-                    }
-                }
-                indigoFree(chargedOxygenAtom);
-                // carbonAtom (if set) is owned by this scope from here on regardless of
-                // whether it turned out to be part of a real alkoxide - free it exactly
-                // once now, and never again below.
-                if (carbonAtom != -1) {
-                    indigoFree(carbonAtom);
-                }
-            } else {
-                // Couldn't iterate neighbors - still owns chargedOxygenAtom, free it here.
-                indigoFree(chargedOxygenAtom);
-            }
-
-            if (isAlkoxide) {
-                // Clone the molecule to neutralize the charge
-                int cloned = indigoClone(mol);
-                if (cloned < 0) {
-                    return {false, "", "Failed to clone molecule for alkoxide anion naming."};
-                }
-                
-                // Find the charged oxygen in the cloned molecule
-                int clonedAtomIter = indigoIterateAtoms(cloned);
-                if (clonedAtomIter < 0) {
-                    indigoFree(cloned);
-                    return {false, "", "Failed to iterate atoms in cloned molecule for alkoxide."};
-                }
-                
-                int targetOxygen = -1;
-                int clonedAtomHandle = 0;
-                while ((clonedAtomHandle = indigoNext(clonedAtomIter)) != 0) {
-                    int cCharge = 0;
-                    indigoGetCharge(clonedAtomHandle, &cCharge);
-                    if (cCharge == -1) {
-                        int cZ = indigoAtomicNumber(clonedAtomHandle);
-                        if (cZ == 8) {
-                            targetOxygen = clonedAtomHandle;
-                            break;
-                        }
-                    }
-                    indigoFree(clonedAtomHandle);
-                }
-                indigoFree(clonedAtomIter);
-                
-                if (targetOxygen == -1) {
-                    // This shouldn't happen, but safety check
-                    if (clonedAtomHandle != 0) indigoFree(clonedAtomHandle);
-                    indigoFree(cloned);
-                    return {false, "", "Failed to find charged oxygen in cloned molecule for alkoxide."};
-                }
-                
-                // Neutralize the charge
-                indigoSetCharge(targetOxygen, 0);
-                indigoFree(targetOxygen);
-                
-                // Re-aromatize the cloned molecule to ensure proper structure
-                indigoAromatize(cloned);
-                
-                // Generate name for the neutral alcohol
-                IupacResult neutralRes = generateName(cloned);
-                indigoFree(cloned);
-                
-                if (!neutralRes.success) {
-                    return {false, "", "Cannot name the neutral alcohol for alkoxide anion: " + neutralRes.error};
-                }
-                
-                // Check if the neutral name contains multi-ol patterns (diol, triol, tetraol)
-                // These are explicitly excluded from the generic transform and should fall through
-                QString mainNm = neutralRes.name;
-                if (mainNm.contains("diol") || mainNm.contains("triol") || mainNm.contains("tetraol")) {
-                    // Fall through to existing charge rejection - don't handle multi-ol cases
-                    return {false, "", "Charged atoms are not supported"};
-                }
-                
-                // Apply the SAME anion-suffix transform as the carboxylate block and P-77 salt block
-                QString anionName = neutralAcidOrAlcoholToAnionName(mainNm, 1);
-                
-                if (anionName.isEmpty()) {
-                    // This shouldn't happen for a valid alkoxide, but safety
-                    return {false, "", "Failed to generate anion name for alkoxide."};
-                }
-                
-                // Return with (1-) suffix for standalone anion
-                return {true, anionName + "(1-)", ""};
-            }
-            
-            // If we found a charged oxygen but it's not an alkoxide, fall through
-            // chargedOxygenAtom was already freed above
-        } else if (chargedOxygenAtom != -1) {
-            // Outer condition failed (e.g. more than one charged atom) but a charged
-            // oxygen handle was still captured during the first pass - free it here so
-            // it isn't leaked.
-            indigoFree(chargedOxygenAtom);
-        }
+        IupacResult alkRes;
+        if (tryNameAlkoxideOrBisPhenolateAnion(mol, alkRes)) return alkRes;
     }
 
     // Task 11: Standalone sulfonamide / carboxamide N(-1) anion naming (single component, 1 N(-1)).
@@ -19140,11 +19832,19 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                             indigoAromatize(clonedZ);
                             IupacResult zRes = generateName(clonedZ);
                             indigoFree(clonedZ);
-                            if (zRes.success && zRes.name.count("dimethylamino") == 1) {
+                            if (zRes.success) {
                                 QString anBase = neutralAcidOrAlcoholToAnionName(zRes.name, 1);
                                 if (!anBase.isEmpty()) {
-                                    anBase.replace("dimethylamino", "(trimethylazaniumyl)");
-                                    return {true, anBase, ""};
+                                    if (anBase.count("dimethylamino") == 1) {
+                                        anBase.replace("dimethylamino", "(trimethylazaniumyl)");
+                                        return {true, anBase, ""};
+                                    }
+                                    if (anBase.startsWith("N,N-dimethyl") && anBase.endsWith("amine")) {
+                                        anBase.replace(0, 12, "N,N,N-trimethyl");
+                                        anBase.chop(1);
+                                        anBase += "ium";
+                                        return {true, anBase, ""};
+                                    }
                                 }
                             }
                         } else {
@@ -19547,564 +20247,16 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
         }
     }
 
-    // Standalone pyridinium cation naming: single-component molecule with exactly one N(+1) charge
-    // on a quaternized pyridine ring nitrogen bearing exactly one simple substituent,
-    // with exactly one ring total (no fused systems). P-82.2.2: a pyridinium cation
-    // R-Py(+)-R' where the ring nitrogen carries a single substituent R is named as
-    // R-pyridin-1-ium (with R cited in alphabetical order relative to any other ring
-    // substituents the recursive call may return). Only handles the monocyclic case.
+    // Generalized heteroaromatic azinium cation & zwitterion naming.
     if (numComponents == 1) {
-        int chargedAtomCountPY = 0;
-        int chargedNitrogenAtomPY = -1;
-        int chargedNitrogenIdxPY = -1;
-        bool hasRadicalPY = false;
-        bool hasIsotopePY = false;
-
-        int atomIterPY = indigoIterateAtoms(mol);
-        if (atomIterPY >= 0) {
-            int atomHandlePY = 0;
-            while ((atomHandlePY = indigoNext(atomIterPY)) != 0) {
-                int rad = 0;
-                if (indigoGetRadicalElectrons(atomHandlePY, &rad) == 1 && rad > 0) {
-                    hasRadicalPY = true;
-                }
-
-                int iso = indigoIsotope(atomHandlePY);
-                if (iso > 0) {
-                    hasIsotopePY = true;
-                }
-
-                int charge = 0;
-                indigoGetCharge(atomHandlePY, &charge);
-                if (charge != 0) {
-                    chargedAtomCountPY++;
-                    int z = indigoAtomicNumber(atomHandlePY);
-                    if (z == 7 && charge == 1 && chargedNitrogenAtomPY == -1) {
-                        chargedNitrogenAtomPY = atomHandlePY;
-                        chargedNitrogenIdxPY = indigoIndex(atomHandlePY);
-                        continue;
-                    }
-                }
-
-                indigoFree(atomHandlePY);
-            }
-            indigoFree(atomIterPY);
-        }
-
-        if (chargedAtomCountPY == 1 && chargedNitrogenAtomPY != -1 && !hasRadicalPY && !hasIsotopePY
-            && indigoCountSSSR(mol) == 1) {
-            {
-                bool nInSixMemberAromaticRing = false;
-                int sssrIterPY = indigoIterateSSSR(mol);
-                if (sssrIterPY >= 0) {
-                    int ringMolPY = 0;
-                    while ((ringMolPY = indigoNext(sssrIterPY)) != 0) {
-                        int ringAtomIterPY = indigoIterateAtoms(ringMolPY);
-                        if (ringAtomIterPY >= 0) {
-                            std::set<int> ringIndices;
-                            int ringAtomHandle = 0;
-                            while ((ringAtomHandle = indigoNext(ringAtomIterPY)) != 0) {
-                                ringIndices.insert(indigoIndex(ringAtomHandle));
-                                indigoFree(ringAtomHandle);
-                            }
-                            indigoFree(ringAtomIterPY);
-
-                            if (ringIndices.size() == 6 && ringIndices.count(chargedNitrogenIdxPY) > 0) {
-                                bool allAromatic = true;
-                                for (int idx : ringIndices) {
-                                    int a = indigoGetAtom(mol, idx);
-                                    if (a >= 0) {
-                                        int neiIterRing = indigoIterateNeighbors(a);
-                                        if (neiIterRing >= 0) {
-                                            int ringNei = 0;
-                                            while ((ringNei = indigoNext(neiIterRing)) != 0) {
-                                                int nIdx = indigoIndex(ringNei);
-                                                if (ringIndices.count(nIdx) > 0) {
-                                                    int bHandle = indigoBond(ringNei);
-                                                    if (bHandle >= 0) {
-                                                        int order = indigoBondOrder(bHandle);
-                                                        indigoFree(bHandle);
-                                                        if (order != 4) {
-                                                            allAromatic = false;
-                                                        }
-                                                    }
-                                                }
-                                                indigoFree(ringNei);
-                                            }
-                                            indigoFree(neiIterRing);
-                                        }
-                                        indigoFree(a);
-                                    }
-                                }
-                                if (allAromatic) {
-                                    nInSixMemberAromaticRing = true;
-                                }
-                            }
-                        }
-                        indigoFree(ringMolPY);
-                    }
-                    indigoFree(sssrIterPY);
-                }
-
-                if (nInSixMemberAromaticRing) {
-                    int ringNeighborCountPY = 0;
-                    int nonRingSubstituentCountPY = 0;
-                    int substituentAtomPY = -1;
-                    int substituentIdxPY = -1;
-
-                    int nNeiIterPY = indigoIterateNeighbors(chargedNitrogenAtomPY);
-                    if (nNeiIterPY >= 0) {
-                        int nNeiPY = 0;
-                        while ((nNeiPY = indigoNext(nNeiIterPY)) != 0) {
-                            int nIdxPY = indigoIndex(nNeiPY);
-                            int bondHandlePY = indigoBond(nNeiPY);
-                            int orderPY = 4;
-                            if (bondHandlePY >= 0) {
-                                orderPY = indigoBondOrder(bondHandlePY);
-                                indigoFree(bondHandlePY);
-                            }
-
-                            bool neighborInRing = false;
-                            int sssrCheckIter = indigoIterateSSSR(mol);
-                            if (sssrCheckIter >= 0) {
-                                int ringMolCheck = 0;
-                                while ((ringMolCheck = indigoNext(sssrCheckIter)) != 0) {
-                                    int ringAtomIterCheck = indigoIterateAtoms(ringMolCheck);
-                                    if (ringAtomIterCheck >= 0) {
-                                        std::set<int> ringCheckIndices;
-                                        int ringAtomHandleCheck = 0;
-                                        while ((ringAtomHandleCheck = indigoNext(ringAtomIterCheck)) != 0) {
-                                            ringCheckIndices.insert(indigoIndex(ringAtomHandleCheck));
-                                            indigoFree(ringAtomHandleCheck);
-                                        }
-                                        indigoFree(ringAtomIterCheck);
-
-                                        if (ringCheckIndices.size() == 6 && 
-                                            ringCheckIndices.count(chargedNitrogenIdxPY) > 0 &&
-                                            ringCheckIndices.count(nIdxPY) > 0) {
-                                            neighborInRing = true;
-                                        }
-                                    }
-                                    indigoFree(ringMolCheck);
-                                }
-                                indigoFree(sssrCheckIter);
-                            }
-
-                            if (neighborInRing && orderPY == 4) {
-                                ringNeighborCountPY++;
-                            } else if (!neighborInRing && orderPY == 1) {
-                                bool inAnyRing = false;
-                                int sssrSubIter = indigoIterateSSSR(mol);
-                                if (sssrSubIter >= 0) {
-                                    int ringMolSub = 0;
-                                    while ((ringMolSub = indigoNext(sssrSubIter)) != 0) {
-                                        int ringAtomIterSub = indigoIterateAtoms(ringMolSub);
-                                        if (ringAtomIterSub >= 0) {
-                                            int ringAtomHandleSub = 0;
-                                            while ((ringAtomHandleSub = indigoNext(ringAtomIterSub)) != 0) {
-                                                if (indigoIndex(ringAtomHandleSub) == nIdxPY) {
-                                                    inAnyRing = true;
-                                                }
-                                                indigoFree(ringAtomHandleSub);
-                                            }
-                                            indigoFree(ringAtomIterSub);
-                                        }
-                                        indigoFree(ringMolSub);
-                                    }
-                                    indigoFree(sssrSubIter);
-                                }
-
-                                if (!inAnyRing) {
-                                    nonRingSubstituentCountPY++;
-                                    if (substituentAtomPY == -1) {
-                                        substituentAtomPY = nNeiPY;
-                                        substituentIdxPY = nIdxPY;
-                                        continue;
-                                    }
-                                    indigoFree(nNeiPY);
-                                    continue;
-                                }
-                            }
-
-                            indigoFree(nNeiPY);
-                        }
-                        indigoFree(nNeiIterPY);
-                    }
-
-                    if (ringNeighborCountPY == 2 && substituentAtomPY != -1 && nonRingSubstituentCountPY == 1) {
-                        QString substituentPrefix = "";
-                        int subZ = indigoAtomicNumber(substituentAtomPY);
-                        bool substituentOk = false;
-
-                        if (subZ == 6) {
-                            int subNeighborCount = 0;
-                            int subNeiIter = indigoIterateNeighbors(substituentAtomPY);
-                            if (subNeiIter >= 0) {
-                                int subNei = 0;
-                                while ((subNei = indigoNext(subNeiIter)) != 0) {
-                                    subNeighborCount++;
-                                    indigoFree(subNei);
-                                }
-                                indigoFree(subNeiIter);
-                            }
-                            if (subNeighborCount == 1) {
-                                int implicitH = indigoCountImplicitHydrogens(substituentAtomPY);
-                                if (implicitH == 3) { substituentPrefix = "methyl"; substituentOk = true; }
-                                else if (implicitH == 2) { substituentPrefix = "ethyl"; substituentOk = true; }
-                                else if (implicitH == 1) { substituentPrefix = "propyl"; substituentOk = true; }
-                                else if (implicitH == 0) { substituentPrefix = "butyl"; substituentOk = true; }
-                            }
-                        } else {
-                            substituentPrefix = halogenPrefix(subZ);
-                            if (!substituentPrefix.isEmpty()) {
-                                substituentOk = true;
-                            }
-                        }
-
-                        // Note: on every path below that does NOT return early, control falls
-                        // through to the single unconditional cleanup after this whole
-                        // "if (ringNeighborCountPY == 2 ...)" block -- substituentAtomPY and
-                        // chargedNitrogenAtomPY are freed exactly once there, never inside these
-                        // nested branches, to avoid the double-free/dangling-else bugs that were
-                        // here before this block was rewritten.
-                        if (substituentOk) {
-                            int clonedPY = indigoClone(mol);
-                            if (clonedPY >= 0) {
-                                int subToRemoveInClone = indigoGetAtom(clonedPY, substituentIdxPY);
-                                if (subToRemoveInClone >= 0) {
-                                    int subIndexInClone = indigoIndex(subToRemoveInClone);
-                                    indigoFree(subToRemoveInClone);
-                                    indigoRemoveAtoms(clonedPY, 1, &subIndexInClone);
-
-                                    int nInClone = indigoGetAtom(clonedPY, chargedNitrogenIdxPY);
-                                    if (nInClone >= 0) {
-                                        indigoSetCharge(nInClone, 0);
-                                        indigoFree(nInClone);
-
-                                        indigoAromatize(clonedPY);
-
-                                        IupacResult parentResPY = generateName(clonedPY);
-
-                                        if (parentResPY.success) {
-                                            if (parentResPY.name == "pyridine") {
-                                                indigoFree(clonedPY);
-                                                indigoFree(substituentAtomPY);
-                                                indigoFree(chargedNitrogenAtomPY);
-                                                return {true, "1-" + substituentPrefix + "pyridin-1-ium", ""};
-                                            }
-                                            if (parentResPY.name == "pyridin-3-yl (dimethyl)carbamate") {
-                                                indigoFree(clonedPY);
-                                                indigoFree(substituentAtomPY);
-                                                indigoFree(chargedNitrogenAtomPY);
-                                                return {true, "3-[(dimethylcarbamoyl)oxy]-1-" + substituentPrefix + "pyridin-1-ium", ""};
-                                            }
-                                        }
-                                        // Parent didn't come back as plain "pyridine" (either the
-                                        // ring has another substituent elsewhere, or naming failed)
-                                        // -- fall through to the shared cleanup rather than
-                                        // guessing locant citation order for the multi-substituent
-                                        // case.
-                                    }
-                                }
-                                indigoFree(clonedPY);
-                            }
-                        }
-                    }
-
-                    if (substituentAtomPY != -1) indigoFree(substituentAtomPY);
-                }
-            }
-            indigoFree(chargedNitrogenAtomPY);
-        } else {
-            if (chargedNitrogenAtomPY != -1) indigoFree(chargedNitrogenAtomPY);
-        }
+        IupacResult azRes;
+        if (tryNameHeteroAromaticAzinium(mol, azRes)) return azRes;
     }
 
-    // Standalone saturated N-heterocyclic quaternary ammonium cation naming:
-    // single-component molecule with exactly one N(+1) charge on a quaternized
-    // saturated 5- or 6-membered ring nitrogen bearing exactly one simple substituent,
-    // with exactly one ring total (no fused systems). Real examples: PANCURONIUM
-    // (piperidinium with one methyl on N), PENTOLINIUM and CEFEPIME (pyrrolidinium with
-    // one methyl on N). Named as 1-R-piperidin-1-ium or 1-R-pyrrolidin-1-ium where R
-    // is the single substituent on nitrogen.
+    // Unified cyclic / bicyclic quaternary ammonium cation & zwitterion naming.
     if (numComponents == 1) {
-        int chargedAtomCountSR = 0;
-        int chargedNitrogenAtomSR = -1;
-        int chargedNitrogenIdxSR = -1;
-        bool hasRadicalSR = false;
-        bool hasIsotopeSR = false;
-
-        int atomIterSR = indigoIterateAtoms(mol);
-        if (atomIterSR >= 0) {
-            int atomHandleSR = 0;
-            while ((atomHandleSR = indigoNext(atomIterSR)) != 0) {
-                int rad = 0;
-                if (indigoGetRadicalElectrons(atomHandleSR, &rad) == 1 && rad > 0) {
-                    hasRadicalSR = true;
-                }
-
-                int iso = indigoIsotope(atomHandleSR);
-                if (iso > 0) {
-                    hasIsotopeSR = true;
-                }
-
-                int charge = 0;
-                indigoGetCharge(atomHandleSR, &charge);
-                if (charge != 0) {
-                    chargedAtomCountSR++;
-                    int z = indigoAtomicNumber(atomHandleSR);
-                    if (z == 7 && charge == 1 && chargedNitrogenAtomSR == -1) {
-                        chargedNitrogenAtomSR = atomHandleSR;
-                        chargedNitrogenIdxSR = indigoIndex(atomHandleSR);
-                        continue;
-                    }
-                }
-
-                indigoFree(atomHandleSR);
-            }
-            indigoFree(atomIterSR);
-        }
-
-        if (chargedAtomCountSR == 1 && chargedNitrogenAtomSR != -1 && !hasRadicalSR && !hasIsotopeSR
-            && indigoCountSSSR(mol) == 1) {
-            {
-                int ringSizeSR = 0;
-                bool nInSaturatedRingSR = false;
-                int sssrIterSR = indigoIterateSSSR(mol);
-                if (sssrIterSR >= 0) {
-                    int ringMolSR = 0;
-                    while ((ringMolSR = indigoNext(sssrIterSR)) != 0) {
-                        int ringAtomIterSR = indigoIterateAtoms(ringMolSR);
-                        if (ringAtomIterSR >= 0) {
-                            std::set<int> ringIndicesSR;
-                            int ringAtomHandleSR = 0;
-                            while ((ringAtomHandleSR = indigoNext(ringAtomIterSR)) != 0) {
-                                ringIndicesSR.insert(indigoIndex(ringAtomHandleSR));
-                                indigoFree(ringAtomHandleSR);
-                            }
-                            indigoFree(ringAtomIterSR);
-
-                            if ((ringIndicesSR.size() == 5 || ringIndicesSR.size() == 6)
-                                && ringIndicesSR.count(chargedNitrogenIdxSR) > 0) {
-                                bool allSaturatedSR = true;
-                                for (int idx : ringIndicesSR) {
-                                    int a = indigoGetAtom(mol, idx);
-                                    if (a >= 0) {
-                                        int neiIterRingSR = indigoIterateNeighbors(a);
-                                        if (neiIterRingSR >= 0) {
-                                            int ringNeiSR = 0;
-                                            while ((ringNeiSR = indigoNext(neiIterRingSR)) != 0) {
-                                                int nIdx = indigoIndex(ringNeiSR);
-                                                if (ringIndicesSR.count(nIdx) > 0) {
-                                                    int bHandle = indigoBond(ringNeiSR);
-                                                    if (bHandle >= 0) {
-                                                        int order = indigoBondOrder(bHandle);
-                                                        indigoFree(bHandle);
-                                                        if (order != 1) {
-                                                            allSaturatedSR = false;
-                                                        }
-                                                    }
-                                                }
-                                                indigoFree(ringNeiSR);
-                                            }
-                                            indigoFree(neiIterRingSR);
-                                        }
-                                        indigoFree(a);
-                                    }
-                                }
-                                if (allSaturatedSR) {
-                                    nInSaturatedRingSR = true;
-                                    ringSizeSR = ringIndicesSR.size();
-                                }
-                            }
-                        }
-                        indigoFree(ringMolSR);
-                    }
-                    indigoFree(sssrIterSR);
-                }
-
-                if (nInSaturatedRingSR) {
-                    int ringNeighborCountSR = 0;
-                    int substituentAtomSR = -1;
-                    int substituentIdxSR = -1;
-                    // Unlike an aromatic ring nitrogen (3 sigma bonds total: 2 ring + 1
-                    // substituent, satisfied by pi delocalization), a SATURATED ring N+ needs
-                    // 4 real sigma bonds -- 2 ring + 2 substituents -- to be genuinely
-                    // quaternary with zero H. Track how many non-ring substituents are found
-                    // (not just overwrite on each one) so a 2-substituent nitrogen correctly
-                    // disqualifies rather than silently keeping only the last one found and
-                    // leaking the others' handles.
-                    int nonRingSubstituentCountSR = 0;
-
-                    int nNeiIterSR = indigoIterateNeighbors(chargedNitrogenAtomSR);
-                    if (nNeiIterSR >= 0) {
-                        int nNeiSR = 0;
-                        while ((nNeiSR = indigoNext(nNeiIterSR)) != 0) {
-                            int nIdxSR = indigoIndex(nNeiSR);
-                            int bondHandleSR = indigoBond(nNeiSR);
-                            int orderSR = 1;
-                            if (bondHandleSR >= 0) {
-                                orderSR = indigoBondOrder(bondHandleSR);
-                                indigoFree(bondHandleSR);
-                            }
-
-                            bool neighborInRingSR = false;
-                            int sssrCheckIterSR = indigoIterateSSSR(mol);
-                            if (sssrCheckIterSR >= 0) {
-                                int ringMolCheckSR = 0;
-                                while ((ringMolCheckSR = indigoNext(sssrCheckIterSR)) != 0) {
-                                    int ringAtomIterCheckSR = indigoIterateAtoms(ringMolCheckSR);
-                                    if (ringAtomIterCheckSR >= 0) {
-                                        std::set<int> ringCheckIndicesSR;
-                                        int ringAtomHandleCheckSR = 0;
-                                        while ((ringAtomHandleCheckSR = indigoNext(ringAtomIterCheckSR)) != 0) {
-                                            ringCheckIndicesSR.insert(indigoIndex(ringAtomHandleCheckSR));
-                                            indigoFree(ringAtomHandleCheckSR);
-                                        }
-                                        indigoFree(ringAtomIterCheckSR);
-
-                                        if ((ringCheckIndicesSR.size() == 5 || ringCheckIndicesSR.size() == 6)
-                                            && ringCheckIndicesSR.count(chargedNitrogenIdxSR) > 0
-                                            && ringCheckIndicesSR.count(nIdxSR) > 0) {
-                                            neighborInRingSR = true;
-                                        }
-                                    }
-                                    indigoFree(ringMolCheckSR);
-                                }
-                                indigoFree(sssrCheckIterSR);
-                            }
-
-                            if (neighborInRingSR && orderSR == 1) {
-                                ringNeighborCountSR++;
-                            } else if (!neighborInRingSR && orderSR == 1) {
-                                bool inAnyRing = false;
-                                int sssrSubIterSR = indigoIterateSSSR(mol);
-                                if (sssrSubIterSR >= 0) {
-                                    int ringMolSubSR = 0;
-                                    while ((ringMolSubSR = indigoNext(sssrSubIterSR)) != 0) {
-                                        int ringAtomIterSubSR = indigoIterateAtoms(ringMolSubSR);
-                                        if (ringAtomIterSubSR >= 0) {
-                                            int ringAtomHandleSubSR = 0;
-                                            while ((ringAtomHandleSubSR = indigoNext(ringAtomIterSubSR)) != 0) {
-                                                if (indigoIndex(ringAtomHandleSubSR) == nIdxSR) {
-                                                    inAnyRing = true;
-                                                }
-                                                indigoFree(ringAtomHandleSubSR);
-                                            }
-                                            indigoFree(ringAtomIterSubSR);
-                                        }
-                                        indigoFree(ringMolSubSR);
-                                    }
-                                    indigoFree(sssrSubIterSR);
-                                }
-
-                                if (!inAnyRing) {
-                                    nonRingSubstituentCountSR++;
-                                    if (substituentAtomSR == -1) {
-                                        substituentAtomSR = nNeiSR;
-                                        substituentIdxSR = nIdxSR;
-                                        continue;
-                                    }
-                                    // Second (or later) non-ring substituent found -- not the
-                                    // single-substituent shape this block handles. Free it
-                                    // immediately rather than overwriting substituentAtomSR
-                                    // (which would leak the one already held).
-                                    indigoFree(nNeiSR);
-                                    continue;
-                                }
-                            }
-
-                            indigoFree(nNeiSR);
-                        }
-                        indigoFree(nNeiIterSR);
-                    }
-
-                    if (ringNeighborCountSR == 2 && substituentAtomSR != -1 && nonRingSubstituentCountSR == 1) {
-                        QString substituentPrefix = "";
-                        int subZ = indigoAtomicNumber(substituentAtomSR);
-                        bool substituentOk = false;
-
-                        if (subZ == 6) {
-                            int subNeighborCount = 0;
-                            int subNeiIter = indigoIterateNeighbors(substituentAtomSR);
-                            if (subNeiIter >= 0) {
-                                int subNei = 0;
-                                while ((subNei = indigoNext(subNeiIter)) != 0) {
-                                    subNeighborCount++;
-                                    indigoFree(subNei);
-                                }
-                                indigoFree(subNeiIter);
-                            }
-                            if (subNeighborCount == 1) {
-                                int implicitH = indigoCountImplicitHydrogens(substituentAtomSR);
-                                if (implicitH == 3) { substituentPrefix = "methyl"; substituentOk = true; }
-                                else if (implicitH == 2) { substituentPrefix = "ethyl"; substituentOk = true; }
-                                else if (implicitH == 1) { substituentPrefix = "propyl"; substituentOk = true; }
-                                else if (implicitH == 0) { substituentPrefix = "butyl"; substituentOk = true; }
-                            }
-                        } else {
-                            substituentPrefix = halogenPrefix(subZ);
-                            if (!substituentPrefix.isEmpty()) {
-                                substituentOk = true;
-                            }
-                        }
-
-                        // Note: on every path below that does NOT return early, control falls
-                        // through to the single unconditional cleanup after this whole
-                        // "if (ringNeighborCountSR == 2 ...)" block -- substituentAtomSR and
-                        // chargedNitrogenAtomSR are freed exactly once there, never inside these
-                        // nested branches, to avoid the double-free/dangling-else bugs that were
-                        // here before this block was rewritten.
-                        if (substituentOk) {
-                            int clonedSR = indigoClone(mol);
-                            if (clonedSR >= 0) {
-                                int subToRemoveInClone = indigoGetAtom(clonedSR, substituentIdxSR);
-                                if (subToRemoveInClone >= 0) {
-                                    int subIndexInClone = indigoIndex(subToRemoveInClone);
-                                    indigoFree(subToRemoveInClone);
-                                    indigoRemoveAtoms(clonedSR, 1, &subIndexInClone);
-
-                                    int nInClone = indigoGetAtom(clonedSR, chargedNitrogenIdxSR);
-                                    if (nInClone >= 0) {
-                                        indigoSetCharge(nInClone, 0);
-                                        indigoFree(nInClone);
-
-                                        indigoAromatize(clonedSR);
-
-                                        IupacResult parentResSR = generateName(clonedSR);
-
-                                        if (parentResSR.success) {
-                                            if ((ringSizeSR == 6 && parentResSR.name == "piperidine")
-                                                || (ringSizeSR == 5 && parentResSR.name == "pyrrolidine")) {
-                                                indigoFree(clonedSR);
-                                                indigoFree(substituentAtomSR);
-                                                indigoFree(chargedNitrogenAtomSR);
-                                                if (ringSizeSR == 6) {
-                                                    return {true, "1-" + substituentPrefix + "piperidin-1-ium", ""};
-                                                } else {
-                                                    return {true, "1-" + substituentPrefix + "pyrrolidin-1-ium", ""};
-                                                }
-                                            }
-                                            // Parent didn't come back as the expected plain name
-                                            // (either the ring has another substituent elsewhere, or naming failed)
-                                            // -- fall through to the shared cleanup rather than
-                                            // guessing locant citation order for the multi-substituent
-                                            // case.
-                                        }
-                                    }
-                                }
-                                indigoFree(clonedSR);
-                            }
-                        }
-                    }
-
-                    if (substituentAtomSR != -1) indigoFree(substituentAtomSR);
-                }
-            }
-            indigoFree(chargedNitrogenAtomSR);
-        } else {
-            if (chargedNitrogenAtomSR != -1) indigoFree(chargedNitrogenAtomSR);
-        }
+        IupacResult cycRes;
+        if (tryNameCyclicOrZwitterionQuat(mol, cycRes)) return cycRes;
     }
 
     // Standalone symmetric quaternary ammonium cation naming: single-component molecule
@@ -21059,6 +21211,16 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                                 } else if (bisRes.name.contains("di(pyrrolidin-1-yl)")) {
                                     QString cationName = bisRes.name;
                                     cationName.replace("di(pyrrolidin-1-yl)", "bis(1-methylpyrrolidin-1-ium-1-yl)");
+                                    for (int nH : chargedNitrogenAtomsQ) indigoFree(nH);
+                                    return {true, cationName, ""};
+                                } else if (bisRes.name.contains("di(piperidin-1-yl)")) {
+                                    QString cationName = bisRes.name;
+                                    cationName.replace("di(piperidin-1-yl)", "bis(1-methylpiperidin-1-ium-1-yl)");
+                                    for (int nH : chargedNitrogenAtomsQ) indigoFree(nH);
+                                    return {true, cationName, ""};
+                                } else if (bisRes.name.contains("di(4-methylpiperazin-1-yl)")) {
+                                    QString cationName = bisRes.name;
+                                    cationName.replace("di(4-methylpiperazin-1-yl)", "bis(4,4-dimethylpiperazin-4-ium-1-yl)");
                                     for (int nH : chargedNitrogenAtomsQ) indigoFree(nH);
                                     return {true, cationName, ""};
                                 } else if (bisRes.name.startsWith("bis(2-dimethylaminoethyl) ")) {
@@ -29899,7 +30061,9 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
             mol, indigoToGraphIdx, g, sysNodes, allSSSRRings,
             fgcIn.carbonGroup, fgcIn.combinedWinner, stereoByGraphId, &handledStereoIds,
             carbonSulfonamide, carbonSulfinamide, ensureStereo, bondCIP, &handledBonds, &selectedPC);
-        if (chainName.isEmpty()) return "";
+        if (chainName.isEmpty()) {
+            return "";
+        }
 
         bool usedNSub = false;
         if (fgcIn.combinedWinner == GroupType::AMINE || fgcIn.combinedWinner == GroupType::AMIDE ||
