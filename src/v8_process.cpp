@@ -973,8 +973,10 @@ double V8Process::getLargestEmptyAngle(const QVariant& atomId, const QVariantMap
 
 QVariantList V8Process::getRingPreviewCoords(int n, double cx, double cy, const QVariant& hoverAtomId, const QVariant& hoverBondId) {
     if (n < 3) return {};
-    cx = std::max(-30.0, std::min(30.0, cx));
-    cy = std::max(-21.0, std::min(21.0, cy));
+    // Same runaway-coordinate limit as DocumentState's placement clamp (kPlace*):
+    // rings can be placed anywhere on the page, not inside the old 60 x 42 box.
+    cx = std::max(-5000.0, std::min(5000.0, cx));
+    cy = std::max(-5000.0, std::min(5000.0, cy));
     QVariantList coords;
     const double docBondLen = m_docState->drawingStyle().bondLength;
     double L = (std::isfinite(docBondLen) && docBondLen > 0.0) ? docBondLen : 1.5;

@@ -185,6 +185,11 @@ void AppController::updateChainPreview(double startChemX, double startChemY, dou
     m_v8->setOverlayState(overlay);
 }
 
+void AppController::cancelDrag() {
+    if (m_previewManager)
+        m_previewManager->cancelPreview();
+}
+
 void AppController::clearChainPreview() {
     if (!m_v8) return;
     QVariantMap overlay = m_v8->overlayState();

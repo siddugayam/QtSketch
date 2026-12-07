@@ -250,10 +250,9 @@ Item {
                 }
             } else if (canvas.clipboardPreview && canvas.currentTool === "SELECT" && canvas.mouseArea.containsMouse && !canvas.mouseArea.isDragging && !canvas.mouseArea.movingImage && !canvas.mouseArea.rotatingSelection && !canvas.mouseArea.resizingSelection) {
                 const mouseChem = canvas.canvasToChem(canvas.mouseArea.mouseX, canvas.mouseArea.mouseY);
-                const clampedX = Math.max(-30, Math.min(30, mouseChem.x));
-                const clampedY = Math.max(-21, Math.min(21, mouseChem.y));
-                const dx = clampedX - canvas.clipboardPreview.cx;
-                const dy = clampedY - canvas.clipboardPreview.cy;
+                // Paste ghost follows the mouse anywhere on the page (no fixed drawing box).
+                const dx = mouseChem.x - canvas.clipboardPreview.cx;
+                const dy = mouseChem.y - canvas.clipboardPreview.cy;
 
                 const preview = canvas.clipboardPreview;
                 ctx.save();

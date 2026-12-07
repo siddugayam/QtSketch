@@ -546,17 +546,28 @@ static void test_documentStateEditingOperations() {
     CHECK(doc.molecule().findBond(mergeStart, mergeTarget) != -1,
           "the new bond connects to the EXISTING colliding atom");
 
-    // addBondAndAtom: page-bounds clamping.
-    AtomId clampStart = doc.addAtom(QStringLiteral("C"), 29, 20);
-    doc.addBondAndAtom(clampStart, QStringLiteral("C"), 999, 999, 1, 0);
-    QList<AtomId> allAtomsAfterClamp = doc.molecule().atomIds();
-    AtomId clampedAtom = -1;
-    for (AtomId aid : allAtomsAfterClamp) {
+    // addBondAndAtom: no fixed drawing box -- a point outside the old 60 x 42 box
+    // (anywhere on a real page) is placed exactly where requested.
+    AtomId freeStart = doc.addAtom(QStringLiteral("C"), 29, 20);
+    doc.addBondAndAtom(freeStart, QStringLiteral("C"), 40, -28, 1, 0);
+    bool foundFree = false;
+    for (AtomId aid : doc.molecule().atomIds()) {
         double px = 0, py = 0;
         doc.molecule().atomPos(aid, px, py);
-        if (px == 30.0) { clampedAtom = aid; break; } // kPageMaxX
+        if (px == 40.0 && py == -28.0) { foundFree = true; break; }
     }
-    CHECK(clampedAtom != -1, "an out-of-bounds endpoint is clamped to the page's max X (30.0)");
+    CHECK(foundFree, "an endpoint outside the old page box is placed at the requested coordinates, not clamped");
+
+    // addBondAndAtom: runaway coordinates still stop at the placement sanity limit (5000).
+    AtomId clampStart = doc.addAtom(QStringLiteral("C"), 0, 0);
+    doc.addBondAndAtom(clampStart, QStringLiteral("C"), 1.0e6, 0, 1, 0);
+    AtomId clampedAtom = -1;
+    for (AtomId aid : doc.molecule().atomIds()) {
+        double px = 0, py = 0;
+        doc.molecule().atomPos(aid, px, py);
+        if (px == 5000.0) { clampedAtom = aid; break; } // kPlaceMaxX
+    }
+    CHECK(clampedAtom != -1, "a runaway endpoint is clamped to the placement limit (5000)");
 
     // addBondAndAtom: invalid startId is a true no-op.
     bool canUndoBeforeInvalidStart = doc.canUndo();
@@ -758,19 +769,32 @@ static void test_liveDragMove() {
         CHECK(!d2.canUndo(), "commitMove with zero delta pushes no history entry");
     }
 
-    // Page-boundary clamp: the whole selection stops together at the edge.
+    // No fixed drawing box: a move past the old page edge (x = 30) is applied in full.
     {
         DocumentState d3;
         AtomId c1 = d3.molecule().addAtom(QStringLiteral("C"), 0, 0);
         AtomId c2 = d3.molecule().addAtom(QStringLiteral("C"), 10, 0);
         d3.selectAtom(c1);
         d3.addAtomToSelection(c2);
-        d3.moveSelectionLive(1000, 0);   // far past kPageMaxX (30)
+        d3.moveSelectionLive(40, 0);
         double cx1 = 0, cy1 = 0, cx2 = 0, cy2 = 0;
         d3.molecule().atomPos(c1, cx1, cy1);
         d3.molecule().atomPos(c2, cx2, cy2);
-        CHECK(cx2 == 30, "clamped: the rightmost atom lands exactly on the page edge");
-        CHECK(cx1 == 20, "clamped: the selection keeps its shape (10 units apart)");
+        CHECK(cx1 == 40 && cx2 == 50, "move past the old page edge is not clamped");
+    }
+    // Placement sanity limit: the whole selection stops together at x = 5000.
+    {
+        DocumentState d3;
+        AtomId c1 = d3.molecule().addAtom(QStringLiteral("C"), 0, 0);
+        AtomId c2 = d3.molecule().addAtom(QStringLiteral("C"), 10, 0);
+        d3.selectAtom(c1);
+        d3.addAtomToSelection(c2);
+        d3.moveSelectionLive(1.0e6, 0);
+        double cx1 = 0, cy1 = 0, cx2 = 0, cy2 = 0;
+        d3.molecule().atomPos(c1, cx1, cy1);
+        d3.molecule().atomPos(c2, cx2, cy2);
+        CHECK(cx2 == 5000, "clamped: the rightmost atom lands exactly on the placement limit");
+        CHECK(cx1 == 4990, "clamped: the selection keeps its shape (10 units apart)");
     }
 
     // rxnArrow / rxnPlus / multitailArrow all translate with the selection.
@@ -845,18 +869,30 @@ static void test_liveDragRotate() {
         CHECK(!d2.canUndo(), "commitRotate after a no-op gesture pushes nothing");
     }
 
-    // Page-boundary clamp: a rotation that would push a point off-page freezes.
+    // No fixed drawing box: a rotation to y = +-29 (outside the old +-21 box) is applied.
     {
         DocumentState d3;
         AtomId c1 = d3.molecule().addAtom(QStringLiteral("C"), 29, 0);
         AtomId c2 = d3.molecule().addAtom(QStringLiteral("C"), -29, 0);
         d3.selectAtom(c1);
         d3.addAtomToSelection(c2);
-        // 90 degrees would put both at y = +-29, outside kPageMaxY (21).
         d3.rotateSelectionLive(kPi / 2);
         double cx = 0, cy = 0;
-        CHECK(d3.molecule().atomPos(c1, cx, cy) && cx == 29 && cy == 0,
-              "out-of-page rotation is refused: positions unchanged");
+        CHECK(d3.molecule().atomPos(c1, cx, cy) && std::fabs(cx) < 1e-9 && std::fabs(std::fabs(cy) - 29) < 1e-9,
+              "rotation past the old page edge is applied");
+    }
+    // Placement sanity limit: a rotation that would push a point past 5000 freezes.
+    {
+        DocumentState d3;
+        AtomId c1 = d3.molecule().addAtom(QStringLiteral("C"), 4999, 4999);
+        AtomId c2 = d3.molecule().addAtom(QStringLiteral("C"), -4999, -4999);
+        d3.selectAtom(c1);
+        d3.addAtomToSelection(c2);
+        // 45 degrees about the centre (0,0) would put c1 at about (0, 7070), past the limit.
+        d3.rotateSelectionLive(kPi / 4);
+        double cx = 0, cy = 0;
+        CHECK(d3.molecule().atomPos(c1, cx, cy) && cx == 4999 && cy == 4999,
+              "rotation past the placement limit is refused: positions unchanged");
     }
 
     // Multitail arrows are excluded from rotate but do not block it.
@@ -931,17 +967,29 @@ static void test_liveDragScale() {
         CHECK(!d3.canUndo(), "commitScale after a no-op gesture pushes nothing");
     }
 
-    // Page-boundary clamp: a scale that would push a point off-page freezes.
+    // No fixed drawing box: a scale that moves a point past the old page edge applies.
     {
         DocumentState d4;
         AtomId e1 = d4.molecule().addAtom(QStringLiteral("C"), 0, 0);
         AtomId e2 = d4.molecule().addAtom(QStringLiteral("C"), 20, 0);
         d4.selectAtom(e1);
         d4.addAtomToSelection(e2);
-        d4.scaleSelectionLive(10.0, 0.0, 0.0);   // would put e2 at x=200, past kPageMaxX
+        d4.scaleSelectionLive(10.0, 0.0, 0.0);   // e2 to x = 200 (old limit was 30)
+        double ex = 0, ey = 0;
+        CHECK(d4.molecule().atomPos(e2, ex, ey) && std::fabs(ex - 200) < 1e-9 && ey == 0,
+              "scale past the old page edge is applied");
+    }
+    // Placement sanity limit: a scale that would push a point past 5000 freezes.
+    {
+        DocumentState d4;
+        AtomId e1 = d4.molecule().addAtom(QStringLiteral("C"), 0, 0);
+        AtomId e2 = d4.molecule().addAtom(QStringLiteral("C"), 20, 0);
+        d4.selectAtom(e1);
+        d4.addAtomToSelection(e2);
+        d4.scaleSelectionLive(1000.0, 0.0, 0.0);   // would put e2 at x = 20000
         double ex = 0, ey = 0;
         CHECK(d4.molecule().atomPos(e2, ex, ey) && ex == 20 && ey == 0,
-              "out-of-page scale is refused: positions unchanged");
+              "scale past the placement limit is refused: positions unchanged");
     }
 }
 
@@ -3173,13 +3221,23 @@ static void test_insertStructureAt() {
 }
 
 static void test_insertStructureAtClampsToPageBounds() {
-    std::printf("--- Test 29: insertStructureAt clamps to page bounds ---\n");
-    DocumentState doc;
-    doc.insertStructureAt(QStringLiteral("C"), 9999.0, -9999.0);
-    CHECK(doc.molecule().atomCount() == 1, "structure is still inserted even with wildly out-of-range coordinates");
-    double x = 0, y = 0;
-    doc.molecule().atomPos(doc.molecule().atomIds().first(), x, y);
-    CHECK(x <= 30.0 && y >= -21.0, "resulting position is clamped within the page bounds, not left at the raw input");
+    std::printf("--- Test 29: insertStructureAt places anywhere on the page, clamps only runaway coordinates ---\n");
+    {
+        DocumentState doc;
+        doc.insertStructureAt(QStringLiteral("C"), 45.0, -28.0);   // outside the old 60 x 42 box
+        double x = 0, y = 0;
+        doc.molecule().atomPos(doc.molecule().atomIds().first(), x, y);
+        CHECK(std::fabs(x - 45.0) < 1e-6 && std::fabs(y + 28.0) < 1e-6,
+              "a point outside the old page box is used as-is");
+    }
+    {
+        DocumentState doc;
+        doc.insertStructureAt(QStringLiteral("C"), 99999.0, -99999.0);
+        CHECK(doc.molecule().atomCount() == 1, "structure is still inserted even with wildly out-of-range coordinates");
+        double x = 0, y = 0;
+        doc.molecule().atomPos(doc.molecule().atomIds().first(), x, y);
+        CHECK(x <= 5000.0 && y >= -5000.0, "runaway coordinates are clamped to the placement limit");
+    }
 }
 
 static void test_copyPasteRoundTrip() {

@@ -1773,8 +1773,8 @@ void DocumentState::moveSelectionLive(double dx, double dy) {
     double newDeltaX = m_dragDeltaX + dx;
     double newDeltaY = m_dragDeltaY + dy;
     if (m_dragHasOrigBBox) {
-        double minDx = kPageMinX - m_dragBBoxMinX, maxDx = kPageMaxX - m_dragBBoxMaxX;
-        double minDy = kPageMinY - m_dragBBoxMinY, maxDy = kPageMaxY - m_dragBBoxMaxY;
+        double minDx = kPlaceMinX - m_dragBBoxMinX, maxDx = kPlaceMaxX - m_dragBBoxMaxX;
+        double minDy = kPlaceMinY - m_dragBBoxMinY, maxDy = kPlaceMaxY - m_dragBBoxMaxY;
         if (minDx <= maxDx) newDeltaX = std::max(minDx, std::min(maxDx, newDeltaX));
         if (minDy <= maxDy) newDeltaY = std::max(minDy, std::min(maxDy, newDeltaY));
     }
@@ -1905,7 +1905,7 @@ void DocumentState::rotateSelectionLive(double angleDelta) {
         const double odx = op.x - cx, ody = op.y - cy;
         const double nx = cx + odx * cosA - ody * sinA;
         const double ny = cy + odx * sinA + ody * cosA;
-        if (nx < kPageMinX || nx > kPageMaxX || ny < kPageMinY || ny > kPageMaxY) return;
+        if (nx < kPlaceMinX || nx > kPlaceMaxX || ny < kPlaceMinY || ny > kPlaceMaxY) return;
     }
 
     m_rotateTotalAngle = candidateTotal;
@@ -1973,7 +1973,7 @@ void DocumentState::scaleSelectionLive(double factor, double anchorX, double anc
     for (const TransformPoint& op : m_scaleOrigPos) {
         const double nx = ax + (op.x - ax) * candidateFactor;
         const double ny = ay + (op.y - ay) * candidateFactor;
-        if (nx < kPageMinX || nx > kPageMaxX || ny < kPageMinY || ny > kPageMaxY) return;
+        if (nx < kPlaceMinX || nx > kPlaceMaxX || ny < kPlaceMinY || ny > kPlaceMaxY) return;
     }
 
     m_scaleTotalFactor = candidateFactor;
@@ -2378,10 +2378,10 @@ void DocumentState::addRing(const QList<double>& coords, bool aromatic) {
 void DocumentState::addChain(double x1, double y1, double x2, double y2) {
     // Page-boundary clamp of the two INPUT endpoints, before any geometry is
     // derived -- matches the real addChain's _clampToPage(x1,y1)/_clampToPage(x2,y2).
-    x1 = std::max(kPageMinX, std::min(kPageMaxX, x1));
-    y1 = std::max(kPageMinY, std::min(kPageMaxY, y1));
-    x2 = std::max(kPageMinX, std::min(kPageMaxX, x2));
-    y2 = std::max(kPageMinY, std::min(kPageMaxY, y2));
+    x1 = std::max(kPlaceMinX, std::min(kPlaceMaxX, x1));
+    y1 = std::max(kPlaceMinY, std::min(kPlaceMaxY, y1));
+    x2 = std::max(kPlaceMinX, std::min(kPlaceMaxX, x2));
+    y2 = std::max(kPlaceMinY, std::min(kPlaceMaxY, y2));
 
     const double kPi = 3.14159265358979323846;
     double dx = x2 - x1, dy = y2 - y1;
@@ -2445,8 +2445,8 @@ void DocumentState::addChain(double x1, double y1, double x2, double y2) {
 
 DocumentState::FunctionalGroupPlacement DocumentState::computeFunctionalGroupPlacement(
     const TemplateLibrary& lib, const QString& fgName, double cx, double cy, AtomId targetAtomId) {
-    cx = std::max(kPageMinX, std::min(kPageMaxX, cx));
-    cy = std::max(kPageMinY, std::min(kPageMaxY, cy));
+    cx = std::max(kPlaceMinX, std::min(kPlaceMaxX, cx));
+    cy = std::max(kPlaceMinY, std::min(kPlaceMaxY, cy));
 
     FunctionalGroupPlacement result;
 
@@ -2658,8 +2658,8 @@ void DocumentState::insertFunctionalGroup(const TemplateLibrary& lib, const QStr
         // computeFunctionalGroupPlacement's own condition for returning valid=false (template not
         // found or structurally empty). cx/cy re-clamped here since
         // computeFunctionalGroupPlacement clamps its own local copy but does not return it.
-        double ccx = std::max(kPageMinX, std::min(kPageMaxX, cx));
-        double ccy = std::max(kPageMinY, std::min(kPageMaxY, cy));
+        double ccx = std::max(kPlaceMinX, std::min(kPlaceMaxX, cx));
+        double ccy = std::max(kPlaceMinY, std::min(kPlaceMaxY, cy));
         auto idBox = std::make_shared<AtomId>(-1);
         EditCommand cmd;
         cmd.execute = [&mol, idBox, fgName, ccx, ccy]() { *idBox = mol.addAtom(fgName, ccx, ccy); };
@@ -2796,8 +2796,8 @@ PlacementResult DocumentState::getFunctionalGroupPreview(
 }
 
 void DocumentState::insertStructureAt(const QString& sourceMolfile, double cx, double cy) {
-    cx = std::max(kPageMinX, std::min(kPageMaxX, cx));
-    cy = std::max(kPageMinY, std::min(kPageMaxY, cy));
+    cx = std::max(kPlaceMinX, std::min(kPlaceMaxX, cx));
+    cy = std::max(kPlaceMinY, std::min(kPlaceMaxY, cy));
 
     EditableMolecule tmp(sourceMolfile);
     if (!tmp.isValid() || tmp.atomCount() == 0) return;
@@ -3079,7 +3079,7 @@ void placeReactionPlan(EditableMolecule& mol,
 
 bool DocumentState::importReaction(const QString& text) {
     EditableMolecule& mol = m_molecule;
-    const ReactionLayoutPlan plan = buildReactionLayoutPlan(mol, text, m_drawingStyle.bondLength, kPageMinX, kPageMaxX);
+    const ReactionLayoutPlan plan = buildReactionLayoutPlan(mol, text, m_drawingStyle.bondLength, kReactionLayoutMinX, kReactionLayoutMaxX);
     if (!plan.valid) return false;
 
     auto createdAtoms = std::make_shared<QList<AtomId>>();
@@ -3110,7 +3110,7 @@ bool DocumentState::importReaction(const QString& text) {
 
 bool DocumentState::replaceWithReaction(const QString& rxnfile) {
     EditableMolecule& mol = m_molecule;
-    const ReactionLayoutPlan plan = buildReactionLayoutPlan(mol, rxnfile, m_drawingStyle.bondLength, kPageMinX, kPageMaxX);
+    const ReactionLayoutPlan plan = buildReactionLayoutPlan(mol, rxnfile, m_drawingStyle.bondLength, kReactionLayoutMinX, kReactionLayoutMaxX);
     if (!plan.valid) return false;
 
     auto before = std::make_shared<MoleculeSnapshot>(mol.snapshot());
@@ -3144,8 +3144,8 @@ void DocumentState::addBondAndAtom(AtomId startId, const QString& label, double 
         return;
     }
 
-    double cx = std::max(kPageMinX, std::min(kPageMaxX, x));
-    double cy = std::max(kPageMinY, std::min(kPageMaxY, y));
+    double cx = std::max(kPlaceMinX, std::min(kPlaceMaxX, x));
+    double cy = std::max(kPlaceMinY, std::min(kPlaceMaxY, y));
 
     EditableMolecule::Direction dir;
     switch (stereo) {
@@ -3172,10 +3172,10 @@ void DocumentState::addBondAndAtom(AtomId startId, const QString& label, double 
 
 void DocumentState::addBondBetweenCoords(double x1, double y1, double x2, double y2, int type, int stereo) {
     EditableMolecule& mol = m_molecule;
-    double cx1 = std::max(kPageMinX, std::min(kPageMaxX, x1));
-    double cy1 = std::max(kPageMinY, std::min(kPageMaxY, y1));
-    double cx2 = std::max(kPageMinX, std::min(kPageMaxX, x2));
-    double cy2 = std::max(kPageMinY, std::min(kPageMaxY, y2));
+    double cx1 = std::max(kPlaceMinX, std::min(kPlaceMaxX, x1));
+    double cy1 = std::max(kPlaceMinY, std::min(kPlaceMaxY, y1));
+    double cx2 = std::max(kPlaceMinX, std::min(kPlaceMaxX, x2));
+    double cy2 = std::max(kPlaceMinY, std::min(kPlaceMaxY, y2));
 
     EditableMolecule::Direction dir;
     switch (stereo) {

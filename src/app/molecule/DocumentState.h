@@ -705,9 +705,14 @@ private:
     struct OldBondType { AtomId a, b; int order; };
     void applyRingAlternation(const QList<AtomId>& ringAtoms, const QList<OldBondType>& oldBonds, bool aromatic);
 
-    // Page bounds, copied verbatim from 10-state.js:238-239.
-    static constexpr double kPageMinX = -30.0, kPageMaxX = 30.0;
-    static constexpr double kPageMinY = -21.0, kPageMaxY = 21.0;
+    // Placement sanity limit, in chem units. Drawing is no longer confined to the old
+    // fixed 60 x 42 box (10-state.js:238-239), which was smaller than the page: the
+    // whole page is drawable at any paper size and zoom. This limit only keeps runaway
+    // coordinates (a corrupt paste, a huge drag delta) from reaching extreme values.
+    static constexpr double kPlaceMinX = -5000.0, kPlaceMaxX = 5000.0;
+    static constexpr double kPlaceMinY = -5000.0, kPlaceMaxY = 5000.0;
+    // Width that imported reactions are laid out to (the old page box width; unchanged).
+    static constexpr double kReactionLayoutMinX = -30.0, kReactionLayoutMaxX = 30.0;
 
     // Move-gesture drag state (mirrors the real _drag* module-level vars).
     double m_dragDeltaX = 0.0, m_dragDeltaY = 0.0;
