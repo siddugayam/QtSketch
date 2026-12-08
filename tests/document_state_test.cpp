@@ -698,26 +698,30 @@ static void test_imageTransforms() {
     CHECK(doc.molecule().imageRect(img, x, y, w, h) && x == 1 && y == 2,
           "undo restores the original image position exactly");
 
-    doc.resizeImage(img, 2.0);
-    CHECK(doc.molecule().imageRect(img, x, y, w, h) && w == 8 && h == 6,
-          "resizeImage scales the image size");
-    CHECK(x == 1 && y == 2, "resizeImage leaves the position untouched");
+    doc.resizeImage(img, 2.0, 5, 5);
+    CHECK(doc.molecule().imageRect(img, x, y, w, h) && x == -3 && y == -1 && w == 8 && h == 6,
+          "top-left resize scales position and dimensions around the bottom-right anchor");
     doc.undo();
-    CHECK(doc.molecule().imageRect(img, x, y, w, h) && w == 4 && h == 3,
-          "undo restores the original image size exactly");
+    CHECK(doc.molecule().imageRect(img, x, y, w, h) && x == 1 && y == 2 && w == 4 && h == 3,
+          "undo restores the original image geometry exactly");
+
+    doc.resizeImage(img, 2.0, 1, 2);
+    CHECK(doc.molecule().imageRect(img, x, y, w, h) && x == 1 && y == 2 && w == 8 && h == 6,
+          "bottom-right resize preserves the top-left anchor");
+    doc.undo();
 
     // Both undos above emptied the history, so !canUndo() is an exact signal here.
     CHECK(!doc.canUndo(), "history is empty after undoing both image commands");
 
     // scaleFactor 0 would make invert's 1/0 non-finite: guarded no-op.
-    doc.resizeImage(img, 0.0);
+    doc.resizeImage(img, 0.0, 1, 2);
     CHECK(!doc.canUndo(), "resizeImage(0) pushes no history entry");
     CHECK(doc.molecule().imageRect(img, x, y, w, h) && w == 4 && h == 3,
           "resizeImage(0) leaves the size unchanged");
 
     // Invalid ids no-op cleanly.
     doc.moveImage(9999, 1, 1);
-    doc.resizeImage(9999, 2.0);
+    doc.resizeImage(9999, 2.0, 0, 0);
     CHECK(!doc.canUndo(), "invalid ImageId pushes no history entry");
 }
 
@@ -756,6 +760,33 @@ static void test_liveDragMove() {
         d2.selectAtom(b1);
         d2.commitMove();
         CHECK(!d2.canUndo(), "commitMove with zero delta pushes no history entry");
+    }
+
+    // Undo/redo must cancel an active gesture even if its cumulative delta returns to zero.
+    {
+        DocumentState d2;
+        AtomId atom = d2.molecule().addAtom(QStringLiteral("C"), 0, 0);
+        d2.selectAtom(atom);
+        d2.changeAtomCharge(atom, 1);
+        d2.moveSelectionLive(1, 0);
+        d2.moveSelectionLive(-1, 0);
+        d2.undo();
+        double x = 0, y = 0;
+        CHECK(d2.molecule().atomPos(atom, x, y) && x == 0 && y == 0 &&
+                  d2.molecule().atomCharge(atom) == 1 && d2.canUndo(),
+              "undo cancels a zero-net active move without undoing history");
+
+        d2.undo();
+        CHECK(d2.molecule().atomCharge(atom) == 0 && d2.canRedo(),
+              "normal undo traverses history after the gesture has been canceled");
+        d2.moveSelectionLive(1, 0);
+        d2.moveSelectionLive(-1, 0);
+        d2.redo();
+        CHECK(d2.molecule().atomCharge(atom) == 0 && d2.canRedo(),
+              "redo cancels a zero-net active move without advancing history");
+        d2.redo();
+        CHECK(d2.molecule().atomCharge(atom) == 1 && !d2.canRedo(),
+              "normal redo traverses history after the gesture has been canceled");
     }
 
     // Page-boundary clamp: the whole selection stops together at the edge.
@@ -1264,6 +1295,22 @@ static void test_importReaction() {
     CHECK(!ok2, "importReaction rejects unparseable text");
     CHECK(doc2.molecule().atomIds().size() == 0, "failed importReaction leaves no partial atoms");
     CHECK(!doc2.canUndo(), "failed importReaction pushes no history entry");
+
+    DocumentState replacement;
+    AtomId original = replacement.addAtom(QStringLiteral("C"), 1, 2);
+    CHECK(!replacement.replaceWithReaction(QStringLiteral("not a reaction")) &&
+              replacement.molecule().atomIds().contains(original) && replacement.canUndo(),
+          "failed replacement leaves the original document and history untouched");
+    replacement.undo();
+    CHECK(replacement.molecule().atomIds().isEmpty(),
+          "failed replacement adds no history step ahead of the original edit");
+    replacement.redo();
+    CHECK(replacement.replaceWithReaction(QStringLiteral("CCO>>CC=O")),
+          "valid replacement imports a reaction");
+    replacement.undo();
+    CHECK(replacement.molecule().atomIds().contains(original) &&
+              replacement.molecule().rxnArrowIds().isEmpty(),
+          "one undo restores the document replaced by a reaction");
 
     DocumentState doc3("");
     bool ok3 = doc3.importReaction(QStringLiteral("CCO.CC(=O)O>>CC=O.O"));

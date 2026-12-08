@@ -52,6 +52,18 @@ def is_valid_smiles(s):
     return not re.search(r'\b(and|or|vs|phase|test|regression|dispiroter|spiro|bicyclo|methyl|ethyl|propyl|butyl|pentyl|hexyl|heptyl|octyl|nonyl|decyl|urea|clean|rejection|still|multi-word)\b', s, re.IGNORECASE)
 
 
+def extract_smiles_from_prefix(text):
+    """Return a complete SMILES token from a result-line prefix, if present."""
+    for token in reversed(text.split()):
+        candidates = [token.strip(',:;')]
+        if candidates[0].startswith('(') and candidates[0].endswith(')'):
+            candidates.append(candidates[0][1:-1])
+        for candidate in candidates:
+            if is_valid_smiles(candidate):
+                return candidate
+    return ''
+
+
 def parse_raw_output_for_results(raw_path):
     """
     Parse the baseline_raw.txt output to extract test results from the MAIN test loop only.
@@ -340,27 +352,10 @@ def parse_additional_formats(raw_path, start_id):
                 before_arrow, after_arrow = line.split(' -> ', 1)
                 name = after_arrow.strip()
 
-                # Try to extract SMILES from parentheses
-                match = re.search(r'\(([^)\s]+)\)', before_arrow)
-                if match and is_valid_smiles(match.group(1)):
-                    smiles = match.group(1)
-                    extra.append((next_id, smiles, name, True))
-                    next_id += 1
-                    continue
-
-                # Try to extract SMILES from last token
-                tokens = before_arrow.split()
-                if tokens:
-                    # Look for last token that looks like SMILES
-                    for token in reversed(tokens):
-                        if is_valid_smiles(token):
-                            extra.append((next_id, token, name, True))
-                            next_id += 1
-                            continue
-                    # No SMILES found, add with empty SMILES
-                    extra.append((next_id, '', name, True))
-                    next_id += 1
-                    continue
+                smiles = extract_smiles_from_prefix(before_arrow)
+                extra.append((next_id, smiles, name, True))
+                next_id += 1
+                continue
             
             # Handle stereo pair format: [PASS] ... SMILES1 vs SMILES2 -> name1 vs name2
             if ' vs ' in line and ' -> ' in line:
@@ -399,24 +394,11 @@ def parse_additional_formats(raw_path, start_id):
                 before_arrow, after_arrow = line.split(' -> ', 1)
                 name = after_arrow.strip()
                 
-                # Check if this line has extractable SMILES
-                has_smiles = False
-                # Look for parenthesized SMILES
-                match = re.search(r'\(([^)\s]+)\)', line)
-                if match and is_valid_smiles(match.group(1)):
-                    has_smiles = True
-                else:
-                    # Look for SMILES-like tokens
-                    tokens = before_arrow.split()
-                    for token in reversed(tokens):
-                        if is_valid_smiles(token):
-                            has_smiles = True
-                            break
+                smiles = extract_smiles_from_prefix(before_arrow)
                 
-                if not has_smiles:
-                    extra.append((next_id, '', name, True))
-                    next_id += 1
-                    continue
+                extra.append((next_id, smiles, name, True))
+                next_id += 1
+                continue
             
         except Exception:
             # If we can't parse, add with empty SMILES

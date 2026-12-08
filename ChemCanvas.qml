@@ -1516,7 +1516,8 @@ Item {
                 if (selectedImageId >= 0) {
                     const factor = currentResizeFactor
                     if (Math.abs(factor - 1.0) >= 1e-3)
-                        sketch.sendCommand("resizeImage", [selectedImageId, factor])
+                        sketch.sendCommand("resizeImage", [selectedImageId, factor, resizeAnchorChemX, resizeAnchorChemY])
+                    _renderVersion++
                     refresh()
                 } else {
                     sketch.commitScale()
@@ -1581,7 +1582,8 @@ Item {
                     const factor = currentResizeFactor
                     // A factor of ~1 is a no-op that would only add an empty undo step
                     if (Math.abs(factor - 1.0) >= 1e-3)
-                        sketch.sendCommand("resizeImage", [selectedImageId, factor])
+                        sketch.sendCommand("resizeImage", [selectedImageId, factor, resizeAnchorChemX, resizeAnchorChemY])
+                    _renderVersion++
                     refresh()
                 } else {
                     sketch.commitScale()

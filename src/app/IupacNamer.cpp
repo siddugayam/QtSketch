@@ -2701,12 +2701,15 @@ static bool molHasStereoOrCisTrans(int mol) {
 // True if a name carries any stereodescriptor: CIP or E/Z in brackets such as (1R,2S),
 // [(1S)-...] or (2E), or a word prefix such as cis-, rel-, D- or L-.
 static bool nameHasStereoDescriptor(const QString &name) {
+    static const QRegularExpression reIsotope(R"(\[\d+[A-Z][a-z]?\])");
     static const QRegularExpression reCip(
         R"((?:^|[\[(,\s-])(?:\d+[a-z]?'*)?(?:RS|SR|Ra|Sa|R|S|E|Z|r|s|M|P)\*?(?=[,)\]]))");
     static const QRegularExpression reWord(
         R"((?:^|[\s(\[-])(?:cis|trans|rel|rac|endo|exo|syn|anti|meso|D|L|DL)-)");
-    return reCip.match(name).hasMatch() || reWord.match(name).hasMatch() ||
-           name.contains(QChar(0x03B1)) || name.contains(QChar(0x03B2));
+    QString withoutIsotopes = name;
+    withoutIsotopes.remove(reIsotope);
+    return reCip.match(withoutIsotopes).hasMatch() || reWord.match(withoutIsotopes).hasMatch() ||
+           withoutIsotopes.contains(QChar(0x03B1)) || withoutIsotopes.contains(QChar(0x03B2));
 }
 
 // Structural check + construction for an N-acyl "amido" substituent (-NH-CO-R)

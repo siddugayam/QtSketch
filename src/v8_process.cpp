@@ -294,8 +294,9 @@ void V8Process::sendCommand(const QString& cmd, const QVariantList& args) {
             m_docState->deleteRxnPlus(args[0].toInt());
         } else if (cmd == "moveImage" && args.size() >= 3) {
             m_docState->moveImage(args[0].toInt(), args[1].toDouble(), args[2].toDouble());
-        } else if (cmd == "resizeImage" && args.size() >= 2) {
-            m_docState->resizeImage(args[0].toInt(), args[1].toDouble());
+        } else if (cmd == "resizeImage" && args.size() >= 4) {
+            m_docState->resizeImage(args[0].toInt(), args[1].toDouble(),
+                                    args[2].toDouble(), args[3].toDouble());
         } else if (cmd == "toggleSgroupExpanded" && !args.isEmpty()) {
             m_docState->toggleSgroupExpanded(args[0].toInt());
         } else if (cmd == "renameSgroup" && args.size() >= 2) {
@@ -548,6 +549,11 @@ QString V8Process::getMolfileForNaming() {
 }
 bool V8Process::importReaction(const QString& text) {
     if (!m_docState->importReaction(text)) return false;
+    applyLocalState();
+    return true;
+}
+bool V8Process::replaceWithReaction(const QString& text) {
+    if (!m_docState->replaceWithReaction(text)) return false;
     applyLocalState();
     return true;
 }

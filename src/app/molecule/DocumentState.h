@@ -398,7 +398,7 @@ public:
     // Both commit immediately as one undoable command; there is no live-drag
     // protocol for images in the real code either.
     void moveImage(ImageId id, double dx, double dy);
-    void resizeImage(ImageId id, double scaleFactor);
+    void resizeImage(ImageId id, double scaleFactor, double anchorX, double anchorY);
 
     // Image lifecycle (50-reactions.js: addImage/deleteImage). addImage no-ops (returns -1) on
     // empty image data, matching the real `if (!base64DataUri) return`.
@@ -710,6 +710,7 @@ private:
     static constexpr double kPageMinY = -21.0, kPageMaxY = 21.0;
 
     // Move-gesture drag state (mirrors the real _drag* module-level vars).
+    bool m_moveGestureActive = false;
     double m_dragDeltaX = 0.0, m_dragDeltaY = 0.0;
     QList<AtomId> m_dragAtomIds;
     QList<RxnArrowId> m_dragArrowIds;

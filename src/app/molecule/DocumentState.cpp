@@ -204,7 +204,9 @@ void DocumentState::executeCommand(EditCommand cmd) {
 void DocumentState::undo() {
     if (m_inCommand) return;
     // A live move drag is not in history: undo cancels the drag and stops there.
-    if (rollbackMove()) {
+    const bool hadActiveMoveGesture = m_moveGestureActive;
+    rollbackMove();
+    if (hadActiveMoveGesture) {
         resetAllDragState();
         m_selection.clear();
         ++m_editRevision;
@@ -227,7 +229,9 @@ void DocumentState::undo() {
 
 void DocumentState::redo() {
     if (m_inCommand) return;
-    if (rollbackMove()) {
+    const bool hadActiveMoveGesture = m_moveGestureActive;
+    rollbackMove();
+    if (hadActiveMoveGesture) {
         resetAllDragState();
         m_selection.clear();
         ++m_editRevision;
@@ -1344,7 +1348,7 @@ void DocumentState::moveImage(ImageId id, double dx, double dy) {
     executeCommand(std::move(cmd));
 }
 
-void DocumentState::resizeImage(ImageId id, double scaleFactor) {
+void DocumentState::resizeImage(ImageId id, double scaleFactor, double anchorX, double anchorY) {
     // DELIBERATE ADDITION, not in the real JS: a zero factor would make
     // invert's 1/scaleFactor non-finite and permanently corrupt the image's
     // stored size. ImageRef holds plain doubles with no validation of its own.
@@ -1355,13 +1359,13 @@ void DocumentState::resizeImage(ImageId id, double scaleFactor) {
     if (!mol.imageRect(id, x, y, w, h)) return;
 
     EditCommand cmd;
-    cmd.execute = [&mol, id, scaleFactor]() {
-        double cx = 0, cy = 0, cw = 0, ch = 0;
-        if (mol.imageRect(id, cx, cy, cw, ch)) mol.setImageRect(id, cx, cy, cw * scaleFactor, ch * scaleFactor);
+    cmd.execute = [&mol, id, x, y, w, h, scaleFactor, anchorX, anchorY]() {
+        mol.setImageRect(id, anchorX + (x - anchorX) * scaleFactor,
+                         anchorY + (y - anchorY) * scaleFactor,
+                         w * scaleFactor, h * scaleFactor);
     };
-    cmd.invert = [&mol, id, scaleFactor]() {
-        double cx = 0, cy = 0, cw = 0, ch = 0;
-        if (mol.imageRect(id, cx, cy, cw, ch)) mol.setImageRect(id, cx, cy, cw / scaleFactor, ch / scaleFactor);
+    cmd.invert = [&mol, id, x, y, w, h]() {
+        mol.setImageRect(id, x, y, w, h);
     };
     executeCommand(std::move(cmd));
 }
@@ -1734,6 +1738,7 @@ void DocumentState::applyMoveDelta(const QList<AtomId>& atomIds, const QList<Rxn
 }
 
 void DocumentState::resetMoveDragState() {
+    m_moveGestureActive = false;
     m_dragDeltaX = 0.0;
     m_dragDeltaY = 0.0;
     m_dragAtomIds.clear();
@@ -1748,7 +1753,8 @@ void DocumentState::moveSelectionLive(double dx, double dy) {
         && m_selection.rxnPluses.isEmpty() && m_selection.multitailArrows.isEmpty()) return;
 
     // First call of the gesture: snapshot the id lists and the ATOM-ONLY bbox.
-    if (m_dragDeltaX == 0.0 && m_dragDeltaY == 0.0) {
+    if (!m_moveGestureActive) {
+        m_moveGestureActive = true;
         m_dragAtomIds.clear();
         for (AtomId id : m_selection.atoms) m_dragAtomIds.append(id);
         m_dragArrowIds.clear();

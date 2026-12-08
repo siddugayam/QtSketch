@@ -2433,23 +2433,11 @@ ApplicationWindow {
             if (data === "") {
                 showOpenReadError(fileUrl)
             } else if (activeSketch) {
-                // clearCanvas() resets the view; keep it to restore after a failed import
-                const savedView = activeCanvas ? { s: activeCanvas.scale, x: activeCanvas.offsetX, y: activeCanvas.offsetY } : null
-                if (activeCanvas) activeCanvas.clearCanvas()
-                ok = activeSketch.importReaction(data)
+                ok = activeSketch.replaceWithReaction(data)
                 if (ok) {
                     window.centerViewOnPage()
                     setImportedDocTitle(DocumentManager.activeDocId, fileUrl)
                 } else {
-                    // The clear is undoable: roll it back so a bad file keeps the canvas.
-                    if (activeCanvas) {
-                        activeCanvas.undo()
-                        if (savedView) {
-                            activeCanvas.scale = savedView.s
-                            activeCanvas.offsetX = savedView.x
-                            activeCanvas.offsetY = savedView.y
-                        }
-                    }
                     messageDialogsGroup.workerErrorDialog.errorText = "Open Reaction: the file does not contain a valid reaction. The canvas was left unchanged."
                     messageDialogsGroup.workerErrorDialog.severe = false
                     messageDialogsGroup.workerErrorDialog.open()

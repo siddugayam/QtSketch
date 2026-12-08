@@ -20,6 +20,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdio>
+#include <limits>
 
 static int g_pass = 0;
 static int g_fail = 0;
@@ -603,6 +604,36 @@ static void test_postMergeSweepRegressions() {
                   rRes.experiment.spectra[0].peaks.size() == 1 &&
                   rRes.experiment.spectra[0].peaks[0].intensity == 1e39,
               "intensity 1e39 is promoted to 64-bit and round-trips exactly");
+    }
+
+    // The first double above float32 max also requires 64-bit promotion.
+    {
+        const double firstAboveFloatMax = std::nextafter(
+            static_cast<double>(std::numeric_limits<float>::max()),
+            std::numeric_limits<double>::infinity());
+        ms::MSExperiment boundaryExp;
+        boundaryExp.id = QStringLiteral("float_boundary_peak");
+        ms::MSSpectrum s;
+        s.index = 0;
+        s.id = QStringLiteral("scan=1");
+        s.msLevel = 1;
+        ms::MSPeak p;
+        p.mz = 100.0;
+        p.intensity = firstAboveFloatMax;
+        s.peaks.push_back(p);
+        boundaryExp.spectra.push_back(s);
+
+        ms::MSExportOptions opts;
+        opts.use64BitMz = false;
+        opts.use64BitIntensity = false;
+        opts.zlibCompress = false;
+        QByteArray outBytes;
+        const auto wRes = ms::MzmlWriter::writeBytes(boundaryExp, outBytes, opts);
+        const auto rRes = ms::MzmlReader::readBytes(outBytes);
+        CHECK(wRes.ok && rRes.ok && rRes.experiment.spectra.size() == 1 &&
+                  rRes.experiment.spectra[0].peaks.size() == 1 &&
+                  rRes.experiment.spectra[0].peaks[0].intensity == firstAboveFloatMax,
+              "first double above float32 max is promoted to 64-bit and round-trips exactly");
     }
 
     // 2. Trailing garbage after zlib stream is rejected
