@@ -151,16 +151,23 @@ void SpectrumPlotItem::hoverMoveEvent(QHoverEvent* event) {
             }
         }
     } else {
-        const double safeMax = visibleMaxIntensity() / 0.90;
+        const double safeMax = std::min(visibleMaxIntensity(), 1e300) / 0.90;
         const double frac = std::clamp((plotRect.bottom() - event->position().y()) / plotRect.height(), 0.0, 1.0);
         m_hoverIntensity = frac * safeMax;
-        m_hoverRelIntensity = (m_hoverIntensity / m_globalMaxIntensity) * 100.0;
+        m_hoverRelIntensity = (m_globalMaxIntensity > 0.0) ? ((m_hoverIntensity / m_globalMaxIntensity) * 100.0) : 0.0;
     }
 
     const bool peakChanged = (m_hoveredPeakId != hitId);
     m_hoveredPeakId = hitId;
     emit hoverChanged();
     if (peakChanged) update();
+}
+
+void SpectrumPlotItem::mouseUngrabEvent() {
+    if (m_dragMode != DragMode::None) {
+        m_dragMode = DragMode::None;
+        update();
+    }
 }
 
 void SpectrumPlotItem::hoverLeaveEvent(QHoverEvent* event) {

@@ -81,7 +81,7 @@ MSExportResult MzmlWriter::writeBytes(const MSExperiment& experiment,
 
         int annotatedPeakCount = 0;
         for (const MSPeak& pk : spec.peaks) {
-            if (!std::isfinite(pk.mz) || !std::isfinite(pk.intensity) || pk.mz < 0.0) {
+            if (!std::isfinite(pk.mz) || !std::isfinite(pk.intensity) || pk.mz < 0.0 || pk.intensity < 0.0) {
                 res.error = QStringLiteral("Cannot export spectrum '%1': invalid peak (m/z=%2, intensity=%3)")
                                 .arg(specLabel)
                                 .arg(pk.mz)
@@ -121,6 +121,10 @@ MSExportResult MzmlWriter::writeBytes(const MSExperiment& experiment,
             }
         }
 
+        if (spec.hasRetentionTime && !std::isfinite(spec.retentionTimeSeconds)) {
+            res.error = QStringLiteral("Cannot export spectrum '%1': non-finite retention time").arg(specLabel);
+            return res;
+        }
         for (const MSPrecursorInfo& prec : spec.precursors) {
             if (!prec.spectrumRef.isEmpty() && sourceIdCounts.value(prec.spectrumRef) != 1) {
                 res.error = QStringLiteral("Cannot export spectrum '%1': %2 precursor spectrum reference '%3'")
@@ -130,11 +134,33 @@ MSExportResult MzmlWriter::writeBytes(const MSExperiment& experiment,
                                      prec.spectrumRef);
                 return res;
             }
+            const bool writeLower = prec.hasIsolationLowerOffset ||
+                                    (prec.hasIsolationOffsets && !prec.hasIsolationUpperOffset);
+            const bool writeUpper = prec.hasIsolationUpperOffset ||
+                                    (prec.hasIsolationOffsets && !prec.hasIsolationLowerOffset);
+            if ((prec.hasIsolationTargetMz && !std::isfinite(prec.isolationTargetMz)) ||
+                (writeLower && !std::isfinite(prec.isolationLowerOffset)) ||
+                (writeUpper && !std::isfinite(prec.isolationUpperOffset)) ||
+                (prec.hasSelectedIonMz && (!std::isfinite(prec.selectedIonMz) || prec.selectedIonMz <= 0.0)) ||
+                (prec.hasPeakIntensity && !std::isfinite(prec.peakIntensity)) ||
+                (prec.hasCollisionEnergy && !std::isfinite(prec.collisionEnergy))) {
+                res.error = QStringLiteral("Cannot export spectrum '%1': invalid precursor metadata scalar")
+                                .arg(specLabel);
+                return res;
+            }
             QString dummyName;
             if (!prec.activationMethod.isEmpty() && activationAccessionForMethod(prec, dummyName).isEmpty()) {
                 res.metadataLossWarnings.append(
                     QStringLiteral("Spectrum '%1': unrecognized activation method '%2' has no standard PSI-MS CV accession.")
                         .arg(specLabel, prec.activationMethod));
+            }
+            if (prec.hasCollisionEnergy && !prec.collisionEnergyUnit.isEmpty() &&
+                prec.collisionEnergyUnit != QLatin1String("%") &&
+                prec.collisionEnergyUnit.compare(QLatin1String("eV"), Qt::CaseInsensitive) != 0 &&
+                prec.collisionEnergyUnit.compare(QLatin1String("electronvolt"), Qt::CaseInsensitive) != 0) {
+                res.metadataLossWarnings.append(
+                    QStringLiteral("Spectrum '%1': collision energy unit '%2' has no standard PSI-MS/UO mapping and was omitted.")
+                        .arg(specLabel, prec.collisionEnergyUnit));
             }
         }
     }
@@ -271,15 +297,15 @@ MSExportResult MzmlWriter::writeBytes(const MSExperiment& experiment,
         if (!spec.title.isEmpty()) {
             writeCvParam(w, QStringLiteral("MS:1000796"), QStringLiteral("spectrum title"), spec.title);
         }
-        if (spec.hasTic) {
+        if (spec.hasTic && std::isfinite(spec.tic)) {
             writeCvParam(w, QStringLiteral("MS:1000285"), QStringLiteral("total ion current"), QString::number(spec.tic, 'g', 12));
         }
-        if (spec.hasBasePeakMz) {
+        if (spec.hasBasePeakMz && std::isfinite(spec.basePeakMz)) {
             writeCvParam(w, QStringLiteral("MS:1000504"), QStringLiteral("base peak m/z"),
                          QString::number(spec.basePeakMz, 'g', 12),
                          QStringLiteral("MS"), QStringLiteral("MS:1000040"), QStringLiteral("m/z"));
         }
-        if (spec.hasBasePeakIntensity) {
+        if (spec.hasBasePeakIntensity && std::isfinite(spec.basePeakIntensity)) {
             writeCvParam(w, QStringLiteral("MS:1000505"), QStringLiteral("base peak intensity"),
                          QString::number(spec.basePeakIntensity, 'g', 12));
         }
@@ -318,17 +344,23 @@ MSExportResult MzmlWriter::writeBytes(const MSExperiment& experiment,
                     w.writeAttribute(QStringLiteral("spectrumRef"), prec.spectrumRef);
                 }
 
-                if (prec.hasIsolationTargetMz || prec.hasIsolationOffsets) {
+                const bool writeLower = prec.hasIsolationLowerOffset ||
+                                        (prec.hasIsolationOffsets && !prec.hasIsolationUpperOffset);
+                const bool writeUpper = prec.hasIsolationUpperOffset ||
+                                        (prec.hasIsolationOffsets && !prec.hasIsolationLowerOffset);
+                if (prec.hasIsolationTargetMz || writeLower || writeUpper) {
                     w.writeStartElement(QStringLiteral("isolationWindow"));
                     if (prec.hasIsolationTargetMz) {
                         writeCvParam(w, QStringLiteral("MS:1000827"), QStringLiteral("isolation window target m/z"),
                                      QString::number(prec.isolationTargetMz, 'g', 12),
                                      QStringLiteral("MS"), QStringLiteral("MS:1000040"), QStringLiteral("m/z"));
                     }
-                    if (prec.hasIsolationOffsets) {
+                    if (writeLower) {
                         writeCvParam(w, QStringLiteral("MS:1000828"), QStringLiteral("isolation window lower offset"),
                                      QString::number(prec.isolationLowerOffset, 'g', 12),
                                      QStringLiteral("MS"), QStringLiteral("MS:1000040"), QStringLiteral("m/z"));
+                    }
+                    if (writeUpper) {
                         writeCvParam(w, QStringLiteral("MS:1000829"), QStringLiteral("isolation window upper offset"),
                                      QString::number(prec.isolationUpperOffset, 'g', 12),
                                      QStringLiteral("MS"), QStringLiteral("MS:1000040"), QStringLiteral("m/z"));
@@ -365,13 +397,23 @@ MSExportResult MzmlWriter::writeBytes(const MSExperiment& experiment,
                 }
                 if (prec.hasCollisionEnergy) {
                     const bool isPercent = (prec.collisionEnergyUnit == QLatin1String("%"));
-                    writeCvParam(w,
-                                 QStringLiteral("MS:1000045"),
-                                 QStringLiteral("collision energy"),
-                                 QString::number(prec.collisionEnergy, 'g', 12),
-                                 QStringLiteral("UO"),
-                                 isPercent ? QStringLiteral("UO:0000187") : QStringLiteral("UO:0000266"),
-                                 isPercent ? QStringLiteral("percent") : QStringLiteral("electronvolt"));
+                    const bool isEv = prec.collisionEnergyUnit.isEmpty() ||
+                                      prec.collisionEnergyUnit.compare(QLatin1String("eV"), Qt::CaseInsensitive) == 0 ||
+                                      prec.collisionEnergyUnit.compare(QLatin1String("electronvolt"), Qt::CaseInsensitive) == 0;
+                    if (isPercent || isEv) {
+                        writeCvParam(w,
+                                     QStringLiteral("MS:1000045"),
+                                     QStringLiteral("collision energy"),
+                                     QString::number(prec.collisionEnergy, 'g', 12),
+                                     QStringLiteral("UO"),
+                                     isPercent ? QStringLiteral("UO:0000187") : QStringLiteral("UO:0000266"),
+                                     isPercent ? QStringLiteral("percent") : QStringLiteral("electronvolt"));
+                    } else {
+                        writeCvParam(w,
+                                     QStringLiteral("MS:1000045"),
+                                     QStringLiteral("collision energy"),
+                                     QString::number(prec.collisionEnergy, 'g', 12));
+                    }
                 }
                 w.writeEndElement(); // activation
                 w.writeEndElement(); // precursor
@@ -384,18 +426,23 @@ MSExportResult MzmlWriter::writeBytes(const MSExperiment& experiment,
         bool specUse64Int = options.use64BitIntensity;
         std::vector<double> mzVec(spec.peaks.size());
         std::vector<double> intVec(spec.peaks.size());
+        constexpr double kMaxFloat32 = static_cast<double>(std::numeric_limits<float>::max());
         for (size_t pi = 0; pi < spec.peaks.size(); ++pi) {
             mzVec[pi] = spec.peaks[pi].mz;
             intVec[pi] = spec.peaks[pi].intensity;
-            if (!specUse64Mz && (!std::isfinite(mzVec[pi]) || std::fabs(mzVec[pi]) > std::numeric_limits<float>::max())) {
+            if (!specUse64Mz && (!std::isfinite(mzVec[pi]) || std::fabs(mzVec[pi]) > kMaxFloat32)) {
                 specUse64Mz = true;
             }
-            if (!specUse64Int && (!std::isfinite(intVec[pi]) || std::fabs(intVec[pi]) > std::numeric_limits<float>::max())) {
+            if (!specUse64Int && (!std::isfinite(intVec[pi]) || std::fabs(intVec[pi]) > kMaxFloat32)) {
                 specUse64Int = true;
             }
         }
         const QByteArray mzB64 = MzmlBinaryCodec::encodeBase64Floats(mzVec, specUse64Mz, options.zlibCompress);
         const QByteArray intB64 = MzmlBinaryCodec::encodeBase64Floats(intVec, specUse64Int, options.zlibCompress);
+        if (!spec.peaks.empty() && (mzB64.isEmpty() || intB64.isEmpty())) {
+            res.error = QStringLiteral("Cannot export spectrum '%1': binary encoding failed").arg(specId);
+            return res;
+        }
 
         w.writeStartElement(QStringLiteral("binaryDataArrayList"));
         w.writeAttribute(QStringLiteral("count"), QStringLiteral("2"));

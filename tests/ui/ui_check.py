@@ -16,8 +16,30 @@ if sys.platform == "win32":
     from PIL import Image, ImageGrab
     from pywinauto import Application
 
+    ctypes.windll.user32.PostMessageW.argtypes = [
+        ctypes.wintypes.HWND,
+        ctypes.wintypes.UINT,
+        ctypes.c_size_t,
+        ctypes.c_size_t,
+    ]
+    ctypes.windll.user32.PostMessageW.restype = ctypes.wintypes.BOOL
+    ctypes.windll.user32.ScreenToClient.argtypes = [
+        ctypes.wintypes.HWND,
+        ctypes.POINTER(ctypes.wintypes.POINT),
+    ]
+    ctypes.windll.user32.ScreenToClient.restype = ctypes.wintypes.BOOL
+    ctypes.windll.user32.MoveWindow.argtypes = [
+        ctypes.wintypes.HWND,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.wintypes.BOOL,
+    ]
+    ctypes.windll.user32.MoveWindow.restype = ctypes.wintypes.BOOL
+
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-EXE = os.path.join(ROOT, "build", "sketch.exe")
+EXE = os.environ.get("SKETCH_EXE") or os.path.join(ROOT, "build", "sketch.exe")
 BASELINE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "baseline.json")
 SETTINGS_KEY = r"Software\sketch\sketch"   # QSettings org "sketch", app "sketch" (main.cpp)
 DEFAULT_SCRATCH = os.path.join(ROOT, "Testing")
@@ -132,32 +154,42 @@ def _stash_recovery():
     appdata = os.environ.get("APPDATA", "")
     recovery_dir = os.path.join(appdata, "sketch", "sketch", "recovery") if appdata else ""
     moved = []
+    pre_existing = set()
     stash = None
     if recovery_dir and os.path.isdir(recovery_dir):
-        try:
-            files = glob.glob(os.path.join(recovery_dir, "*"))
-            if files:
-                stash = tempfile.mkdtemp(prefix="sketch_recovery_stash_")
-                for f in files:
-                    dst = os.path.join(stash, os.path.basename(f))
+        files = glob.glob(os.path.join(recovery_dir, "*"))
+        pre_existing = set(files)
+        if files:
+            stash = tempfile.mkdtemp(prefix="sketch_recovery_stash_")
+            for f in files:
+                dst = os.path.join(stash, os.path.basename(f))
+                try:
                     shutil.move(f, dst)
                     moved.append((dst, f))
-        except OSError:
-            pass
+                except OSError:
+                    pass
     try:
         yield
     finally:
-        if recovery_dir and os.path.isdir(recovery_dir):
-            try:
+        if recovery_dir:
+            if moved:
+                os.makedirs(recovery_dir, exist_ok=True)
+            if os.path.isdir(recovery_dir):
                 for f in glob.glob(os.path.join(recovery_dir, "*")):
-                    if not any(f == orig for _, orig in moved):
-                        os.remove(f)
+                    if f not in pre_existing:
+                        try:
+                            os.remove(f)
+                        except OSError:
+                            pass
                 for dst, orig in moved:
                     if os.path.exists(dst):
-                        shutil.move(dst, orig)
-            except OSError:
-                pass
-        if stash:
+                        try:
+                            if os.path.exists(orig):
+                                os.remove(orig)
+                            shutil.move(dst, orig)
+                        except OSError:
+                            pass
+        if stash and os.path.isdir(stash) and not os.listdir(stash):
             shutil.rmtree(stash, ignore_errors=True)
 
 
@@ -165,6 +197,27 @@ def _print_window_capture(hwnd, rect):
     """Capture a window via PrintWindow(PW_RENDERFULLCONTENT=2) when BitBlt/screen grab is unavailable."""
     user32 = ctypes.windll.user32
     gdi32 = ctypes.windll.gdi32
+    user32.GetWindowDC.argtypes = [ctypes.wintypes.HWND]
+    user32.GetWindowDC.restype = ctypes.wintypes.HDC
+    user32.ReleaseDC.argtypes = [ctypes.wintypes.HWND, ctypes.wintypes.HDC]
+    user32.ReleaseDC.restype = ctypes.c_int
+    user32.PrintWindow.argtypes = [ctypes.wintypes.HWND, ctypes.wintypes.HDC, ctypes.wintypes.UINT]
+    user32.PrintWindow.restype = ctypes.wintypes.BOOL
+    gdi32.CreateCompatibleDC.argtypes = [ctypes.wintypes.HDC]
+    gdi32.CreateCompatibleDC.restype = ctypes.wintypes.HDC
+    gdi32.CreateCompatibleBitmap.argtypes = [ctypes.wintypes.HDC, ctypes.c_int, ctypes.c_int]
+    gdi32.CreateCompatibleBitmap.restype = ctypes.wintypes.HBITMAP
+    gdi32.SelectObject.argtypes = [ctypes.wintypes.HDC, ctypes.c_void_p]
+    gdi32.SelectObject.restype = ctypes.c_void_p
+    gdi32.DeleteObject.argtypes = [ctypes.c_void_p]
+    gdi32.DeleteObject.restype = ctypes.wintypes.BOOL
+    gdi32.DeleteDC.argtypes = [ctypes.wintypes.HDC]
+    gdi32.DeleteDC.restype = ctypes.wintypes.BOOL
+    gdi32.GetDIBits.argtypes = [
+        ctypes.wintypes.HDC, ctypes.wintypes.HBITMAP, ctypes.wintypes.UINT, ctypes.wintypes.UINT,
+        ctypes.c_void_p, ctypes.c_void_p, ctypes.wintypes.UINT,
+    ]
+    gdi32.GetDIBits.restype = ctypes.c_int
     w, h = rect.width(), rect.height()
 
     class BITMAPINFOHEADER(ctypes.Structure):
@@ -210,9 +263,9 @@ class Sketch:
             while time.time() < deadline:
                 wins = [
                     w for w in self.app.windows()
-                    if "UAC" not in w.class_name() and (
-                        "MainWindow" in w.class_name() or w.rectangle().width() > 200
-                    )
+                    if "UAC" not in w.class_name()
+                    and w.window_text() != "Properties"
+                    and ("MainWindow" in w.class_name() or w.rectangle().width() > 400)
                 ]
                 if wins:
                     main_win = wins[0]
@@ -222,7 +275,7 @@ class Sketch:
             self.win = self.app.window(handle=main_win.handle)
             self.win.wait("visible ready", timeout=20)
             time.sleep(2)                      # first QML scene paint
-        except Exception:
+        except BaseException:
             self.close()
             raise
 
@@ -238,14 +291,19 @@ class Sketch:
                 if hasattr(self, "app"):
                     for w in self.app.windows():
                         for b in w.descendants(control_type="Button"):
-                            if b.window_text() in ("Don't Save", "Don't save", "Discard", "No"):
-                                b.click_input()
+                            label = b.window_text().replace("&", "")
+                            if label in ("Don't Save", "Don't save", "Discard", "No"):
+                                self.click(b)
                                 break
                 time.sleep(0.3)
             self.proc.wait(timeout=2)
         except Exception:
             self.proc.kill()
             self.proc.wait()
+        except BaseException:
+            self.proc.kill()
+            self.proc.wait()
+            raise
 
     def controls(self, control_type):
         return [c for c in self.win.descendants(control_type=control_type) if c.is_visible()]
@@ -267,9 +325,11 @@ class Sketch:
         self.win.set_focus()
         time.sleep(0.4)
         try:
-            return self.win.capture_as_image()
+            img = self.win.capture_as_image()
         except OSError:
-            return _print_window_capture(self.win.handle, self.win.rectangle())
+            img = _print_window_capture(self.win.handle, self.win.rectangle())
+        assert max(lum(p) for p in _pixels(img.convert("RGB"))) > 200, "window screenshot capture is blank/black"
+        return img
 
     def local(self, rect):
         w = self.win.rectangle()
@@ -283,7 +343,12 @@ class Sketch:
 
     def _target_hwnd_for_point(self, sx, sy):
         for w in self.app.windows():
-            if w.handle != self.win.handle and w.is_visible() and "UAC" not in w.class_name():
+            if (
+                w.handle != self.win.handle
+                and w.is_visible()
+                and "UAC" not in w.class_name()
+                and w.window_text() != "Properties"
+            ):
                 wr = w.rectangle()
                 if wr.left <= sx < wr.right and wr.top <= sy < wr.bottom:
                     return w.handle
@@ -321,7 +386,12 @@ class Sketch:
         user32 = ctypes.windll.user32
         hwnd = self.win.handle
         for w in self.app.windows():
-            if w.handle != self.win.handle and w.is_visible() and "UAC" not in w.class_name():
+            if (
+                w.handle != self.win.handle
+                and w.is_visible()
+                and "UAC" not in w.class_name()
+                and w.window_text() != "Properties"
+            ):
                 hwnd = w.handle
                 break
         i = 0
@@ -344,7 +414,7 @@ class Sketch:
 
 @contextmanager
 def sketch(env_extra=None):
-    with _stash_recovery():
+    with _stash_recovery(), _ui_setting("panelState", "docked"):
         s = Sketch(env_extra)
         try:
             yield s
@@ -437,14 +507,16 @@ def check_ruler_ticks_one_pixel():
 
 @check
 def check_ruler_ticks_one_pixel_at_150():
-    with sketch({"QT_SCALE_FACTOR": "1.2"}) as s:      # 1.25 x 1.2 = 1.5
+    factor = f"{1.5 / max(0.5, dpi_scale()):.8f}"
+    with sketch({"QT_SCALE_FACTOR": factor}) as s:
         runs = _ruler_tick_widths(s)
         assert runs and max(runs) == 1, f"tick widths {sorted(set(runs))}"
 
 
 @check
 def check_ruler_ticks_one_pixel_at_100():
-    with sketch({"QT_SCALE_FACTOR": "0.8"}) as s:      # 1.25 x 0.8 = 1.0
+    factor = f"{1.0 / max(0.5, dpi_scale()):.8f}"
+    with sketch({"QT_SCALE_FACTOR": factor}) as s:
         runs = _ruler_tick_widths(s)
         assert runs and max(runs) == 1, f"tick widths {sorted(set(runs))}"
 
@@ -516,11 +588,12 @@ def check_palette_fits_small_window():
         s.move_window(0, 0, int(1024 * scale), int(700 * scale))
         time.sleep(1)
         w = s.win.rectangle()
+        vruler = [c for c in s.controls("Image") if c.window_text() == "Vertical ruler"][0].rectangle()
         _, btns = _palette(s)
         assert len(btns) == len(PALETTE), [b.window_text() for b in btns]
         for b in btns:
             r = b.rectangle()
-            assert r.top >= w.top and r.bottom <= w.bottom, f"{b.window_text()} clipped"
+            assert r.top >= w.top and r.bottom <= vruler.bottom + 2, f"{b.window_text()} clipped"
 
 
 ATOMS = [
@@ -553,11 +626,12 @@ def check_atom_bar_fits_small_window():
         s.move_window(0, 0, int(1024 * scale), int(700 * scale))
         time.sleep(1)
         w = s.win.rectangle()
+        vruler = [c for c in s.controls("Image") if c.window_text() == "Vertical ruler"][0].rectangle()
         bars = _atom_bar(s)
         assert len(bars) == len(ATOMS), [b.window_text() for b in bars]
         for b in bars:
             r = b.rectangle()
-            assert w.left <= r.left and r.right <= w.right and r.bottom <= w.bottom, f"{b.window_text()} clipped"
+            assert w.left <= r.left and r.right <= w.right and r.bottom <= vruler.bottom + 2, f"{b.window_text()} clipped"
 
 
 @check
@@ -589,6 +663,13 @@ def _combo_text(s, name):
     return cb.selected_text() or (cb.texts() or [""])[0]
 
 
+COMBO_OPTIONS = {
+    "Drawing style": ["ACD/ChemSketch", "Beilstein", "JCE", "ACS 1996", "RSC"],
+    "Stereo flag": ["Absolute", "Relative"],
+    "Page size": ["A4", "A3", "A5", "Letter"],
+}
+
+
 def _pick(s, name, item):
     # QML ComboBox list items are not exposed to UIA until the popup is open, so UIA
     # .select() is unreliable. Open the popup, then click the item by name; fall back
@@ -602,14 +683,20 @@ def _pick(s, name, item):
     ]
     if hits:
         s.click(hits[0])
+    elif name in COMBO_OPTIONS and item in COMBO_OPTIONS[name]:
+        idx = COMBO_OPTIONS[name].index(item)
+        s.keys(s.win, "{HOME}" + ("{DOWN}" * idx) + "{ENTER}")
     else:
-        s.keys(s.win, "{HOME}")
+        s.keys(s.win, "{ESC}")
+        time.sleep(0.15)
+        cb = _combo(s, name)
+        cb.set_focus()
+        s.keys(cb, "{HOME}")
         for _ in range(10):
             if _combo_text(s, name) == item:
                 break
-            s.keys(s.win, "{DOWN}")
+            s.keys(cb, "{DOWN}")
             time.sleep(0.1)
-        s.keys(s.win, "{ENTER}")
     time.sleep(0.4)
     assert _combo_text(s, name) == item, f"{name}: could not select {item!r}"
 

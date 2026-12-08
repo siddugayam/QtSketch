@@ -36,31 +36,43 @@ def is_valid_smiles(s):
     """Check if a string looks like a valid SMILES."""
     if not s:
         return False
-    # Must only contain valid SMILES characters
-    if re.search(r'[^BCNOPSFIClBriHbcno()\[\]\\/=#@%+*0-9-]', s):
+    if '==' in s or '--' in s or re.match(r'^[A-Z]-\d', s):
         return False
-    # Must not start with a digit or lowercase letter (unless it's a valid organic subset)
-    if re.match(r'^\d|[^BCNOPSFIClBriHbcno]', s):
+    # Strip valid multi-letter element tokens before single-char organic-subset checks
+    cleaned = re.sub(r'\[(?:se|te|as)\]|Cl|Br|Si|Se|Te|As|Na|Li|Mg|Ca|Fe|Zn|Cu', 'C', s)
+    # Must only contain valid SMILES characters
+    if re.search(r'[^BCNOPSFIHbcno()ps\[\]\\/=#@%+.*0-9-]', cleaned):
+        return False
+    # Must start with an atom symbol or bracket
+    if re.match(r'^\d|^[^BCNOPSFIHbcnops\[]', cleaned):
         return False
     # Must contain at least one chemical symbol or bond
-    if not re.search(r'[BCNOPSFIClBriH]|\\|/|=|#|@|%|\d', s):
+    if not re.search(r'[BCNOPSFIHbcnops]|\\|/|=|#|@|%|\d', cleaned):
         return False
-    # Must not contain lowercase letters except b,c,n,o,p,s (organic subset)
-    if re.search(r'[a-z]', s) and not re.search(r'^[bcno]*$', s.lower()):
+    # Any aromatic lowercase atom in valid SMILES requires at least one ring-closure digit
+    if re.search(r'[bcnops]', cleaned) and not re.search(r'\d', cleaned):
+        return False
+    if re.search(r'[a-z]', re.sub(r'[bcnops]', '', cleaned)):
         return False
     # Must not contain obvious non-SMILES tokens (case-insensitive)
     return not re.search(r'\b(and|or|vs|phase|test|regression|dispiroter|spiro|bicyclo|methyl|ethyl|propyl|butyl|pentyl|hexyl|heptyl|octyl|nonyl|decyl|urea|clean|rejection|still|multi-word)\b', s, re.IGNORECASE)
 
 
-def extract_smiles_from_prefix(text):
+def extract_smiles_from_prefix(text, require_parens_or_complex=False):
     """Return a complete SMILES token from a result-line prefix, if present."""
     for token in reversed(text.split()):
-        candidates = [token.strip(',:;')]
-        if candidates[0].startswith('(') and candidates[0].endswith(')'):
-            candidates.append(candidates[0][1:-1])
+        stripped = token.strip(',:;')
+        is_paren = stripped.startswith('(') and stripped.endswith(')')
+        candidates = []
+        if is_paren:
+            candidates.append(stripped[1:-1])
+        candidates.append(stripped)
         for candidate in candidates:
-            if is_valid_smiles(candidate):
-                return candidate
+            if not is_valid_smiles(candidate):
+                continue
+            if require_parens_or_complex and not is_paren and len(candidate) < 2:
+                continue
+            return candidate
     return ''
 
 
@@ -352,7 +364,7 @@ def parse_additional_formats(raw_path, start_id):
                 before_arrow, after_arrow = line.split(' -> ', 1)
                 name = after_arrow.strip()
 
-                smiles = extract_smiles_from_prefix(before_arrow)
+                smiles = extract_smiles_from_prefix(before_arrow, require_parens_or_complex=True)
                 extra.append((next_id, smiles, name, True))
                 next_id += 1
                 continue
@@ -393,9 +405,8 @@ def parse_additional_formats(raw_path, start_id):
             if ' -> ' in line:
                 before_arrow, after_arrow = line.split(' -> ', 1)
                 name = after_arrow.strip()
-                
-                smiles = extract_smiles_from_prefix(before_arrow)
-                
+
+                smiles = extract_smiles_from_prefix(before_arrow, require_parens_or_complex=True)
                 extra.append((next_id, smiles, name, True))
                 next_id += 1
                 continue

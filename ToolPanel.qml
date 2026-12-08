@@ -118,7 +118,7 @@ Rectangle {
                           || root.currentTool.indexOf("SS_") === 0
                           || (root.currentTool.indexOf("LIB_") === 0 && root.currentTool !== "LIB_Pyridine")
                           || root.currentTool.indexOf("USER_") === 0
-                onClicked: templatesPopup.open()
+                onClicked: templatesPopup.opened ? templatesPopup.close() : templatesPopup.open()
             }
 
             PaletteDivider {}
@@ -193,7 +193,7 @@ Rectangle {
         y: 0
         padding: Theme.marginMedium
         focus: true
-        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
 
         background: Rectangle {
             color: Theme.surface
@@ -204,6 +204,7 @@ Rectangle {
 
         contentItem: ColumnLayout {
             spacing: Theme.spacingSmall
+            function close() { templatesPopup.close() }
 
             MenuItemRow {
                 Layout.fillWidth: true
@@ -213,7 +214,7 @@ Rectangle {
                     templatesPopup.close()
                     fgList.model = []
                     fgPopup.open()
-                    sketch.requestFunctionalGroupsList()
+                    if (sketch) sketch.requestFunctionalGroupsList()
                 }
             }
             MenuItemRow {
@@ -224,7 +225,7 @@ Rectangle {
                     templatesPopup.close()
                     saltsList.model = []
                     ssPopup.open()
-                    sketch.requestSaltsAndSolventsList()
+                    if (sketch) sketch.requestSaltsAndSolventsList()
                 }
             }
             MenuItemRow {
@@ -238,7 +239,7 @@ Rectangle {
                     libSearchField.text = ""
                     libItemList.model = []
                     libPopup.open()
-                    sketch.requestTemplateLibraryList()
+                    if (sketch) sketch.requestTemplateLibraryList()
                 }
             }
 
@@ -282,18 +283,20 @@ Rectangle {
                         }
 
                         Rectangle {
-                            width: 14
-                            height: 14
+                            width: 11
+                            height: 11
                             color: Theme.error
-                            radius: 7
+                            radius: 5.5
                             anchors.top: parent.top
                             anchors.right: parent.right
+                            anchors.topMargin: -2
+                            anchors.rightMargin: -2
                             visible: hovered
                             Text {
                                 // Segoe Fluent Icons Dismiss (U+E8BB)
                                 text: Theme.icon(0xE8BB, 0xF0156)
                                 color: "white"
-                                font { family: Theme.fontIcons; pixelSize: 9 }
+                                font { family: Theme.fontIcons; pixelSize: 7 }
                                 anchors.centerIn: parent
                             }
                             MouseArea {
@@ -302,7 +305,16 @@ Rectangle {
                                 hoverEnabled: true
                                 onClicked: {
                                     if (root.win) {
-                                        root.win._userTemplates.splice(index, 1)
+                                        const deletedIdx = index
+                                        if (root.currentTool.indexOf("USER_") === 0) {
+                                            const activeIdx = parseInt(root.currentTool.substring(5), 10)
+                                            if (activeIdx === deletedIdx) {
+                                                root.toolSelected("SELECT")
+                                            } else if (activeIdx > deletedIdx) {
+                                                root.toolSelected("USER_" + (activeIdx - 1))
+                                            }
+                                        }
+                                        root.win._userTemplates.splice(deletedIdx, 1)
                                         root.win.saveUserTemplates()
                                         var tmp = root.win._userTemplates
                                         root.win._userTemplates = []

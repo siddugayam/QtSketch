@@ -112,11 +112,169 @@ namespace {
     const QString kSourceText = QStringLiteral("sourceText");
     const QString kUnsupportedFeatures = QStringLiteral("unsupportedFeatures");
     const QString kFullyMapped = QStringLiteral("fullyMapped");
+    const QString kTerminals = QStringLiteral("terminals");
+    const QString kModifications = QStringLiteral("modifications");
+    const QString kNextTerminalId = QStringLiteral("terminal");
+    const QString kNextModificationId = QStringLiteral("modification");
+
+    QJsonObject serializeTerminalGroupObj(const TerminalGroup& tg, const QHash<AtomId, int>& atomToOrd) {
+        QJsonObject o;
+        o[kName] = tg.name;
+        o[kOwnerAtomId] = tg.ownerAtomId;
+        if (atomToOrd.contains(tg.ownerAtomId)) o[QStringLiteral("ownerAtomOrd")] = atomToOrd.value(tg.ownerAtomId);
+        return o;
+    }
+
+    TerminalGroup deserializeTerminalGroupObj(const QJsonObject& o, TerminalGroup::Position pos,
+                                              const QList<AtomId>& loadedAtoms) {
+        TerminalGroup tg;
+        tg.position = pos;
+        tg.name = o[kName].toString();
+        if (o.contains(QStringLiteral("ownerAtomOrd"))) {
+            const int ord = o[QStringLiteral("ownerAtomOrd")].toInt(-1);
+            if (ord >= 0 && ord < loadedAtoms.size()) tg.ownerAtomId = loadedAtoms[ord];
+        } else {
+            tg.ownerAtomId = o[kOwnerAtomId].toInt(-1);
+        }
+        return tg;
+    }
+
+    void serializeBiopolymerExtras(QJsonObject& biopolymer, const BiopolymerState& state) {
+        QJsonArray termsArr;
+        for (const BiopolymerTerminal& t : state.terminals()) {
+            QJsonObject to;
+            to[kId] = t.terminalId;
+            to[QStringLiteral("chainId")] = t.chainId;
+            to[kType] = terminalTypeToString(t.type);
+            to[kPosition] = terminalPositionToString(t.position);
+            to[kName] = t.name;
+            to[QStringLiteral("shortName")] = t.shortName;
+            to[QStringLiteral("chemicalFormula")] = t.chemicalFormula;
+            to[QStringLiteral("molecularWeight")] = t.molecularWeight;
+            to[QStringLiteral("residueId")] = t.residueId;
+            to[QStringLiteral("isSupported")] = t.isSupported;
+            to[QStringLiteral("description")] = t.description;
+            termsArr.append(to);
+        }
+        if (!termsArr.isEmpty()) biopolymer[kTerminals] = termsArr;
+
+        QJsonArray modsArr;
+        for (const BiopolymerModification& m : state.modifications()) {
+            QJsonObject mo;
+            mo[kId] = m.modificationId;
+            mo[QStringLiteral("residueId")] = m.residueId;
+            mo[kType] = modificationTypeToString(m.type);
+            mo[kPosition] = modificationPositionToString(m.position);
+            mo[kName] = m.name;
+            mo[QStringLiteral("shortName")] = m.shortName;
+            mo[QStringLiteral("chemicalFormula")] = m.chemicalFormula;
+            mo[QStringLiteral("molecularWeight")] = m.molecularWeight;
+            mo[QStringLiteral("targetResidueId")] = m.targetResidueId;
+            mo[QStringLiteral("targetChainId")] = m.targetChainId;
+            mo[QStringLiteral("isCyclic")] = m.isCyclic;
+            mo[QStringLiteral("cyclePartnerResidueId")] = m.cyclePartnerResidueId;
+            mo[QStringLiteral("isBranchPoint")] = m.isBranchPoint;
+            QJsonArray branchArr;
+            for (int br : m.branchResidues) branchArr.append(br);
+            if (!branchArr.isEmpty()) mo[QStringLiteral("branchResidues")] = branchArr;
+            mo[QStringLiteral("isSupported")] = m.isSupported;
+            mo[QStringLiteral("description")] = m.description;
+            modsArr.append(mo);
+        }
+        if (!modsArr.isEmpty()) biopolymer[kModifications] = modsArr;
+
+        const ImportProvenance prov = state.getImportProvenance();
+        if (!prov.sourceFormat.isEmpty() || !prov.sourceText.isEmpty() ||
+            !prov.unsupportedFeatures.isEmpty() || prov.fullyMapped) {
+            QJsonObject po;
+            po[kSourceFormat] = prov.sourceFormat;
+            po[kSourceText] = prov.sourceText;
+            if (prov.importTime.isValid()) po[QStringLiteral("importTime")] = prov.importTime.toString(Qt::ISODate);
+            QJsonArray feats;
+            for (const QString& f : prov.unsupportedFeatures) feats.append(f);
+            po[kUnsupportedFeatures] = feats;
+            po[kFullyMapped] = prov.fullyMapped;
+            biopolymer[kImportProvenance] = po;
+        }
+    }
+
+    void deserializeBiopolymerExtras(const QJsonObject& biopolymer,
+                                     const QHash<int, int>& chainIdRemap,
+                                     const QHash<int, int>& residueIdRemap,
+                                     BiopolymerState& nextBioState) {
+        if (biopolymer.contains(kTerminals)) {
+            for (const QJsonValue& tv : biopolymer[kTerminals].toArray()) {
+                const QJsonObject to = tv.toObject();
+                BiopolymerTerminal t;
+                t.terminalId = to[kId].toInt(-1);
+                const int savedChain = to[QStringLiteral("chainId")].toInt(-1);
+                t.chainId = chainIdRemap.value(savedChain, savedChain);
+                t.type = terminalTypeFromString(to[kType].toString());
+                t.position = terminalPositionFromString(to[kPosition].toString());
+                t.name = to[kName].toString();
+                t.shortName = to[QStringLiteral("shortName")].toString();
+                t.chemicalFormula = to[QStringLiteral("chemicalFormula")].toString();
+                t.molecularWeight = to[QStringLiteral("molecularWeight")].toDouble();
+                const int savedRes = to[QStringLiteral("residueId")].toInt(-1);
+                t.residueId = savedRes >= 0 ? residueIdRemap.value(savedRes, savedRes) : -1;
+                t.isSupported = to[QStringLiteral("isSupported")].toBool(true);
+                t.description = to[QStringLiteral("description")].toString();
+                nextBioState.addTerminal(t);
+            }
+        }
+        if (biopolymer.contains(kModifications)) {
+            for (const QJsonValue& mv : biopolymer[kModifications].toArray()) {
+                const QJsonObject mo = mv.toObject();
+                BiopolymerModification m;
+                m.modificationId = mo[kId].toInt(-1);
+                const int savedRes = mo[QStringLiteral("residueId")].toInt(-1);
+                m.residueId = residueIdRemap.value(savedRes, savedRes);
+                m.type = modificationTypeFromString(mo[kType].toString());
+                m.position = modificationPositionFromString(mo[kPosition].toString());
+                m.name = mo[kName].toString();
+                m.shortName = mo[QStringLiteral("shortName")].toString();
+                m.chemicalFormula = mo[QStringLiteral("chemicalFormula")].toString();
+                m.molecularWeight = mo[QStringLiteral("molecularWeight")].toDouble();
+                const int savedTgtRes = mo[QStringLiteral("targetResidueId")].toInt(-1);
+                m.targetResidueId = savedTgtRes >= 0 ? residueIdRemap.value(savedTgtRes, savedTgtRes) : -1;
+                const int savedTgtCh = mo[QStringLiteral("targetChainId")].toInt(-1);
+                m.targetChainId = savedTgtCh >= 0 ? chainIdRemap.value(savedTgtCh, savedTgtCh) : -1;
+                m.isCyclic = mo[QStringLiteral("isCyclic")].toBool();
+                const int savedCyc = mo[QStringLiteral("cyclePartnerResidueId")].toInt(-1);
+                m.cyclePartnerResidueId = savedCyc >= 0 ? residueIdRemap.value(savedCyc, savedCyc) : -1;
+                m.isBranchPoint = mo[QStringLiteral("isBranchPoint")].toBool();
+                for (const QJsonValue& bv : mo[QStringLiteral("branchResidues")].toArray()) {
+                    const int bId = bv.toInt(-1);
+                    if (bId >= 0) m.branchResidues.append(residueIdRemap.value(bId, bId));
+                }
+                m.isSupported = mo[QStringLiteral("isSupported")].toBool(true);
+                m.description = mo[QStringLiteral("description")].toString();
+                nextBioState.addModification(m);
+            }
+        }
+        if (biopolymer.contains(kImportProvenance)) {
+            const QJsonObject po = biopolymer[kImportProvenance].toObject();
+            ImportProvenance prov;
+            prov.sourceFormat = po[kSourceFormat].toString();
+            prov.sourceText = po[kSourceText].toString();
+            if (po.contains(QStringLiteral("importTime"))) {
+                prov.importTime = QDateTime::fromString(po[QStringLiteral("importTime")].toString(), Qt::ISODate);
+            }
+            for (const QJsonValue& fv : po[kUnsupportedFeatures].toArray()) {
+                prov.unsupportedFeatures.insert(fv.toString());
+            }
+            prov.fullyMapped = po[kFullyMapped].toBool();
+            nextBioState.setImportProvenance(prov);
+        }
+    }
     
     // Check if a string looks like a valid molfile (has atom/bond counts)
     bool looksLikeMolfile(const QString& data) {
-        // Simple heuristic: molfiles typically have "  0  0  0  0  0  0" pattern
-        QRegularExpression molfilePattern(R"(^\s*\d+\s+\d+\s+\d+)");
+        if (data.contains(QStringLiteral("M  END")) || data.contains(QStringLiteral("V2000"))
+            || data.contains(QStringLiteral("V3000")) || data.contains(QStringLiteral("$RXN"))) {
+            return true;
+        }
+        QRegularExpression molfilePattern(R"(^\s*\d+\s+\d+\s+\d+)", QRegularExpression::MultilineOption);
         return molfilePattern.match(data).hasMatch();
     }
 }
@@ -135,6 +293,10 @@ bool ProjectFile::saveProjectWithBiopolymer(const QString& filePath,
                                             const PageSettings& pageSettings,
                                             const BiopolymerState& biopolymerState) {
     QJsonObject json = toJsonWithBiopolymer(molecule, drawingStyle, pageSettings, biopolymerState);
+    if (json.isEmpty()) {
+        qWarning() << "ProjectFile::saveProject: Refusing to overwrite file because molecule serialization failed:" << filePath;
+        return false;
+    }
     QByteArray bytes = QJsonDocument(json).toJson(QJsonDocument::Indented);
 
     // QSaveFile writes to its own temp file and only replaces the real
@@ -255,10 +417,15 @@ QJsonObject ProjectFile::toJson(const EditableMolecule& molecule,
     json[kFormatVersion] = LegacyFormatVersion;
     
     // Chemistry (molfile)
+    if (!molecule.isValid()) {
+        return QJsonObject();
+    }
     QJsonObject chemistry;
     StringResult molResult = molecule.toMolfile();
     if (molResult.success) {
         chemistry[kMolfile] = molResult.value;
+    } else if (molecule.atomCount() > 0) {
+        return QJsonObject();
     } else {
         chemistry[kMolfile] = QString();
     }
@@ -541,6 +708,9 @@ QJsonObject ProjectFile::toJsonWithBiopolymer(const EditableMolecule& molecule,
                                             const BiopolymerState& biopolymerState) {
     QJsonObject json = toJson(molecule, drawingStyle, pageSettings);
     
+    if (json.isEmpty()) {
+        return json;
+    }
     // Update to current format version
     json[kFormatVersion] = CurrentFormatVersion;
     
@@ -595,6 +765,10 @@ QJsonObject ProjectFile::toJsonWithBiopolymer(const EditableMolecule& molecule,
             residuesArray.append(residueObj);
         }
         chainObj[kResidues] = residuesArray;
+        if (!chain->nTerminus.name.isEmpty()) chainObj[kNTerminus] = serializeTerminalGroupObj(chain->nTerminus, atomToOrd);
+        if (!chain->cTerminus.name.isEmpty()) chainObj[kCTerminus] = serializeTerminalGroupObj(chain->cTerminus, atomToOrd);
+        if (!chain->phosphate5Prime.name.isEmpty()) chainObj[kPhosphate5Prime] = serializeTerminalGroupObj(chain->phosphate5Prime, atomToOrd);
+        if (!chain->phosphate3Prime.name.isEmpty()) chainObj[kPhosphate3Prime] = serializeTerminalGroupObj(chain->phosphate3Prime, atomToOrd);
         chainsArray.append(chainObj);
     }
     biopolymer[kChains] = chainsArray;
@@ -612,13 +786,16 @@ QJsonObject ProjectFile::toJsonWithBiopolymer(const EditableMolecule& molecule,
         connectionsArray.append(connObj);
     }
     biopolymer[kConnections] = connectionsArray;
-    
+    serializeBiopolymerExtras(biopolymer, biopolymerState);
+
     // Serialize next ID counters
     QJsonObject nextIds;
-    BiopolymerState::IdCounters counters = biopolymerState.idCounters();
+    BiopolymerState::AllIdCounters counters = biopolymerState.allIdCounters();
     nextIds[kNextResidueId] = counters.nextResidueId;
     nextIds[kNextChainId] = counters.nextChainId;
     nextIds[kNextConnectionId] = counters.nextConnectionId;
+    nextIds[kNextTerminalId] = counters.nextTerminalId;
+    nextIds[kNextModificationId] = counters.nextModificationId;
     biopolymer[kNextIds] = nextIds;
     
     json[kBiopolymer] = biopolymer;
@@ -671,7 +848,8 @@ bool ProjectFile::fromJson(const QJsonObject& json,
         }
     }
 
-    // Load drawing style
+    // Load drawing style (reset to defaults first so reused documents don't leak stale settings)
+    drawingStyle = DrawingStyle::defaults();
     if (json.contains(kDrawingStyle)) {
         QJsonObject style = json[kDrawingStyle].toObject();
         // used as divisors later; ignore non-positive or non-numeric values
@@ -680,13 +858,15 @@ bool ProjectFile::fromJson(const QJsonObject& json,
             if (std::isfinite(v) && v > 0.0) drawingStyle.bondLength = v;
         }
         if (style.contains(kLineWidth)) {
-            drawingStyle.lineWidth = style[kLineWidth].toDouble();
+            const double lw = style[kLineWidth].toDouble();
+            if (std::isfinite(lw) && lw > 0.0) drawingStyle.lineWidth = lw;
         }
         if (style.contains(kFontFamily)) {
             drawingStyle.fontFamily = style[kFontFamily].toString();
         }
         if (style.contains(kFontSize)) {
-            drawingStyle.fontSize = style[kFontSize].toInt();
+            const int fs = style[kFontSize].toInt();
+            if (fs > 0) drawingStyle.fontSize = fs;
         }
         if (style.contains(kMonochrome)) {
             drawingStyle.monochrome = style[kMonochrome].toBool();
@@ -702,25 +882,32 @@ bool ProjectFile::fromJson(const QJsonObject& json,
     }
     
     // Load page settings
+    pageSettings = PageSettings::defaults();
     if (json.contains(kPageSettings)) {
         QJsonObject page = json[kPageSettings].toObject();
         if (page.contains(kWidthMm)) {
-            pageSettings.widthMm = page[kWidthMm].toDouble();
+            const double v = page[kWidthMm].toDouble();
+            if (std::isfinite(v) && v > 0.0) pageSettings.widthMm = v;
         }
         if (page.contains(kHeightMm)) {
-            pageSettings.heightMm = page[kHeightMm].toDouble();
+            const double v = page[kHeightMm].toDouble();
+            if (std::isfinite(v) && v > 0.0) pageSettings.heightMm = v;
         }
         if (page.contains(kMarginLeftMm)) {
-            pageSettings.marginLeftMm = page[kMarginLeftMm].toDouble();
+            const double v = page[kMarginLeftMm].toDouble();
+            if (std::isfinite(v) && v >= 0.0) pageSettings.marginLeftMm = v;
         }
         if (page.contains(kMarginRightMm)) {
-            pageSettings.marginRightMm = page[kMarginRightMm].toDouble();
+            const double v = page[kMarginRightMm].toDouble();
+            if (std::isfinite(v) && v >= 0.0) pageSettings.marginRightMm = v;
         }
         if (page.contains(kMarginTopMm)) {
-            pageSettings.marginTopMm = page[kMarginTopMm].toDouble();
+            const double v = page[kMarginTopMm].toDouble();
+            if (std::isfinite(v) && v >= 0.0) pageSettings.marginTopMm = v;
         }
         if (page.contains(kMarginBottomMm)) {
-            pageSettings.marginBottomMm = page[kMarginBottomMm].toDouble();
+            const double v = page[kMarginBottomMm].toDouble();
+            if (std::isfinite(v) && v >= 0.0) pageSettings.marginBottomMm = v;
         }
     }
     
@@ -831,6 +1018,7 @@ bool ProjectFile::fromJson(const QJsonObject& json,
             QJsonObject ann = val.toObject();
             double x = ann[kX].toDouble();
             double y = ann[kY].toDouble();
+            if (!std::isfinite(x) || !std::isfinite(y)) continue;
             QString content = ann[kContent].toString();
             bool bold = ann[kBold].toBool(false);
             bool italic = ann[kItalic].toBool(false);
@@ -955,6 +1143,7 @@ bool ProjectFile::fromJson(const QJsonObject& json,
             double minY = br[kMinY].toDouble();
             double maxX = br[kMaxX].toDouble();
             double maxY = br[kMaxY].toDouble();
+            if (!std::isfinite(minX) || !std::isfinite(minY) || !std::isfinite(maxX) || !std::isfinite(maxY)) continue;
             molecule.pushBracket(minX, minY, maxX, maxY);
         }
     }
@@ -1049,17 +1238,36 @@ bool ProjectFile::fromJsonWithBiopolymer(const QJsonObject& json,
     }
 
     // Load chains and residues into temporary state
+    QHash<int, int> chainIdRemap;
     if (biopolymer.contains(kChains)) {
         QJsonArray chainsArray = biopolymer[kChains].toArray();
 
         for (const QJsonValue& chainVal : chainsArray) {
             QJsonObject chainObj = chainVal.toObject();
 
+            const int savedChainId = chainObj[kId].toInt(-1);
             QString name = chainObj[kName].toString();
             QString polymerTypeStr = chainObj[kPolymerType].toString();
             PolymerType type = BiopolymerState::polymerTypeFromString(polymerTypeStr);
 
             int chainId = nextBioState.addChain(name, type);
+            if (savedChainId >= 0) chainIdRemap.insert(savedChainId, chainId);
+            if (chainObj.contains(kNTerminus)) {
+                nextBioState.setNTerminus(chainId, deserializeTerminalGroupObj(
+                    chainObj[kNTerminus].toObject(), TerminalGroup::Position::NTerminus, loadedAtoms));
+            }
+            if (chainObj.contains(kCTerminus)) {
+                nextBioState.setCTerminus(chainId, deserializeTerminalGroupObj(
+                    chainObj[kCTerminus].toObject(), TerminalGroup::Position::CTerminus, loadedAtoms));
+            }
+            if (chainObj.contains(kPhosphate5Prime)) {
+                nextBioState.setPhosphate5Prime(chainId, deserializeTerminalGroupObj(
+                    chainObj[kPhosphate5Prime].toObject(), TerminalGroup::Position::Phosphate5Prime, loadedAtoms));
+            }
+            if (chainObj.contains(kPhosphate3Prime)) {
+                nextBioState.setPhosphate3Prime(chainId, deserializeTerminalGroupObj(
+                    chainObj[kPhosphate3Prime].toObject(), TerminalGroup::Position::Phosphate3Prime, loadedAtoms));
+            }
 
             if (chainObj.contains(kResidues)) {
                 QJsonArray residuesArray = chainObj[kResidues].toArray();
@@ -1128,13 +1336,18 @@ bool ProjectFile::fromJsonWithBiopolymer(const QJsonObject& json,
         }
     }
     
+    deserializeBiopolymerExtras(biopolymer, chainIdRemap, residueIdRemap, nextBioState);
+
     // Load next ID counters
     if (biopolymer.contains(kNextIds)) {
         QJsonObject nextIds = biopolymer[kNextIds].toObject();
-        int nextResidueId = nextIds[kNextResidueId].toInt();
-        int nextChainId = nextIds[kNextChainId].toInt();
-        int nextConnectionId = nextIds[kNextConnectionId].toInt();
-        nextBioState.resetIdCounters(nextResidueId, nextChainId, nextConnectionId);
+        const BiopolymerState::AllIdCounters cur = nextBioState.allIdCounters();
+        int nextResidueId = std::max(cur.nextResidueId, nextIds[kNextResidueId].toInt(cur.nextResidueId));
+        int nextChainId = std::max(cur.nextChainId, nextIds[kNextChainId].toInt(cur.nextChainId));
+        int nextConnectionId = std::max(cur.nextConnectionId, nextIds[kNextConnectionId].toInt(cur.nextConnectionId));
+        int nextTerminalId = std::max(cur.nextTerminalId, nextIds[kNextTerminalId].toInt(cur.nextTerminalId));
+        int nextModificationId = std::max(cur.nextModificationId, nextIds[kNextModificationId].toInt(cur.nextModificationId));
+        nextBioState.resetIdCounters(nextResidueId, nextChainId, nextConnectionId, nextTerminalId, nextModificationId);
     }
     
     // Finalize after deserialization and atomically replace destination biopolymerState
@@ -1190,10 +1403,13 @@ bool ProjectFile::isLegacyRecoveryFile(const QString& filePath) {
         QByteArray data = file.readAll();
         file.close();
         
-        // Legacy .ket files are just KET JSON molfiles
-        // Check if it looks like a molfile or KET JSON
+        QJsonParseError parseError;
+        QJsonDocument doc = QJsonDocument::fromJson(data, &parseError);
+        if (parseError.error == QJsonParseError::NoError && doc.isObject() && doc.object().contains(QStringLiteral("root"))) {
+            return true;
+        }
         QString content = QString::fromUtf8(data);
-        return looksLikeMolfile(content) || content.contains("M  END");
+        return looksLikeMolfile(content);
     }
     return false;
 }

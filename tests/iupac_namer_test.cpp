@@ -1727,6 +1727,7 @@ int main() {
         {"c1ccccc1N(C)C(=O)Nc1ccccc1", "N-methyl-N,N'-diphenylurea"},
         {"CCCCN(CCCC)C(=O)Nc1ccccc1", "N,N-dibutyl-N'-phenylurea"},
         {"CNC(=O)Nc1ccc(Cl)cc1", "N-(4-chlorophenyl)-N'-methylurea"},
+        {"CC(C)NC(=O)NC(C)C", "N,N'-bis(1-methylethyl)urea"},
         {"CN(C)C(=O)N", "", true, "Carbonic/carbamic acid derivatives (rootless acyl carbons) are not supported in this phase."},
         {"CN(C)C(=O)N(C)C", "", true, "Carbonic/carbamic acid derivatives (rootless acyl carbons) are not supported in this phase."},
         {"CC(C)NC(=O)N", "(1-methylethyl)urea"},
@@ -9233,7 +9234,7 @@ int main() {
             {"Task 9 Boc-amino acid (carbamoyl/alkoxycarbonylamino)", "CC(C)(C)OC(=O)NC(C)C(=O)O", "2-[(1,1-dimethylethoxycarbonyl)amino]propanoic acid", false, ""},
             {"Task 9 cyclic alkyl guanidine (GUANETHIDINE)", "N=C(N)NCCN1CCCCCCC1", "N'-(2-(azocan-1-yl)ethyl)guanidine", false, ""},
             {"Task 9 guanidine + carboxylic acid (P-66.4.1.2.2)", "N=C(N)Nc1ccc(C(=O)O)cc1", "4-carbamimidamidobenzenecarboxylic acid", false, ""},
-            {"Task 9 cyanoguanidine + imidazole (CIMETIDINE)", "CN/C(/NC#N)=N\\CCSCc1c(C)[nH]cn1", "", true, "Stereochemistry in this structure is not supported for naming yet."},  // C=N geometry is defined but the name cannot show it yet
+            {"Task 9 cyanoguanidine + imidazole (CIMETIDINE)", "CN/C(/NC#N)=N\\CCSCc1c(C)[nH]cn1", "", true, "Stereochemistry in this structure is not supported for naming yet."},
             {"Task 9 sulfonylguanidine (SULFAGUANIDINE)", "N=C(NS(c1ccc(N)cc1)(=O)=O)N", "N'-[(4-aminophenyl)sulfonyl]guanidine", false, ""},
             // Task 10: multi-ester selection & phosphorus/sulfur oxy-acid groups
             {"Task 10 symmetric diester (dimethyl butanedioate)", "COC(=O)CCC(=O)OC", "dimethyl butanedioate", false, ""},
@@ -9245,7 +9246,7 @@ int main() {
             {"Task 10 bis-mesylate (BUSULFAN)", "CS(=O)(=O)OCCCCOS(=O)(=O)C", "1,4-di(methylsulfonyl)oxybutane", false, ""},
             {"Task 10 sulfamoyloxy carboxylic acid", "O=C(O)CCOS(=O)(=O)N", "3-sulfamoyloxypropanoic acid", false, ""},
             {"Task 10 sulfoamino carboxylic acid", "O=C(O)CCNS(=O)(=O)O", "3-sulfoaminopropanoic acid", false, ""},
-            {"Task 10 nucleoside phosphate (ADENOSINE PHOSPHATE)", "Nc1ncnc2c1ncn2[C@@H]1O[C@H](COP(=O)(O)O)[C@@H](O)[C@H]1O", "", true, "Stereochemistry in this structure is not supported for naming yet."},  // four stereocentres the name cannot show yet
+            {"Task 10 nucleoside phosphate (ADENOSINE PHOSPHATE)", "Nc1ncnc2c1ncn2[C@@H]1O[C@H](COP(=O)(O)O)[C@@H](O)[C@H]1O", "", true, "Stereochemistry in this structure is not supported for naming yet."},
             // Task 11: supported formal charge forms (-ONO2 nitrooxy, P/S oxyanions, zwitterions, bis-quat/N-anions)
             {"Task 11 nitrate ester bridged (ISOSORBIDE DINITRATE)", "O=[N+](O[C@@H]1[C@H]2OC[C@@H](O[N+]([O-])=O)[C@H]2OC1)[O-]", "(1S,4R,5S,8S)-4,8-dinitrooxy-2,6-dioxabicyclo[3.3.0]octane", false, ""},
             {"Task 11 nitrate ester triol (NITROGLYCERIN)", "O=[N+](OCC(O[N+]([O-])=O)CO[N+]([O-])=O)[O-]", "1,2,3-trinitrooxypropane", false, ""},
@@ -9977,6 +9978,55 @@ int main() {
             {"QUAT_TRIETHYL_ACETYLCHOLINE",
              "CC[N+](CC)(CC)CCOC(C)=O",
              "2-(acetyloxy)-N,N,N-triethylethan-1-aminium"},
+            // Phase 6D WS3 + PR #17 audit pins
+            {"WS3_SULFINAMIDE_C_HETEROATOM_KEPT",
+             "CSCS(=O)Nc1ccccc1",
+             "N-phenylmethylsulfanylmethanesulfinamide"},
+            {"WS3_CHIRAL_ANILIDE_LEADING_STEREO",
+             "C[C@H](Cl)C(=O)Nc1ccccc1",
+             "(2S)-N-phenyl-2-chloropropanamide"},
+            {"WS3_ALKENYL_ANILIDE_LEADING_STEREO",
+             "C/C=C/C(=O)Nc1ccccc1",
+             "(2E)-N-phenylbut-2-enamide"},
+            {"WS3_CHIRAL_BRANCHED_AMIDE_LEADING_STEREO",
+             "CNC(=O)C([C@H](C)O)([C@@H](C)O)C1CCCCC1",
+             "(3S)-N-methyl-2-cyclohexyl-3-hydroxy-2-[(1R)-1-hydroxyethyl]butanamide"},
+            {"WS3_ASYM_DIAMIDE_ORDER_A",
+             "CN(c1ccccc1)C(=O)CCC(=O)NC",
+             "N-methyl-N'-methyl-N-phenylbutanediamide"},
+            {"WS3_ASYM_DIAMIDE_ORDER_B",
+             "CNC(=O)CCC(=O)N(C)c1ccccc1",
+             "N-methyl-N'-methyl-N-phenylbutanediamide"},
+            {"WS3_BIS_ALLYL_BENZAMIDE",
+             "C=CCN(CC=C)C(=O)c1ccccc1",
+             "N,N-bis(prop-2-en-1-yl)benzenecarboxamide"},
+            {"WS3_BIS_ISOPROPOXY_BENZAMIDE",
+             "CC(C)ON(OC(C)C)C(=O)c1ccccc1",
+             "N,N-bis[(1-methylethyl)oxy]benzenecarboxamide"},
+            {"WS3_ACYLAMINO_PRIMARY_AMIDE",
+             "c1ccccc1OC[C@H](C(N)=O)NC(=O)C",
+             "(2R)-2-ethanamido-3-phenoxypropanamide"},
+            {"UREA_HYDROXY_DISUBSTITUTED_ORDER_A",
+             "CN(C)C(=O)NO",
+             "N'-hydroxy-N,N-dimethylurea"},
+            {"UREA_HYDROXY_DISUBSTITUTED_ORDER_B",
+             "ONC(=O)N(C)C",
+             "N'-hydroxy-N,N-dimethylurea"},
+            {"QUAT_NO_DOUBLE_PARENS",
+             "C[N+](C)(C)c1ccc(C(=O)O)cc1",
+             "4-(trimethylazaniumyl)benzenecarboxylic acid"},
+            {"QUAT_ARYLAMINE_CHARGE_PRESERVED",
+             "C[N+](C)(C)CCc1ccc(NC)nc1",
+             "5-(2-(trimethylazaniumyl)ethyl)-N-methylpyridin-2-amine"},
+            {"FUSED_ESTER_LEADING_ALKYL_BEFORE_STEREO",
+             "COC(=O)[C@H]1CCc2ccccc2O1",
+             "methyl (2R)-3,4-dihydrochromene-2-carboxylate"},
+            {"FUSED_BIS_CHIRAL_BRANCHES_ON_QUINOLINE",
+             "C[C@H](Cl)c1cc([C@H](C)Cl)c2ccccc2n1",
+             "2,4-bis[(1S)-1-chloroethyl]quinoline"},
+            {"FUSED_ALKENYL_BRANCH_ON_QUINOLINE",
+             "C/C=C/c1ccnc2ccccc12",
+             "4-[(1E)-prop-1-en-1-yl]quinoline"},
         };
         for (const auto &c : exactCases) {
             int m = indigoLoadMoleculeFromString(c.smiles);
@@ -10007,7 +10057,11 @@ int main() {
                  "C[N+](C)(C)CC(O)CN(C)C",
                  "C[N+](C)(C)CCOC(=O)CCN(C)C",
                  "C[N+](C)(C)CCOC(=O)c1ccc(N(C)C)cc1",
-                 "C[N+](C)(C)CCOC(=O)OCCN(C)C"}) {
+                 "C[N+](C)(C)CCOC(=O)OCCN(C)C",
+                 // gem-diamine / ketene aminal must not truncate second -NHCH3 substituent
+                 "CCN(C)C(NC)=C[N+]([O-])=O",
+                 // [35S] isotope tag must not spoof CIP stereo descriptor when ring stereocenters are unnamed
+                 "[35SH]c1ccc([C@H]2CCc3ccccc3[C@@H]2NC)cc1"}) {
             int m = indigoLoadMoleculeFromString(rejSmi);
             if (m > 0) {
                 auto res = IupacNamer::generateName(m);
@@ -10080,6 +10134,82 @@ int main() {
                     failed++;
                 }
                 indigoFree(m);
+            } else {
+                failed++;
+            }
+        }
+
+        // Round-2 IUPAC sweep regressions
+        const std::vector<std::pair<const char *, const char *>> round2NamedCases = {
+            {"CC(Cl)(O)C", "2-chloropropan-2-ol"},
+            {"CC[N+](C)(C)CCC(=O)NC", "N-methyl-3-[ethyl(dimethyl)azaniumyl]propanamide"},
+            {"CC[N+](C)(C)CCc1ccc(NC)nc1", "5-(2-[ethyl(dimethyl)azaniumyl]ethyl)-N-methylpyridin-2-amine"},
+            {"CC(C)c1ccc(-c2ccc(C(C)C)cc2)cc1", "4,4'-bis(1-methylethyl)biphenyl"},
+            {"C[C@H](C)O", "propan-2-ol"},
+        };
+        for (const auto &nc : round2NamedCases) {
+            int m = indigoLoadMoleculeFromString(nc.first);
+            if (m > 0) {
+                auto res = IupacNamer::generateName(m);
+                indigoFree(m);
+                if (res.success && res.name == QString::fromUtf8(nc.second)) {
+                    std::cout << "[PASS] ROUND2 " << nc.first << " -> " << res.name.toStdString() << "\n";
+                    passed++;
+                } else {
+                    std::cout << "[FAIL] ROUND2 " << nc.first << " expected '" << nc.second
+                              << "', got success=" << res.success << " name='" << res.name.toStdString()
+                              << "' err='" << res.error.toStdString() << "'\n";
+                    failed++;
+                }
+            } else {
+                failed++;
+            }
+        }
+        // Chiral N-ring sulfonamide and spiro substituent (E)/(Z) stereo preservation
+        {
+            int msulf = indigoLoadMoleculeFromString("C[C@H](Cl)CS(=O)(=O)Nc1ccccc1");
+            auto rsulf = IupacNamer::generateName(msulf);
+            indigoFree(msulf);
+            const std::string nsulf = rsulf.name.toStdString();
+            if (rsulf.success && (nsulf == "(2R)-2-chloro-N-phenylpropane-1-sulfonamide" ||
+                                  nsulf == "(2S)-2-chloro-N-phenylpropane-1-sulfonamide" ||
+                                  nsulf == "(2R)-N-phenyl-2-chloropropane-1-sulfonamide" ||
+                                  nsulf == "(2S)-N-phenyl-2-chloropropane-1-sulfonamide")) {
+                std::cout << "[PASS] ROUND2 chiral N-phenyl sulfonamide -> " << nsulf << "\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] ROUND2 chiral N-phenyl sulfonamide -> got '" << nsulf
+                          << "' err='" << rsulf.error.toStdString() << "'\n";
+                failed++;
+            }
+
+            int mspiro = indigoLoadMoleculeFromString("C/C=C/C1CCC2(CCCC2)C1");
+            auto rspiro = IupacNamer::generateName(mspiro);
+            indigoFree(mspiro);
+            const std::string nspiro = rspiro.name.toStdString();
+            if (rspiro.success && nspiro.find("1E)-prop-1-en-1-yl") != std::string::npos &&
+                nspiro.find("spiro[4.4]nonane") != std::string::npos) {
+                std::cout << "[PASS] ROUND2 spiro substituent E-stereo -> " << nspiro << "\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] ROUND2 spiro substituent E-stereo -> got success=" << rspiro.success
+                          << " name='" << nspiro << "' err='" << rspiro.error.toStdString() << "'\n";
+                failed++;
+            }
+        }
+        for (const char *rejSmi : {"CC[N+](C)(C)CC(O)CN(C)CC", "Clc1cc2nccc3ccnc(n1)[n]23"}) {
+            int m = indigoLoadMoleculeFromString(rejSmi);
+            if (m > 0) {
+                auto res = IupacNamer::generateName(m);
+                indigoFree(m);
+                if (!res.success) {
+                    std::cout << "[PASS] ROUND2 refused " << rejSmi << ": " << res.error.toStdString() << "\n";
+                    passed++;
+                } else {
+                    std::cout << "[FAIL] ROUND2 expected refusal for " << rejSmi << ", got '"
+                              << res.name.toStdString() << "'\n";
+                    failed++;
+                }
             } else {
                 failed++;
             }

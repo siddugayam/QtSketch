@@ -101,6 +101,9 @@ MSIOResult MgfReader::parseDevice(QIODevice* device,
         }
         QByteArray rawLine = device->readLine();
         ++lineNum;
+        if (lineNum == 1 && rawLine.startsWith("\xEF\xBB\xBF")) {
+            rawLine.remove(0, 3);
+        }
         const QByteArray line = rawLine.trimmed();
         if (line.isEmpty()) continue;
 
@@ -179,7 +182,7 @@ MSIOResult MgfReader::parseDevice(QIODevice* device,
             return res;
         }
         const char c0 = line[0];
-        if (c0 == '#' || c0 == ';' || c0 == '!') continue;
+        if (c0 == '#' || c0 == ';' || c0 == '!' || c0 == '/') continue;
 
         const qsizetype eq = line.indexOf('=');
         if (eq > 0 && !sawPeakInBlock) {

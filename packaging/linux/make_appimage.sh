@@ -48,7 +48,11 @@ rm -rf "$APPDIR"
 mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/lib" "$APPDIR/usr/share/qtsketch"
 cp "$BUILD/QtSketch" "$APPDIR/usr/bin/"
 cp "$ROOT"/indigo/lib/libindigo*.so* "$APPDIR/usr/lib/"
-if compgen -G "$ROOT/imago/lib/libimago*.so*" >/dev/null; then
+WITH_IMAGO=1
+if [ -f "$BUILD/CMakeCache.txt" ] && grep -q '^QTSKETCH_WITH_IMAGO:BOOL=OFF' "$BUILD/CMakeCache.txt"; then
+    WITH_IMAGO=0
+fi
+if [ "$WITH_IMAGO" -eq 1 ] && compgen -G "$ROOT/imago/lib/libimago*.so*" >/dev/null; then
     cp "$ROOT"/imago/lib/libimago*.so* "$APPDIR/usr/lib/"
 fi
 
@@ -72,11 +76,11 @@ mkdir -p "$LIC"
 cp "$ROOT/LICENSE" "$ROOT/NOTICE" "$ROOT/THIRD-PARTY-NOTICES.md" "$LIC/"
 cp "$ROOT/indigo/LICENSE" "$LIC/Indigo-Apache-2.0.txt"
 cp "$ROOT/indigo/LICENCE-InChI" "$LIC/InChI-Licence-1.0.txt"
-if compgen -G "$ROOT/imago/lib/libimago*.so*" >/dev/null; then
+if [ "$WITH_IMAGO" -eq 1 ] && compgen -G "$ROOT/imago/lib/libimago*.so*" >/dev/null; then
     cp "$ROOT/imago/LICENSE" "$LIC/Imago-Apache-2.0.txt"
     cp "$ROOT/imago/LICENSE-OpenCV" "$LIC/OpenCV-Apache-2.0.txt"
 fi
-for l in LGPL-3.0-only GPL-3.0-only; do
+for l in LGPL-3.0-only GPL-3.0-only LGPL-2.1-only; do
     if [ ! -s "$LIC/$l.txt" ]; then
         curl -fsSL --retry 3 --max-time 60 \
             "https://raw.githubusercontent.com/spdx/license-list-data/main/text/$l.txt" \

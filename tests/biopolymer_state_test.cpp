@@ -369,6 +369,80 @@ private slots:
         QCOMPARE(asyncOps.getOperationStatus(opId), OperationStatus::Completed);
         asyncOps.cleanupFinishedOperations();
     }
+
+    void testFinishedDeliveryAfterCleanupAndCancelSafety() {
+        DocumentState doc;
+        QVERIFY(doc.importBiopolymerAsNew("ACDEF", "sequence"));
+        BiopolymerWorkspace ws(doc);
+        BiopolymerAsyncOperations asyncOps(ws);
+        QSignalSpy finishedSpy(&asyncOps, &BiopolymerAsyncOperations::operationFinished);
+        QSignalSpy allFinishedSpy(&asyncOps, &BiopolymerAsyncOperations::allOperationsFinished);
+        QSignalSpy cancelledSpy(&asyncOps, &BiopolymerAsyncOperations::operationCancelled);
+
+        asyncOps.startValidation(doc.biopolymerState());
+        QElapsedTimer deadline;
+        deadline.start();
+        while (!asyncOps.allOperationIds().isEmpty() && deadline.elapsed() < 3000) {
+            asyncOps.cleanupFinishedOperations();
+            QThread::msleep(1);
+        }
+        QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 3000);
+        QTRY_COMPARE_WITH_TIMEOUT(allFinishedSpy.count(), 1, 3000);
+
+        const OperationId cancelId = asyncOps.startExport("fasta", doc.biopolymerState());
+        asyncOps.cancelOperation(cancelId);
+        // Must not deadlock or emit duplicate operationCancelled signals
+        QVERIFY(cancelledSpy.count() <= 1);
+        asyncOps.cancelAllOperations();
+    }
+
+    void testTerminalAndModificationOrphanCleanup() {
+        BiopolymerState state;
+        const int c1 = state.addChain("ChainA", PolymerType::Peptide);
+        MonomerIdentity alaId;
+        alaId.symbol = "A";
+        alaId.alias = "Ala";
+        alaId.monomerClass = "AminoAcid";
+        MonomerIdentity cysId;
+        cysId.symbol = "C";
+        cysId.alias = "Cys";
+        cysId.monomerClass = "AminoAcid";
+        const int r1 = state.addResidue(c1, alaId);
+        const int r2 = state.addResidue(c1, cysId);
+
+        BiopolymerTerminal t1(state.allocateTerminalId(), c1, TerminalType::Acetyl,
+                              TerminalPosition::First, "Acetyl");
+        t1.residueId = r1;
+        QVERIFY(state.addTerminal(t1));
+
+        BiopolymerTerminal t2(state.allocateTerminalId(), c1, TerminalType::Amide,
+                              TerminalPosition::Last, "Amide");
+        t2.residueId = r2;
+        QVERIFY(state.addTerminal(t2));
+
+        BiopolymerModification m1;
+        m1.modificationId = state.allocateModificationId();
+        m1.residueId = r1;
+        m1.type = ModificationType::Phosphorylation;
+        m1.name = "Phosphorylation";
+        QVERIFY(state.addModification(m1));
+
+        BiopolymerModification m2;
+        m2.modificationId = state.allocateModificationId();
+        m2.residueId = r2;
+        m2.type = ModificationType::Hydroxylation;
+        m2.name = "Hydroxylation";
+        QVERIFY(state.addModification(m2));
+
+        QVERIFY(state.deleteResidue(r1));
+        QCOMPARE(state.terminals().size(), 1);
+        QCOMPARE(state.modifications().size(), 1);
+        QVERIFY(state.modificationsForResidue(r1).isEmpty());
+
+        QVERIFY(state.removeChain(c1));
+        QVERIFY(state.terminals().isEmpty());
+        QVERIFY(state.modifications().isEmpty());
+    }
 };
 
 QTEST_MAIN(BiopolymerStateTest)

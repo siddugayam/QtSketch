@@ -60,10 +60,16 @@ IconCell {
 
     onPressed: {
         _suppressNextClick = false
-        if (pressX >= root.width - 10 && pressY >= root.height - 10) {
+        const hitCorner = (pressX >= root.width - 8 && pressY >= root.height - 8)
+                          && ((root.width - pressX) + (root.height - pressY) <= 10)
+        if (hitCorner) {
             _suppressNextClick = true
             _returnFocusOnClose = false
-            flyoutPopup.open()
+            if (flyoutPopup.opened) {
+                flyoutPopup.close()
+            } else {
+                flyoutPopup.open()
+            }
         }
     }
     onPressAndHold: {
@@ -115,12 +121,12 @@ IconCell {
         popupType: Popup.Item
         margins: 4
         x: root.openLeft
-           ? -(flyoutPopup.width > 0 ? flyoutPopup.width : flyoutPopup.implicitWidth) - 4
+           ? -flyoutPopup.implicitWidth - 4
            : root.width + 4
         y: 0
         padding: Theme.marginSmall
         focus: true
-        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
 
         background: Rectangle {
             color: Theme.surface
@@ -130,6 +136,7 @@ IconCell {
         }
 
         onOpened: {
+            if (!root._returnFocusOnClose) return
             const list = root.variants || []
             let activeIdx = 0
             for (let i = 0; i < list.length; ++i) {

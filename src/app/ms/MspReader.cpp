@@ -108,8 +108,11 @@ MSIOResult MspReader::parseDevice(QIODevice* device,
             res.error = QStringLiteral("Import cancelled");
             return res;
         }
-        const QByteArray rawLine = device->readLine();
+        QByteArray rawLine = device->readLine();
         ++lineNum;
+        if (lineNum == 1 && rawLine.startsWith("\xEF\xBB\xBF")) {
+            rawLine.remove(0, 3);
+        }
         const QByteArray trimmed = rawLine.trimmed();
 
         if (trimmed.isEmpty()) {
@@ -210,8 +213,12 @@ MSIOResult MspReader::parseDevice(QIODevice* device,
                 double rt = 0.0;
                 if (m.hasMatch() && parseMspDouble(m.captured(1).toUtf8(), rt)) {
                     if (val.contains(QLatin1String("min"), Qt::CaseInsensitive)) rt *= 60.0;
-                    curSpec.hasRetentionTime = true;
-                    curSpec.retentionTimeSeconds = rt;
+                    if (std::isfinite(rt)) {
+                        curSpec.hasRetentionTime = true;
+                        curSpec.retentionTimeSeconds = rt;
+                    } else {
+                        curSpec.extraMetadata.insert(rawKey, val);
+                    }
                 } else {
                     curSpec.extraMetadata.insert(rawKey, val);
                 }

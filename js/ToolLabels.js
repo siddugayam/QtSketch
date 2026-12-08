@@ -9,9 +9,12 @@ const TOOL_LABELS = {
     SELECT: "Selection",
     SELECT_FRAGMENT: "Fragment Selection",
     SELECT_LASSO: "Lasso Select",
+    SELECT_RING: "Ring Selection",
+    SELECT_CHAIN: "Chain Selection",
     HAND: "Pan",
     ERASE: "Erase",
     TEXT: "Text Annotation",
+    TEXT_NUMBER: "Auto-numbering",
     IMAGE: "Insert Image",
     BOND_1: "Single Bond",
     BOND_2: "Double Bond",
@@ -40,12 +43,16 @@ const TOOL_LABELS = {
     ATOM_MH: "Metal or H",
     ATOM_X: "Any Halogen",
     ATOM_XH: "Halogen or H",
+    ATOM_H: "Hydrogen",
     ATOM_C: "Carbon",
     ATOM_N: "Nitrogen",
     ATOM_O: "Oxygen",
     ATOM_S: "Sulfur",
+    ATOM_P: "Phosphorus",
     ATOM_F: "Fluorine",
     ATOM_Cl: "Chlorine",
+    ATOM_Br: "Bromine",
+    ATOM_I: "Iodine",
     ATOM_ANY: "Periodic Table",
     CHARGE_PLUS: "Charge Plus",
     CHARGE_MINUS: "Charge Minus"
@@ -58,5 +65,9 @@ function label(toolId) {
     // "ATOM_" + <element symbol or "R1".."R8"> and can't be enumerated ahead
     // of time -- fall back to just the suffix rather than the raw "ATOM_Na".
     if (toolId.indexOf("ATOM_") === 0) return toolId.substring(5)
+    if (toolId.indexOf("FG_") === 0) return toolId.substring(3)
+    if (toolId.indexOf("SS_") === 0) return toolId.substring(3)
+    if (toolId.indexOf("LIB_") === 0) return toolId.substring(4)
+    if (toolId.indexOf("USER_") === 0) return "Saved Template"
     return toolId
 }

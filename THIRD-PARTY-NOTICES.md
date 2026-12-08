@@ -48,9 +48,10 @@ QtSketch uses the following third-party components.
 
 ## zlib (Jean-loup Gailly and Mark Adler)
 
-- **What is used:** the zlib compression library, statically linked into `ms_engine` for
-  decoding gzip-compressed binary streams in mzML mass-spectrometry files. The source is
-  not in the repository; it is placed in `zlib/` and built at build time (see CMakeLists.txt).
+- **What is used:** the zlib compression library, used by `ms_engine` for decoding and encoding
+  zlib-compressed binary streams in mzML mass-spectrometry files (dynamically linked against the
+  system `libz` on macOS and Linux, or statically linked from a local `zlib/` source build on
+  Windows when system `ZLIB` is absent; the `zlib/` source tree is not tracked in git).
 - **Source:** https://github.com/madler/zlib (v1.3.1)
 - **License:** zlib License
 - **Copyright:** © 1995-2024 Jean-loup Gailly and Mark Adler

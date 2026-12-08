@@ -294,9 +294,13 @@ void V8Process::sendCommand(const QString& cmd, const QVariantList& args) {
             m_docState->deleteRxnPlus(args[0].toInt());
         } else if (cmd == "moveImage" && args.size() >= 3) {
             m_docState->moveImage(args[0].toInt(), args[1].toDouble(), args[2].toDouble());
-        } else if (cmd == "resizeImage" && args.size() >= 4) {
-            m_docState->resizeImage(args[0].toInt(), args[1].toDouble(),
-                                    args[2].toDouble(), args[3].toDouble());
+        } else if (cmd == "resizeImage" && args.size() >= 2) {
+            if (args.size() >= 4) {
+                m_docState->resizeImage(args[0].toInt(), args[1].toDouble(),
+                                        args[2].toDouble(), args[3].toDouble());
+            } else {
+                m_docState->resizeImage(args[0].toInt(), args[1].toDouble());
+            }
         } else if (cmd == "toggleSgroupExpanded" && !args.isEmpty()) {
             m_docState->toggleSgroupExpanded(args[0].toInt());
         } else if (cmd == "renameSgroup" && args.size() >= 2) {
@@ -448,6 +452,13 @@ void V8Process::redo() {
     m_docState->redo();
     applyLocalState();
 }
+
+bool V8Process::cancelLiveDrag() {
+    if (!m_docState->hasActiveLiveDrag()) return false;
+    m_docState->undo();
+    applyLocalState();
+    return true;
+}
 void V8Process::copySelection() {
     m_docClipboardMol = m_docState->copySelection();
     if (!m_docClipboardMol.isEmpty()) {
@@ -511,7 +522,11 @@ void V8Process::requestSerialize(const QString& reqId) {
     if ((reqId == QStringLiteral("automap") ||
          reqId == QStringLiteral("clear_mapping") ||
          reqId == QStringLiteral("correct_reacting_centers") ||
-         reqId == QStringLiteral("render_grid")) &&
+         reqId == QStringLiteral("render_grid") ||
+         reqId == QStringLiteral("smiles") ||
+         reqId == QStringLiteral("canonical_smiles") ||
+         reqId == QStringLiteral("hash") ||
+         reqId == QStringLiteral("check")) &&
         m_docState->molecule().rxnArrowCount() > 0) {
         requestStructure(QStringLiteral("rxn"), reqId);
         return;
@@ -1130,6 +1145,10 @@ void V8Process::requestProjectSerialization(const QString& reqId) {
         m_docState->drawingStyle(),
         m_docState->pageSettings(),
         m_docState->biopolymerState());
+    if (json.isEmpty()) {
+        emit structureReady(reqId, QString());
+        return;
+    }
     QJsonDocument doc(json);
     emit structureReady(reqId, doc.toJson(QJsonDocument::Compact));
 }
@@ -1246,5 +1265,16 @@ void V8Process::setPageSettings(const QJsonObject& settings) {
     if (settings.contains("marginBottomMm")) ps.marginBottomMm = settings["marginBottomMm"].toDouble();
     m_docState->setPageSettings(ps);
     applyLocalState();
+}
+
+void V8Process::syncPageSettingsDirect(const QJsonObject& settings) {
+    PageSettings ps = m_docState->pageSettings();
+    if (settings.contains("widthMm")) ps.widthMm = settings["widthMm"].toDouble();
+    if (settings.contains("heightMm")) ps.heightMm = settings["heightMm"].toDouble();
+    if (settings.contains("marginLeftMm")) ps.marginLeftMm = settings["marginLeftMm"].toDouble();
+    if (settings.contains("marginRightMm")) ps.marginRightMm = settings["marginRightMm"].toDouble();
+    if (settings.contains("marginTopMm")) ps.marginTopMm = settings["marginTopMm"].toDouble();
+    if (settings.contains("marginBottomMm")) ps.marginBottomMm = settings["marginBottomMm"].toDouble();
+    m_docState->setPageSettingsDirect(ps);
 }
 

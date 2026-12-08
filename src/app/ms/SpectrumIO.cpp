@@ -11,6 +11,32 @@
 
 namespace ms {
 
+namespace {
+
+bool looksLikeDtaContent(const QByteArray& trimmed) {
+    const QList<QByteArray> lines = trimmed.split('\n');
+    QList<QByteArray> nonEmpty;
+    for (const QByteArray& raw : lines) {
+        const QByteArray line = raw.trimmed();
+        if (!line.isEmpty() && !line.startsWith('#')) {
+            nonEmpty.push_back(line);
+            if (nonEmpty.size() == 2) break;
+        }
+    }
+    if (nonEmpty.size() < 2) return false;
+    const QStringList hdr = QString::fromLatin1(nonEmpty[0]).split(QChar(' '), Qt::SkipEmptyParts);
+    const QStringList pk = QString::fromLatin1(nonEmpty[1]).split(QChar(' '), Qt::SkipEmptyParts);
+    if (hdr.size() != 2 || pk.size() < 2) return false;
+    bool okMh = false, okZ = false, okMz = false, okInt = false;
+    const double mh = hdr[0].toDouble(&okMh);
+    const int z = hdr[1].toInt(&okZ);
+    const double mz = pk[0].toDouble(&okMz);
+    const double inten = pk[1].toDouble(&okInt);
+    return okMh && mh > 0.0 && okZ && z > 0 && okMz && mz > 0.0 && okInt && inten >= 0.0;
+}
+
+} // namespace
+
 QString SpectrumIO::detectFormat(const QString& filePath, const QByteArray& headBytes) {
     const QString ext = QFileInfo(filePath).suffix().toLower();
     if (ext == QLatin1String("mzml")) return QStringLiteral("mzML");
@@ -18,15 +44,23 @@ QString SpectrumIO::detectFormat(const QString& filePath, const QByteArray& head
     if (ext == QLatin1String("dta")) return QStringLiteral("DTA");
     if (ext == QLatin1String("msp")) return QStringLiteral("MSP");
 
-    const QByteArray trimmed = headBytes.trimmed();
-    if (trimmed.startsWith("<?xml") || trimmed.contains("<mzML") || trimmed.contains("<indexedmzML")) {
+    QByteArray stripped = headBytes;
+    if (stripped.startsWith("\xEF\xBB\xBF")) {
+        stripped.remove(0, 3);
+    }
+    const QByteArray trimmed = stripped.trimmed();
+    const QByteArray upper = trimmed.toUpper();
+    if (upper.startsWith("<?XML") || upper.contains("<MZML") || upper.contains("<INDEXEDMZML")) {
         return QStringLiteral("mzML");
     }
-    if (trimmed.contains("BEGIN IONS")) {
+    if (upper.contains("BEGIN IONS")) {
         return QStringLiteral("MGF");
     }
-    if (trimmed.startsWith("Name:") || trimmed.startsWith("NAME:") || trimmed.contains("Num Peaks:")) {
+    if (upper.startsWith("NAME:") || upper.contains("NUM PEAKS:") || upper.contains("NUM_PEAKS:")) {
         return QStringLiteral("MSP");
+    }
+    if (looksLikeDtaContent(trimmed)) {
+        return QStringLiteral("DTA");
     }
     return {};
 }

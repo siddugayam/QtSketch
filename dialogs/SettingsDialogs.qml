@@ -65,6 +65,9 @@ Item {
                 const style = doc.getDrawingStyle()
                 const pageSettings = doc.getPageSettings()
                 SettingsService.initializeDraftFromJson(style, pageSettings)
+                if (win && typeof win.syncUiFromDocumentPageSettings === "function") {
+                    win.syncUiFromDocumentPageSettings(pageSettings)
+                }
             }
         }
 
@@ -292,7 +295,7 @@ Item {
                                 Label { text: "Left:" }
                                 TextField {
                                     id: tfMarginLeft
-                                    width: 100
+                                    Layout.preferredWidth: 100
                                     validator: DoubleValidator { bottom: 0; top: 100; decimals: 1 }
                                     onEditingFinished: {
                                         if (acceptableInput) {
@@ -310,7 +313,7 @@ Item {
                                 Label { text: "Right:" }
                                 TextField {
                                     id: tfMarginRight
-                                    width: 100
+                                    Layout.preferredWidth: 100
                                     validator: DoubleValidator { bottom: 0; top: 100; decimals: 1 }
                                     onEditingFinished: {
                                         if (acceptableInput) {
@@ -330,7 +333,7 @@ Item {
                                 Label { text: "Top:" }
                                 TextField {
                                     id: tfMarginTop
-                                    width: 100
+                                    Layout.preferredWidth: 100
                                     validator: DoubleValidator { bottom: 0; top: 100; decimals: 1 }
                                     onEditingFinished: {
                                         if (acceptableInput) {
@@ -348,7 +351,7 @@ Item {
                                 Label { text: "Bottom:" }
                                 TextField {
                                     id: tfMarginBottom
-                                    width: 100
+                                    Layout.preferredWidth: 100
                                     validator: DoubleValidator { bottom: 0; top: 100; decimals: 1 }
                                     onEditingFinished: {
                                         if (acceptableInput) {
@@ -382,7 +385,7 @@ Item {
                             ListView {
                                 id: presetList
                                 Layout.fillWidth: true
-                                height: 200
+                                Layout.preferredHeight: 200
                                 clip: true
                                 model: SettingsService.getPresets()
                                 delegate: ItemDelegate {

@@ -17,7 +17,7 @@ Rectangle {
 
     Flickable {
         anchors.fill: parent
-        contentWidth: Math.max(parent.width, mainToolbarRow.implicitWidth)
+        contentWidth: Math.max(parent.width, mainToolbarRow.implicitWidth + 32)
         contentHeight: parent.height
         clip: true
         boundsBehavior: Flickable.StopAtBounds
@@ -56,7 +56,7 @@ Rectangle {
             }
         }
 
-        Rectangle { width: 1; height: 24; color: Theme.outline; Layout.alignment: Qt.AlignVCenter; Layout.leftMargin: 4; Layout.rightMargin: 4 }
+        Rectangle { Layout.preferredWidth: 1; Layout.preferredHeight: 24; color: Theme.outline; Layout.alignment: Qt.AlignVCenter; Layout.leftMargin: 4; Layout.rightMargin: 4 }
 
         // EDIT GROUP
         RowLayout {
@@ -79,9 +79,10 @@ Rectangle {
                     enabled: {
                         if (editToolbarDelegate.modelData.id === "UNDO") return !!(root.win.activeCanvas && root.win.activeCanvas.canUndo)
                         if (editToolbarDelegate.modelData.id === "REDO") return !!(root.win.activeCanvas && root.win.activeCanvas.canRedo)
-                        return true
+                        return !!root.win.activeCanvas
                     }
                     onClicked: {
+                        if (!root.win.activeCanvas) return
                         if (editToolbarDelegate.modelData.id === "UNDO") root.win.activeCanvas.undo()
                         else if (editToolbarDelegate.modelData.id === "REDO") root.win.activeCanvas.redo()
                         else if (editToolbarDelegate.modelData.id === "COPY") root.win.activeCanvas.copySelection()
@@ -92,7 +93,7 @@ Rectangle {
             }
         }
 
-        Rectangle { width: 1; height: 24; color: Theme.outline; Layout.alignment: Qt.AlignVCenter; Layout.leftMargin: 4; Layout.rightMargin: 4 }
+        Rectangle { Layout.preferredWidth: 1; Layout.preferredHeight: 24; color: Theme.outline; Layout.alignment: Qt.AlignVCenter; Layout.leftMargin: 4; Layout.rightMargin: 4 }
 
         // STRUCTURE GROUP
         Repeater {
@@ -118,7 +119,7 @@ Rectangle {
             }
         }
 
-        Rectangle { width: 1; height: 24; color: Theme.outline; Layout.alignment: Qt.AlignVCenter; Layout.leftMargin: 4; Layout.rightMargin: 4 }
+        Rectangle { Layout.preferredWidth: 1; Layout.preferredHeight: 24; color: Theme.outline; Layout.alignment: Qt.AlignVCenter; Layout.leftMargin: 4; Layout.rightMargin: 4 }
 
         ToolButton {
             id: arrangeButton
@@ -149,17 +150,17 @@ Rectangle {
 
             Menu {
                 id: arrangeMenu
-                MenuItem { text: "Align left edges";  enabled: Selection.hasAtoms(root.win.activeSketch, 2); onTriggered: if (root.win.activeSketch) root.win.activeSketch.alignAtoms("left") }
-                MenuItem { text: "Align right edges"; enabled: Selection.hasAtoms(root.win.activeSketch, 2); onTriggered: if (root.win.activeSketch) root.win.activeSketch.alignAtoms("right") }
-                MenuItem { text: "Align top edges";   enabled: Selection.hasAtoms(root.win.activeSketch, 2); onTriggered: if (root.win.activeSketch) root.win.activeSketch.alignAtoms("top") }
-                MenuItem { text: "Align bottom edges"; enabled: Selection.hasAtoms(root.win.activeSketch, 2); onTriggered: if (root.win.activeSketch) root.win.activeSketch.alignAtoms("bottom") }
-                MenuItem { text: "Distribute horizontally"; enabled: Selection.hasAtoms(root.win.activeSketch, 3); onTriggered: if (root.win.activeSketch) root.win.activeSketch.distributeAtoms("horizontal") }
-                MenuItem { text: "Distribute vertically";   enabled: Selection.hasAtoms(root.win.activeSketch, 3); onTriggered: if (root.win.activeSketch) root.win.activeSketch.distributeAtoms("vertical") }
+                MenuItem { text: "Align left edges";  enabled: Selection.hasAtoms(root.win.activeSketch, 2) && !root.win.isProcessing; onTriggered: if (root.win.activeSketch && !root.win.isProcessing) root.win.activeSketch.alignAtoms("left") }
+                MenuItem { text: "Align right edges"; enabled: Selection.hasAtoms(root.win.activeSketch, 2) && !root.win.isProcessing; onTriggered: if (root.win.activeSketch && !root.win.isProcessing) root.win.activeSketch.alignAtoms("right") }
+                MenuItem { text: "Align top edges";   enabled: Selection.hasAtoms(root.win.activeSketch, 2) && !root.win.isProcessing; onTriggered: if (root.win.activeSketch && !root.win.isProcessing) root.win.activeSketch.alignAtoms("top") }
+                MenuItem { text: "Align bottom edges"; enabled: Selection.hasAtoms(root.win.activeSketch, 2) && !root.win.isProcessing; onTriggered: if (root.win.activeSketch && !root.win.isProcessing) root.win.activeSketch.alignAtoms("bottom") }
+                MenuItem { text: "Distribute horizontally"; enabled: Selection.hasAtoms(root.win.activeSketch, 3) && !root.win.isProcessing; onTriggered: if (root.win.activeSketch && !root.win.isProcessing) root.win.activeSketch.distributeAtoms("horizontal") }
+                MenuItem { text: "Distribute vertically";   enabled: Selection.hasAtoms(root.win.activeSketch, 3) && !root.win.isProcessing; onTriggered: if (root.win.activeSketch && !root.win.isProcessing) root.win.activeSketch.distributeAtoms("vertical") }
                 MenuSeparator {}
-                MenuItem { text: "Rotate selection 90° counter-clockwise"; enabled: Selection.hasAtoms(root.win.activeSketch, 2); onTriggered: if (root.win.activeSketch) root.win.activeSketch.transformSelection("rotate_ccw") }
-                MenuItem { text: "Rotate selection 90° clockwise";         enabled: Selection.hasAtoms(root.win.activeSketch, 2); onTriggered: if (root.win.activeSketch) root.win.activeSketch.transformSelection("rotate_cw") }
-                MenuItem { text: "Flip selection horizontally"; enabled: Selection.hasAtoms(root.win.activeSketch, 2); onTriggered: if (root.win.activeSketch) root.win.activeSketch.transformSelection("flip_h") }
-                MenuItem { text: "Flip selection vertically";   enabled: Selection.hasAtoms(root.win.activeSketch, 2); onTriggered: if (root.win.activeSketch) root.win.activeSketch.transformSelection("flip_v") }
+                MenuItem { text: "Rotate selection 90° counter-clockwise"; enabled: Selection.hasAtoms(root.win.activeSketch, 2) && !root.win.isProcessing; onTriggered: if (root.win.activeSketch && !root.win.isProcessing) root.win.activeSketch.transformSelection("rotate_ccw") }
+                MenuItem { text: "Rotate selection 90° clockwise";         enabled: Selection.hasAtoms(root.win.activeSketch, 2) && !root.win.isProcessing; onTriggered: if (root.win.activeSketch && !root.win.isProcessing) root.win.activeSketch.transformSelection("rotate_cw") }
+                MenuItem { text: "Flip selection horizontally"; enabled: Selection.hasAtoms(root.win.activeSketch, 2) && !root.win.isProcessing; onTriggered: if (root.win.activeSketch && !root.win.isProcessing) root.win.activeSketch.transformSelection("flip_h") }
+                MenuItem { text: "Flip selection vertically";   enabled: Selection.hasAtoms(root.win.activeSketch, 2) && !root.win.isProcessing; onTriggered: if (root.win.activeSketch && !root.win.isProcessing) root.win.activeSketch.transformSelection("flip_v") }
             }
         }
     } // end RowLayout

@@ -136,7 +136,7 @@ if [ "$OS" = "Darwin" ]; then
         "$ROOT/packaging/macos/make_dmg.sh"
         echo "==> Ready:"
         echo "    App: $ROOT/dist/QtSketch.app"
-        echo "    DMG: $ROOT/dist/QtSketch-0.1-$(uname -m).dmg"
+        echo "    DMG: $ROOT/dist/QtSketch-${QTSKETCH_VERSION:-0.1}-$(uname -m).dmg"
     fi
 
     if [ "$RUN_AFTER" -eq 1 ]; then
@@ -170,10 +170,12 @@ elif [ "$OS" = "Linux" ]; then
                 libxcb-sync1 libxcb-xfixes0 libxcb-xinerama0 libxcb-xkb1 \
                 libx11-xcb1 libxrender1 libxi6 libsm6 libice6 \
                 libwayland-client0 libwayland-cursor0 libwayland-egl1
-            # Install distro Qt 6 packages if available (used directly when >= 6.6).
+            # Install distro Qt 6 packages if available (used directly when >= 6.8).
             run_privileged apt-get install -y \
-                qt6-base-dev qt6-declarative-dev qt6-svg-dev \
+                qt6-base-dev qt6-declarative-dev qt6-declarative-dev-tools qt6-svg-dev \
                 qml6-module-qtcore qml6-module-qtquick-controls qml6-module-qtquick-layouts \
+                qml6-module-qtquick-templates qml6-module-qtquick-window \
+                qml6-module-qtquick-controls-fluentwinui3 \
                 qml6-module-qtquick-dialogs qml6-module-qtquick-shapes 2>/dev/null || true
         elif command -v dnf >/dev/null 2>&1; then
             echo "==> Installing system dependencies via dnf..."
@@ -193,9 +195,9 @@ elif [ "$OS" = "Linux" ]; then
             run_privileged zypper install -y \
                 gcc gcc-c++ make cmake ninja git curl ca-certificates file patchelf \
                 desktop-file-utils squashfs fuse python3 python3-pip \
-                qt6-base-devel qt6-declarative-devel qt6-svg-devel zlib-devel
+                qt6-base-devel qt6-declarative-devel qt6-quickcontrols2-devel qt6-svg-devel zlib-devel
         else
-            echo "Unrecognised Linux package manager; ensure CMake >= 3.24, C++20 compiler, Python 3, zlib development files, and Qt >= 6.6 are installed."
+            echo "Unrecognised Linux package manager; ensure CMake >= 3.24, C++20 compiler, Python 3, zlib development files, and Qt >= 6.8 are installed."
         fi
     fi
 
@@ -211,8 +213,8 @@ elif [ "$OS" = "Linux" ]; then
         echo "==> Using $(cmake --version | head -n 1)"
     fi
 
-    # Detect Qt >= 6.6; if distro Qt is missing or older (e.g. Ubuntu 22.04 / 24.04 ships Qt 6.4),
-    # install Qt 6.8.3 locally into .qt/ via aqtinstall.
+    # Detect Qt >= 6.8 with QuickControls2 CMake package; if distro Qt is missing or older
+    # (e.g. Ubuntu 22.04 / 24.04), install Qt 6.8.3 locally into .qt/ via aqtinstall.
     QT_PREFIX="${CMAKE_PREFIX_PATH:-}"
     QMAKE_BIN=""
     if [ -n "$QT_PREFIX" ] && [ -x "$QT_PREFIX/bin/qmake" ]; then
@@ -222,11 +224,16 @@ elif [ "$OS" = "Linux" ]; then
     fi
 
     SYS_QT_VER=""
+    SYS_QT_HAS_QC2=0
     if [ -n "$QMAKE_BIN" ]; then
         SYS_QT_VER="$("$QMAKE_BIN" -query QT_VERSION 2>/dev/null || true)"
+        SYS_QT_LIBS="$("$QMAKE_BIN" -query QT_INSTALL_LIBS 2>/dev/null || true)"
+        if [ -n "$SYS_QT_LIBS" ] && [ -f "$SYS_QT_LIBS/cmake/Qt6QuickControls2/Qt6QuickControls2Config.cmake" ]; then
+            SYS_QT_HAS_QC2=1
+        fi
     fi
 
-    if [ -n "$SYS_QT_VER" ] && version_ge "$SYS_QT_VER" "6.6.0"; then
+    if [ -n "$SYS_QT_VER" ] && [ "$SYS_QT_HAS_QC2" -eq 1 ] && version_ge "$SYS_QT_VER" "6.8.0"; then
         if [ -z "$QT_PREFIX" ]; then
             QT_PREFIX="$("$QMAKE_BIN" -query QT_INSTALL_PREFIX 2>/dev/null || true)"
         fi
@@ -234,7 +241,7 @@ elif [ "$OS" = "Linux" ]; then
         export QMAKE="$QMAKE_BIN"
     else
         QT_VER="${QT_VERSION:-6.8.3}"
-        echo "==> System Qt is '${SYS_QT_VER:-missing}' (< 6.6); installing Qt $QT_VER locally into .qt/ via aqtinstall..."
+        echo "==> System Qt is '${SYS_QT_VER:-missing}' (< 6.8 or missing Qt6QuickControls2); installing Qt $QT_VER locally into .qt/ via aqtinstall..."
         if [ ! -d "$ROOT/.aqt-venv" ]; then
             python3 -m venv "$ROOT/.aqt-venv"
         fi

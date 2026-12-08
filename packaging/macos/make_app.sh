@@ -30,7 +30,11 @@ BIN="$APP/Contents/MacOS/QtSketch"
 
 mkdir -p "$APP/Contents/Frameworks"
 cp "$ROOT"/indigo/lib/libindigo*.dylib "$APP/Contents/Frameworks/"
-if compgen -G "$ROOT/imago/lib/libimago*.dylib" >/dev/null; then
+WITH_IMAGO=1
+if [ -f "$BUILD/CMakeCache.txt" ] && grep -q '^QTSKETCH_WITH_IMAGO:BOOL=OFF' "$BUILD/CMakeCache.txt"; then
+    WITH_IMAGO=0
+fi
+if [ "$WITH_IMAGO" -eq 1 ] && compgen -G "$ROOT/imago/lib/libimago*.dylib" >/dev/null; then
     cp "$ROOT"/imago/lib/libimago*.dylib "$APP/Contents/Frameworks/"
 fi
 
@@ -50,7 +54,7 @@ mkdir -p "$LIC"
 cp "$ROOT/LICENSE" "$ROOT/NOTICE" "$ROOT/THIRD-PARTY-NOTICES.md" "$LIC/"
 cp "$ROOT/indigo/LICENSE" "$LIC/Indigo-Apache-2.0.txt"
 cp "$ROOT/indigo/LICENCE-InChI" "$LIC/InChI-Licence-1.0.txt"
-if compgen -G "$ROOT/imago/lib/libimago*.dylib" >/dev/null; then
+if [ "$WITH_IMAGO" -eq 1 ] && compgen -G "$ROOT/imago/lib/libimago*.dylib" >/dev/null; then
     cp "$ROOT/imago/LICENSE" "$LIC/Imago-Apache-2.0.txt"
     cp "$ROOT/imago/LICENSE-OpenCV" "$LIC/OpenCV-Apache-2.0.txt"
 fi
@@ -131,6 +135,10 @@ PL="$APP/Contents/Info.plist"
 chmod u+w "$PL"
 /usr/libexec/PlistBuddy -c "Set :LSMinimumSystemVersion $MINOS" "$PL" 2>/dev/null \
     || /usr/libexec/PlistBuddy -c "Add :LSMinimumSystemVersion string $MINOS" "$PL"
+if [ -n "${QTSKETCH_VERSION:-}" ]; then
+    /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $QTSKETCH_VERSION" "$PL" 2>/dev/null \
+        || /usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string $QTSKETCH_VERSION" "$PL"
+fi
 /usr/libexec/PlistBuddy -c "Add :NSHighResolutionCapable bool true" "$PL" 2>/dev/null || true
 
 TMP_ICON="$(mktemp -d)"

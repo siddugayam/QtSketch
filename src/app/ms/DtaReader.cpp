@@ -78,8 +78,11 @@ MSIOResult DtaReader::parseDevice(QIODevice* device,
             res.error = QStringLiteral("Import cancelled");
             return res;
         }
-        const QByteArray rawLine = device->readLine();
+        QByteArray rawLine = device->readLine();
         ++lineNum;
+        if (lineNum == 1 && rawLine.startsWith("\xEF\xBB\xBF")) {
+            rawLine.remove(0, 3);
+        }
         const QByteArray trimmed = rawLine.trimmed();
 
         if (trimmed.isEmpty()) {

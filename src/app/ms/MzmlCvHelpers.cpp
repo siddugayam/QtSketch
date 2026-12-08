@@ -156,9 +156,11 @@ bool parseMzmlPrecursorElement(QXmlStreamReader& xml,
                     prec.isolationTargetMz = val;
                 } else if (cv.accession == QLatin1String("MS:1000828") && parseMzmlStrictDouble(cv.value, val)) {
                     prec.hasIsolationOffsets = true;
+                    prec.hasIsolationLowerOffset = true;
                     prec.isolationLowerOffset = val;
                 } else if (cv.accession == QLatin1String("MS:1000829") && parseMzmlStrictDouble(cv.value, val)) {
                     prec.hasIsolationOffsets = true;
+                    prec.hasIsolationUpperOffset = true;
                     prec.isolationUpperOffset = val;
                 }
             }

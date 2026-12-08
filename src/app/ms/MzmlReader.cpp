@@ -218,6 +218,10 @@ bool parseSpectrumElement(QXmlStreamReader& xml,
                         cv.unitName.contains(QLatin1String("minute"), Qt::CaseInsensitive)) rt *= 60.0;
                     else if (cv.unitAccession == QLatin1String("UO:0000028") ||
                              cv.unitName.contains(QLatin1String("millisecond"), Qt::CaseInsensitive)) rt *= 0.001;
+                    if (!std::isfinite(rt)) {
+                        errorOut = QStringLiteral("Invalid scan start time in spectrum '%1'").arg(spec.id);
+                        return false;
+                    }
                     spec.hasRetentionTime = true;
                     spec.retentionTimeSeconds = rt;
                 }

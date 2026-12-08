@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Layouts
 import QtQuick.Templates as T
 import Sketch.App
 
@@ -61,8 +62,10 @@ T.AbstractButton {
 
     Popup {
         id: popup
+        popupType: Popup.Item
         y: control.height
         padding: 4
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
         background: Rectangle {
             color: Theme.surface
             border.color: Theme.outline
@@ -76,9 +79,10 @@ T.AbstractButton {
             }
         }
 
-        contentItem: Column {
+        contentItem: ColumnLayout {
             id: popupContent
             spacing: 2
+            function close() { popup.close() }
         }
     }
 }

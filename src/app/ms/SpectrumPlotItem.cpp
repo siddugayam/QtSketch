@@ -401,7 +401,7 @@ void SpectrumPlotItem::paint(QPainter* painter) {
         if (m_selectedPeakId >= 0) {
             for (auto it = itBegin; it != itEnd; ++it) {
                 if (it->id == m_selectedPeakId) {
-                    const QPointF pt(mzToX(it->mz, plotRect), intensityToY(it->intensity));
+                    const QPointF pt(clampPx(mzToX(it->mz, plotRect)), clampPy(intensityToY(it->intensity)));
                     painter->setPen(QPen(QColor(0xC4, 0x2B, 0x1C), 1.5));
                     painter->setBrush(QColor(0xC4, 0x2B, 0x1C));
                     painter->drawEllipse(pt, 3.5, 3.5);
@@ -414,13 +414,16 @@ void SpectrumPlotItem::paint(QPainter* painter) {
         // Centroid stick spectrum (also bin per pixel column when > 4 * plotWidthPx)
         const ptrdiff_t visCount = std::distance(itBegin, itEnd);
         const int plotWidthPx = std::max(1, static_cast<int>(std::ceil(plotRect.width())));
+        auto clampStickY = [&](double y) -> double {
+            return std::clamp(y, plotRect.top() - 64.0, plotRect.bottom() + 64.0);
+        };
         painter->setPen(QPen(QColor(0x1B, 0x1B, 0x1B), 1.2));
 
         if (visCount <= static_cast<ptrdiff_t>(plotWidthPx) * 4) {
             labelCandidates.reserve(static_cast<size_t>(visCount));
             for (auto it = itBegin; it != itEnd; ++it) {
                 const double px = mzToX(it->mz, plotRect);
-                const double py = intensityToY(it->intensity);
+                const double py = clampStickY(intensityToY(it->intensity));
                 if (it->id != m_selectedPeakId && it->id != m_hoveredPeakId) {
                     painter->drawLine(QPointF(px, plotRect.bottom()), QPointF(px, py));
                 }
@@ -428,7 +431,9 @@ void SpectrumPlotItem::paint(QPainter* painter) {
             }
         } else {
             std::vector<const ms::MSPeak*> colBest(static_cast<size_t>(plotWidthPx + 2), nullptr);
+            const ms::MSPeak* selectedVisible = nullptr;
             for (auto it = itBegin; it != itEnd; ++it) {
+                if (it->id == m_selectedPeakId) selectedVisible = &(*it);
                 const double px = mzToX(it->mz, plotRect);
                 const double rel = std::clamp(std::floor(px - plotRect.left()), 0.0, static_cast<double>(plotWidthPx + 1));
                 const int col = static_cast<int>(rel);
@@ -437,12 +442,17 @@ void SpectrumPlotItem::paint(QPainter* painter) {
                     slot = &(*it);
                 }
             }
+            bool selectedAdded = false;
             for (const ms::MSPeak* pk : colBest) {
                 if (!pk) continue;
                 const double px = mzToX(pk->mz, plotRect);
-                const double py = intensityToY(pk->intensity);
+                const double py = clampStickY(intensityToY(pk->intensity));
                 painter->drawLine(QPointF(px, plotRect.bottom()), QPointF(px, py));
                 labelCandidates.push_back(pk);
+                if (pk == selectedVisible) selectedAdded = true;
+            }
+            if (selectedVisible && !selectedAdded) {
+                labelCandidates.push_back(selectedVisible);
             }
         }
 
@@ -450,13 +460,13 @@ void SpectrumPlotItem::paint(QPainter* painter) {
         for (auto it = itBegin; it != itEnd; ++it) {
             if (it->id == m_hoveredPeakId && it->id != m_selectedPeakId) {
                 const double px = mzToX(it->mz, plotRect);
-                const double py = intensityToY(it->intensity);
+                const double py = clampStickY(intensityToY(it->intensity));
                 painter->setPen(QPen(QColor(0x00, 0x78, 0xD4), 2.0));
                 painter->drawLine(QPointF(px, plotRect.bottom()), QPointF(px, py));
             }
             if (it->id == m_selectedPeakId) {
                 const double px = mzToX(it->mz, plotRect);
-                const double py = intensityToY(it->intensity);
+                const double py = clampStickY(intensityToY(it->intensity));
                 painter->setPen(QPen(QColor(0x00, 0x67, 0xC0), 2.4));
                 painter->drawLine(QPointF(px, plotRect.bottom()), QPointF(px, py));
                 painter->setBrush(QColor(0x00, 0x67, 0xC0));

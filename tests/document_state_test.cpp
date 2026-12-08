@@ -790,6 +790,7 @@ static void test_liveDragMove() {
         d2.undo();
         CHECK(d2.molecule().atomCharge(atom) == 0 && d2.canRedo(),
               "normal undo traverses history after the gesture has been canceled");
+        d2.selectAtom(atom);
         d2.moveSelectionLive(1, 0);
         d2.moveSelectionLive(-1, 0);
         d2.redo();
@@ -1077,7 +1078,8 @@ static void test_dragStateResetOnUndoRedo() {
               "commitMove after the cancel pushed nothing -- move drag state was cleared");
     }
 
-    // Rotate: the snapshot must be discarded too (the real JS never clears it).
+    // Rotate: undo during an uncommitted rotation restores pre-rotate coordinates
+    // and cancels only the live rotation without consuming the prior edit.
     {
         DocumentState doc;
         AtomId a1 = doc.molecule().addAtom(QStringLiteral("C"), 1, 0);
@@ -1087,15 +1089,19 @@ static void test_dragStateResetOnUndoRedo() {
         doc.changeAtomCharge(a1, 1);
         doc.rotateSelectionLive(kPi / 2);
         doc.undo();
-        CHECK(!doc.canUndo(), "history is empty after undoing the only entry");
+        double x = 0, y = 0;
+        CHECK(doc.molecule().atomPos(a1, x, y) && std::fabs(x - 1.0) < 1e-9 && std::fabs(y - 0.0) < 1e-9,
+              "undo rolls back uncommitted live rotation to pre-rotate coordinates");
+        CHECK(doc.molecule().atomCharge(a1) == 1 && doc.canUndo(),
+              "undo during a live rotation keeps the prior committed edit intact");
         doc.commitRotate();
-        CHECK(!doc.canUndo(),
+        doc.undo();
+        CHECK(doc.molecule().atomCharge(a1) == 0 && !doc.canUndo(),
               "commitRotate after undo pushes nothing -- rotate drag state was cleared");
     }
 
-    // Scale, via redo() rather than undo(). Here history is NOT empty after the
-    // redo, so canUndo() cannot distinguish the two outcomes -- assert on WHAT
-    // the next undo consumes instead.
+    // Scale, via redo() rather than undo(): redo during an uncommitted scale
+    // restores pre-scale coordinates and cancels only the live scale.
     {
         DocumentState doc;
         AtomId a1 = doc.molecule().addAtom(QStringLiteral("C"), 0, 0);
@@ -1106,14 +1112,18 @@ static void test_dragStateResetOnUndoRedo() {
         doc.undo();                            // give redo something to do
         doc.selectAtom(a1);                    // undo cleared the selection
         doc.addAtomToSelection(a2);
-        doc.scaleSelectionLive(2.0, 0.0, 0.0); // gesture in flight
-        doc.redo();                            // re-applies the charge; must clear drag state
-        CHECK(doc.molecule().atomCharge(a1) == 1, "redo re-applied the charge change");
+        doc.scaleSelectionLive(2.0, 0.0, 0.0); // gesture in flight (a2 at x = 4)
+        doc.redo();                            // cancels only the live scale
+        double x = 0, y = 0;
+        CHECK(doc.molecule().atomPos(a2, x, y) && std::fabs(x - 2.0) < 1e-9,
+              "redo rolls back uncommitted live scale to pre-scale coordinates");
+        CHECK(doc.molecule().atomCharge(a1) == 0 && doc.canRedo(),
+              "redo during a live scale leaves the redo stack entry ready for the next redo");
         doc.commitScale();
+        doc.redo();
+        CHECK(doc.molecule().atomCharge(a1) == 1, "second redo re-applies the charge change");
         doc.undo();
-        // If the scale state had survived, commitScale would have pushed a
-        // command and this undo would have consumed IT, leaving charge at 1.
-        CHECK(doc.molecule().atomCharge(a1) == 0,
+        CHECK(doc.molecule().atomCharge(a1) == 0 && !doc.canUndo(),
               "undo consumed the charge entry, not a stale scale command -- scale drag state was cleared");
     }
 }
@@ -4858,6 +4868,103 @@ static void test_bugSweepRegressions() {
     qDoc.undo();
     CHECK(!qDoc.molecule().hasAtomQueryList(qa) && qDoc.molecule().atomSymbol(qa) == QStringLiteral("C"),
           "undo of first setAtomQueryList restores plain C atom");
+
+    // Next-round sweep: executeCommand commits pending live rotate/scale cleanly,
+    // NaN live drag inputs are rejected, addChain resists overflow, and addBondAndAtom
+    // checks collisions at clamped ±5000 coordinates.
+    {
+        const double kPi = 3.14159265358979323846;
+        DocumentState rDoc;
+        AtomId ra = rDoc.molecule().addAtom(QStringLiteral("C"), 1.0, 0.0);
+        AtomId rb = rDoc.molecule().addAtom(QStringLiteral("C"), -1.0, 0.0);
+        rDoc.selectAtom(ra);
+        rDoc.addAtomToSelection(rb);
+        rDoc.rotateSelectionLive(kPi / 2.0);
+        rDoc.changeAtomCharge(ra, 1); // implicitly commits pending rotation first
+        double rx = 0, ry = 0;
+        rDoc.undo(); // undoes charge
+        CHECK(rDoc.molecule().atomCharge(ra) == 0 && rDoc.molecule().atomPos(ra, rx, ry) && std::fabs(ry - 1.0) < 1e-6,
+              "undoing edit after implicit rotate commit keeps rotated position");
+        rDoc.undo(); // undoes implicit rotate
+        CHECK(rDoc.molecule().atomPos(ra, rx, ry) && std::fabs(rx - 1.0) < 1e-6 && std::fabs(ry) < 1e-6,
+              "second undo restores pre-rotate position");
+
+        const double nanVal = std::numeric_limits<double>::quiet_NaN();
+        rDoc.selectAtom(ra);
+        rDoc.addAtomToSelection(rb);
+        rDoc.moveSelectionLive(nanVal, 1.0);
+        rDoc.rotateSelectionLive(nanVal);
+        rDoc.scaleSelectionLive(nanVal, 0.0, 0.0);
+        CHECK(rDoc.molecule().atomPos(ra, rx, ry) && std::isfinite(rx) && std::isfinite(ry) && std::fabs(rx - 1.0) < 1e-6,
+              "NaN live transform inputs never corrupt atom coordinates");
+
+        DocumentState chainDoc;
+        chainDoc.addChain(0.0, 0.0, 1.0e20, 0.0);
+        CHECK(chainDoc.molecule().atomCount() == 201,
+              "addChain clamps extreme distance safely to 200 bonds (201 atoms) without int overflow");
+
+        DocumentState clampCollisionDoc;
+        AtomId edgeA = clampCollisionDoc.addAtom(QStringLiteral("C"), 4998.5, 0.0);
+        AtomId edgeB = clampCollisionDoc.addAtom(QStringLiteral("N"), 5000.0, 0.0);
+        clampCollisionDoc.addBondAndAtom(edgeA, QStringLiteral("C"), 9999.0, 0.0, 1, 0);
+        CHECK(clampCollisionDoc.molecule().atomCount() == 2 && clampCollisionDoc.molecule().findBond(edgeA, edgeB) != -1,
+              "addBondAndAtom clamps before collision check and bonds to existing atom at x=5000 instead of overlapping");
+    }
+}
+
+static void test_round2BugSweepRegressions() {
+    std::printf("--- Test: Round-2 bug sweep regressions ---\n");
+    // 1. 2-arg resizeImage overload, no-op 1.0, and min/max size guards
+    DocumentState imgDoc;
+    ImageId im = imgDoc.addImage(QByteArrayLiteral("data:image/png;base64,AA=="), 1.0, 2.0, 4.0, 2.0);
+    imgDoc.markClean();
+    imgDoc.resizeImage(im, 1.0);
+    CHECK(!imgDoc.isDirty(), "resizeImage(id, 1.0) is a clean no-op");
+    imgDoc.resizeImage(im, 2.0);
+    double ix = 0, iy = 0, iw = 0, ih = 0;
+    CHECK(imgDoc.molecule().imageRect(im, ix, iy, iw, ih) &&
+              std::fabs(ix - (-1.0)) < 1e-6 && std::fabs(iy - 1.0) < 1e-6 &&
+              std::fabs(iw - 8.0) < 1e-6 && std::fabs(ih - 4.0) < 1e-6,
+          "2-arg resizeImage scales width and height uniformly around image center");
+    imgDoc.resizeImage(im, 1.0e-6);
+    imgDoc.resizeImage(im, 1.0e9);
+    CHECK(imgDoc.molecule().imageRect(im, ix, iy, iw, ih) && std::fabs(iw - 8.0) < 1e-6,
+          "resizeImage rejects sub-minimum and out-of-bounds scale factors");
+
+    // 2. Cancelled / zero-net live drag preserves clean dirty flag; selectFragment commits live drag
+    DocumentState dragDoc;
+    AtomId da = dragDoc.addAtom(QStringLiteral("C"), 0.0, 0.0);
+    AtomId db = dragDoc.addAtom(QStringLiteral("C"), 1.5, 0.0);
+    dragDoc.addBond(da, db, 1);
+    dragDoc.markClean();
+    dragDoc.selectAtom(da);
+    dragDoc.moveSelectionLive(2.0, 0.0);
+    CHECK(dragDoc.isDirty(), "active non-zero live drag marks document dirty");
+    dragDoc.moveSelectionLive(-2.0, 0.0);
+    dragDoc.commitMove();
+    CHECK(!dragDoc.isDirty(), "zero-net live drag restores pre-drag clean state on commit");
+
+    dragDoc.selectAtom(da);
+    dragDoc.moveSelectionLive(3.0, 0.0);
+    dragDoc.selectFragment(da, -1);
+    dragDoc.undo();
+    double dx = 0, dy = 0;
+    CHECK(dragDoc.molecule().atomPos(da, dx, dy) && std::fabs(dx) < 1e-6,
+          "selectFragment commits pending live move before replacing selection so undo restores original position");
+
+    // 3. replaceWithReaction clears biopolymer state and restores it on undo; empty $RXN rejects
+    DocumentState bioRxnDoc;
+    CHECK(bioRxnDoc.importBiopolymerAsNew(QStringLiteral("AC"), QStringLiteral("sequence")) &&
+              bioRxnDoc.biopolymerState().hasBiopolymerData(),
+          "importBiopolymerAsNew populates biopolymerState");
+    CHECK(!bioRxnDoc.replaceWithReaction(QStringLiteral("$RXN\n\n\n\n  0  0\n")),
+          "replaceWithReaction rejects empty 0-molecule $RXN blocks");
+    CHECK(bioRxnDoc.replaceWithReaction(QStringLiteral("CC>>CC=O")) &&
+              !bioRxnDoc.biopolymerState().hasBiopolymerData(),
+          "replaceWithReaction clears stale biopolymerState");
+    bioRxnDoc.undo();
+    CHECK(bioRxnDoc.biopolymerState().hasBiopolymerData(),
+          "undo of replaceWithReaction restores prior biopolymerState");
 }
 
 int main() {
@@ -4961,6 +5068,7 @@ int main() {
     test_applyDrawingStyleWithRescaleAffectsExportSize();
     test_drawingStyleAndPageSettingsUndoAndInvariants();
     test_bugSweepRegressions();
+    test_round2BugSweepRegressions();
     std::printf("Summary: %d passed, %d failed.\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;
 }

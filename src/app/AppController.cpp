@@ -31,9 +31,18 @@ double s_lastBondLength = 1.5;   // chem-core's StandardBondLength; same default
 
 AppController::AppController(QObject* parent) : QObject(parent) {}
 
+AppController::~AppController() {
+    if (m_previewManager) {
+        m_previewManager->cancelPreview();
+    }
+}
+
 void AppController::setV8Process(V8Process* v8) {
     m_v8 = v8;
-    if (m_previewManager) m_previewManager->deleteLater();
+    if (m_previewManager) {
+        m_previewManager->cancelPreview();
+        m_previewManager->deleteLater();
+    }
     m_previewManager = new PlacementPreviewManager(v8, this);
 }
 
@@ -50,10 +59,6 @@ void AppController::handleDrag(double mouseX, double mouseY, double chemScale, d
     if (m_previewManager) {
         m_previewManager->updatePreview(QPointF(mouseX, mouseY), chemScale, bondLength);
     }
-}
-
-void AppController::cancelDrag() {
-    if (m_previewManager) m_previewManager->cancelPreview();
 }
 
 bool AppController::handleDragEnd() {

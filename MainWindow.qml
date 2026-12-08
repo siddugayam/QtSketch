@@ -172,9 +172,28 @@ ApplicationWindow {
     property var dirtyDocs: ({})
     property int _pendingCloseDocId: -1
 
+    function canvasHasAnyContent(sk) {
+        if (!sk || !sk.primitives) return false
+        const p = sk.primitives
+        return !!((p.atoms && p.atoms.length > 0) ||
+                  (p.bonds && p.bonds.length > 0) ||
+                  (p.rxnArrows && p.rxnArrows.length > 0) ||
+                  (p.rxnPluses && p.rxnPluses.length > 0) ||
+                  (p.multitailArrows && p.multitailArrows.length > 0) ||
+                  (p.texts && p.texts.length > 0) ||
+                  (p.images && p.images.length > 0) ||
+                  (p.brackets && p.brackets.length > 0))
+    }
+
     onActiveCanvasChanged: {
         if (activeCanvas && activeCanvas.sketch) {
             AppController.setV8Process(activeCanvas.sketch)
+            const docId = DocumentManager.activeDocId
+            if (!docFilePaths[docId] && !dirtyDocs[docId] && !canvasHasAnyContent(activeCanvas.sketch)) {
+                window.syncActivePageSettings()
+            } else {
+                window.syncUiFromDocumentPageSettings(activeCanvas.sketch.getPageSettings())
+            }
             // Properties/stereo/check badges only refresh for the active document —
             // kick the debounce so a newly focused tab isn't stale until its next edit.
             propUpdateTimer.restart()
@@ -202,6 +221,14 @@ ApplicationWindow {
         docTitles[docId] = decodeURIComponent(s.substring(s.lastIndexOf("/") + 1))
         titleRev++
         addRecentFile(fileUrl)
+    }
+    function clearDocSaveAssociation(docId) {
+        if (docId < 0) return
+        if (docFilePaths[docId]) {
+            delete docFilePaths[docId]
+            docTitles[docId] = nextUntitledTitle()
+            titleRev++
+        }
     }
     function clearAutosaveForDoc(docId) {
         const rid = DocumentManager.recoveryIdFor(docId)
@@ -244,15 +271,20 @@ ApplicationWindow {
         if (op === "rgroups") { rgroupPanel.open(); return }
         if (!activeSketch) return
         if (op === "check") {
+            if (window.isProcessing) return
             window.explicitCheckPending = true
+            window.tagAsync("calc_props")
+            window.tagAsync("check")
             activeSketch.requestSerialize("check")
             return
         }
         if (op === "layoutSelected") {
+            if (window.isProcessing) return
             activeSketch.sendCommand("layoutSelectedChain", [])
             return
         }
         if (op === "bracketSelection") {
+            if (window.isProcessing) return
             activeSketch.sendCommand("addBracketSelection", [])
             return
         }
@@ -343,8 +375,17 @@ ApplicationWindow {
                                  kind === "dearomatize" || kind === "unfoldH" || kind === "foldH" ||
                                  kind === "normalize" || kind === "standardize" || kind === "ionize" ||
                                  kind === "mapping")
-            if (target && !target.loadMolfile(molfile, centerOnPage, preserveExt))
+            if (target && !target.loadMolfile(molfile, centerOnPage, preserveExt)) {
                 problem = label + ": the result could not be loaded into the document."
+            } else if (target) {
+                if (kind === "load_input" || kind === "biopolymer") {
+                    const tTag = _asyncTags[kind]
+                    if (tTag && tTag.docId !== undefined) clearDocSaveAssociation(tTag.docId)
+                }
+                if (!preserveExt && target === activeCanvas) {
+                    window.centerViewOnPage()
+                }
+            }
         }
         if (problem) {
             messageDialogsGroup.workerErrorDialog.errorText = problem
@@ -452,10 +493,12 @@ ApplicationWindow {
     property alias uiSettings: uiSettings
 
     property var docTitles: ({})
+    readonly property var _untitledSeq: [1]
 
     function titleFor(docId) {
         if (docTitles[docId] === undefined) {
-            var n = Object.keys(docTitles).length + 1
+            const n = _untitledSeq[0]
+            _untitledSeq[0] = n + 1
             docTitles[docId] = "Untitled " + n
         }
         return docTitles[docId]
@@ -490,9 +533,8 @@ ApplicationWindow {
             const addedId = restored > 0 ? DocumentManager.addDocument() : -1
             let path = appData + "/recovery/" + sortedFiles[i]
             const fwd = path.replace(/\\/g, "/")
-            // appData is already a file: URL, so don't prefix a scheme again
-            const url = Qt.url(fwd.startsWith("file:") ? fwd : (fwd.startsWith("/") ? "file://" : "file:///") + fwd)
-            const ok = window.loadFromFile(url)
+            const url = Qt.url(fwd.startsWith("file:") ? fwd : ((fwd.startsWith("/") ? "file://" : "file:///") + fwd))
+            const ok = window.loadFromFile(url, true)
             // Keep an unreadable or unloadable recovery file for the next launch.
             if (!ok) {
                 console.warn("Recovery: could not restore", path, "- file kept")
@@ -607,10 +649,13 @@ ApplicationWindow {
         if (!activeCanvas) return
         if (toolId === "ATOM_ANY") {
             periodicTablePopup.open()
-        } else if (activeCanvas.currentTool === toolId) {
-            activeCanvas.currentTool = "SELECT"
         } else {
-            activeCanvas.currentTool = toolId
+            if (activeCanvas.currentTool === toolId) {
+                activeCanvas.currentTool = "SELECT"
+            } else {
+                activeCanvas.currentTool = toolId
+            }
+            activeCanvas.forceActiveFocus()
         }
     }
 
@@ -1007,6 +1052,7 @@ ApplicationWindow {
                 // which fires silently on every calc_props cycle. The modal dialog is
                 // explicit-only: opened solely when the user clicks the Validate button.
                 if (window.explicitCheckPending) {
+                    if (window.asyncTarget("check", "") !== activeCanvas) return
                     window.explicitCheckPending = false
                     taskDialogsGroup.checkResultDialog.reportText = report
                     taskDialogsGroup.checkResultDialog.open()
@@ -1126,10 +1172,12 @@ ApplicationWindow {
                 bio_helm: (data) => indigoSvc.exportBioHelm(data),
                 bio_idt: (data) => indigoSvc.exportBioIdt(data),
                 bio_axolabs: (data) => indigoSvc.exportBioAxoLabs(data),
-                atom_props: (data) => {
+                    atom_props: (data) => {
                     const props = JSON.parse(data);
-                    if (props && props.id !== undefined)
+                    if (props && props.id !== undefined) {
+                        atomPropsDialog.targetDocId = DocumentManager.activeDocId;
                         atomPropsDialog.openForAtom(props.id, props);
+                    }
                 },
                 clipboard_ket: (data) => {
                     if (data && data.length > 0 && activeSketch)
@@ -1139,7 +1187,12 @@ ApplicationWindow {
                     window.isProcessing = false;
                     const parsed = JSON.parse(data);
                     window.pendingSdfBatchCount = parsed.count || 0;
-                    if (parsed.count <= 1) {
+                    if (!parsed.count || parsed.count <= 0) {
+                        messageDialogsGroup.workerErrorDialog.errorText =
+                            "Open failed: no valid chemical records were found in " + pendingSdfBatchUrl + ".";
+                        messageDialogsGroup.workerErrorDialog.severe = false;
+                        messageDialogsGroup.workerErrorDialog.open();
+                    } else if (parsed.count === 1) {
                         if (activeSketch) activeSketch.sendCommand("loadSdfBatchRecord", [0]);
                     } else {
                         sdfRecordPicker.recordCount = parsed.count;
@@ -1155,8 +1208,7 @@ ApplicationWindow {
                 sdf_batch_load: (data) => {
                     window.isProcessing = false;
                     if (activeCanvas) {
-                        activeCanvas._needsCentering = true;
-                        activeCanvas.refresh();
+                        activeCanvas.fitToMolecule();
                         window.centerViewOnPage();
                         const batchPath = pendingSdfBatchUrl ? pendingSdfBatchUrl.toString().toLowerCase() : "";
                         if (batchPath.endsWith(".sdf") && window.pendingSdfBatchCount <= 1) {
@@ -1313,7 +1365,8 @@ ApplicationWindow {
                             // so a lone document tab spanned the whole window with its
                             // label centred in the middle of empty space. The +32 is
                             // room for the close affordance overlaid on the right.
-                            width: Math.min(240, Math.max(120, implicitWidth + 32))
+                            width: Math.min(240, Math.max(120, implicitWidth + (DocumentManager.docIds.length > 1 ? 32 : 16)))
+                            rightPadding: DocumentManager.docIds.length > 1 ? 26 : 12
 
                             onDoubleClicked: {
                                 taskDialogsGroup.renameDialog.docId = modelData
@@ -1323,6 +1376,7 @@ ApplicationWindow {
                             Text {
                                 // Segoe Fluent Icons Dismiss (U+E8BB) -- same glyph the
                                 // window's own Close caption button uses.
+                                visible: DocumentManager.docIds.length > 1
                                 text: Theme.icon(0xE8BB, 0xF0156)
                                 anchors.right: parent ? parent.right : undefined
                                 anchors.verticalCenter: parent ? parent.verticalCenter : undefined
@@ -1494,15 +1548,17 @@ ApplicationWindow {
                             ctx.font = Theme.fontSizeCaption + "px " + Theme.fontMonoCss;
                             ctx.beginPath();
 
-                            for (let i = -50; i < 150; i += 0.1) {
+                            const mmStep = cmPixels < 8 ? 10 : (cmPixels < 20 ? 5 : 1);
+                            for (let mm = -500; mm < 1500; mm += mmStep) {
+                                const i = mm / 10.0;
                                 const x = Theme.snapLine(startX + (i * cmPixels) - topRuler.x, d);
                                 if (x < 0) continue;
                                 if (x > width) break;
 
-                                if (Math.abs(i - Math.round(i)) < 0.01) {
+                                if (mm % 10 === 0) {
                                     ctx.moveTo(x, 0); ctx.lineTo(x, height);
-                                    if (i !== 0) ctx.fillText(Math.round(i).toString(), x + 2, 10);
-                                } else if (Math.abs(i - Math.round(i*2)/2) < 0.01) {
+                                    if (mm !== 0) ctx.fillText((mm / 10).toString(), x + 2, 10);
+                                } else if (mm % 5 === 0) {
                                     ctx.moveTo(x, height/2); ctx.lineTo(x, height);
                                 } else {
                                     ctx.moveTo(x, height - 5); ctx.lineTo(x, height);
@@ -1529,7 +1585,7 @@ ApplicationWindow {
 
                             ctx.restore();
 
-                            const borderY = Theme.snapLine(height - 1 / d, d);
+                            const borderY = (Math.round(height * d) - 0.5) / d;
                             ctx.beginPath();
                             ctx.moveTo(0, borderY);
                             ctx.lineTo(width, borderY);
@@ -1573,6 +1629,7 @@ ApplicationWindow {
                                     window.pageMargins = margins
                                 }
                             }
+                            onReleased: window.syncActivePageSettings()
                         }
 
                         MouseArea {
@@ -1615,6 +1672,7 @@ ApplicationWindow {
                                     window.pageMargins = margins
                                 }
                             }
+                            onReleased: window.syncActivePageSettings()
                         }
                     }
                 }
@@ -1699,15 +1757,17 @@ ApplicationWindow {
                                 ctx.font = Theme.fontSizeCaption + "px " + Theme.fontMonoCss;
                                 ctx.beginPath();
 
-                                for (let i = -50; i < 150; i += 0.1) {
+                                const mmStep = cmPixels < 8 ? 10 : (cmPixels < 20 ? 5 : 1);
+                                for (let mm = -500; mm < 1500; mm += mmStep) {
+                                    const i = mm / 10.0;
                                     const y = Theme.snapLine(startY + (i * cmPixels) - leftRuler.y, d);
                                     if (y < 0) continue;
                                     if (y > height) break;
 
-                                    if (Math.abs(i - Math.round(i)) < 0.01) {
+                                    if (mm % 10 === 0) {
                                         ctx.moveTo(0, y); ctx.lineTo(width, y);
-                                        if (i !== 0) ctx.fillText(Math.round(i).toString(), 2, y + 10);
-                                    } else if (Math.abs(i - Math.round(i*2)/2) < 0.01) {
+                                        if (mm !== 0) ctx.fillText((mm / 10).toString(), 2, y + 10);
+                                    } else if (mm % 5 === 0) {
                                         ctx.moveTo(width/2, y); ctx.lineTo(width, y);
                                     } else {
                                         ctx.moveTo(width - 5, y); ctx.lineTo(width, y);
@@ -1734,7 +1794,7 @@ ApplicationWindow {
 
                                 ctx.restore();
 
-                                const borderX = Theme.snapLine(width - 1 / d, d);
+                                const borderX = (Math.round(width * d) - 0.5) / d;
                                 ctx.beginPath();
                                 ctx.moveTo(borderX, 0);
                                 ctx.lineTo(borderX, height);
@@ -1778,6 +1838,7 @@ ApplicationWindow {
                                         window.pageMargins = margins
                                     }
                                 }
+                                onReleased: window.syncActivePageSettings()
                             }
 
                             MouseArea {
@@ -1820,6 +1881,7 @@ ApplicationWindow {
                                         window.pageMargins = margins
                                     }
                                 }
+                                onReleased: window.syncActivePageSettings()
                             }
                         }
                     }
@@ -1945,7 +2007,7 @@ ApplicationWindow {
                                                     const appData = StandardPaths.writableLocation(StandardPaths.AppDataLocation)
                                                     const rid = DocumentManager.recoveryIdFor(canvasInstance.modelData)
                                                     const newCopy = appData + "/recovery/autosave_" + rid + ".qtsketch"
-                                                    const wroteOk = fileIO.write(newCopy, data)
+                                                    const wroteOk = !!data && data.length > 0 && fileIO.write(newCopy, data)
                                                     // Retire the stale pre-restore recovery file for this exact
                                                     // document only if its replacement copy actually landed on disk.
                                                     const stalePath = window._pendingRecoveryCleanup[canvasInstance.modelData]
@@ -1994,7 +2056,7 @@ ApplicationWindow {
                         anchors.fill: parent
                         StatusPlaceholder {
                             anchors.centerIn: parent
-                            visible: window.activeCanvas && propPanel.molAtoms === 0
+                            visible: !!(window.activeCanvas && !window.canvasHasAnyContent(window.activeSketch))
                             mode: "empty"
                             message: "Empty Canvas"
                             detail: "Select a tool on the left to start drawing,\nor drop a molecule file here"
@@ -2096,63 +2158,6 @@ ApplicationWindow {
             onCloseRequested: window.msPanelVisible = false
         }
 
-    Window {
-        id: floatingPropertyWindow
-        title: "Properties"
-        width: 280
-        height: 420
-        visible: uiSettings.panelState === "floating"
-        flags: Qt.Window
-
-        // Restore the saved position once, before the window first shows --
-        // not reactively on panelState change, so a later re-float after a
-        // dock/undock cycle doesn't re-run this (the window keeps whatever
-        // position the user last dragged it to within the same session).
-        Component.onCompleted: {
-            if (uiSettings.floatingPanelX < 0 || uiSettings.floatingPanelY < 0) return
-            let fits = false
-            for (const screen of Qt.application.screens) {
-                if (uiSettings.floatingPanelX >= screen.virtualX &&
-                    uiSettings.floatingPanelX < screen.virtualX + screen.width &&
-                    uiSettings.floatingPanelY >= screen.virtualY &&
-                    uiSettings.floatingPanelY < screen.virtualY + screen.height) {
-                    fits = true
-                    break
-                }
-            }
-            if (fits) {
-                x = uiSettings.floatingPanelX
-                y = uiSettings.floatingPanelY
-            } else {
-                // Saved monitor is gone (disconnected, resolution changed,
-                // etc.) -- fall back to a position relative to the main
-                // window instead of restoring stale, possibly-unreachable
-                // coordinates.
-                x = window.x + 40
-                y = window.y + 40
-            }
-        }
-
-        onXChanged: if (visible) { uiSettings.floatingPanelX = x }
-        onYChanged: if (visible) { uiSettings.floatingPanelY = y }
-
-        // Closing via the OS [X] must not strand panelState as "floating"
-        // with the window gone and the docked slot still collapsed to 0 --
-        // that would make the panel unreachable. Dock instead of closing.
-        onClosing: function(closeEvent) {
-            closeEvent.accepted = false
-            uiSettings.panelState = "docked"
-        }
-
-        PropertyPanel {
-            id: floatingPropPanel
-            anchors.fill: parent
-            canvas: activeCanvas
-            win: window
-            isFloating: true
-        }
-    }
-
         // Bottom bar: quick-atom picker + status/zoom controls, merged into
         // one row (was two stacked bars costing ~80px combined; see
         // docs/superpowers/specs/2026-10-06-layout-space-maximization-design.md).
@@ -2174,7 +2179,9 @@ ApplicationWindow {
             RowLayout {
                 anchors {
                     left: parent ? parent.left : undefined
+                    right: parent ? parent.right : undefined
                     leftMargin: 10
+                    rightMargin: 16
                     verticalCenter: parent ? parent.verticalCenter : undefined
                 }
                 spacing: Theme.spacingMedium
@@ -2257,8 +2264,9 @@ ApplicationWindow {
                         return count;
                     }
                     visible: issueCount > 0
-                    width: issueRow.implicitWidth + 12
-                    height: 20
+                    Layout.preferredWidth: issueRow.implicitWidth + 12
+                    Layout.preferredHeight: 20
+                    Layout.alignment: Qt.AlignVCenter
                     radius: 10
                     color: Theme.error
 
@@ -2292,15 +2300,8 @@ ApplicationWindow {
                         }
                     }
                 }
-            }
 
-            RowLayout {
-                anchors {
-                    right: parent ? parent.right : undefined
-                    rightMargin: 16
-                    verticalCenter: parent ? parent.verticalCenter : undefined
-                }
-                spacing: 8
+                Item { Layout.fillWidth: true }
 
                 CheckBox {
                     id: showHydrogensCheck
@@ -2377,6 +2378,52 @@ ApplicationWindow {
                     onClicked: window.zoomLevel = Math.min(3.0, window.zoomLevel + 0.1)
                 }
             }
+        }
+    }
+
+    Window {
+        id: floatingPropertyWindow
+        title: "Properties"
+        width: 280
+        height: 420
+        visible: uiSettings.panelState === "floating"
+        flags: Qt.Window
+
+        Component.onCompleted: {
+            if (uiSettings.floatingPanelX < 0 || uiSettings.floatingPanelY < 0) return
+            let fits = false
+            for (const screen of Qt.application.screens) {
+                if (uiSettings.floatingPanelX >= screen.virtualX &&
+                    uiSettings.floatingPanelX < screen.virtualX + screen.width &&
+                    uiSettings.floatingPanelY >= screen.virtualY &&
+                    uiSettings.floatingPanelY < screen.virtualY + screen.height) {
+                    fits = true
+                    break
+                }
+            }
+            if (fits) {
+                x = uiSettings.floatingPanelX
+                y = uiSettings.floatingPanelY
+            } else {
+                x = window.x + 40
+                y = window.y + 40
+            }
+        }
+
+        onXChanged: if (visible) { uiSettings.floatingPanelX = x }
+        onYChanged: if (visible) { uiSettings.floatingPanelY = y }
+
+        onClosing: function(closeEvent) {
+            closeEvent.accepted = false
+            uiSettings.panelState = "docked"
+        }
+
+        PropertyPanel {
+            id: floatingPropPanel
+            anchors.fill: parent
+            canvas: activeCanvas
+            win: window
+            isFloating: true
         }
     }
 
@@ -2476,8 +2523,49 @@ ApplicationWindow {
     // chemistry, drawing style, page settings AND extension data (text,
     // images, reaction arrows/pluses, multitail arrows, brackets) through to
     // the renderer, unlike a bare molfile which can only represent chemistry.
+    function syncUiFromDocumentPageSettings(ps) {
+        if (!ps) return
+        const w = ps.widthMm || 210
+        const h = ps.heightMm || 297
+        const sizes = ["A4", "A3", "A5", "Letter"]
+        for (let i = 0; i < sizes.length; ++i) {
+            const ref = pageSizeMm(sizes[i])
+            if ((Math.abs(w - ref.w) < 0.6 && Math.abs(h - ref.h) < 0.6) ||
+                (Math.abs(w - ref.h) < 0.6 && Math.abs(h - ref.w) < 0.6)) {
+                if (uiSettings.pageSize !== sizes[i]) uiSettings.pageSize = sizes[i]
+                break
+            }
+        }
+        window.pageMargins = {
+            left: (ps.marginLeftMm !== undefined ? ps.marginLeftMm : 20) / 10.0,
+            right: (ps.marginRightMm !== undefined ? ps.marginRightMm : 20) / 10.0,
+            top: (ps.marginTopMm !== undefined ? ps.marginTopMm : 20) / 10.0,
+            bottom: (ps.marginBottomMm !== undefined ? ps.marginBottomMm : 20) / 10.0
+        }
+    }
+
+    function syncActivePageSettings() {
+        if (!activeSketch) return
+        const sz = window.pageSizeMm(uiSettings.pageSize)
+        activeSketch.syncPageSettingsDirect({
+            widthMm: sz.w,
+            heightMm: sz.h,
+            marginLeftMm: window.pageMargins.left * 10,
+            marginRightMm: window.pageMargins.right * 10,
+            marginTopMm: window.pageMargins.top * 10,
+            marginBottomMm: window.pageMargins.bottom * 10
+        })
+    }
+
     function exportCurrentDocument(projectJson, format) {
         if (!activeSketch) return
+        if (!projectJson) {
+            messageDialogsGroup.workerErrorDialog.errorText =
+                "Export failed: could not serialize the current document."
+            messageDialogsGroup.workerErrorDialog.severe = false
+            messageDialogsGroup.workerErrorDialog.open()
+            return
+        }
         ExportManager.exportProjectToFile(projectJson, window.pendingRenderUrl, format, {})
     }
 
@@ -2494,12 +2582,14 @@ ApplicationWindow {
     }
 
     function showOpenReadError(fileUrl) {
-        messageDialogsGroup.workerErrorDialog.errorText = "Open failed: could not read " + fileUrl.toString()
+        removeRecentFile(fileUrl)
+        messageDialogsGroup.workerErrorDialog.errorText =
+            "Open failed: could not read " + fileUrl + ". The file may be missing, empty, or inaccessible."
         messageDialogsGroup.workerErrorDialog.severe = false
         messageDialogsGroup.workerErrorDialog.open()
     }
 
-    function loadFromFile(fileUrl) {
+    function loadFromFile(fileUrl, silentReadError) {
         const fileStrEarly = fileUrl.toString().toLowerCase()
         if (fileStrEarly.endsWith(".mzml") || fileStrEarly.endsWith(".mgf") ||
             fileStrEarly.endsWith(".dta") || fileStrEarly.endsWith(".msp")) {
@@ -2537,42 +2627,46 @@ ApplicationWindow {
             return true
         } else if (fileStrEarly.endsWith(".rxn")) {
             const data = fileIO.read(fileUrl)
-            let ok = false
             if (data === "") {
-                showOpenReadError(fileUrl)
-            } else if (activeSketch) {
-                ok = activeSketch.replaceWithReaction(data)
-                if (ok) {
-                    window.centerViewOnPage()
-                    setImportedDocTitle(DocumentManager.activeDocId, fileUrl)
-                } else {
-                    messageDialogsGroup.workerErrorDialog.errorText = "Open Reaction: the file does not contain a valid reaction. The canvas was left unchanged."
-                    messageDialogsGroup.workerErrorDialog.severe = false
-                    messageDialogsGroup.workerErrorDialog.open()
-                }
+                if (!silentReadError) showOpenReadError(fileUrl)
+                return false
+            }
+            if (!activeSketch) return false
+            const ok = activeSketch.replaceWithReaction(data)
+            if (ok) {
+                if (activeCanvas) activeCanvas.fitToMolecule()
+                window.centerViewOnPage()
+                setImportedDocTitle(DocumentManager.activeDocId, fileUrl)
+            } else {
+                messageDialogsGroup.workerErrorDialog.errorText =
+                    "Open Reaction: the file does not contain a valid reaction. The canvas was left unchanged."
+                messageDialogsGroup.workerErrorDialog.severe = false
+                messageDialogsGroup.workerErrorDialog.open()
             }
             return ok
         }
         const data = fileIO.read(fileUrl)
         if (data === "") {
-            showOpenReadError(fileUrl)
+            if (!silentReadError) showOpenReadError(fileUrl)
             return false
         }
         const fileStr = fileUrl.toString().toLowerCase()
         if (fileStr.endsWith(".fasta") || fileStr.endsWith(".fa")) {
-            biopolymerDialog.open()
             window.isProcessing = true
             window.tagAsync("biopolymer")
+            setImportedDocTitle(DocumentManager.activeDocId, fileUrl)
             indigoSvc.loadBioFasta(data, "DNA")
             return true
         } else if (fileStr.endsWith(".helm")) {
             window.isProcessing = true
             window.tagAsync("biopolymer")
+            setImportedDocTitle(DocumentManager.activeDocId, fileUrl)
             indigoSvc.loadBioHelm(data)
             return true
         } else if (fileStr.endsWith(".idt")) {
             window.isProcessing = true
             window.tagAsync("biopolymer")
+            setImportedDocTitle(DocumentManager.activeDocId, fileUrl)
             indigoSvc.loadBioIdt(data)
             return true
         } else {
@@ -2593,6 +2687,8 @@ ApplicationWindow {
                 // previously open document (and its own file path) must stay put.
                 const loaded = activeSketch.loadProject(fileUrl)
                 if (loaded) {
+                    window.syncUiFromDocumentPageSettings(activeSketch.getPageSettings())
+                    if (activeCanvas) activeCanvas.fitToMolecule()
                     window.centerViewOnPage()
                     setDocFile(DocumentManager.activeDocId, fileUrl)
                 } else {
@@ -2740,8 +2836,16 @@ ApplicationWindow {
 
     AtomPropertiesDialog {
         id: atomPropsDialog
+        property int targetDocId: -1
         onPropertiesChanged: function(atomId, isotope, radical, valence) {
-            if (activeCanvas) activeCanvas.applyPropertyChange("atomProps", atomId, { isotope: isotope, radical: radical, valence: valence })
+            let targetCanvas = activeCanvas
+            if (targetDocId >= 0) {
+                for (let i = 0; i < canvasRepeater.count; ++i) {
+                    const c = canvasRepeater.itemAt(i)
+                    if (c && c.docId === targetDocId) { targetCanvas = c; break }
+                }
+            }
+            if (targetCanvas) targetCanvas.applyPropertyChange("atomProps", atomId, { isotope: isotope, radical: radical, valence: valence })
         }
     }
 

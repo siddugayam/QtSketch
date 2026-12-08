@@ -68,6 +68,7 @@ public:
     Q_INVOKABLE void deleteSelection();
     Q_INVOKABLE void undo();
     Q_INVOKABLE void redo();
+    Q_INVOKABLE bool cancelLiveDrag();
     Q_INVOKABLE void copySelection();
     Q_INVOKABLE void cutSelection();
     Q_INVOKABLE void pasteSelection(double cx, double cy);
@@ -182,6 +183,7 @@ public:
     // Get current page settings as JSON
     Q_INVOKABLE QJsonObject getPageSettings() const;
     Q_INVOKABLE void setPageSettings(const QJsonObject& settings);
+    Q_INVOKABLE void syncPageSettingsDirect(const QJsonObject& settings);
 
 signals:
     void stateUpdated(const QVariantMap& state, const QVariantMap& selection, bool isDirty, bool canUndo, bool canRedo, const QVariant& result);

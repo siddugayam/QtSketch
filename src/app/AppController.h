@@ -17,6 +17,7 @@ class AppController : public QObject {
 
 public:
     explicit AppController(QObject* parent = nullptr);
+    ~AppController() override;
 
 signals:
     void fgFullStructureChanged();

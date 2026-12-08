@@ -8,6 +8,15 @@ Rectangle {
     property string currentTool: "SELECT"
     signal toolSelected(string toolId)
 
+    readonly property var _quickAtomIds: ["ATOM_H", "ATOM_C", "ATOM_N", "ATOM_O", "ATOM_S", "ATOM_P", "ATOM_F", "ATOM_Cl", "ATOM_Br", "ATOM_I"]
+    readonly property var _queryAtomIds: ["ATOM_A", "ATOM_AH", "ATOM_Q", "ATOM_QH", "ATOM_M", "ATOM_MH", "ATOM_X", "ATOM_XH"]
+    readonly property var _rgroupIds: ["ATOM_R1", "ATOM_R2", "ATOM_R3", "ATOM_R4", "ATOM_R5", "ATOM_R6", "ATOM_R7", "ATOM_R8"]
+    readonly property bool isCustomElement: root.currentTool.indexOf("ATOM_") === 0
+                                            && root.currentTool !== "ATOM_ANY"
+                                            && root._quickAtomIds.indexOf(root.currentTool) === -1
+                                            && root._queryAtomIds.indexOf(root.currentTool) === -1
+                                            && root._rgroupIds.indexOf(root.currentTool) === -1
+
     color: Theme.surface
 
     ScrollView {
@@ -64,7 +73,7 @@ Rectangle {
                 Layout.alignment: Qt.AlignHCenter
                 iconSource: "icons/period-table.svg"
                 tip: "Periodic Table"
-                selected: false
+                selected: root.isCustomElement
                 onClicked: root.toolSelected("ATOM_ANY")
             }
 

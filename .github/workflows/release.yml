@@ -3,6 +3,9 @@ name: Build & Package (macOS & Linux)
 on:
   workflow_dispatch:
   push:
+    branches:
+      - main
+      - dev
     tags:
       - 'v*'
   pull_request:
@@ -46,15 +49,23 @@ jobs:
 
       - name: Package & verify .app and .dmg
         run: |
-          packaging/macos/make_app.sh build_mac
+          if [[ "${GITHUB_REF_NAME:-}" == v* ]]; then
+            QTSKETCH_VERSION="${GITHUB_REF_NAME#v}" packaging/macos/make_app.sh build_mac
+          else
+            packaging/macos/make_app.sh build_mac
+          fi
           if find dist/QtSketch.app/Contents -type f \( -name "*.dylib" -o -path "*.framework/Versions/*/*" -o -path "*/MacOS/*" \) -exec otool -l {} \; 2>/dev/null | awk '/LC_LOAD_DYLIB/{getline; getline; print $2}' | grep -E "^(/opt/homebrew|/usr/local|/tmp|/private/tmp)"; then
-            echo "Bundle links to a non-relocatable path (listed above)"
+            echo "ERROR: unbundled dylib reference found in QtSketch.app" >&2
             exit 1
           fi
           test -s dist/QtSketch.app/Contents/Resources/indigo/data/molecules/basic/monomer_library.ket
           test -s dist/QtSketch.app/Contents/Resources/templates/fg.sdf
           test -s dist/QtSketch.app/Contents/Resources/licenses/LGPL-3.0-only.txt
-          packaging/macos/make_dmg.sh
+          if [[ "${GITHUB_REF_NAME:-}" == v* ]]; then
+            QTSKETCH_VERSION="${GITHUB_REF_NAME#v}" packaging/macos/make_dmg.sh
+          else
+            packaging/macos/make_dmg.sh
+          fi
 
       - name: Upload macOS DMG artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -137,7 +148,11 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release
           cmake --build build_linux
           QT_QPA_PLATFORM=offscreen ctest --test-dir build_linux --output-on-failure -j "$(nproc)"
-          packaging/linux/make_appimage.sh build_linux
+          if [[ "${GITHUB_REF_NAME:-}" == v* ]]; then
+            QTSKETCH_VERSION="${GITHUB_REF_NAME#v}" packaging/linux/make_appimage.sh build_linux
+          else
+            packaging/linux/make_appimage.sh build_linux
+          fi
           test -s dist/AppDir/usr/share/qtsketch/monomer_library.ket
           test -s dist/AppDir/usr/share/qtsketch/templates/fg.sdf
           test -s dist/AppDir/usr/share/licenses/qtsketch/LGPL-3.0-only.txt
@@ -169,7 +184,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
-          if gh release view "$TAG" >/dev/null; then
+          if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" \
               release-assets/QtSketch-*.dmg \
               release-assets/QtSketch-*.dmg.sha256 \

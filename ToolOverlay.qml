@@ -122,7 +122,8 @@ Item {
             // SELECT/SELECT_FRAGMENT has a qualifying (>=2 point) selection --
             // no separate tool needed (see selectionBBoxCanvas/selectionHandles
             // in ChemCanvas.qml).
-            if (canvas.currentTool === "SELECT" || canvas.currentTool === "SELECT_FRAGMENT") {
+            if (canvas.currentTool === "SELECT" || canvas.currentTool === "SELECT_FRAGMENT"
+                    || canvas.currentTool === "SELECT_RING" || canvas.currentTool === "SELECT_CHAIN") {
                 const bbox = canvas.selectionBBoxCanvas()
                 if (bbox) {
                     ctx.strokeStyle = Theme.selectionOverlayStrong
@@ -194,7 +195,7 @@ Item {
             }
 
             // Ring Template Ghost Preview
-            if (canvas.sketch.overlayState.hoverRingSize) {
+            if (canvas.sketch.overlayState.hoverRingSize && !canvas.mouseArea.isAppControllerDragging) {
                 const ringSize = canvas.sketch.overlayState.hoverRingSize;
                 const cx = canvas.sketch.overlayState.mouseX || 0;
                 const cy = canvas.sketch.overlayState.mouseY || 0;
@@ -225,28 +226,32 @@ Item {
                     ctx.stroke();
                     ctx.setLineDash([]);
                 }
-            } else if (canvas.currentTool && canvas.currentTool.indexOf("TEMPLATE_") === 0 && !canvas.mouseArea.isDragging && !canvas.mouseArea.movingImage && !canvas.mouseArea.rotatingSelection && !canvas.mouseArea.resizingSelection && !canvas.sketch.overlayState.hoverAtomId && !canvas.sketch.overlayState.hoverBondId) {
+            } else if (canvas.currentTool && canvas.currentTool.indexOf("TEMPLATE_") === 0 && !canvas.mouseArea.isAppControllerDragging && !canvas.mouseArea.isDragging && !canvas.mouseArea.movingImage && !canvas.mouseArea.rotatingSelection && !canvas.mouseArea.resizingSelection && !canvas.sketch.overlayState.hoverAtomId && !canvas.sketch.overlayState.hoverBondId) {
                 if (canvas.mouseArea.containsMouse) {
                     const cx = canvas.mouseArea.mouseX;
                     const cy = canvas.mouseArea.mouseY;
-                    ctx.beginPath();
-                    const r = Theme.clampDim(30, root.scale);
-                    for (let i = 0; i < 6; i++) {
-                        const angle = i * Math.PI / 3 + Math.PI / 6;
-                        const px = cx + r * Math.cos(angle);
-                        const py = cy + r * Math.sin(angle);
-                        if (i === 0) ctx.moveTo(px, py);
-                        else ctx.lineTo(px, py);
+                    const fallbackRingSize = canvas.currentTool === "TEMPLATE_BENZENE"
+                        ? 6
+                        : (parseInt(canvas.currentTool.split("_")[1]) || 6);
+                    const chemPos = canvas.canvasToChem(cx, cy);
+                    const coords = canvas.sketch.getRingPreviewCoords(fallbackRingSize, chemPos.x, chemPos.y, null, null);
+                    if (coords && coords.length > 0) {
+                        ctx.beginPath();
+                        const firstPt = canvas.chemToCanvas(coords[0].x, coords[0].y);
+                        ctx.moveTo(firstPt.x, firstPt.y);
+                        for (let i = 1; i < coords.length; i++) {
+                            const pt = canvas.chemToCanvas(coords[i].x, coords[i].y);
+                            ctx.lineTo(pt.x, pt.y);
+                        }
+                        ctx.closePath();
+                        ctx.strokeStyle = Theme.accent;
+                        ctx.lineWidth = Theme.clampStrokeWidth(Theme.bondWidth, root.scale);
+                        ctx.setLineDash([4, 4]);
+                        ctx.globalAlpha = 0.4;
+                        ctx.stroke();
+                        ctx.setLineDash([]);
+                        ctx.globalAlpha = 1.0;
                     }
-                    ctx.closePath();
-                    
-                    ctx.strokeStyle = Theme.accent;
-                    ctx.lineWidth = Theme.clampStrokeWidth(Theme.bondWidth, root.scale);
-                    ctx.setLineDash([4, 4]);
-                    ctx.globalAlpha = 0.4;
-                    ctx.stroke();
-                    ctx.setLineDash([]);
-                    ctx.globalAlpha = 1.0;
                 }
             } else if (canvas.clipboardPreview && canvas.currentTool === "SELECT" && canvas.mouseArea.containsMouse && !canvas.mouseArea.isDragging && !canvas.mouseArea.movingImage && !canvas.mouseArea.rotatingSelection && !canvas.mouseArea.resizingSelection) {
                 const mouseChem = canvas.canvasToChem(canvas.mouseArea.mouseX, canvas.mouseArea.mouseY);
@@ -479,6 +484,7 @@ Item {
 
     Connections {
         target: canvas ? canvas.mouseArea : null
+        function onContainsMouseChanged() { overlayCanvas.requestPaint() }
         function onMouseXChanged() {
             if (canvas && ((canvas.currentTool && (canvas.currentTool.indexOf("TEMPLATE_") === 0 || canvas.currentTool.indexOf("FG_") === 0 || canvas.currentTool.indexOf("SS_") === 0 || canvas.currentTool.indexOf("LIB_") === 0)) || (canvas.clipboardPreview && canvas.currentTool === "SELECT"))) {
                 overlayCanvas.requestPaint()

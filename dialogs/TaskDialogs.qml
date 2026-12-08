@@ -106,24 +106,29 @@ Item {
                 text: "Delete Text"
                 visible: textDialog.textId >= 0
                 onClicked: {
-                    if (win.activeSketch) win.activeSketch.deleteText(textDialog.textId)
+                    const sk = (textDialog.targetDocId >= 0 ? DocumentManager.documentFor(textDialog.targetDocId) : null) || win.activeSketch
+                    if (sk) sk.deleteText(textDialog.textId)
                     textDialog.close()
                 }
             }
         }
 
+        property int targetDocId: -1
+
         onOpened: {
+            targetDocId = DocumentManager.activeDocId
             textDialogInput.text = inputText
             textDialogInput.forceActiveFocus()
         }
         onAccepted: {
-            if (!win.activeSketch) return
+            const sk = (targetDocId >= 0 ? DocumentManager.documentFor(targetDocId) : null) || win.activeSketch
+            if (!sk) return
             const content = textDialogInput.text.trim()
             if (textId >= 0) {
-                if (content.length > 0) win.activeSketch.updateText(textId, content, isBold, isItalic)
-                else win.activeSketch.deleteText(textId)
+                if (content.length > 0) sk.updateText(textId, content, isBold, isItalic)
+                else sk.deleteText(textId)
             } else if (content.length > 0) {
-                win.activeSketch.addText(content, chemX, chemY, isBold, isItalic)
+                sk.addText(content, chemX, chemY, isBold, isItalic)
             }
         }
     }
@@ -190,6 +195,9 @@ Item {
                     const ok = win.activeSketch.replaceWithReaction(smi)
                     win.isProcessing = false
                     if (ok) {
+                        if (typeof win.clearDocSaveAssociation === "function")
+                            win.clearDocSaveAssociation(DocumentManager.activeDocId)
+                        if (win.activeCanvas) win.activeCanvas.fitToMolecule()
                         win.centerViewOnPage()
                     } else {
                         win.messageDialogsGroup.workerErrorDialog.errorText = "Load from SMILES: the text does not describe a valid reaction. The canvas was left unchanged."
@@ -340,6 +348,7 @@ Item {
                             ["E", "Erase tool"],
                             ["B", "Single bond tool"],
                             ["R", "Benzene ring tool"],
+                            ["H", "Hand (pan) tool"],
                             ["Ctrl+N", "New Document"],
                             ["Ctrl+O", "Open…"],
                             ["Ctrl+S", "Save"],
@@ -347,7 +356,10 @@ Item {
                             ["Ctrl+I", "Load from SMILES…"],
                             ["Ctrl+B", "Biopolymer…"],
                             ["Ctrl+R", "R-Groups…"],
+                            ["Ctrl+M", "Toggle Spectrum Viewer"],
+                            ["Ctrl+K", "Command Palette"],
                             ["Ctrl+W", "Close current tab"],
+                            ["Ctrl+A", "Select All"],
                             ["Ctrl+Z", "Undo"],
                             ["Ctrl+Shift+Z / Ctrl+Y", "Redo"],
                             ["Ctrl+X", "Cut"],
@@ -402,6 +414,19 @@ Item {
                 border.width: 1
                 radius: 4
 
+                MouseArea {
+                    id: mouseArea
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    onClicked: {
+                        if (win.activeCanvas && modelData.molfile) {
+                            win.activeCanvas.loadMolfile(modelData.molfile)
+                            win.centerViewOnPage()
+                        }
+                        rgroupPerMoleculeResultsDialog.close()
+                    }
+                }
+
                 RowLayout {
                     anchors.fill: parent
                     anchors.margins: 8
@@ -420,21 +445,10 @@ Item {
                         onClicked: {
                             if (win.activeCanvas && modelData.molfile) {
                                 win.activeCanvas.loadMolfile(modelData.molfile)
+                                win.centerViewOnPage()
                             }
                             rgroupPerMoleculeResultsDialog.close()
                         }
-                    }
-                }
-
-                MouseArea {
-                    id: mouseArea
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    onClicked: {
-                        if (win.activeCanvas && modelData.molfile) {
-                            win.activeCanvas.loadMolfile(modelData.molfile)
-                        }
-                        rgroupPerMoleculeResultsDialog.close()
                     }
                 }
             }

@@ -61,10 +61,12 @@ bool BiopolymerState::removeChain(int chainId) {
         return false;
     }
     
-    // Remove all residues in this chain
+    // Remove all residues and per-residue modifications in this chain
     for (int residueId : it->residueIds) {
+        removeModificationsFromResidue(residueId);
         m_residues.remove(residueId);
     }
+    removeTerminalsFromChain(chainId);
     
     // Remove connections involving this chain's residues
     QList<BiopolymerConnection> keptConnections;
@@ -199,7 +201,15 @@ bool BiopolymerState::deleteResidue(int residueId) {
         m_residues[chain->residueIds[i]].sequencePosition = i + 1;
     }
     
-    // Remove residue
+    // Remove modifications, residue-bound terminals, and residue
+    removeModificationsFromResidue(residueId);
+    for (auto tIt = m_terminals.begin(); tIt != m_terminals.end(); ) {
+        if (tIt->residueId == residueId) {
+            tIt = m_terminals.erase(tIt);
+        } else {
+            ++tIt;
+        }
+    }
     m_residues.erase(it);
     
     // Remove connections involving this residue

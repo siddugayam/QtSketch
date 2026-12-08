@@ -20,9 +20,13 @@ def read(relpath):
 
 
 def all_qml_files():
+    excluded = {"dist", "archive", "indigo", "imago", "zlib", "Testing"}
     out = []
     for dirpath, dirnames, filenames in os.walk(ROOT):
-        dirnames[:] = [d for d in dirnames if d != "build" and not d.startswith(".")]
+        dirnames[:] = [
+            d for d in dirnames
+            if not d.startswith("build") and not d.startswith(".") and d not in excluded
+        ]
         for fn in filenames:
             if fn.endswith(".qml"):
                 rel = os.path.relpath(os.path.join(dirpath, fn), ROOT).replace("\\", "/")
@@ -114,6 +118,32 @@ def no_settings_in_toolbar():
 def palette_names_match_menus():
     src = read("CommandPalette.qml")
     assert '"Copy:' not in src and '"Tools: Compare Similarity' in src
+
+
+@rule
+def menubar_popup_closes_on_item_click():
+    menu_item = read("components/AppMenuBarItem.qml")
+    assert "function close() { popup.close() }" in menu_item
+    tool_panel = read("ToolPanel.qml")
+    assert "function close() { templatesPopup.close() }" in tool_panel
+
+
+@rule
+def property_panel_body_is_scrollable():
+    panel = read("PropertyPanel.qml")
+    assert "ScrollView {" in panel and "id: propScroll" in panel
+
+
+@rule
+def tool_labels_cover_all_palette_tools():
+    labels_js = read("js/ToolLabels.js")
+    declared = set(re.findall(r"^\s*([A-Za-z0-9_]+)\s*:", labels_js, flags=re.MULTILINE))
+    for qml in ("ToolPanel.qml", "AtomBar.qml"):
+        src = read(qml)
+        for tool_id in re.findall(r'\{\s*id:\s*"([^"]+)"', src):
+            if tool_id.startswith("ATOM_R"):
+                continue
+            assert tool_id in declared, f"{qml} tool {tool_id!r} missing from js/ToolLabels.js"
 
 
 def main():

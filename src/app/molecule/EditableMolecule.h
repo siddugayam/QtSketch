@@ -208,6 +208,7 @@ public:
 
     QMap<int, int> ezIntentByBondOrder() const;
     void setEzIntentByBondOrder(const QMap<int, int>& ordToStereo);
+    void setBondEzSpecified(BondId id, int stereo);
 
     // Returns a molfile with double bonds whose stereo was never specified
     // (m_ezWasSpecified == 0) made collinear to prevent coordinate-based inference

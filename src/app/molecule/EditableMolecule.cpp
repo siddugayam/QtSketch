@@ -256,6 +256,11 @@ void EditableMolecule::captureEzIntent(const QMap<int, int>& preservedOrdToStere
     indigoFree(iter);
 }
 
+void EditableMolecule::setBondEzSpecified(BondId id, int stereo) {
+    if (!m_bondIdx.contains(id)) return;
+    m_ezWasSpecified[id] = stereo;
+}
+
 void MoleculeSnapshot::freeHandle() {
     if (m_clone >= 0) {
         indigoSetSessionId(m_session);
@@ -752,7 +757,8 @@ QString EditableMolecule::atomSymbol(AtomId id) const {
     activateSession();
     int a = indigoGetAtom(m_mol, m_atomIdx.value(id));
     if (a < 0) return {};
-    QString s = QString::fromUtf8(indigoSymbol(a));
+    const char* rawSym = indigoSymbol(a);
+    QString s = rawSym ? QString::fromUtf8(rawSym) : QString();
     indigoFree(a);
     return s;
 }
@@ -1146,12 +1152,19 @@ bool EditableMolecule::bondEndpoints(BondId id, AtomId& a, AtomId& b) const {
     int bond = indigoGetBond(m_mol, m_bondIdx.value(id));
     if (bond < 0) return false;
     int src = indigoSource(bond), dst = indigoDestination(bond);
+    if (src < 0 || dst < 0) {
+        if (src >= 0) indigoFree(src);
+        if (dst >= 0) indigoFree(dst);
+        indigoFree(bond);
+        return false;
+    }
     int srcIdx = indigoIndex(src), dstIdx = indigoIndex(dst);
     indigoFree(src); indigoFree(dst); indigoFree(bond);
-    for (auto it = m_atomIdx.constBegin(); it != m_atomIdx.constEnd(); ++it) {
-        if (it.value() == srcIdx) a = it.key();
-        if (it.value() == dstIdx) b = it.key();
-    }
+    AtomId foundA = m_idxToAtom.value(srcIdx, -1);
+    AtomId foundB = m_idxToAtom.value(dstIdx, -1);
+    if (foundA < 0 || foundB < 0) return false;
+    a = foundA;
+    b = foundB;
     return true;
 }
 
@@ -1641,6 +1654,28 @@ EditableMolecule::InsertResult EditableMolecule::insertStructure(const QString& 
             indigoFree(iter);
         }
     }
+    QHash<quint64, int> cloneDoubleBondStereo;
+    {
+        int cbIter = indigoIterateBonds(clone);
+        if (cbIter >= 0) {
+            int cb;
+            while ((cb = indigoNext(cbIter)) > 0) {
+                if (indigoBondOrder(cb) == 2) {
+                    int s = indigoSource(cb), d = indigoDestination(cb);
+                    if (s >= 0 && d >= 0) {
+                        const int si = indigoIndex(s), di = indigoIndex(d);
+                        const quint64 key = (static_cast<quint64>(static_cast<quint32>(std::min(si, di))) << 32)
+                                          | static_cast<quint32>(std::max(si, di));
+                        cloneDoubleBondStereo.insert(key, indigoBondStereo(cb));
+                    }
+                    if (s >= 0) indigoFree(s);
+                    if (d >= 0) indigoFree(d);
+                }
+                indigoFree(cb);
+            }
+            indigoFree(cbIter);
+        }
+    }
     int mergeRc = indigoMerge(m_mol, clone);
     indigoFree(clone);
     if (mergeRc < 0) { m_lastError = QString::fromUtf8(indigoGetLastError()); return result; }
@@ -1743,6 +1778,14 @@ EditableMolecule::InsertResult EditableMolecule::insertStructure(const QString& 
             m_bondIdx.insert(id, nb.destIdx);
             m_idxToBond.insert(nb.destIdx, id);
             result.createdBonds.append(id);
+            if (nb.lo != kUnmatched && nb.hi != kUnmatched) {
+                const quint64 key = (static_cast<quint64>(static_cast<quint32>(nb.lo)) << 32)
+                                  | static_cast<quint32>(nb.hi);
+                auto ezIt = cloneDoubleBondStereo.constFind(key);
+                if (ezIt != cloneDoubleBondStereo.constEnd()) {
+                    m_ezWasSpecified[id] = ezIt.value();
+                }
+            }
         }
     }
 

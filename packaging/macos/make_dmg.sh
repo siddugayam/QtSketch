@@ -3,7 +3,8 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 APP="$ROOT/dist/QtSketch.app"
-OUT="$ROOT/dist/QtSketch-0.1-$(uname -m).dmg"
+VER="${QTSKETCH_VERSION:-0.1}"
+OUT="$ROOT/dist/QtSketch-${VER}-$(uname -m).dmg"
 [ -d "$APP" ] || { echo "run make_app.sh first"; exit 1; }
 codesign --verify --deep --strict "$APP"
 S="$(mktemp -d)"; trap 'rm -rf "$S"' EXIT; cp -R "$APP" "$S/"; ln -s /Applications "$S/Applications"
