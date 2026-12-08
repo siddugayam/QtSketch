@@ -125,8 +125,8 @@ QtObject {
     readonly property real toolCellSize: compactDensity ? 24 : 32
     readonly property real toolIconSize: 16
     readonly property real toolGridGap: 4
-    // Wide enough for three toolCellSize columns + gaps + scrollbar
-    readonly property real toolPanelWidth: compactDensity ? 96 : 120
+    // One tool cell + margins
+    readonly property real toolPanelWidth: compactDensity ? 40 : 48
     readonly property real propertyPanelWidth: compactDensity ? 208 : 248
 
     // Fluent corner radii: 4px on controls, 8px on cards/dialogs/flyouts.
@@ -150,15 +150,11 @@ QtObject {
     readonly property real dialogSpacing: spacingLarge
 
     // ── Interaction states ──────────────────────────────────────────────────
-    // Standard triad for icon-button opacity across enabled/hover/rest states.
-    // Any new control should reference these rather than a literal — a few
-    // older controls (e.g. MainWindow's transform/rotate-flip row) still use
-    // one-off 0.7/0.25 values and should be reconciled to this triad when touched.
+    // Icons render at full strength when enabled and `disabledOpacity` when
+    // disabled; hover and selection feedback comes from the cell background only.
     readonly property color focusRingColor: accent
     readonly property real focusRingWidth: 2
     readonly property real disabledOpacity: 0.3
-    readonly property real restOpacity: 0.6
-    readonly property real hoverOpacity: 0.8
 
     // ── Motion (Fluent 2) ────────────────────────────────────────────────────
     // Curves sourced from Microsoft's own published Fluent motion guidance
@@ -214,6 +210,16 @@ QtObject {
 
     function clampFontSize(size, scaleFactor) {
         return Math.max(fontSizeMin, Math.min(fontSizeMax, size * scaleFactor))
+    }
+
+    function snapLine(v, dpr) {
+        const d = dpr || 1
+        return (Math.floor(v * d) + 0.5) / d
+    }
+
+    function snapSize(v, dpr) {
+        const d = dpr || 1
+        return Math.round(v * d) / d
     }
 
     readonly property var elementColors: {

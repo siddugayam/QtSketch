@@ -17,12 +17,6 @@ Item {
     // runs inside the Node.js worker process, not the QML engine).
     readonly property real chemScale: scale * bondLength
 
-    // Page/canvas boundary, in chemical-coordinate space. Must match
-    // src/v8_worker.js's PAGE_MIN_X/MAX_X/MIN_Y/MAX_Y (kept in sync manually) --
-    // this is only the visual outline; the actual hard clamp lives in the
-    // worker functions that place/move/rotate content.
-    readonly property rect pageBounds: Qt.rect(-30, -21, 60, 42)
-
     // Bound by MainWindow's per-document Repeater to this canvas's V8Process instance.
     property var sketch: null
     // sketch.bondLength is a real NOTIFY-backed Q_PROPERTY (unlike
@@ -854,6 +848,51 @@ Item {
         property real resizeOrigDist: 0
         property bool movingImage: false
         property real currentResizeFactor: 1.0
+
+        // Keep ancestors (the page ScrollView's Flickable) from taking over a drag.
+        preventStealing: true
+
+        // Another item took the pointer grab mid-gesture (a popup or dialog opened, the
+        // window lost focus, ...). No onReleased will follow, so end every gesture here:
+        // otherwise its flags stay set and later hover moves keep panning, rotating,
+        // resizing or dragging a placement ghost. Live move/rotate/resize edits are
+        // already applied to the document, so they are committed (one undo step, same as
+        // a release); previews that were never applied are dropped.
+        onCanceled: {
+            if (panning) {
+                panning = false
+                _panningActive = false
+                _renderVersion++
+            }
+            if (rotatingSelection) {
+                rotatingSelection = false
+                if (selectedImageId < 0 && rotateAppliedTotal !== 0)
+                    sketch.commitRotate()
+            }
+            if (resizingSelection) {
+                resizingSelection = false
+                if (selectedImageId < 0)
+                    sketch.commitScale()
+                currentResizeFactor = 1.0
+                _renderVersion++
+            }
+            if (movingImage) {
+                movingImage = false   // image moves are only applied on release
+                _renderVersion++
+            }
+            if (isAppControllerDragging) {
+                isAppControllerDragging = false
+                AppController.cancelDrag()
+            }
+            if (movingSelection && moveThresholdMet)
+                sketch.commitMove()
+            if (isDragging && currentTool === "CHAIN")
+                AppController.clearChainPreview()
+            isDragging = false
+            movingSelection = false
+            moveThresholdMet = false
+            setOverlayState({ hoverAtomId: null, hoverBondId: null, dragRect: null, bondPreview: null, lassoPath: null })
+        }
 
         onWheel: (wheel) => {
             if (wheel.angleDelta.y === 0) return  // horizontal scroll must not zoom

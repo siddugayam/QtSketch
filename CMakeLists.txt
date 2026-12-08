@@ -164,6 +164,7 @@ qt_add_qml_module(sketch
         SelectionLayer.qml
         LabelLayer.qml
         ToolPanel.qml
+        AtomBar.qml
         PropertyPanel.qml
         ToolOverlay.qml
         Theme.qml
@@ -179,6 +180,7 @@ qt_add_qml_module(sketch
 
         components/FocusRing.qml
         components/IconCell.qml
+        components/FlyoutToolButton.qml
         components/ThumbnailGridItem.qml
         components/StatusPlaceholder.qml
         components/PopupHeader.qml
@@ -260,6 +262,11 @@ qt_add_qml_module(sketch
         icons/file-thumbnail.svg
         icons/hand.svg
         icons/select-lasso.svg
+        icons/select-ring.svg
+        icons/select-chain.svg
+        icons/text-numbering.svg
+        icons/pyridine.svg
+        icons/salts-solvents.svg
         icons/add-image.svg
         icons/search.svg
 )

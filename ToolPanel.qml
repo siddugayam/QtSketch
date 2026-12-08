@@ -15,349 +15,256 @@ Rectangle {
 
     color: Theme.surface
 
-    // ── Collapsible section state (persisted across restarts) ───────────────
-    property bool editOpen: true
-    property bool bondsOpen: true
-    property bool ringsOpen: true
-    property bool groupsOpen: true
-    property bool templatesOpen: true
-    property bool userTemplatesOpen: false
-
-    Settings {
-        category: "toolPanel"
-        property alias editOpen: root.editOpen
-        property alias bondsOpen: root.bondsOpen
-        property alias ringsOpen: root.ringsOpen
-        property alias groupsOpen: root.groupsOpen
-        property alias templatesOpen: root.templatesOpen
-    }
-
-    // Auto-expand the section owning a tool activated by other means (single-key
-    // shortcut, periodic-table pick). Only ever opens sections — never collapses.
-    onCurrentToolChanged: {
-        if (currentTool === "SELECT" || currentTool === "SELECT_FRAGMENT" || currentTool === "SELECT_LASSO" ||
-            currentTool === "HAND" || currentTool === "ERASE" || currentTool === "TEXT" || currentTool === "TEXT_NUMBER")
-            editOpen = true
-        else if (currentTool.indexOf("BOND_") === 0 || currentTool === "CHAIN")
-            bondsOpen = true
-        else if (currentTool.indexOf("TEMPLATE_") === 0 || currentTool === "LIB_Pyridine")
-            ringsOpen = true
-        else if (currentTool.indexOf("FG_") === 0 || currentTool.indexOf("SS_") === 0)
-            groupsOpen = true
-        else if (currentTool.indexOf("LIB_") === 0)
-            templatesOpen = true
-    }
-
-    // ── Reusable pieces ──────────────────────────────────────────────────────
-    component SectionHeader: Rectangle {
-        id: header
-        property string title
-        property bool expanded: true
-        signal toggled()
+    component PaletteDivider: Rectangle {
         Layout.fillWidth: true
-        implicitHeight: 22
-        radius: 3
-        color: headerMouse.containsMouse ? Theme.hover : "transparent"
-        Accessible.role: Accessible.Button
-        Accessible.name: header.title
-        Behavior on color { ColorAnimation { duration: 150 } }
-
-        RowLayout {
-            anchors.fill: parent
-            anchors.leftMargin: 4
-            spacing: 4
-            Text {
-                // Segoe Fluent Icons ChevronDown / ChevronRight, written as
-                // \u escapes rather than literal private-use characters so the
-                // source stays ASCII and the glyphs cannot be lost in transit.
-                text: header.expanded ? Theme.icon(0xE70D, 0xF0140) : Theme.icon(0xE76C, 0xF0142)
-                color: Theme.textSecondary
-                font { family: Theme.fontIcons; pixelSize: 10 }
-            }
-            Text {
-                Layout.fillWidth: true
-                text: header.title
-                color: Theme.textSecondary
-                elide: Text.ElideRight
-                // Fluent section headers are sentence-case Body Strong, not
-                // letterspaced small caps. Dropping the tracking and the caps
-                // also buys back the width that was truncating "Templates".
-                font {
-                    pixelSize: Theme.fontSizeLabel
-                    weight: Font.DemiBold
-                    family: Theme.fontFamily
-                }
-            }
-        }
-        MouseArea {
-            id: headerMouse
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: header.toggled()
-        }
+        Layout.preferredHeight: 1
+        Layout.leftMargin: Theme.marginSmall
+        Layout.rightMargin: Theme.marginSmall
+        color: Theme.outline
     }
 
-    // Scrollable so every tool stays reachable when the window is shorter than
-    // the stacked tool sections (~700px of content).
     ScrollView {
         id: toolScroll
         anchors.fill: parent
-        padding: Theme.marginSmall
+        topPadding: Theme.marginSmall
+        bottomPadding: Theme.marginSmall
+        leftPadding: 0
+        rightPadding: 0
         clip: true
         contentWidth: availableWidth
         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
         ColumnLayout {
-        width: toolScroll.availableWidth
-        spacing: Theme.spacingSmall
+            width: toolScroll.availableWidth
+            spacing: Theme.spacingSmall
 
-        // ── Edit section ─────────────────────────────────────────────────────
-        SectionHeader {
-            title: "Edit"
-            expanded: root.editOpen
-            onToggled: root.editOpen = !root.editOpen
-        }
-        Item {
-            Layout.fillWidth: true
-            Layout.preferredHeight: root.editOpen ? editGrid.implicitHeight : 0
-            Behavior on Layout.preferredHeight { NumberAnimation { duration: Theme.durationMedium; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easingDecelerate } }
-            clip: true
-            opacity: root.editOpen ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: Theme.durationMedium; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easingDecelerate } }
-
-            GridLayout {
-                id: editGrid
-                anchors.top: parent.top
-                anchors.horizontalCenter: parent.horizontalCenter
-                columns: 3
-            columnSpacing: Theme.toolGridGap
-            rowSpacing: Theme.toolGridGap
-            Repeater {
-                model: [
-                    { id: "SELECT", icon: "select.svg", tip: "Selection tool (S)" },
+            // ── Select ───────────────────────────────────────────────────────
+            FlyoutToolButton {
+                Layout.alignment: Qt.AlignHCenter
+                settingsKey: "select"
+                currentTool: root.currentTool
+                variants: [
+                    { id: "SELECT",          icon: "select.svg",          tip: "Selection tool (S)" },
+                    { id: "SELECT_LASSO",    icon: "select-lasso.svg",    tip: "Lasso select tool - freeform selection" },
                     { id: "SELECT_FRAGMENT", icon: "select-fragment.svg", tip: "Fragment Selection tool" },
-                    { id: "SELECT_RING", icon: "Ring", tip: "Ring Selection tool" },
-                    { id: "SELECT_CHAIN", icon: "Chain", tip: "Chain Selection tool" },
-                    { id: "SELECT_LASSO", icon: "select-lasso.svg", tip: "Lasso select tool - freeform selection" },
-                    { id: "HAND", icon: "hand.svg", tip: "Hand tool - drag to pan canvas (H)" },
-                    { id: "ERASE", icon: "erase.svg", tip: "Erase tool (E)" },
-                    { id: "TEXT", icon: "text.svg", tip: "Text annotation (click canvas)" },
-                    { id: "TEXT_NUMBER", icon: "1a", tip: "Auto-numbering annotation" },
-                    { id: "IMAGE", icon: "add-image.svg", tip: "Insert image" }
+                    { id: "SELECT_RING",     icon: "select-ring.svg",     tip: "Ring Selection tool" },
+                    { id: "SELECT_CHAIN",    icon: "select-chain.svg",    tip: "Chain Selection tool" }
                 ]
-                delegate: IconCell {
-                    required property var modelData
-                    Layout.alignment: Qt.AlignHCenter
-                    iconSource: modelData.icon.indexOf(".svg") !== -1 ? "icons/" + modelData.icon : ""
-                    glyph: modelData.icon.indexOf(".svg") === -1 ? modelData.icon : ""
-                    tip: modelData.tip
-                    selected: root.currentTool === modelData.id
-                    onClicked: root.toolSelected(modelData.id)
-                }
+                onToolSelected: (id) => root.toolSelected(id)
             }
-        }
-        }
+            IconCell {
+                Layout.alignment: Qt.AlignHCenter
+                iconSource: "icons/erase.svg"
+                tip: "Erase tool (E)"
+                selected: root.currentTool === "ERASE"
+                onClicked: root.toolSelected("ERASE")
+            }
+            IconCell {
+                Layout.alignment: Qt.AlignHCenter
+                iconSource: "icons/hand.svg"
+                tip: "Hand tool - drag to pan canvas (H)"
+                selected: root.currentTool === "HAND"
+                onClicked: root.toolSelected("HAND")
+            }
 
-        // ── Bonds section ────────────────────────────────────────────────────
-        SectionHeader {
-            title: "Bonds"
-            expanded: root.bondsOpen
-            onToggled: root.bondsOpen = !root.bondsOpen
-        }
-        Item {
-            Layout.fillWidth: true
-            Layout.preferredHeight: root.bondsOpen ? bondsGrid.implicitHeight : 0
-            Behavior on Layout.preferredHeight { NumberAnimation { duration: Theme.durationMedium; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easingDecelerate } }
-            clip: true
-            opacity: root.bondsOpen ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: Theme.durationMedium; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easingDecelerate } }
+            PaletteDivider {}
 
-            GridLayout {
-                id: bondsGrid
-                anchors.top: parent.top
-                anchors.horizontalCenter: parent.horizontalCenter
-                columns: 3
-            columnSpacing: Theme.toolGridGap
-            rowSpacing: Theme.toolGridGap
-            Repeater {
-                model: [
-                    { id: "BOND_1", icon: "single_bond.svg", tip: "Single bond (B)" },
-                    { id: "BOND_2", icon: "double_bond.svg", tip: "Double bond" },
-                    { id: "BOND_3", icon: "triple_bond.svg", tip: "Triple bond" },
-                    { id: "BOND_UP", icon: "up_bond.svg", tip: "Wedge bond" },
-                    { id: "BOND_DOWN", icon: "down_bond.svg", tip: "Dash bond" },
-                    { id: "BOND_UPDOWN", icon: "updown_bond.svg", tip: "Wavy bond" },
-                    { id: "CHAIN", icon: "chain.svg", tip: "Chain (drag to lay a carbon chain)" }
+            // ── Draw ─────────────────────────────────────────────────────────
+            FlyoutToolButton {
+                Layout.alignment: Qt.AlignHCenter
+                settingsKey: "bonds"
+                currentTool: root.currentTool
+                variants: [
+                    { id: "BOND_1",      icon: "single_bond.svg", tip: "Single bond (B)" },
+                    { id: "BOND_2",      icon: "double_bond.svg", tip: "Double bond" },
+                    { id: "BOND_3",      icon: "triple_bond.svg", tip: "Triple bond" },
+                    { id: "BOND_UP",     icon: "up_bond.svg",     tip: "Wedge bond" },
+                    { id: "BOND_DOWN",   icon: "down_bond.svg",   tip: "Dash bond" },
+                    { id: "BOND_UPDOWN", icon: "updown_bond.svg", tip: "Wavy bond" }
                 ]
-                delegate: IconCell {
-                    required property var modelData
-                    Layout.alignment: Qt.AlignHCenter
-                    iconSource: modelData.icon.indexOf(".svg") !== -1 ? "icons/" + modelData.icon : ""
-                    glyph: modelData.icon.indexOf(".svg") === -1 ? modelData.icon : ""
-                    tip: modelData.tip
-                    selected: root.currentTool === modelData.id
-                    onClicked: root.toolSelected(modelData.id)
-                }
+                onToolSelected: (id) => root.toolSelected(id)
             }
-        }
-        }
-
-        // ── Rings section ────────────────────────────────────────────────────
-        SectionHeader {
-            title: "Rings"
-            expanded: root.ringsOpen
-            onToggled: root.ringsOpen = !root.ringsOpen
-        }
-        Item {
-            Layout.fillWidth: true
-            Layout.preferredHeight: root.ringsOpen ? ringsGrid.implicitHeight : 0
-            Behavior on Layout.preferredHeight { NumberAnimation { duration: Theme.durationMedium; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easingDecelerate } }
-            clip: true
-            opacity: root.ringsOpen ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: Theme.durationMedium; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easingDecelerate } }
-
-            GridLayout {
-                id: ringsGrid
-                anchors.top: parent.top
-                anchors.horizontalCenter: parent.horizontalCenter
-                columns: 3
-            columnSpacing: Theme.toolGridGap
-            rowSpacing: Theme.toolGridGap
-            Repeater {
-                model: [
+            IconCell {
+                Layout.alignment: Qt.AlignHCenter
+                iconSource: "icons/chain.svg"
+                tip: "Draw carbon chain (drag)"
+                selected: root.currentTool === "CHAIN"
+                onClicked: root.toolSelected("CHAIN")
+            }
+            FlyoutToolButton {
+                Layout.alignment: Qt.AlignHCenter
+                settingsKey: "rings"
+                currentTool: root.currentTool
+                variants: [
                     // template-N files are in Ketcher's palette order, not ring size:
                     // 0=benzene, 2=hexagon, 3=pentagon, 5=square, 4=triangle
                     { id: "TEMPLATE_BENZENE", icon: "template-0.svg", tip: "Benzene (R)" },
-                    { id: "LIB_Pyridine", icon: "Pyr", tip: "Pyridine" },
-                    { id: "TEMPLATE_6", icon: "template-2.svg", tip: "Cyclohexane" },
-                    { id: "TEMPLATE_5", icon: "template-3.svg", tip: "Cyclopentane" },
-                    { id: "TEMPLATE_4", icon: "template-5.svg", tip: "Cyclobutane" },
-                    { id: "TEMPLATE_3", icon: "template-4.svg", tip: "Cyclopropane" },
-                    { id: "TEMPLATE_7", icon: "template-6.svg", tip: "Cycloheptane" },
-                    { id: "TEMPLATE_8", icon: "template-7.svg", tip: "Cyclooctane" }
+                    { id: "LIB_Pyridine",     icon: "pyridine.svg",   tip: "Pyridine" },
+                    { id: "TEMPLATE_6",       icon: "template-2.svg", tip: "Cyclohexane" },
+                    { id: "TEMPLATE_5",       icon: "template-3.svg", tip: "Cyclopentane" },
+                    { id: "TEMPLATE_4",       icon: "template-5.svg", tip: "Cyclobutane" },
+                    { id: "TEMPLATE_3",       icon: "template-4.svg", tip: "Cyclopropane" },
+                    { id: "TEMPLATE_7",       icon: "template-6.svg", tip: "Cycloheptane" },
+                    { id: "TEMPLATE_8",       icon: "template-7.svg", tip: "Cyclooctane" }
                 ]
-                delegate: IconCell {
-                    required property var modelData
-                    Layout.alignment: Qt.AlignHCenter
-                    iconSource: modelData.icon.indexOf(".svg") !== -1 ? "icons/" + modelData.icon : ""
-                    glyph: modelData.icon.indexOf(".svg") === -1 ? modelData.icon : ""
-                    tip: modelData.tip
-                    selected: root.currentTool === modelData.id
-                    onClicked: root.toolSelected(modelData.id)
+                onToolSelected: (id) => root.toolSelected(id)
+            }
+            IconCell {
+                id: templatesBtn
+                Layout.alignment: Qt.AlignHCenter
+                iconSource: "icons/template-lib.svg"
+                tip: "Templates"
+                selected: root.currentTool.indexOf("FG_") === 0
+                          || root.currentTool.indexOf("SS_") === 0
+                          || (root.currentTool.indexOf("LIB_") === 0 && root.currentTool !== "LIB_Pyridine")
+                          || root.currentTool.indexOf("USER_") === 0
+                onClicked: templatesPopup.open()
+            }
+
+            PaletteDivider {}
+
+            // ── Annotate ─────────────────────────────────────────────────────
+            FlyoutToolButton {
+                Layout.alignment: Qt.AlignHCenter
+                settingsKey: "charge"
+                currentTool: root.currentTool
+                variants: [
+                    { id: "CHARGE_PLUS",  icon: "charge-plus.svg",  tip: "Charge Plus" },
+                    { id: "CHARGE_MINUS", icon: "charge-minus.svg", tip: "Charge Minus" }
+                ]
+                onToolSelected: (id) => root.toolSelected(id)
+            }
+            FlyoutToolButton {
+                Layout.alignment: Qt.AlignHCenter
+                settingsKey: "text"
+                currentTool: root.currentTool
+                variants: [
+                    { id: "TEXT",        icon: "text.svg",           tip: "Text annotation (click canvas)" },
+                    { id: "TEXT_NUMBER", icon: "text-numbering.svg", tip: "Auto-numbering annotation" }
+                ]
+                onToolSelected: (id) => root.toolSelected(id)
+            }
+            IconCell {
+                Layout.alignment: Qt.AlignHCenter
+                iconSource: "icons/add-image.svg"
+                tip: "Insert image"
+                selected: root.currentTool === "IMAGE"
+                onClicked: root.toolSelected("IMAGE")
+            }
+
+            PaletteDivider {}
+
+            // ── Reaction ─────────────────────────────────────────────────────
+            FlyoutToolButton {
+                Layout.alignment: Qt.AlignHCenter
+                settingsKey: "arrows"
+                currentTool: root.currentTool
+                variants: [
+                    { id: "RXN_ARROW",       icon: "reaction-arrow-open-angle.svg", tip: "Reaction Arrow" },
+                    { id: "MULTITAIL_ARROW", icon: "reaction-arrow-multitail.svg",  tip: "Multi-tail Arrow" }
+                ]
+                onToolSelected: (id) => root.toolSelected(id)
+            }
+            IconCell {
+                Layout.alignment: Qt.AlignHCenter
+                iconSource: "icons/reaction-plus.svg"
+                tip: "Reaction Plus"
+                selected: root.currentTool === "RXN_PLUS"
+                onClicked: root.toolSelected("RXN_PLUS")
+            }
+            IconCell {
+                Layout.alignment: Qt.AlignHCenter
+                iconSource: "icons/reaction-map.svg"
+                tip: "Atom-Atom Mapping"
+                selected: root.currentTool === "AAM"
+                onClicked: root.toolSelected("AAM")
+            }
+
+            Item { Layout.fillHeight: true }  // Spacer
+        }
+    }
+
+    Popup {
+        id: templatesPopup
+        parent: templatesBtn
+        popupType: Popup.Item
+        margins: 4
+        x: templatesBtn.width + 4
+        y: 0
+        padding: Theme.marginMedium
+        focus: true
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+
+        background: Rectangle {
+            color: Theme.surface
+            border.color: Theme.outline
+            border.width: 1
+            radius: Theme.radiusSurface
+        }
+
+        contentItem: ColumnLayout {
+            spacing: Theme.spacingSmall
+
+            MenuItemRow {
+                Layout.fillWidth: true
+                iconSource: "generic-groups.svg"
+                text: "Functional Groups"
+                onTriggered: {
+                    templatesPopup.close()
+                    fgList.model = []
+                    fgPopup.open()
+                    sketch.requestFunctionalGroupsList()
                 }
             }
-        }
-        }
-
-        // ── Groups & Salts section ───────────────────────────────────────────
-        SectionHeader {
-            title: "Groups"
-            expanded: root.groupsOpen
-            onToggled: root.groupsOpen = !root.groupsOpen
-        }
-        Item {
-            Layout.fillWidth: true
-            Layout.preferredHeight: root.groupsOpen ? groupsGrid.implicitHeight : 0
-            Behavior on Layout.preferredHeight { NumberAnimation { duration: Theme.durationMedium; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easingDecelerate } }
-            clip: true
-            opacity: root.groupsOpen ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: Theme.durationMedium; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easingDecelerate } }
-
-            GridLayout {
-                id: groupsGrid
-                anchors.top: parent.top
-                anchors.horizontalCenter: parent.horizontalCenter
-                columns: 3
-                columnSpacing: Theme.toolGridGap
-                rowSpacing: Theme.toolGridGap
-
-                // Functional Groups Tool
-                IconCell {
-                    Layout.alignment: Qt.AlignHCenter
-                    iconSource: "icons/generic-groups.svg"
-                    tip: "Functional Groups"
-                    selected: root.currentTool.startsWith("FG_")
-                    onClicked: {
-                        fgList.model = []
-                        fgPopup.open()
-                        sketch.requestFunctionalGroupsList()
-                    }
-                }
-
-                // Salts & Solvents Tool
-                IconCell {
-                    Layout.alignment: Qt.AlignHCenter
-                    glyph: "S&S"
-                    tip: "Salts & Solvents"
-                    selected: root.currentTool.startsWith("SS_")
-                    onClicked: {
-                        saltsList.model = []
-                        ssPopup.open()
-                        sketch.requestSaltsAndSolventsList()
-                    }
+            MenuItemRow {
+                Layout.fillWidth: true
+                iconSource: "salts-solvents.svg"
+                text: "Salts & Solvents"
+                onTriggered: {
+                    templatesPopup.close()
+                    saltsList.model = []
+                    ssPopup.open()
+                    sketch.requestSaltsAndSolventsList()
                 }
             }
-        }
-
-        // ── Templates section (Library launchers) ───────────────
-        SectionHeader {
-            title: "Templates"
-            expanded: root.templatesOpen
-            onToggled: root.templatesOpen = !root.templatesOpen
-        }
-        Item {
-            Layout.fillWidth: true
-            Layout.preferredHeight: root.templatesOpen ? templatesGrid.implicitHeight : 0
-            Behavior on Layout.preferredHeight { NumberAnimation { duration: Theme.durationMedium; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easingDecelerate } }
-            clip: true
-            opacity: root.templatesOpen ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: Theme.durationMedium; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easingDecelerate } }
-
-            GridLayout {
-                id: templatesGrid
-                anchors.top: parent.top
-                anchors.horizontalCenter: parent.horizontalCenter
-                columns: 3
-            columnSpacing: Theme.toolGridGap
-            rowSpacing: Theme.toolGridGap
-
-        // Template Library Tool
-        IconCell {
-            Layout.alignment: Qt.AlignHCenter
-            iconSource: "icons/template-lib.svg"
-            tip: "Template Library"
-            selected: root.currentTool.startsWith("LIB_")
-            onClicked: {
-                root._libraryAllItems = []
-                libGroupCombo.currentIndex = 0
-                libSearchField.text = ""
-                libItemList.model = []
-                libPopup.open()
-                sketch.requestTemplateLibraryList()
+            MenuItemRow {
+                Layout.fillWidth: true
+                iconSource: "template-lib.svg"
+                text: "Template Library"
+                onTriggered: {
+                    templatesPopup.close()
+                    root._libraryAllItems = []
+                    libGroupCombo.currentIndex = 0
+                    libSearchField.text = ""
+                    libItemList.model = []
+                    libPopup.open()
+                    sketch.requestTemplateLibraryList()
+                }
             }
-        }
-        }
-        }
 
-        // ── User Templates section ───────────────
-        SectionHeader {
-            title: "Saved"
-            expanded: root.userTemplatesOpen
-            onToggled: root.userTemplatesOpen = !root.userTemplatesOpen
-        }
-        Item {
-            Layout.fillWidth: true
-            Layout.preferredHeight: root.userTemplatesOpen ? userTemplatesGrid.implicitHeight : 0
-            Behavior on Layout.preferredHeight { NumberAnimation { duration: Theme.durationMedium; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easingDecelerate } }
-            clip: true
-            opacity: root.userTemplatesOpen ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: Theme.durationMedium; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easingDecelerate } }
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 1
+                color: Theme.outline
+            }
+
+            Text {
+                text: "Saved"
+                color: Theme.textSecondary
+                font { pixelSize: Theme.fontSizeCaption; family: Theme.fontFamily }
+            }
+
+            Text {
+                visible: !root.win || !root.win._userTemplates || root.win._userTemplates.length === 0
+                text: "No saved templates"
+                enabled: false
+                color: Theme.textSecondary
+                opacity: Theme.disabledOpacity
+                font { pixelSize: Theme.fontSizeLabel; family: Theme.fontFamily }
+            }
 
             GridLayout {
-                id: userTemplatesGrid
-                anchors.top: parent.top
-                anchors.horizontalCenter: parent.horizontalCenter
+                visible: !!(root.win && root.win._userTemplates && root.win._userTemplates.length > 0)
                 columns: 3
                 columnSpacing: Theme.toolGridGap
                 rowSpacing: Theme.toolGridGap
@@ -371,8 +278,9 @@ Rectangle {
                         selected: root.currentTool === "USER_" + index
                         onClicked: {
                             root.toolSelected("USER_" + index)
+                            templatesPopup.close()
                         }
-                        
+
                         Rectangle {
                             width: 14
                             height: 14
@@ -380,10 +288,6 @@ Rectangle {
                             radius: 7
                             anchors.top: parent.top
                             anchors.right: parent.right
-                            // Gated on the enclosing IconCell's own `hovered` (AbstractButton
-                            // property), not this Rectangle's own MouseArea.containsMouse --
-                            // a hidden Item's MouseArea never receives hover, so gating on its
-                            // own containsMouse made the badge permanently unreachable.
                             visible: hovered
                             Text {
                                 // Segoe Fluent Icons Dismiss (U+E8BB)
@@ -410,9 +314,6 @@ Rectangle {
                     }
                 }
             }
-        }
-
-        Item { Layout.fillHeight: true }  // Spacer
         }
     }
 

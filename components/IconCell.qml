@@ -53,17 +53,18 @@ T.AbstractButton {
     implicitHeight: cellHeight
     hoverEnabled: true
     focusPolicy: Qt.TabFocus
+    checkable: true
+    checked: root.selected
+    onToggled: root.checked = Qt.binding(function() { return root.selected })
 
     Accessible.role: Accessible.Button
+    Accessible.checkable: true
+    Accessible.checked: root.selected
     Accessible.name: root.accessibleName
     Accessible.onPressAction: root.clicked()
 
     Keys.onReturnPressed: root.clicked()
     Keys.onSpacePressed: root.clicked()
-
-    // Fluent tactile press cue: a subtle scale-down while held, springing back on release.
-    scale: root.pressed ? 0.94 : 1.0
-    Behavior on scale { NumberAnimation { duration: Theme.durationFast; easing.type: Easing.BezierSpline; easing.bezierCurve: root.pressed ? Theme.easingAccelerate : Theme.easingDecelerate } }
 
     background: Rectangle {
         radius: 4
@@ -80,11 +81,10 @@ T.AbstractButton {
             source: root.iconSource !== "" ? "../" + root.iconSource : ""
             width: root.iconSize
             height: root.iconSize
-            sourceSize: Qt.size(root.iconSize, root.iconSize)
+            sourceSize: Qt.size(Math.round(root.iconSize * (Screen.devicePixelRatio || 1)),
+                                Math.round(root.iconSize * (Screen.devicePixelRatio || 1)))
             mirror: root.mirrorIcon
-            opacity: !root.enabled ? Theme.disabledOpacity
-                     : root.selected ? 1.0
-                     : (root.hovered ? Theme.hoverOpacity : Theme.restOpacity)
+            opacity: root.enabled ? 1.0 : Theme.disabledOpacity
             onStatusChanged: {
                 if (status === Image.Error) {
                     console.warn("Failed to load icon:", root.iconSource, "(glyphFontFamily: " + root.glyphFontFamily + ")")
@@ -100,7 +100,9 @@ T.AbstractButton {
                    : root.hasGlyphColorOverride ? root.glyphColor
                    : root.selected ? root.accentColor : Theme.textPrimary
             font {
-                pixelSize: root.glyphIsIcon ? root.iconSize : (root.glyph.length > 2 ? 12 : 18)
+                pixelSize: root.glyphIsIcon
+                           ? root.iconSize
+                           : (root.glyph.length > 2 ? 11 : Math.min(18, Math.round(root.cellHeight * (root.glyph.length > 1 ? 0.5 : 0.67))))
                 bold: !root.glyphIsIcon
                 family: root.glyphFontFamily
             }

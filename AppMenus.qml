@@ -54,7 +54,39 @@ AppMenuBar {
         MenuItemRow { text: "Paste"; iconSource: "paste.svg"; shortcutHint: "Ctrl+V"; onTriggered: root.win.activeCanvas.pasteSelection() }
         Rectangle { width: parent.width; height: 1; color: Theme.outline; opacity: 0.6 }
         MenuItemRow { text: "Copy as Image"; iconSource: "copy_image.svg"; shortcutHint: "Ctrl+Shift+C"; onTriggered: root.win.activeCanvas.copyAsImage() }
+        Rectangle { width: parent.width; height: 1; color: Theme.outline; opacity: 0.6 }
+        Text {
+            textFormat: Text.PlainText
+            text: "Copy as"
+            color: Theme.textSecondary
+            leftPadding: 10
+            font { pixelSize: Theme.fontSizeCaption; bold: true; family: Theme.fontDisplay }
+        }
+        MenuItemRow { text: "Copy SMILES"; onTriggered: if (root.win.activeSketch) root.win.activeSketch.requestSerialize("smiles") }
+        MenuItemRow { text: "Copy Canonical SMILES"; onTriggered: if (root.win.activeSketch) root.win.activeSketch.requestSerialize("canonical_smiles") }
+        MenuItemRow { text: "Copy InChI"; onTriggered: if (root.win.activeSketch) root.win.activeSketch.requestSerialize("inchi") }
+        MenuItemRow { text: "Copy InChIKey"; onTriggered: if (root.win.activeSketch) root.win.activeSketch.requestSerialize("inchikey") }
+        MenuItemRow { text: "Copy Hash"; onTriggered: if (root.win.activeSketch) root.win.activeSketch.requestSerialize("hash") }
+        MenuItemRow { text: "Copy Mass Composition"; onTriggered: if (root.win.activeSketch) root.win.activeSketch.requestSerialize("mass_composition") }
+        MenuItemRow { text: "Copy pKa Values"; onTriggered: if (root.win.activeSketch) root.win.activeSketch.requestSerialize("pka_values") }
+        Rectangle { width: parent.width; height: 1; color: Theme.outline; opacity: 0.6 }
         MenuItemRow { text: "Save Selection as Template…"; iconSource: "copy.svg"; enabled: Selection.hasAtoms(root.win.activeSketch, 1); onTriggered: root.win.saveSelectionAsTemplate() }
+    }
+    AppMenuBarItem {
+        text: "View"
+        MenuItemRow { text: "Fit to Screen"; iconSource: "fit.svg"; shortcutHint: "Ctrl+0"; onTriggered: root.win.activeCanvas.fitToMolecule() }
+        Rectangle { width: parent.width; height: 1; color: Theme.outline; opacity: 0.6 }
+        MenuItemRow { text: "Zoom In"; iconSource: "zoom-in.svg"; onTriggered: root.win.zoomLevel = Math.min(3.0, root.win.zoomLevel + 0.1) }
+        MenuItemRow { text: "Zoom Out"; iconSource: "zoom-out.svg"; onTriggered: root.win.zoomLevel = Math.max(0.1, root.win.zoomLevel - 0.1) }
+        MenuItemRow { text: "Reset (100%)"; onTriggered: root.win.zoomLevel = 1.0 }
+        Rectangle { width: parent.width; height: 1; color: Theme.outline; opacity: 0.6 }
+        MenuItemRow {
+            text: (root.win.uiSettings.cpkColorsEnabled ? "☑ " : "☐ ") + "CPK Atom Colors"
+            onTriggered: {
+                root.win.uiSettings.cpkColorsEnabled = !root.win.uiSettings.cpkColorsEnabled
+                Theme.cpkColorsEnabled = root.win.uiSettings.cpkColorsEnabled
+            }
+        }
     }
     AppMenuBarItem {
         text: "Structure"
@@ -76,45 +108,15 @@ AppMenuBar {
     }
     AppMenuBarItem {
         id: reactionsMenuTrigger
-        text: "Reactions"
+        text: "Reaction"
         ColumnLayout {
             width: 210
             spacing: 6
 
-            GridLayout {
-                columns: 4
-                columnSpacing: Theme.spacingSmall
-                Layout.alignment: Qt.AlignHCenter
-                Repeater {
-                    model: [
-                        { id: "RXN_ARROW", icon: "reaction-arrow-open-angle.svg", tip: "Reaction Arrow" },
-                        { id: "MULTITAIL_ARROW", icon: "reaction-arrow-multitail.svg", tip: "Multi-tail Arrow" },
-                        { id: "RXN_PLUS", icon: "reaction-plus.svg", tip: "Reaction Plus" },
-                        { id: "AAM", icon: "reaction-map.svg", tip: "Atom-Atom Mapping" }
-                    ]
-                    delegate: IconCell {
-                        id: rxnToolCell
-                        required property var modelData
-                        cellWidth: 44
-                        cellHeight: Theme.toolCellSize
-                        iconSource: "icons/" + rxnToolCell.modelData.icon
-                        tip: rxnToolCell.modelData.tip
-                        selected: !!(root.win.activeCanvas && root.win.activeCanvas.currentTool === rxnToolCell.modelData.id)
-                        onClicked: {
-                            if (!root.win.activeCanvas) return
-                            root.win.activeCanvas.currentTool = root.win.activeCanvas.currentTool === rxnToolCell.modelData.id ? "SELECT" : rxnToolCell.modelData.id
-                            reactionsMenuTrigger.close()
-                        }
-                    }
-                }
-            }
-
-            Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.outline }
-
             Text {
                 text: "Arrow style"
                 color: Theme.textSecondary
-                font { pixelSize: Theme.fontSizeCaption; bold: true; letterSpacing: 1; family: Theme.fontDisplay }
+                font { pixelSize: Theme.fontSizeCaption; bold: true; family: Theme.fontDisplay }
             }
             Repeater {
                 model: [
@@ -169,7 +171,7 @@ AppMenuBar {
             Text {
                 text: "Atom mapping"
                 color: Theme.textSecondary
-                font { pixelSize: Theme.fontSizeCaption; bold: true; letterSpacing: 1; family: Theme.fontDisplay }
+                font { pixelSize: Theme.fontSizeCaption; bold: true; family: Theme.fontDisplay }
             }
             MenuItemRow {
                 Layout.fillWidth: true
@@ -201,85 +203,7 @@ AppMenuBar {
         }
     }
     AppMenuBarItem {
-        id: queryMenuTrigger
-        text: "Query"
-        ColumnLayout {
-            width: 210
-            spacing: 6
-
-            Text {
-                text: "Query atoms"
-                color: Theme.textSecondary
-                font { pixelSize: Theme.fontSizeCaption; bold: true; letterSpacing: 1; family: Theme.fontDisplay }
-            }
-            GridLayout {
-                columns: 4
-                columnSpacing: Theme.spacingSmall
-                rowSpacing: Theme.spacingSmall
-                Layout.alignment: Qt.AlignHCenter
-                Repeater {
-                    model: [
-                        { id: "ATOM_A",  icon: "A",  tip: "Any atom" },
-                        { id: "ATOM_AH", icon: "AH", tip: "Any atom including H" },
-                        { id: "ATOM_Q",  icon: "Q",  tip: "Any heteroatom" },
-                        { id: "ATOM_QH", icon: "QH", tip: "Heteroatom or H" },
-                        { id: "ATOM_M",  icon: "M",  tip: "Any metal" },
-                        { id: "ATOM_MH", icon: "MH", tip: "Metal or H" },
-                        { id: "ATOM_X",  icon: "X",  tip: "Any halogen" },
-                        { id: "ATOM_XH", icon: "XH", tip: "Halogen or H" }
-                    ]
-                    delegate: IconCell {
-                        id: qaCell
-                        required property var modelData
-                        cellWidth: 42
-                        cellHeight: 32
-                        glyph: qaCell.modelData.icon
-                        tip: qaCell.modelData.tip
-                        selected: !!(root.win.activeCanvas && root.win.activeCanvas.currentTool === qaCell.modelData.id)
-                        onClicked: {
-                            if (!root.win.activeCanvas) return
-                            root.win.activeCanvas.currentTool = root.win.activeCanvas.currentTool === qaCell.modelData.id ? "SELECT" : qaCell.modelData.id
-                            queryMenuTrigger.close()
-                        }
-                    }
-                }
-            }
-
-            Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.outline }
-
-            Text {
-                text: "R-group labels"
-                color: Theme.textSecondary
-                font { pixelSize: Theme.fontSizeCaption; bold: true; letterSpacing: 1; family: Theme.fontDisplay }
-            }
-            GridLayout {
-                columns: 4
-                columnSpacing: Theme.spacingSmall
-                rowSpacing: Theme.spacingSmall
-                Layout.alignment: Qt.AlignHCenter
-                Repeater {
-                    model: ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8"]
-                    delegate: IconCell {
-                        id: rgCell
-                        required property string modelData
-                        cellWidth: 42
-                        cellHeight: 28
-                        glyph: rgCell.modelData
-                        hasGlyphColorOverride: true
-                        glyphColor: Theme.rgroupColor
-                        accentColor: Theme.rgroupColor
-                        borderAlwaysVisible: true
-                        onClicked: {
-                            if (root.win.activeCanvas) root.win.activeCanvas.currentTool = "ATOM_" + rgCell.modelData
-                            queryMenuTrigger.close()
-                        }
-                    }
-                }
-            }
-        }
-    }
-    AppMenuBarItem {
-        text: "Mass Spectrometry"
+        text: "Tools"
         MenuItemRow {
             text: (root.win.msPanelVisible ? "☑ " : "☐ ") + "Spectrum Viewer"
             iconSource: "analyse.svg"
@@ -305,39 +229,9 @@ AppMenuBar {
             enabled: !!(root.win.activeSketch && root.win.activeSketch.ms && root.win.activeSketch.ms.hasExperiment)
             onTriggered: if (root.win.activeSketch && root.win.activeSketch.ms) root.win.activeSketch.ms.clearExperiment()
         }
-    }
-    AppMenuBarItem {
-        text: "Copy"
-        MenuItemRow { text: "Copy SMILES"; onTriggered: if (root.win.activeSketch) root.win.activeSketch.requestSerialize("smiles") }
-        MenuItemRow { text: "Copy Canonical SMILES"; onTriggered: if (root.win.activeSketch) root.win.activeSketch.requestSerialize("canonical_smiles") }
-        Rectangle { width: parent.width; height: 1; color: Theme.outline; opacity: 0.6 }
-        MenuItemRow { text: "Copy InChI"; onTriggered: if (root.win.activeSketch) root.win.activeSketch.requestSerialize("inchi") }
-        MenuItemRow { text: "Copy InChIKey"; onTriggered: if (root.win.activeSketch) root.win.activeSketch.requestSerialize("inchikey") }
-        Rectangle { width: parent.width; height: 1; color: Theme.outline; opacity: 0.6 }
-        MenuItemRow { text: "Copy Hash"; onTriggered: if (root.win.activeSketch) root.win.activeSketch.requestSerialize("hash") }
-        MenuItemRow { text: "Copy Mass Composition"; onTriggered: if (root.win.activeSketch) root.win.activeSketch.requestSerialize("mass_composition") }
-        MenuItemRow { text: "Copy pKa Values"; onTriggered: if (root.win.activeSketch) root.win.activeSketch.requestSerialize("pka_values") }
         Rectangle { width: parent.width; height: 1; color: Theme.outline; opacity: 0.6 }
         MenuItemRow { text: "Compare Similarity…"; onTriggered: root.win.similarityDialog.open() }
-    }
-    AppMenuBarItem {
-        text: "View"
-        MenuItemRow { text: "Fit to Screen"; iconSource: "fit.svg"; shortcutHint: "Ctrl+0"; onTriggered: root.win.activeCanvas.fitToMolecule() }
         Rectangle { width: parent.width; height: 1; color: Theme.outline; opacity: 0.6 }
-        MenuItemRow { text: "Zoom In"; iconSource: "zoom-in.svg"; onTriggered: root.win.zoomLevel = Math.min(3.0, root.win.zoomLevel + 0.1) }
-        MenuItemRow { text: "Zoom Out"; iconSource: "zoom-out.svg"; onTriggered: root.win.zoomLevel = Math.max(0.1, root.win.zoomLevel - 0.1) }
-        MenuItemRow { text: "Reset (100%)"; onTriggered: root.win.zoomLevel = 1.0 }
-        Rectangle { width: parent.width; height: 1; color: Theme.outline; opacity: 0.6 }
-        MenuItemRow { 
-            text: (root.win.uiSettings.cpkColorsEnabled ? "☑ " : "☐ ") + "CPK Atom Colors"
-            onTriggered: {
-                root.win.uiSettings.cpkColorsEnabled = !root.win.uiSettings.cpkColorsEnabled
-                Theme.cpkColorsEnabled = root.win.uiSettings.cpkColorsEnabled
-            }
-        }
-    }
-    AppMenuBarItem {
-        text: "Settings"
         MenuItemRow { text: "Drawing Settings…"; onTriggered: root.win.settingsDialogsGroup.settingsDialog.open() }
     }
     AppMenuBarItem {

@@ -5,6 +5,7 @@ import QtQuick.Layouts
 Rectangle {
     id: root
     property Item canvas
+    property var win: null
     // Set true only on the instance living inside floatingPropertyWindow
     // (MainWindow.qml). Purely cosmetic -- swaps which icon/tooltip/target-
     // state this panel's float/dock button shows; both instances otherwise
@@ -227,6 +228,81 @@ Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 1
             color: Theme.outline
+        }
+
+        // Document settings (shown whenever nothing specific is selected)
+        ColumnLayout {
+            Layout.fillWidth: true
+            visible: !root.hasContextSelection
+            spacing: Theme.spacingSmall
+
+            Text {
+                textFormat: Text.PlainText
+                text: "Document"
+                color: Theme.textSecondary
+                font { pixelSize: Theme.fontSizeCaption; bold: true; letterSpacing: 1; family: Theme.fontFamily }
+                Layout.fillWidth: true
+            }
+
+            Text {
+                textFormat: Text.PlainText
+                text: "Drawing style"
+                color: Theme.textSecondary
+                font { pixelSize: Theme.fontSizeLabel; family: Theme.fontFamily }
+            }
+            ComboBox {
+                id: drawingStyleCombo
+                Layout.fillWidth: true
+                Layout.preferredHeight: Theme.controlHeight
+                model: StyleSheets.sheetNames
+                Accessible.name: "Drawing style"
+                onActivated: StyleSheets.applySheet(currentText)
+            }
+            Binding {
+                target: drawingStyleCombo
+                property: "currentIndex"
+                value: Math.max(0, StyleSheets.sheetNames.indexOf(StyleSheets.currentName))
+            }
+
+            Text {
+                textFormat: Text.PlainText
+                text: "Stereo flag"
+                color: Theme.textSecondary
+                font { pixelSize: Theme.fontSizeLabel; family: Theme.fontFamily }
+            }
+            ComboBox {
+                id: stereoFlagCombo
+                Layout.fillWidth: true
+                Layout.preferredHeight: Theme.controlHeight
+                model: ["Absolute", "Relative"]
+                Accessible.name: "Stereo flag"
+                onActivated: if (root.win && root.win.activeSketch) root.win.activeSketch.setStereoFlags(currentIndex === 0 ? "abs" : "rel", 0)
+            }
+            Binding {
+                target: stereoFlagCombo
+                property: "currentIndex"
+                value: (root.win && root.win.activeSketch && root.win.activeSketch.primitives && root.win.activeSketch.primitives.stereoFlags && root.win.activeSketch.primitives.stereoFlags.type === "rel") ? 1 : 0
+            }
+
+            Text {
+                textFormat: Text.PlainText
+                text: "Page size"
+                color: Theme.textSecondary
+                font { pixelSize: Theme.fontSizeLabel; family: Theme.fontFamily }
+            }
+            ComboBox {
+                id: pageSizeCombo
+                Layout.fillWidth: true
+                Layout.preferredHeight: Theme.controlHeight
+                model: ["A4", "A3", "A5", "Letter"]
+                Accessible.name: "Page size"
+                onActivated: if (root.win && root.win.uiSettings) root.win.uiSettings.pageSize = currentText
+            }
+            Binding {
+                target: pageSizeCombo
+                property: "currentIndex"
+                value: (root.win && root.win.uiSettings) ? Math.max(0, pageSizeCombo.model.indexOf(root.win.uiSettings.pageSize)) : 0
+            }
         }
 
         // Molecular Properties (auto-updated)

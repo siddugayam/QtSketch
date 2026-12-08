@@ -51,15 +51,14 @@ Popup {
         { name: "Reaction: Clear Mapping", action: function() { if (window.activeSketch && window.beginJob()) window.activeSketch.requestSerialize("clear_mapping") } },
         { name: "Reaction: Correct Reacting Centers", action: function() { if (window.activeSketch && window.beginJob()) window.activeSketch.requestSerialize("correct_reacting_centers") } },
         
-        { name: "Copy: SMILES", action: function() { if (window.activeSketch) window.activeSketch.requestSerialize("smiles") } },
-        { name: "Copy: Canonical SMILES", action: function() { if (window.activeSketch) window.activeSketch.requestSerialize("canonical_smiles") } },
-        { name: "Copy: InChI", action: function() { if (window.activeSketch) window.activeSketch.requestSerialize("inchi") } },
-        { name: "Copy: InChIKey", action: function() { if (window.activeSketch) window.activeSketch.requestSerialize("inchikey") } },
-        { name: "Copy: Hash", action: function() { if (window.activeSketch) window.activeSketch.requestSerialize("hash") } },
-        { name: "Copy: Mass Composition", action: function() { if (window.activeSketch) window.activeSketch.requestSerialize("mass_composition") } },
-        { name: "Copy: pKa Values", action: function() { if (window.activeSketch) window.activeSketch.requestSerialize("pka_values") } },
-        { name: "Copy: Compare Similarity…", action: function() { window.similarityDialog.open() } },
-        
+        { name: "Edit: Copy SMILES", action: function() { if (window.activeSketch) window.activeSketch.requestSerialize("smiles") } },
+        { name: "Edit: Copy Canonical SMILES", action: function() { if (window.activeSketch) window.activeSketch.requestSerialize("canonical_smiles") } },
+        { name: "Edit: Copy InChI", action: function() { if (window.activeSketch) window.activeSketch.requestSerialize("inchi") } },
+        { name: "Edit: Copy InChIKey", action: function() { if (window.activeSketch) window.activeSketch.requestSerialize("inchikey") } },
+        { name: "Edit: Copy Hash", action: function() { if (window.activeSketch) window.activeSketch.requestSerialize("hash") } },
+        { name: "Edit: Copy Mass Composition", action: function() { if (window.activeSketch) window.activeSketch.requestSerialize("mass_composition") } },
+        { name: "Edit: Copy pKa Values", action: function() { if (window.activeSketch) window.activeSketch.requestSerialize("pka_values") } },
+
         { name: "View: Fit to Screen", action: function() { if (window.activeCanvas) window.activeCanvas.fitToMolecule() } },
         { name: "View: Zoom In", action: function() { window.zoomLevel = Math.min(3.0, window.zoomLevel + 0.1) } },
         { name: "View: Zoom Out", action: function() { window.zoomLevel = Math.max(0.1, window.zoomLevel - 0.1) } },
@@ -67,7 +66,11 @@ Popup {
         { name: "View: Toggle CPK Atom Colors", action: function() { 
             window.uiSettings.cpkColorsEnabled = !window.uiSettings.cpkColorsEnabled; 
             Theme.cpkColorsEnabled = window.uiSettings.cpkColorsEnabled
-        } }
+        } },
+
+        { name: "Tools: Compare Similarity…", action: function() { window.similarityDialog.open() } },
+        { name: "Tools: Spectrum Viewer", action: function() { window.msPanelVisible = !window.msPanelVisible } },
+        { name: "Tools: Drawing Settings…", action: function() { window.settingsDialogsGroup.settingsDialog.open() } }
     ]
 
     property var filteredCommands: commandRegistry

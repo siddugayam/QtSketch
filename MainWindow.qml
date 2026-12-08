@@ -568,6 +568,7 @@ ApplicationWindow {
         property string panelState: "docked"
         property real floatingPanelX: -1
         property real floatingPanelY: -1
+        property string pageSize: "A4"
     }
     Component.onCompleted: {
         Theme.compactDensity = uiSettings.compactDensity
@@ -602,6 +603,17 @@ ApplicationWindow {
         onTriggered: messageDialogsGroup.recoveryDialog.open()
     }
 
+    function selectTool(toolId) {
+        if (!activeCanvas) return
+        if (toolId === "ATOM_ANY") {
+            periodicTablePopup.open()
+        } else if (activeCanvas.currentTool === toolId) {
+            activeCanvas.currentTool = "SELECT"
+        } else {
+            activeCanvas.currentTool = toolId
+        }
+    }
+
     // Scrolls the workspace so the page's center is centered in the visible
     // viewport. ChemCanvas.fitToMolecule() centers a molecule within the whole
     // A4 page (794x1123 at 100%), but the page is taller than the viewport, so
@@ -634,10 +646,9 @@ ApplicationWindow {
     visible: true
     width: 1400
     height: 900
-    title: (Theme.isWindows
-            ? "sketch"
-            : "QtSketch \u2014 " + (window.titleRev, window.titleFor(DocumentManager.activeDocId)))
+    title: (window.titleRev, window.titleFor(DocumentManager.activeDocId))
            + (activeCanvas && activeCanvas.isDirty ? " *" : "")
+           + " \u2014 Sketch"
     color: Theme.background
 
     property bool _forceQuit: false
@@ -1264,12 +1275,16 @@ ApplicationWindow {
 
         // Document tabs
         RowLayout {
+            id: tabRow
             Layout.fillWidth: true
             spacing: 4
 
             Item {
                 id: docTabBarWrapper
-                Layout.fillWidth: true
+                clip: true
+                Layout.fillWidth: false
+                Layout.preferredWidth: docTabBar.contentWidth
+                Layout.maximumWidth: Math.max(0, tabRow.width - newTabBtn.implicitWidth - tabRow.spacing * 2)
                 implicitHeight: docTabBar.implicitHeight
 
                 TabBar {
@@ -1344,17 +1359,28 @@ ApplicationWindow {
                     height: 2
                     color: Theme.accent
                     y: docTabBar.height - height
-                    x: docTabBar.currentItem ? docTabBar.currentItem.x : 0
+                    x: docTabBar.currentItem ? (docTabBar.currentItem.x - (docTabBar.contentItem && docTabBar.contentItem.contentX !== undefined ? docTabBar.contentItem.contentX : 0)) : 0
                     width: docTabBar.currentItem ? docTabBar.currentItem.width : 0
                     Behavior on x { NumberAnimation { duration: Theme.durationFast; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easingDecelerate } }
                     Behavior on width { NumberAnimation { duration: Theme.durationFast; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easingDecelerate } }
                 }
             }
 
-            Button {
-                text: "+"
+            ToolButton {
+                id: newTabBtn
+                Layout.alignment: Qt.AlignVCenter
+                implicitWidth: Theme.controlHeight
+                implicitHeight: Theme.controlHeight
+                text: Theme.icon(0xE710, 0xF0415)
+                font { family: Theme.fontIcons; pixelSize: Theme.iconSize }
+                Accessible.name: "New document"
+                ToolTip.text: "New document"
+                ToolTip.visible: hovered
+                ToolTip.delay: 500
                 onClicked: DocumentManager.addDocument()
             }
+
+            Item { Layout.fillWidth: true }
         }
 
         RowLayout {
@@ -1368,18 +1394,7 @@ ApplicationWindow {
                 sketch: window.activeSketch
                 win: window
                 currentTool: activeCanvas ? activeCanvas.currentTool : "SELECT"
-                onToolSelected: (toolId) => {
-                    if (!activeCanvas) return
-                    if (toolId === "ATOM_ANY") {
-                        periodicTablePopup.open()
-                    } else {
-                        if (activeCanvas.currentTool === toolId) {
-                            activeCanvas.currentTool = "SELECT"
-                        } else {
-                            activeCanvas.currentTool = toolId
-                        }
-                    }
-                }
+                onToolSelected: (toolId) => window.selectTool(toolId)
             }
 
             // Thin separator
@@ -1395,16 +1410,17 @@ ApplicationWindow {
                 spacing: 0
 
                 // Top Ruler
-                Canvas {
-                    id: topRuler
-                    antialiasing: true
+                Item {
+                    id: topRulerSlot
                     Layout.fillWidth: true
                     Layout.preferredHeight: 24
                     Layout.leftMargin: 24 // Align with the left ruler width
+                    onWidthChanged: Qt.callLater(topRuler.syncGeometry)
+                    onHeightChanged: Qt.callLater(topRuler.syncGeometry)
+                    onXChanged: Qt.callLater(topRuler.syncGeometry)
+                    onYChanged: Qt.callLater(topRuler.syncGeometry)
 
-                    // Ruler units label, drawn in the empty corner this leftMargin
-                    // leaves above leftRuler -- topRuler doesn't clip its children,
-                    // so a negative x here still renders inside that gap.
+                    // Ruler units label in the 24px corner above leftRuler.
                     Text {
                         text: "cm"
                         x: -20
@@ -1413,150 +1429,191 @@ ApplicationWindow {
                         font { pixelSize: Theme.fontSizeCaption; family: Theme.fontMono }
                     }
 
-                    property real scrollX: scrollView.contentItem.contentX
-                    property real zoom: window.zoomLevel
-                    property real docX: docRect.x
-                    property var margins: window.pageMargins
-                    property string pageSize: mainToolbar.pageSizeCombo.currentText
-                    
-                    readonly property real cmPixels: window.pixelsPerCm * zoom
-                    readonly property real startX: docX - scrollX
-                    
-                    onScrollXChanged: requestPaint()
-                    onZoomChanged: requestPaint()
-                    onDocXChanged: requestPaint()
-                    onWidthChanged: requestPaint()
-                    onMarginsChanged: requestPaint()
-                    onPageSizeChanged: requestPaint()
-                    
-                    onPaint: {
-                        const ctx = getContext("2d");
-                        ctx.clearRect(0, 0, width, height);
-                        ctx.fillStyle = Theme.surface.toString();
-                        ctx.fillRect(0, 0, width, height);
-                        ctx.strokeStyle = Theme.rulerColor;
-                        ctx.fillStyle = Theme.rulerColor;
-                        ctx.font = Theme.fontSizeCaption + "px " + Theme.fontMonoCss;
-                        ctx.beginPath();
-                        
-                        for (let i = -50; i < 150; i += 0.1) {
-                            const x = startX + (i * cmPixels);
-                            if (x < 0) continue;
-                            if (x > width) break;
-                            
-                            if (Math.abs(i - Math.round(i)) < 0.01) {
-                                ctx.moveTo(x, 0); ctx.lineTo(x, height);
-                                if (i !== 0) ctx.fillText(Math.round(i).toString(), x + 2, 10);
-                            } else if (Math.abs(i - Math.round(i*2)/2) < 0.01) {
-                                ctx.moveTo(x, height/2); ctx.lineTo(x, height);
-                            } else {
-                                ctx.moveTo(x, height - 5); ctx.lineTo(x, height);
+                    Canvas {
+                        id: topRuler
+                        antialiasing: true
+                        Accessible.role: Accessible.Graphic
+                        Accessible.name: "Horizontal ruler"
+
+                        readonly property real dpr: Screen.devicePixelRatio || 1
+                        property real scrollX: scrollView.contentItem.contentX
+                        property real zoom: window.zoomLevel
+                        property real docX: docRect.x
+                        property var margins: window.pageMargins
+                        property string pageSize: uiSettings.pageSize
+
+                        readonly property real cmPixels: window.pixelsPerCm * zoom
+                        readonly property real startX: docX - scrollX
+
+                        function syncGeometry() {
+                            const d = dpr
+                            const origin = topRulerSlot.mapToItem(null, 0, 0)
+                            const sx = Theme.snapSize(origin.x, d) - origin.x
+                            const sy = Theme.snapSize(origin.y, d) - origin.y
+                            const sw = Theme.snapSize(topRulerSlot.width, d)
+                            const sh = Theme.snapSize(topRulerSlot.height, d)
+                            if (x !== sx) x = sx
+                            if (y !== sy) y = sy
+                            if (width !== sw) width = sw
+                            if (height !== sh) height = sh
+                            requestPaint()
+                        }
+
+                        Screen.onDevicePixelRatioChanged: Qt.callLater(syncGeometry)
+                        Component.onCompleted: Qt.callLater(syncGeometry)
+                        Connections {
+                            target: window
+                            function onWidthChanged() { Qt.callLater(topRuler.syncGeometry) }
+                            function onHeightChanged() { Qt.callLater(topRuler.syncGeometry) }
+                        }
+                        Connections {
+                            target: Theme
+                            function onCompactDensityChanged() { Qt.callLater(topRuler.syncGeometry) }
+                        }
+                        Connections {
+                            target: uiSettings
+                            function onPanelStateChanged() { Qt.callLater(topRuler.syncGeometry) }
+                        }
+
+                        onScrollXChanged: requestPaint()
+                        onZoomChanged: requestPaint()
+                        onDocXChanged: requestPaint()
+                        onWidthChanged: requestPaint()
+                        onMarginsChanged: requestPaint()
+                        onPageSizeChanged: requestPaint()
+
+                        onPaint: {
+                            const d = dpr;
+                            const ctx = getContext("2d");
+                            ctx.clearRect(0, 0, width, height);
+                            ctx.fillStyle = Theme.surface.toString();
+                            ctx.fillRect(0, 0, width, height);
+                            ctx.strokeStyle = Theme.rulerColor;
+                            ctx.fillStyle = Theme.rulerColor;
+                            ctx.lineWidth = 1 / d;
+                            ctx.font = Theme.fontSizeCaption + "px " + Theme.fontMonoCss;
+                            ctx.beginPath();
+
+                            for (let i = -50; i < 150; i += 0.1) {
+                                const x = Theme.snapLine(startX + (i * cmPixels) - topRuler.x, d);
+                                if (x < 0) continue;
+                                if (x > width) break;
+
+                                if (Math.abs(i - Math.round(i)) < 0.01) {
+                                    ctx.moveTo(x, 0); ctx.lineTo(x, height);
+                                    if (i !== 0) ctx.fillText(Math.round(i).toString(), x + 2, 10);
+                                } else if (Math.abs(i - Math.round(i*2)/2) < 0.01) {
+                                    ctx.moveTo(x, height/2); ctx.lineTo(x, height);
+                                } else {
+                                    ctx.moveTo(x, height - 5); ctx.lineTo(x, height);
+                                }
+                            }
+                            ctx.stroke();
+
+                            // Shade left and right margins
+                            ctx.save();
+                            ctx.globalAlpha = 0.15;
+                            ctx.fillStyle = Theme.rulerColor;
+
+                            const pWidthMm = window.pageSizeMm(uiSettings.pageSize).w;
+                            const marginLeftPx = startX + (window.pageMargins.left * cmPixels);
+                            const marginRightPx = startX + ((pWidthMm/10 - window.pageMargins.right) * cmPixels);
+                            const pageWidthPx = startX + ((pWidthMm/10) * cmPixels);
+
+                            const leftRectW = Math.max(0, Math.min(marginLeftPx, width));
+                            ctx.fillRect(0, 0, leftRectW, height);
+
+                            const rightRectX = Math.max(0, Math.min(marginRightPx, width));
+                            const rightRectW = Math.max(0, Math.min(pageWidthPx, width) - rightRectX);
+                            ctx.fillRect(rightRectX, 0, rightRectW, height);
+
+                            ctx.restore();
+
+                            const borderY = Theme.snapLine(height - 1 / d, d);
+                            ctx.beginPath();
+                            ctx.moveTo(0, borderY);
+                            ctx.lineTo(width, borderY);
+                            ctx.stroke();
+                        }
+
+                        MouseArea {
+                            id: leftMarginDrag
+                            width: 6
+                            height: parent.height
+                            x: parent.startX + (window.pageMargins.left * parent.cmPixels) - 3
+                            y: 0
+                            cursorShape: Qt.SizeHorCursor
+
+                            property real dragStartX: 0
+                            property real marginStartX: 0
+
+                            onPressed: (mouse) => {
+                                let parentPos = mapToItem(parent, mouse.x, mouse.y)
+                                dragStartX = parentPos.x
+                                marginStartX = window.pageMargins.left
+                            }
+
+                            onPositionChanged: (mouse) => {
+                                if (pressed) {
+                                    let parentPos = mapToItem(parent, mouse.x, mouse.y)
+                                    let deltaX = parentPos.x - dragStartX
+                                    let deltaCm = deltaX / parent.cmPixels
+                                    let newMargin = marginStartX + deltaCm
+
+                                    let pWidthCm = window.pageSizeMm(uiSettings.pageSize).w / 10
+                                    let maxMargin = pWidthCm - window.pageMargins.right - 1.0
+                                    newMargin = Math.max(0.0, Math.min(newMargin, maxMargin))
+
+                                    let margins = {
+                                        left: newMargin,
+                                        right: window.pageMargins.right,
+                                        top: window.pageMargins.top,
+                                        bottom: window.pageMargins.bottom
+                                    }
+                                    window.pageMargins = margins
+                                }
                             }
                         }
-                        ctx.stroke();
-                        
-                        // Shade left and right margins
-                        ctx.save();
-                        ctx.globalAlpha = 0.15;
-                        ctx.fillStyle = Theme.rulerColor;
-                        
-                        const pWidthMm = window.pageSizeMm(mainToolbar.pageSizeCombo.currentText).w;
-                        const marginLeftPx = startX + (window.pageMargins.left * cmPixels);
-                        const marginRightPx = startX + ((pWidthMm/10 - window.pageMargins.right) * cmPixels);
-                        const pageWidthPx = startX + ((pWidthMm/10) * cmPixels);
-                        
-                        const leftRectW = Math.max(0, Math.min(marginLeftPx, width));
-                        ctx.fillRect(0, 0, leftRectW, height);
-                        
-                        const rightRectX = Math.max(0, Math.min(marginRightPx, width));
-                        const rightRectW = Math.max(0, Math.min(pageWidthPx, width) - rightRectX);
-                        ctx.fillRect(rightRectX, 0, rightRectW, height);
-                        
-                        ctx.restore();
-                        
-                        ctx.beginPath();
-                        ctx.moveTo(0, height);
-                        ctx.lineTo(width, height);
-                        ctx.stroke();
-                    }
 
-                    MouseArea {
-                        id: leftMarginDrag
-                        width: 6
-                        height: parent.height
-                        x: parent.startX + (window.pageMargins.left * parent.cmPixels) - 3
-                        y: 0
-                        cursorShape: Qt.SizeHorCursor
-                        
-                        property real dragStartX: 0
-                        property real marginStartX: 0
-                        
-                        onPressed: (mouse) => {
-                            let parentPos = mapToItem(parent, mouse.x, mouse.y)
-                            dragStartX = parentPos.x
-                            marginStartX = window.pageMargins.left
-                        }
-                        
-                        onPositionChanged: (mouse) => {
-                            if (pressed) {
-                                let parentPos = mapToItem(parent, mouse.x, mouse.y)
-                                let deltaX = parentPos.x - dragStartX
-                                let deltaCm = deltaX / parent.cmPixels
-                                let newMargin = marginStartX + deltaCm
-                                
-                                let pWidthCm = window.pageSizeMm(mainToolbar.pageSizeCombo.currentText).w / 10
-                                let maxMargin = pWidthCm - window.pageMargins.right - 1.0
-                                newMargin = Math.max(0.0, Math.min(newMargin, maxMargin))
-                                
-                                let margins = {
-                                    left: newMargin,
-                                    right: window.pageMargins.right,
-                                    top: window.pageMargins.top,
-                                    bottom: window.pageMargins.bottom
-                                }
-                                window.pageMargins = margins
+                        MouseArea {
+                            id: rightMarginDrag
+                            width: 6
+                            height: parent.height
+                            x: {
+                                let pWidthCm = window.pageSizeMm(uiSettings.pageSize).w / 10
+                                return parent.startX + ((pWidthCm - window.pageMargins.right) * parent.cmPixels) - 3
                             }
-                        }
-                    }
+                            y: 0
+                            cursorShape: Qt.SizeHorCursor
 
-                    MouseArea {
-                        id: rightMarginDrag
-                        width: 6
-                        height: parent.height
-                        x: {
-                            let pWidthCm = window.pageSizeMm(mainToolbar.pageSizeCombo.currentText).w / 10
-                            return parent.startX + ((pWidthCm - window.pageMargins.right) * parent.cmPixels) - 3
-                        }
-                        y: 0
-                        cursorShape: Qt.SizeHorCursor
-                        
-                        property real dragStartX: 0
-                        property real marginStartX: 0
-                        
-                        onPressed: (mouse) => {
-                            let parentPos = mapToItem(parent, mouse.x, mouse.y)
-                            dragStartX = parentPos.x
-                            marginStartX = window.pageMargins.right
-                        }
-                        
-                        onPositionChanged: (mouse) => {
-                            if (pressed) {
+                            property real dragStartX: 0
+                            property real marginStartX: 0
+
+                            onPressed: (mouse) => {
                                 let parentPos = mapToItem(parent, mouse.x, mouse.y)
-                                let deltaX = parentPos.x - dragStartX
-                                let deltaCm = deltaX / parent.cmPixels
-                                let newMargin = marginStartX - deltaCm
-                                
-                                let pWidthCm = window.pageSizeMm(mainToolbar.pageSizeCombo.currentText).w / 10
-                                let maxMargin = pWidthCm - window.pageMargins.left - 1.0
-                                newMargin = Math.max(0.0, Math.min(newMargin, maxMargin))
-                                
-                                let margins = {
-                                    left: window.pageMargins.left,
-                                    right: newMargin,
-                                    top: window.pageMargins.top,
-                                    bottom: window.pageMargins.bottom
+                                dragStartX = parentPos.x
+                                marginStartX = window.pageMargins.right
+                            }
+
+                            onPositionChanged: (mouse) => {
+                                if (pressed) {
+                                    let parentPos = mapToItem(parent, mouse.x, mouse.y)
+                                    let deltaX = parentPos.x - dragStartX
+                                    let deltaCm = deltaX / parent.cmPixels
+                                    let newMargin = marginStartX - deltaCm
+
+                                    let pWidthCm = window.pageSizeMm(uiSettings.pageSize).w / 10
+                                    let maxMargin = pWidthCm - window.pageMargins.left - 1.0
+                                    newMargin = Math.max(0.0, Math.min(newMargin, maxMargin))
+
+                                    let margins = {
+                                        left: window.pageMargins.left,
+                                        right: newMargin,
+                                        top: window.pageMargins.top,
+                                        bottom: window.pageMargins.bottom
+                                    }
+                                    window.pageMargins = margins
                                 }
-                                window.pageMargins = margins
                             }
                         }
                     }
@@ -1568,156 +1625,200 @@ ApplicationWindow {
                     spacing: 0
 
                     // Left Ruler
-                    Canvas {
-                        id: leftRuler
-                        antialiasing: true
+                    Item {
+                        id: leftRulerSlot
                         Layout.preferredWidth: 24
                         Layout.fillHeight: true
-                        
-                        property real scrollY: scrollView.contentItem.contentY
-                        property real zoom: window.zoomLevel
-                        property real docY: docRect.y
-                        property var margins: window.pageMargins
-                        property string pageSize: mainToolbar.pageSizeCombo.currentText
-                        
-                        readonly property real cmPixels: window.pixelsPerCm * zoom
-                        readonly property real startY: docY - scrollY
-                        
-                        onScrollYChanged: requestPaint()
-                        onZoomChanged: requestPaint()
-                        onDocYChanged: requestPaint()
-                        onHeightChanged: requestPaint()
-                        onMarginsChanged: requestPaint()
-                        onPageSizeChanged: requestPaint()
-                        
-                        onPaint: {
-                            const ctx = getContext("2d");
-                            ctx.clearRect(0, 0, width, height);
-                            ctx.fillStyle = Theme.surface.toString();
-                            ctx.fillRect(0, 0, width, height);
-                            ctx.strokeStyle = Theme.rulerColor;
-                            ctx.fillStyle = Theme.rulerColor;
-                            ctx.font = Theme.fontSizeCaption + "px " + Theme.fontMonoCss;
-                            ctx.beginPath();
-                            
-                            for (let i = -50; i < 150; i += 0.1) {
-                                const y = startY + (i * cmPixels);
-                                if (y < 0) continue;
-                                if (y > height) break;
-                                
-                                if (Math.abs(i - Math.round(i)) < 0.01) {
-                                    ctx.moveTo(0, y); ctx.lineTo(width, y);
-                                    if (i !== 0) ctx.fillText(Math.round(i).toString(), 2, y + 10);
-                                } else if (Math.abs(i - Math.round(i*2)/2) < 0.01) {
-                                    ctx.moveTo(width/2, y); ctx.lineTo(width, y);
-                                } else {
-                                    ctx.moveTo(width - 5, y); ctx.lineTo(width, y);
+                        onWidthChanged: Qt.callLater(leftRuler.syncGeometry)
+                        onHeightChanged: Qt.callLater(leftRuler.syncGeometry)
+                        onXChanged: Qt.callLater(leftRuler.syncGeometry)
+                        onYChanged: Qt.callLater(leftRuler.syncGeometry)
+
+                        Canvas {
+                            id: leftRuler
+                            antialiasing: true
+                            Accessible.role: Accessible.Graphic
+                            Accessible.name: "Vertical ruler"
+
+                            readonly property real dpr: Screen.devicePixelRatio || 1
+                            property real scrollY: scrollView.contentItem.contentY
+                            property real zoom: window.zoomLevel
+                            property real docY: docRect.y
+                            property var margins: window.pageMargins
+                            property string pageSize: uiSettings.pageSize
+
+                            readonly property real cmPixels: window.pixelsPerCm * zoom
+                            readonly property real startY: docY - scrollY
+
+                            function syncGeometry() {
+                                const d = dpr
+                                const origin = leftRulerSlot.mapToItem(null, 0, 0)
+                                const sx = Theme.snapSize(origin.x, d) - origin.x
+                                const sy = Theme.snapSize(origin.y, d) - origin.y
+                                const sw = Theme.snapSize(leftRulerSlot.width, d)
+                                const sh = Theme.snapSize(leftRulerSlot.height, d)
+                                if (x !== sx) x = sx
+                                if (y !== sy) y = sy
+                                if (width !== sw) width = sw
+                                if (height !== sh) height = sh
+                                requestPaint()
+                            }
+
+                            Screen.onDevicePixelRatioChanged: Qt.callLater(syncGeometry)
+                            Component.onCompleted: Qt.callLater(syncGeometry)
+                            Connections {
+                                target: window
+                                function onWidthChanged() { Qt.callLater(leftRuler.syncGeometry) }
+                                function onHeightChanged() { Qt.callLater(leftRuler.syncGeometry) }
+                            }
+                            Connections {
+                                target: Theme
+                                function onCompactDensityChanged() { Qt.callLater(leftRuler.syncGeometry) }
+                            }
+                            Connections {
+                                target: uiSettings
+                                function onPanelStateChanged() { Qt.callLater(leftRuler.syncGeometry) }
+                            }
+
+                            onScrollYChanged: requestPaint()
+                            onZoomChanged: requestPaint()
+                            onDocYChanged: requestPaint()
+                            onHeightChanged: requestPaint()
+                            onMarginsChanged: requestPaint()
+                            onPageSizeChanged: requestPaint()
+
+                            onPaint: {
+                                const d = dpr;
+                                const ctx = getContext("2d");
+                                ctx.clearRect(0, 0, width, height);
+                                ctx.fillStyle = Theme.surface.toString();
+                                ctx.fillRect(0, 0, width, height);
+                                ctx.strokeStyle = Theme.rulerColor;
+                                ctx.fillStyle = Theme.rulerColor;
+                                ctx.lineWidth = 1 / d;
+                                ctx.font = Theme.fontSizeCaption + "px " + Theme.fontMonoCss;
+                                ctx.beginPath();
+
+                                for (let i = -50; i < 150; i += 0.1) {
+                                    const y = Theme.snapLine(startY + (i * cmPixels) - leftRuler.y, d);
+                                    if (y < 0) continue;
+                                    if (y > height) break;
+
+                                    if (Math.abs(i - Math.round(i)) < 0.01) {
+                                        ctx.moveTo(0, y); ctx.lineTo(width, y);
+                                        if (i !== 0) ctx.fillText(Math.round(i).toString(), 2, y + 10);
+                                    } else if (Math.abs(i - Math.round(i*2)/2) < 0.01) {
+                                        ctx.moveTo(width/2, y); ctx.lineTo(width, y);
+                                    } else {
+                                        ctx.moveTo(width - 5, y); ctx.lineTo(width, y);
+                                    }
+                                }
+                                ctx.stroke();
+
+                                // Shade top and bottom margins
+                                ctx.save();
+                                ctx.globalAlpha = 0.15;
+                                ctx.fillStyle = Theme.rulerColor;
+
+                                const pHeightMm = window.pageSizeMm(uiSettings.pageSize).h;
+                                const marginTopPx = startY + (window.pageMargins.top * cmPixels);
+                                const marginBottomPx = startY + ((pHeightMm/10 - window.pageMargins.bottom) * cmPixels);
+                                const pageHeightPx = startY + ((pHeightMm/10) * cmPixels);
+
+                                const topRectH = Math.max(0, Math.min(marginTopPx, height));
+                                ctx.fillRect(0, 0, width, topRectH);
+
+                                const bottomRectY = Math.max(0, Math.min(marginBottomPx, height));
+                                const bottomRectH = Math.max(0, Math.min(pageHeightPx, height) - bottomRectY);
+                                ctx.fillRect(0, bottomRectY, width, bottomRectH);
+
+                                ctx.restore();
+
+                                const borderX = Theme.snapLine(width - 1 / d, d);
+                                ctx.beginPath();
+                                ctx.moveTo(borderX, 0);
+                                ctx.lineTo(borderX, height);
+                                ctx.stroke();
+                            }
+
+                            MouseArea {
+                                id: topMarginDrag
+                                width: parent.width
+                                height: 6
+                                x: 0
+                                y: parent.startY + (window.pageMargins.top * parent.cmPixels) - 3
+                                cursorShape: Qt.SizeVerCursor
+
+                                property real dragStartY: 0
+                                property real marginStartY: 0
+
+                                onPressed: (mouse) => {
+                                    let parentPos = mapToItem(parent, mouse.x, mouse.y)
+                                    dragStartY = parentPos.y
+                                    marginStartY = window.pageMargins.top
+                                }
+
+                                onPositionChanged: (mouse) => {
+                                    if (pressed) {
+                                        let parentPos = mapToItem(parent, mouse.x, mouse.y)
+                                        let deltaY = parentPos.y - dragStartY
+                                        let deltaCm = deltaY / parent.cmPixels
+                                        let newMargin = marginStartY + deltaCm
+
+                                        let pHeightCm = window.pageSizeMm(uiSettings.pageSize).h / 10
+                                        let maxMargin = pHeightCm - window.pageMargins.bottom - 1.0
+                                        newMargin = Math.max(0.0, Math.min(newMargin, maxMargin))
+
+                                        let margins = {
+                                            left: window.pageMargins.left,
+                                            right: window.pageMargins.right,
+                                            top: newMargin,
+                                            bottom: window.pageMargins.bottom
+                                        }
+                                        window.pageMargins = margins
+                                    }
                                 }
                             }
-                            ctx.stroke();
-                            
-                            // Shade top and bottom margins
-                            ctx.save();
-                            ctx.globalAlpha = 0.15;
-                            ctx.fillStyle = Theme.rulerColor;
-                            
-                            const pHeightMm = window.pageSizeMm(mainToolbar.pageSizeCombo.currentText).h;
-                            const marginTopPx = startY + (window.pageMargins.top * cmPixels);
-                            const marginBottomPx = startY + ((pHeightMm/10 - window.pageMargins.bottom) * cmPixels);
-                            const pageHeightPx = startY + ((pHeightMm/10) * cmPixels);
-                            
-                            const topRectH = Math.max(0, Math.min(marginTopPx, height));
-                            ctx.fillRect(0, 0, width, topRectH);
-                            
-                            const bottomRectY = Math.max(0, Math.min(marginBottomPx, height));
-                            const bottomRectH = Math.max(0, Math.min(pageHeightPx, height) - bottomRectY);
-                            ctx.fillRect(0, bottomRectY, width, bottomRectH);
-                            
-                            ctx.restore();
-                            
-                            ctx.beginPath();
-                            ctx.moveTo(width, 0);
-                            ctx.lineTo(width, height);
-                            ctx.stroke();
-                        }
 
-                        MouseArea {
-                            id: topMarginDrag
-                            width: parent.width
-                            height: 6
-                            x: 0
-                            y: parent.startY + (window.pageMargins.top * parent.cmPixels) - 3
-                            cursorShape: Qt.SizeVerCursor
-                            
-                            property real dragStartY: 0
-                            property real marginStartY: 0
-                            
-                            onPressed: (mouse) => {
-                                let parentPos = mapToItem(parent, mouse.x, mouse.y)
-                                dragStartY = parentPos.y
-                                marginStartY = window.pageMargins.top
-                            }
-                            
-                            onPositionChanged: (mouse) => {
-                                if (pressed) {
-                                    let parentPos = mapToItem(parent, mouse.x, mouse.y)
-                                    let deltaY = parentPos.y - dragStartY
-                                    let deltaCm = deltaY / parent.cmPixels
-                                    let newMargin = marginStartY + deltaCm
-                                    
-                                    let pHeightCm = window.pageSizeMm(mainToolbar.pageSizeCombo.currentText).h / 10
-                                    let maxMargin = pHeightCm - window.pageMargins.bottom - 1.0
-                                    newMargin = Math.max(0.0, Math.min(newMargin, maxMargin))
-                                    
-                                    let margins = {
-                                        left: window.pageMargins.left,
-                                        right: window.pageMargins.right,
-                                        top: newMargin,
-                                        bottom: window.pageMargins.bottom
-                                    }
-                                    window.pageMargins = margins
+                            MouseArea {
+                                id: bottomMarginDrag
+                                width: parent.width
+                                height: 6
+                                x: 0
+                                y: {
+                                    const pHeightCm = window.pageSizeMm(uiSettings.pageSize).h / 10
+                                    return parent.startY + ((pHeightCm - window.pageMargins.bottom) * parent.cmPixels) - 3
                                 }
-                            }
-                        }
+                                cursorShape: Qt.SizeVerCursor
 
-                        MouseArea {
-                            id: bottomMarginDrag
-                            width: parent.width
-                            height: 6
-                            x: 0
-                            y: {
-                                const pHeightCm = window.pageSizeMm(mainToolbar.pageSizeCombo.currentText).h / 10
-                                return parent.startY + ((pHeightCm - window.pageMargins.bottom) * parent.cmPixels) - 3
-                            }
-                            cursorShape: Qt.SizeVerCursor
-                            
-                            property real dragStartY: 0
-                            property real marginStartY: 0
-                            
-                            onPressed: (mouse) => {
-                                let parentPos = mapToItem(parent, mouse.x, mouse.y)
-                                dragStartY = parentPos.y
-                                marginStartY = window.pageMargins.bottom
-                            }
-                            
-                            onPositionChanged: (mouse) => {
-                                if (pressed) {
+                                property real dragStartY: 0
+                                property real marginStartY: 0
+
+                                onPressed: (mouse) => {
                                     let parentPos = mapToItem(parent, mouse.x, mouse.y)
-                                    let deltaY = parentPos.y - dragStartY
-                                    let deltaCm = deltaY / parent.cmPixels
-                                    let newMargin = marginStartY - deltaCm
-                                    
-                                    let pHeightCm = window.pageSizeMm(mainToolbar.pageSizeCombo.currentText).h / 10
-                                    let maxMargin = pHeightCm - window.pageMargins.top - 1.0
-                                    newMargin = Math.max(0.0, Math.min(newMargin, maxMargin))
-                                    
-                                    let margins = {
-                                        left: window.pageMargins.left,
-                                        right: window.pageMargins.right,
-                                        top: window.pageMargins.top,
-                                        bottom: newMargin
+                                    dragStartY = parentPos.y
+                                    marginStartY = window.pageMargins.bottom
+                                }
+
+                                onPositionChanged: (mouse) => {
+                                    if (pressed) {
+                                        let parentPos = mapToItem(parent, mouse.x, mouse.y)
+                                        let deltaY = parentPos.y - dragStartY
+                                        let deltaCm = deltaY / parent.cmPixels
+                                        let newMargin = marginStartY - deltaCm
+
+                                        let pHeightCm = window.pageSizeMm(uiSettings.pageSize).h / 10
+                                        let maxMargin = pHeightCm - window.pageMargins.top - 1.0
+                                        newMargin = Math.max(0.0, Math.min(newMargin, maxMargin))
+
+                                        let margins = {
+                                            left: window.pageMargins.left,
+                                            right: window.pageMargins.right,
+                                            top: window.pageMargins.top,
+                                            bottom: newMargin
+                                        }
+                                        window.pageMargins = margins
                                     }
-                                    window.pageMargins = margins
                                 }
                             }
                         }
@@ -1752,6 +1853,12 @@ ApplicationWindow {
                         // which worked around half of this same problem for a different call site.
                         contentWidth: workspaceContent.width
                         contentHeight: workspaceContent.height
+                        // Mouse drags on the page belong to the canvas (draw, move, rotate,
+                        // rubber-band). An interactive Flickable steals the pointer grab once a
+                        // drag passes its threshold: the canvas got onCanceled mid-gesture and
+                        // the page scrolled instead. Scrolling stays available through the
+                        // scroll bars.
+                        Component.onCompleted: scrollView.contentItem.interactive = false
 
                         Item {
                             id: workspaceContent
@@ -1766,7 +1873,7 @@ ApplicationWindow {
                             Rectangle {
                                 id: docRect
                                 width: {
-                                    switch(mainToolbar.pageSizeCombo.currentText) {
+                                    switch(uiSettings.pageSize) {
                                         case "A4": return 794;
                                         case "A3": return 1123;
                                         case "A5": return 559;
@@ -1775,7 +1882,7 @@ ApplicationWindow {
                                     }
                                 }
                                 height: {
-                                    switch(mainToolbar.pageSizeCombo.currentText) {
+                                    switch(uiSettings.pageSize) {
                                         case "A4": return 1123;
                                         case "A3": return 1587;
                                         case "A5": return 794;
@@ -1897,6 +2004,19 @@ ApplicationWindow {
                 }
             }
 
+            Rectangle {
+                Layout.preferredWidth: 1
+                Layout.fillHeight: true
+                color: Theme.outline
+            }
+
+            AtomBar {
+                Layout.preferredWidth: Theme.toolPanelWidth
+                Layout.fillHeight: true
+                currentTool: activeCanvas ? activeCanvas.currentTool : "SELECT"
+                onToolSelected: (id) => window.selectTool(id)
+            }
+
             // Thin separator (hidden when the docked panel is collapsed/floating --
             // there's nothing for it to separate from in that state).
             Rectangle {
@@ -1912,6 +2032,7 @@ ApplicationWindow {
                 Layout.fillHeight: true
                 visible: uiSettings.panelState === "docked"
                 canvas: activeCanvas
+                win: window
             }
 
             // Slim re-expand tab, shown only when the panel isn't docked (covers
@@ -2027,6 +2148,7 @@ ApplicationWindow {
             id: floatingPropPanel
             anchors.fill: parent
             canvas: activeCanvas
+            win: window
             isFloating: true
         }
     }
@@ -2055,80 +2177,67 @@ ApplicationWindow {
                     leftMargin: 10
                     verticalCenter: parent ? parent.verticalCenter : undefined
                 }
-                spacing: Theme.spacingSmall
-
-                Repeater {
-                    model: [
-                        { id: "ATOM_C",  icon: "C",  tip: "Carbon" },
-                        { id: "ATOM_N",  icon: "N",  tip: "Nitrogen" },
-                        { id: "ATOM_O",  icon: "O",  tip: "Oxygen" },
-                        { id: "ATOM_S",  icon: "S",  tip: "Sulfur" },
-                        { id: "ATOM_F",  icon: "F",  tip: "Fluorine" },
-                        { id: "ATOM_Cl", icon: "Cl", tip: "Chlorine" },
-                        { id: "ATOM_ANY", icon: "period-table.svg", tip: "Periodic Table" },
-                        { id: "CHARGE_PLUS",  icon: "charge-plus.svg", tip: "Charge Plus" },
-                        { id: "CHARGE_MINUS", icon: "charge-minus.svg", tip: "Charge Minus" }
-                    ]
-                    delegate: IconCell {
-                        id: atomBarCell
-                        required property var modelData
-                        iconSource: atomBarCell.modelData.icon.indexOf(".svg") !== -1 ? "icons/" + atomBarCell.modelData.icon : ""
-                        glyph: atomBarCell.modelData.icon.indexOf(".svg") === -1 ? atomBarCell.modelData.icon : ""
-                        hasGlyphColorOverride: atomBarCell.modelData.icon.indexOf(".svg") === -1
-                        glyphColor: atomBarCell.modelData.icon === "C" ? Theme.textPrimary : Theme.getElementColor(atomBarCell.modelData.icon)
-                        tip: atomBarCell.modelData.tip
-                        selected: !!(activeCanvas && activeCanvas.currentTool === atomBarCell.modelData.id)
-                        onClicked: {
-                            if (!activeCanvas) return
-                            if (atomBarCell.modelData.id === "ATOM_ANY") {
-                                periodicTablePopup.open()
-                            } else if (activeCanvas.currentTool === atomBarCell.modelData.id) {
-                                activeCanvas.currentTool = "SELECT"
-                            } else {
-                                activeCanvas.currentTool = atomBarCell.modelData.id
-                            }
-                        }
-                    }
-                }
-
-                Rectangle { width: 1; height: 20; color: Theme.outline; opacity: 0.6 }
+                spacing: Theme.spacingMedium
 
                 Text {
-                    text: activeCanvas ? "Tool: " + ToolLabels.label(activeCanvas.currentTool) : "No document"
+                    id: statusToolText
+                    text: activeCanvas ? ToolLabels.label(activeCanvas.currentTool) : "No document"
                     color: Theme.textSecondary
-                    font { pixelSize: Theme.fontSizeBody; family: Theme.fontMono }
+                    font { pixelSize: Theme.fontSizeCaption; family: Theme.fontFamily }
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: text
                 }
+
+                Rectangle {
+                    Layout.preferredWidth: 1
+                    Layout.preferredHeight: 16
+                    Layout.alignment: Qt.AlignVCenter
+                    color: Theme.outline
+                    visible: statusCountsText.visible
+                }
+
                 // text: bindings evaluate even while visible is false, so every
                 // dereference below stays guarded down to the leaf array.
                 Text {
-                    visible: !!(activeSketch && activeSketch.primitives && activeSketch.primitives.atoms)
-                    text: "Atoms: " + ((activeSketch && activeSketch.primitives && activeSketch.primitives.atoms) ? activeSketch.primitives.atoms.length : 0)
+                    id: statusCountsText
+                    visible: !!(activeSketch && activeSketch.primitives && activeSketch.primitives.atoms && activeSketch.primitives.bonds)
+                    text: {
+                        if (!activeSketch || !activeSketch.primitives || !activeSketch.primitives.atoms || !activeSketch.primitives.bonds) return ""
+                        const na = activeSketch.primitives.atoms.length
+                        const nb = activeSketch.primitives.bonds.length
+                        return na + (na === 1 ? " atom" : " atoms") + " \u00b7 " + nb + (nb === 1 ? " bond" : " bonds")
+                    }
                     color: Theme.textSecondary
-                    font { pixelSize: Theme.fontSizeBody; family: Theme.fontMono }
+                    font { pixelSize: Theme.fontSizeCaption; family: Theme.fontFamily }
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: text
                 }
-                Text {
-                    visible: !!(activeSketch && activeSketch.primitives && activeSketch.primitives.bonds)
-                    text: "Bonds: " + ((activeSketch && activeSketch.primitives && activeSketch.primitives.bonds) ? activeSketch.primitives.bonds.length : 0)
-                    color: Theme.textSecondary
-                    font { pixelSize: Theme.fontSizeBody; family: Theme.fontMono }
+
+                Rectangle {
+                    Layout.preferredWidth: 1
+                    Layout.preferredHeight: 16
+                    Layout.alignment: Qt.AlignVCenter
+                    color: Theme.outline
+                    visible: statusSelectionText.visible
                 }
+
                 Text {
-                    visible: !!(activeSketch && activeSketch.selection && activeSketch.selection.atom_ids)
-                    // Split atoms/bonds instead of one summed count -- the summed
-                    // form ("Selected: 29") contradicted the Selection Summary
-                    // panel ("14 atoms, 15 bonds selected") for the same state.
+                    id: statusSelectionText
+                    visible: !!(activeSketch && activeSketch.selection && Selection.totalCount(activeSketch) > 0)
                     text: {
                         const sel = activeSketch ? activeSketch.selection : null
                         if (!sel) return ""
                         const na = sel.atom_ids ? sel.atom_ids.length : 0
                         const nb = sel.bond_ids ? sel.bond_ids.length : 0
                         const rest = Selection.totalCount(activeSketch) - na - nb
-                        let parts = "Selected: " + na + "a " + nb + "b"
+                        let parts = na + (na === 1 ? " atom, " : " atoms, ") + nb + (nb === 1 ? " bond" : " bonds") + " selected"
                         if (rest > 0) parts += " +" + rest
                         return parts
                     }
                     color: Theme.textSecondary
-                    font { pixelSize: Theme.fontSizeBody; family: Theme.fontMono }
+                    font { pixelSize: Theme.fontSizeCaption; family: Theme.fontFamily }
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: text
                 }
 
                 Rectangle {
@@ -2207,8 +2316,7 @@ ApplicationWindow {
                     // ViewAll (large cells) when compact is active, GridView
                     // (dense cells) when comfortable is — the icon shows the
                     // layout the click switches TO, matching the tooltip.
-                    // Blank on Windows as before; MDI view-module / view-comfy elsewhere.
-                    text: Theme.isWindows ? "" : Theme.icon(0, Theme.compactDensity ? 0xF0573 : 0xF0E6A)
+                    text: Theme.icon(Theme.compactDensity ? 0xE8A9 : 0xF0E2, Theme.compactDensity ? 0xF0573 : 0xF0E6A)
                     font { family: Theme.fontIcons; pixelSize: Theme.iconSize }
                     implicitWidth: Theme.controlHeight
                     implicitHeight: Theme.controlHeight
