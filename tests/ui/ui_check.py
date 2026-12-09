@@ -594,7 +594,7 @@ def check_palette_fits_small_window():
         s.move_window(0, 0, int(1024 * scale), int(700 * scale))
         time.sleep(1)
         w = s.win.rectangle()
-        vruler = [c for c in s.controls("Image") if c.window_text() == "Vertical ruler"][0].rectangle()
+        vruler = next(c for c in s.controls("Image") if c.window_text() == "Vertical ruler").rectangle()
         _, btns = _palette(s)
         require(len(btns) == len(PALETTE), [b.window_text() for b in btns])
         for b in btns:
@@ -632,7 +632,7 @@ def check_atom_bar_fits_small_window():
         s.move_window(0, 0, int(1024 * scale), int(700 * scale))
         time.sleep(1)
         w = s.win.rectangle()
-        vruler = [c for c in s.controls("Image") if c.window_text() == "Vertical ruler"][0].rectangle()
+        vruler = next(c for c in s.controls("Image") if c.window_text() == "Vertical ruler").rectangle()
         bars = _atom_bar(s)
         require(len(bars) == len(ATOMS), [b.window_text() for b in bars])
         for b in bars:
