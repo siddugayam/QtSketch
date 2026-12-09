@@ -87,7 +87,11 @@ rm -f "$APP/Contents/PlugIns/imageformats/libqpdf.dylib" \
       "$APP/Contents/PlugIns/quick"/libqtquickscene*.dylib \
       "$APP/Contents/PlugIns/quick"/libqtquicktimeline*.dylib \
       "$APP/Contents/PlugIns/quick/libqtqmlstatemachineplugin.dylib"
-rm -rf "$APP/Contents/Resources/qml/QtQuick"/{VirtualKeyboard,Pdf,Scene2D,Scene3D,Timeline}
+rm -rf "$APP/Contents/Resources/qml/QtQuick"/{VirtualKeyboard,Pdf,Scene2D,Scene3D,Timeline} \
+       "$APP/Contents/Resources/qml/QtQml/StateMachine"
+# macdeployqt links each QML module's plugin back into PlugIns/; removing a plugin above leaves
+# that link dangling, and codesign --verify --strict rejects bundles with dangling links.
+find "$APP" -type l ! -exec test -e {} \; -delete
 
 # Fix any remaining Homebrew or temporary build paths in Mach-O load commands (multi-pass until convergence).
 for _pass in 1 2 3 4 5 6 7 8; do
