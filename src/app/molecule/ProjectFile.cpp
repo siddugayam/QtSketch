@@ -139,7 +139,85 @@ namespace {
         return tg;
     }
 
-    void serializeBiopolymerExtras(QJsonObject& biopolymer, const BiopolymerState& state) {
+    QString atomRoleToJson(AtomRole role) {
+        switch (role) {
+            case AtomRole::Backbone: return QStringLiteral("backbone");
+            case AtomRole::SideChain: return QStringLiteral("sidechain");
+            case AtomRole::AlphaCarbon: return QStringLiteral("alpha_carbon");
+            case AtomRole::Carbonyl: return QStringLiteral("carbonyl");
+            case AtomRole::Amine: return QStringLiteral("amine");
+            case AtomRole::RGroup: return QStringLiteral("rgroup");
+            case AtomRole::Phosphorus: return QStringLiteral("phosphorus");
+            case AtomRole::Sugar: return QStringLiteral("sugar");
+            case AtomRole::Base: return QStringLiteral("base");
+            case AtomRole::Custom: return QStringLiteral("custom");
+            default: return QStringLiteral("none");
+        }
+    }
+
+    AtomRole atomRoleFromJson(const QString& s) {
+        const QString k = s.trimmed().toLower();
+        if (k == QLatin1String("backbone")) return AtomRole::Backbone;
+        if (k == QLatin1String("sidechain")) return AtomRole::SideChain;
+        if (k == QLatin1String("alpha_carbon")) return AtomRole::AlphaCarbon;
+        if (k == QLatin1String("carbonyl")) return AtomRole::Carbonyl;
+        if (k == QLatin1String("amine")) return AtomRole::Amine;
+        if (k == QLatin1String("rgroup")) return AtomRole::RGroup;
+        if (k == QLatin1String("phosphorus")) return AtomRole::Phosphorus;
+        if (k == QLatin1String("sugar")) return AtomRole::Sugar;
+        if (k == QLatin1String("base")) return AtomRole::Base;
+        if (k == QLatin1String("custom")) return AtomRole::Custom;
+        return AtomRole::None;
+    }
+
+    void serializeModificationDetails(QJsonObject& mo, const BiopolymerModification& m,
+                                      const QHash<AtomId, int>& atomToOrd) {
+        if (m.target.atomId >= 0 || m.target.role != AtomRole::None || !m.target.atomName.isEmpty()) {
+            QJsonObject tgt;
+            tgt[QStringLiteral("atomId")] = m.target.atomId;
+            if (atomToOrd.contains(m.target.atomId)) tgt[QStringLiteral("atomOrd")] = atomToOrd.value(m.target.atomId);
+            tgt[QStringLiteral("role")] = atomRoleToJson(m.target.role);
+            if (!m.target.atomName.isEmpty()) tgt[QStringLiteral("atomName")] = m.target.atomName;
+            mo[QStringLiteral("target")] = tgt;
+        }
+        if (m.targetRole != AtomRole::None) mo[QStringLiteral("targetRole")] = atomRoleToJson(m.targetRole);
+        if (!m.reference.isEmpty()) mo[QStringLiteral("reference")] = m.reference;
+        if (!m.properties.isEmpty()) {
+            QJsonObject props;
+            for (auto it = m.properties.constBegin(); it != m.properties.constEnd(); ++it) {
+                props[it.key()] = it.value();
+            }
+            mo[QStringLiteral("properties")] = props;
+        }
+    }
+
+    void deserializeModificationDetails(const QJsonObject& mo, const QList<AtomId>& loadedAtoms,
+                                        BiopolymerModification& m) {
+        if (mo.contains(QStringLiteral("target")) && mo[QStringLiteral("target")].isObject()) {
+            const QJsonObject tgt = mo[QStringLiteral("target")].toObject();
+            if (tgt.contains(QStringLiteral("atomOrd"))) {
+                const int ord = tgt[QStringLiteral("atomOrd")].toInt(-1);
+                if (ord >= 0 && ord < loadedAtoms.size()) m.target.atomId = loadedAtoms[ord];
+            } else {
+                m.target.atomId = tgt[QStringLiteral("atomId")].toInt(-1);
+            }
+            m.target.role = atomRoleFromJson(tgt[QStringLiteral("role")].toString());
+            m.target.atomName = tgt[QStringLiteral("atomName")].toString();
+        }
+        if (mo.contains(QStringLiteral("targetRole"))) {
+            m.targetRole = atomRoleFromJson(mo[QStringLiteral("targetRole")].toString());
+        }
+        m.reference = mo[QStringLiteral("reference")].toString();
+        if (mo.contains(QStringLiteral("properties")) && mo[QStringLiteral("properties")].isObject()) {
+            const QJsonObject props = mo[QStringLiteral("properties")].toObject();
+            for (auto it = props.constBegin(); it != props.constEnd(); ++it) {
+                m.properties.insert(it.key(), it.value().toString());
+            }
+        }
+    }
+
+    void serializeBiopolymerExtras(QJsonObject& biopolymer, const BiopolymerState& state,
+                                   const QHash<AtomId, int>& atomToOrd) {
         QJsonArray termsArr;
         for (const BiopolymerTerminal& t : state.terminals()) {
             QJsonObject to;
@@ -179,6 +257,7 @@ namespace {
             if (!branchArr.isEmpty()) mo[QStringLiteral("branchResidues")] = branchArr;
             mo[QStringLiteral("isSupported")] = m.isSupported;
             mo[QStringLiteral("description")] = m.description;
+            serializeModificationDetails(mo, m, atomToOrd);
             modsArr.append(mo);
         }
         if (!modsArr.isEmpty()) biopolymer[kModifications] = modsArr;
@@ -201,6 +280,7 @@ namespace {
     void deserializeBiopolymerExtras(const QJsonObject& biopolymer,
                                      const QHash<int, int>& chainIdRemap,
                                      const QHash<int, int>& residueIdRemap,
+                                     const QList<AtomId>& loadedAtoms,
                                      BiopolymerState& nextBioState) {
         if (biopolymer.contains(kTerminals)) {
             for (const QJsonValue& tv : biopolymer[kTerminals].toArray()) {
@@ -249,6 +329,7 @@ namespace {
                 }
                 m.isSupported = mo[QStringLiteral("isSupported")].toBool(true);
                 m.description = mo[QStringLiteral("description")].toString();
+                deserializeModificationDetails(mo, loadedAtoms, m);
                 nextBioState.addModification(m);
             }
         }
@@ -786,7 +867,7 @@ QJsonObject ProjectFile::toJsonWithBiopolymer(const EditableMolecule& molecule,
         connectionsArray.append(connObj);
     }
     biopolymer[kConnections] = connectionsArray;
-    serializeBiopolymerExtras(biopolymer, biopolymerState);
+    serializeBiopolymerExtras(biopolymer, biopolymerState, atomToOrd);
 
     // Serialize next ID counters
     QJsonObject nextIds;
@@ -807,13 +888,8 @@ bool ProjectFile::fromJson(const QJsonObject& json,
                           EditableMolecule& molecule,
                           DrawingStyle& drawingStyle,
                           PageSettings& pageSettings) {
-    // Validate format version
-    if (!json.contains(kFormatVersion)) {
-        return false;
-    }
-    
-    int version = json[kFormatVersion].toInt();
-    if (version < MinimumSupportedVersion || version > CurrentFormatVersion) {
+    QString validationError;
+    if (!validateProjectJson(json, validationError)) {
         return false;
     }
 
@@ -1336,7 +1412,7 @@ bool ProjectFile::fromJsonWithBiopolymer(const QJsonObject& json,
         }
     }
     
-    deserializeBiopolymerExtras(biopolymer, chainIdRemap, residueIdRemap, nextBioState);
+    deserializeBiopolymerExtras(biopolymer, chainIdRemap, residueIdRemap, loadedAtoms, nextBioState);
 
     // Load next ID counters
     if (biopolymer.contains(kNextIds)) {
@@ -1378,18 +1454,8 @@ bool ProjectFile::isValidProjectFile(const QString& filePath) {
     }
     
     QJsonObject json = doc.object();
-    
-    // Must have formatVersion
-    if (!json.contains(kFormatVersion)) {
-        return false;
-    }
-    
-    int version = json[kFormatVersion].toInt();
-    if (version < MinimumSupportedVersion || version > CurrentFormatVersion) {
-        return false;
-    }
-    
-    return true;
+    QString validationError;
+    return validateProjectJson(json, validationError);
 }
 
 bool ProjectFile::isLegacyRecoveryFile(const QString& filePath) {
@@ -1444,22 +1510,24 @@ int ProjectFile::getFormatVersion(const QString& filePath) {
 }
 
 bool ProjectFile::validateProjectJson(const QJsonObject& json, QString& errorMessage) {
-    if (!json.contains(kFormatVersion)) {
-        errorMessage = QStringLiteral("Missing formatVersion field");
+    if (!json.contains(kFormatVersion) || !json[kFormatVersion].isDouble()) {
+        errorMessage = QStringLiteral("Missing or non-numeric formatVersion field");
         return false;
     }
-    
-    int version = json[kFormatVersion].toInt();
-    if (version < MinimumSupportedVersion || version > CurrentFormatVersion) {
+
+    const double rawVersion = json[kFormatVersion].toDouble(-1.0);
+    const int version = json[kFormatVersion].toInt(-1);
+    if (rawVersion != static_cast<double>(version) ||
+        version < MinimumSupportedVersion || version > CurrentFormatVersion) {
         errorMessage = QStringLiteral("Unsupported format version: ") + QString::number(version);
         return false;
     }
-    
+
     // Check for required chemistry object field
     if (!json.contains(kChemistry) || !json[kChemistry].isObject()) {
         errorMessage = QStringLiteral("Missing or invalid chemistry field");
         return false;
     }
-    
+
     return true;
 }

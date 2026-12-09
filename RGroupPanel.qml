@@ -48,6 +48,7 @@ TaskDialog {
             spacing: 4
 
             delegate: Rectangle {
+                required property int index
                 width: rgList.width
                 height: rowLayout.implicitHeight + 12
                 color: index % 2 === 0 ? Theme.background : "transparent"
@@ -72,8 +73,9 @@ TaskDialog {
                     Button {
                         text: rgEntry ? "Remove Group" : "Define"
                         onClicked: {
-                            if (rgEntry) canvas.applyPropertyChange("rgroupDelete", rgNumber)
-                            else canvas.applyPropertyChange("rgroupDefine", rgNumber)
+                            if (!root.canvas) return
+                            if (rgEntry) root.canvas.applyPropertyChange("rgroupDelete", rgNumber)
+                            else root.canvas.applyPropertyChange("rgroupDefine", rgNumber)
                         }
                     }
 
@@ -83,7 +85,7 @@ TaskDialog {
                         placeholderText: "Range"
                         enabled: rgEntry !== null
                         onEditingFinished: {
-                            if (rgEntry) canvas.applyPropertyChange("rgroupLogic", rgNumber, { range: text, resth: rgEntry.resth, ifthen: rgEntry.ifthen })
+                            if (rgEntry && root.canvas) root.canvas.applyPropertyChange("rgroupLogic", rgNumber, { range: text.trim(), resth: rgEntry.resth, ifthen: rgEntry.ifthen })
                         }
                         Binding on text {
                             value: rgEntry ? rgEntry.range : ""
@@ -97,7 +99,7 @@ TaskDialog {
                         text: "ResH"
                         enabled: rgEntry !== null
                         onToggled: {
-                            if (rgEntry) canvas.applyPropertyChange("rgroupLogic", rgNumber, { range: rgEntry.range, resth: checked, ifthen: rgEntry.ifthen })
+                            if (rgEntry && root.canvas) root.canvas.applyPropertyChange("rgroupLogic", rgNumber, { range: rgEntry.range, resth: checked, ifthen: rgEntry.ifthen })
                         }
                         Binding on checked {
                             value: rgEntry ? rgEntry.resth : false
@@ -113,16 +115,18 @@ TaskDialog {
 
                     Button {
                         text: "Add Selected"
-                        enabled: rgEntry !== null && Selection.hasAtoms(sketch, 1)
-                        onClicked: canvas.applyPropertyChange("rgroupAddMember", rgNumber)
+                        enabled: rgEntry !== null && root.canvas !== null && Selection.hasAtoms(sketch, 1)
+                        onClicked: {
+                            if (root.canvas) root.canvas.applyPropertyChange("rgroupAddMember", rgNumber)
+                        }
                     }
 
                     Button {
                         text: "Remove Last"
-                        enabled: rgEntry !== null && rgEntry.members.length > 0
+                        enabled: rgEntry !== null && root.canvas !== null && rgEntry.members.length > 0
                         onClicked: {
-                            if (rgEntry && rgEntry.members.length > 0)
-                                canvas.applyPropertyChange("rgroupRemoveMember", rgNumber, rgEntry.members[rgEntry.members.length - 1].fragId)
+                            if (root.canvas && rgEntry && rgEntry.members.length > 0)
+                                root.canvas.applyPropertyChange("rgroupRemoveMember", rgNumber, rgEntry.members[rgEntry.members.length - 1].fragId)
                         }
                     }
                 }

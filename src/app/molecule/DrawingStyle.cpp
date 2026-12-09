@@ -1,15 +1,16 @@
 // src/app/molecule/DrawingStyle.cpp
 #include "DrawingStyle.h"
+#include <cmath>
 
 DrawingStyle::DrawingStyle(double bondLength, double lineWidth,
                            const QString& fontFamily, int fontSize,
                            bool monochrome)
-    : bondLength(bondLength)
-    , lineWidth(lineWidth)
+    : bondLength((std::isfinite(bondLength) && bondLength > 0.0) ? bondLength : 1.5)
+    , lineWidth((std::isfinite(lineWidth) && lineWidth > 0.0) ? lineWidth : 0.6)
     , fontFamily(fontFamily)
-    , fontSize(fontSize)
+    , fontSize(fontSize > 0 ? fontSize : 10)
     , monochrome(monochrome)
-    , modelToMmScale(5.08 / bondLength)  // Default physical scale
+    , modelToMmScale(5.08 / ((std::isfinite(bondLength) && bondLength > 0.0) ? bondLength : 1.5))
 {
 }
 

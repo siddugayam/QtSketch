@@ -1807,8 +1807,20 @@ void IndigoService::loadBioAxoLabs(const QString &text) {
 // ── Biopolymer export ─────────────────────────────────────────────────────────
 // Each function: load molfile → call Indigo serialiser → emit ready signal
 
+static int loadBioMoleculeHandle(const QString &molfile) {
+    if (molfile.trimmed().isEmpty() || isReactionFormat(molfile)) return -1;
+    int mol = indigoLoadMoleculeFromString(molfile.toUtf8().constData());
+    if (mol < 0) {
+        const QString cleaned = sanitizeMolfileForAnalysis(molfile);
+        if (cleaned != molfile) {
+            mol = indigoLoadMoleculeFromString(cleaned.toUtf8().constData());
+        }
+    }
+    return mol;
+}
+
 void IndigoService::exportBioSequence(const QString &molfile) {
-    if (molfile.isEmpty()) { emit bioSequenceReady(""); return; }
+    if (molfile.trimmed().isEmpty() || isReactionFormat(molfile)) { emit bioSequenceReady(""); return; }
     QPointer<IndigoService> self = this;
     (void)QtConcurrent::run([self, molfile]() {
         QString result;
@@ -1817,7 +1829,7 @@ void IndigoService::exportBioSequence(const QString &molfile) {
         try {
             int lib = loadMonomerLibrary();
             if (lib >= 0) {
-                int mol = indigoLoadMoleculeFromString(molfile.toUtf8().constData());
+                int mol = loadBioMoleculeHandle(molfile);
                 if (mol >= 0) {
                     const char* s = indigoSequence(mol, lib);
                     if (s) result = QString::fromUtf8(s);
@@ -1826,13 +1838,14 @@ void IndigoService::exportBioSequence(const QString &molfile) {
                 indigoFree(lib);
             }
         } catch (...) {}
+        indigoFreeAllObjects();
         indigoReleaseSessionId(sid);
         emitOnGuiThread(self, [result](IndigoService *s) { emit s->bioSequenceReady(result); });
     });
 }
 
 void IndigoService::exportBioFasta(const QString &molfile) {
-    if (molfile.isEmpty()) { emit bioFastaReady(""); return; }
+    if (molfile.trimmed().isEmpty() || isReactionFormat(molfile)) { emit bioFastaReady(""); return; }
     QPointer<IndigoService> self = this;
     (void)QtConcurrent::run([self, molfile]() {
         QString result;
@@ -1841,7 +1854,7 @@ void IndigoService::exportBioFasta(const QString &molfile) {
         try {
             int lib = loadMonomerLibrary();
             if (lib >= 0) {
-                int mol = indigoLoadMoleculeFromString(molfile.toUtf8().constData());
+                int mol = loadBioMoleculeHandle(molfile);
                 if (mol >= 0) {
                     const char* s = indigoFasta(mol, lib);
                     if (s) result = QString::fromUtf8(s);
@@ -1850,13 +1863,14 @@ void IndigoService::exportBioFasta(const QString &molfile) {
                 indigoFree(lib);
             }
         } catch (...) {}
+        indigoFreeAllObjects();
         indigoReleaseSessionId(sid);
         emitOnGuiThread(self, [result](IndigoService *s) { emit s->bioFastaReady(result); });
     });
 }
 
 void IndigoService::exportBioHelm(const QString &molfile) {
-    if (molfile.isEmpty()) { emit bioHelmReady(""); return; }
+    if (molfile.trimmed().isEmpty() || isReactionFormat(molfile)) { emit bioHelmReady(""); return; }
     QPointer<IndigoService> self = this;
     (void)QtConcurrent::run([self, molfile]() {
         QString result;
@@ -1865,7 +1879,7 @@ void IndigoService::exportBioHelm(const QString &molfile) {
         try {
             int lib = loadMonomerLibrary();
             if (lib >= 0) {
-                int mol = indigoLoadMoleculeFromString(molfile.toUtf8().constData());
+                int mol = loadBioMoleculeHandle(molfile);
                 if (mol >= 0) {
                     const char* s = indigoHelm(mol, lib);
                     if (s) result = QString::fromUtf8(s);
@@ -1874,13 +1888,14 @@ void IndigoService::exportBioHelm(const QString &molfile) {
                 indigoFree(lib);
             }
         } catch (...) {}
+        indigoFreeAllObjects();
         indigoReleaseSessionId(sid);
         emitOnGuiThread(self, [result](IndigoService *s) { emit s->bioHelmReady(result); });
     });
 }
 
 void IndigoService::exportBioIdt(const QString &molfile) {
-    if (molfile.isEmpty()) { emit bioIdtReady(""); return; }
+    if (molfile.trimmed().isEmpty() || isReactionFormat(molfile)) { emit bioIdtReady(""); return; }
     QPointer<IndigoService> self = this;
     (void)QtConcurrent::run([self, molfile]() {
         QString result;
@@ -1889,7 +1904,7 @@ void IndigoService::exportBioIdt(const QString &molfile) {
         try {
             int lib = loadMonomerLibrary();
             if (lib >= 0) {
-                int mol = indigoLoadMoleculeFromString(molfile.toUtf8().constData());
+                int mol = loadBioMoleculeHandle(molfile);
                 if (mol >= 0) {
                     const char* s = indigoIdt(mol, lib);
                     if (s) result = QString::fromUtf8(s);
@@ -1898,13 +1913,14 @@ void IndigoService::exportBioIdt(const QString &molfile) {
                 indigoFree(lib);
             }
         } catch (...) {}
+        indigoFreeAllObjects();
         indigoReleaseSessionId(sid);
         emitOnGuiThread(self, [result](IndigoService *s) { emit s->bioIdtReady(result); });
     });
 }
 
 void IndigoService::exportBioAxoLabs(const QString &molfile) {
-    if (molfile.isEmpty()) { emit bioAxoLabsReady(""); return; }
+    if (molfile.trimmed().isEmpty() || isReactionFormat(molfile)) { emit bioAxoLabsReady(""); return; }
     QPointer<IndigoService> self = this;
     (void)QtConcurrent::run([self, molfile]() {
         QString result;
@@ -1913,7 +1929,7 @@ void IndigoService::exportBioAxoLabs(const QString &molfile) {
         try {
             int lib = loadMonomerLibrary();
             if (lib >= 0) {
-                int mol = indigoLoadMoleculeFromString(molfile.toUtf8().constData());
+                int mol = loadBioMoleculeHandle(molfile);
                 if (mol >= 0) {
                     const char* s = indigoAxoLabs(mol, lib);
                     if (s) result = QString::fromUtf8(s);
@@ -1922,6 +1938,7 @@ void IndigoService::exportBioAxoLabs(const QString &molfile) {
                 indigoFree(lib);
             }
         } catch (...) {}
+        indigoFreeAllObjects();
         indigoReleaseSessionId(sid);
         emitOnGuiThread(self, [result](IndigoService *s) { emit s->bioAxoLabsReady(result); });
     });

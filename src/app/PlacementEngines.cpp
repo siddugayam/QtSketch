@@ -10,6 +10,12 @@ PlacementResult AtomPlacementEngine::compute(const QPointF& startPos, const QPoi
                                              const QString& toolAtom, const QList<double>& existingAngles, 
                                              double bondLength) {
     PlacementResult res;
+    if (!std::isfinite(bondLength) || bondLength <= 0.0 ||
+        !std::isfinite(startPos.x()) || !std::isfinite(startPos.y()) ||
+        !std::isfinite(currentMouse.x()) || !std::isfinite(currentMouse.y())) {
+        res.valid = false;
+        return res;
+    }
     double dx = currentMouse.x() - startPos.x();
     double dy = currentMouse.y() - startPos.y();
     
@@ -34,24 +40,23 @@ PlacementResult FragmentPlacementEngine::compute(const QPointF& startPos, const 
                                                  const QString& fragmentId, const QList<double>& existingAngles, 
                                                  double bondLength) {
     PlacementResult res;
+    if (!std::isfinite(bondLength) || bondLength <= 0.0 ||
+        !std::isfinite(startPos.x()) || !std::isfinite(startPos.y()) ||
+        !std::isfinite(currentMouse.x()) || !std::isfinite(currentMouse.y())) {
+        res.valid = false;
+        return res;
+    }
     double dx = currentMouse.x() - startPos.x();
     double dy = currentMouse.y() - startPos.y();
-    bool noDrag = false;
-    if (std::abs(dx) < 0.01 && std::abs(dy) < 0.01) { 
-        dx = 1.0; dy = 0.0; 
-        noDrag = true;
+    // For no-drag placement (plain click), orient along 90 degrees (vertex at top/bottom)
+    // BEFORE steric avoidance so snapAngle deflects away from any existing 90-degree bond.
+    if (std::abs(dx) < 0.01 && std::abs(dy) < 0.01) {
+        dx = 0.0;
+        dy = 1.0;
     }
-    
-    double rawAngle = std::atan2(dy, dx);
-    
-    // Use the same snapping logic as AtomPlacementEngine (with steric avoidance)
-    double snappedAngle = PlacementUtils::snapAngle(rawAngle, existingAngles);
-    
-    // For no-drag placement (plain click), rotate by 90 degrees for vertex-up orientation
-    // (standard chemistry drawing convention: vertex at top/bottom, not flat-top)
-    if (noDrag) {
-        snappedAngle += PI / 2.0;
-    }
+
+    const double rawAngle = std::atan2(dy, dx);
+    const double snappedAngle = PlacementUtils::snapAngle(rawAngle, existingAngles);
 
     // fragmentId is always a TEMPLATE_ id now -- PlacementPreviewManager::updatePreview routes
     // FG_/SS_/LIB_ tool ids to V8Process::getFunctionalGroupPlacementResult instead (real

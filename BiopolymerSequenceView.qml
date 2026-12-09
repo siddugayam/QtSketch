@@ -46,6 +46,8 @@ TaskDialog {
             root.snapshot = null
         }
         root.selectedMonomerId = -1
+        statusLabel.text = ""
+        addSymbolField.text = ""
         root.open()
         seqCanvas.requestPaint()
     }
@@ -122,17 +124,19 @@ TaskDialog {
             const x = originX + m.x
             const y = originY + m.y
             const color = root.monomerColor(m.monomerClass)
+            const fillHex = color.toString()
             const isSelected = m.id === root.selectedMonomerId
+            const strokeHex = isSelected ? "#000000" : Qt.darker(color, 1.3).toString()
             const safeLabel = root._escapeXml(m.label)
             
             // Box
-            svg += `<rect x="${x * 2}" y="${y * 2}" width="${root.boxSize * 2}" height="${root.boxSize * 2}" fill="${color}" stroke="${isSelected ? '#000000' : Qt.darker(color, 1.3)}" stroke-width="${isSelected ? 3 : 1}" rx="6" ry="6"/>`
+            svg += `<rect x="${x * 2}" y="${y * 2}" width="${root.boxSize * 2}" height="${root.boxSize * 2}" fill="${fillHex}" stroke="${strokeHex}" stroke-width="${isSelected ? 3 : 1}" rx="6" ry="6"/>`
             
             // Label
             svg += `<text x="${(x + half) * 2}" y="${(y + half) * 2}" font-family="Segoe UI" font-size="12" text-anchor="middle" dominant-baseline="central" fill="#FFFFFF">${safeLabel}</text>`
             
-            // Number
-            svg += `<text x="${(x + 2) * 2}" y="${(y + 10) * 2}" font-family="Segoe UI" font-size="10" text-anchor="start" dominant-baseline="hanging" fill="#000000">${i + 1}</text>`
+            // Number (top-left inside residue box, clear of centered symbol)
+            svg += `<text x="${(x + 3) * 2}" y="${(y + 2) * 2}" font-family="Segoe UI" font-size="9" text-anchor="start" dominant-baseline="hanging" fill="#FFFFFF" fill-opacity="0.85">${i + 1}</text>`
         }
         
         // Add direction indicator
@@ -140,9 +144,12 @@ TaskDialog {
             const first = monomers[0]
             const isProtein = root.snapshot.seqType === 'PEPTIDE'
             const direction = root._escapeXml(isProtein ? 'N→C' : "5'→3'")
+            const lineX1 = Math.max(40, (originX + first.x - 20) * 2)
+            const lineX2 = Math.max(lineX1 + 6, (originX + first.x - 5) * 2)
+            const labelX = Math.max(36, lineX1 - 6)
             
-            svg += `<line x1="${(originX + first.x - 20) * 2}" y1="${(originY + first.y + half) * 2}" x2="${(originX + first.x - 5) * 2}" y2="${(originY + first.y + half) * 2}" stroke="#0066CC" stroke-width="2"/>`
-            svg += `<text x="${(originX + first.x - 25) * 2}" y="${(originY + first.y + half - 5) * 2}" font-family="Segoe UI" font-size="10" text-anchor="end" dominant-baseline="central" fill="#0066CC">${direction}</text>`
+            svg += `<line x1="${lineX1}" y1="${(originY + first.y + half) * 2}" x2="${lineX2}" y2="${(originY + first.y + half) * 2}" stroke="#0066CC" stroke-width="2"/>`
+            svg += `<text x="${labelX}" y="${(originY + first.y + half - 5) * 2}" font-family="Segoe UI" font-size="10" text-anchor="end" dominant-baseline="central" fill="#0066CC">${direction}</text>`
         }
         
         svg += '</svg>'

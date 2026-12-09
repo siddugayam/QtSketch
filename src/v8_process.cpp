@@ -314,12 +314,15 @@ void V8Process::sendCommand(const QString& cmd, const QVariantList& args) {
         } else if (cmd == "bioBuildSequenceView" && args.size() >= 2) {
             m_docState->buildBioSequenceView(args[0].toString(), args[1].toString());
             emit structureReady(QStringLiteral("biopolymer_seq_view"), buildBioSequenceViewJson(*m_docState));
+            return;
         } else if (cmd == "bioAddMonomer" && args.size() >= 2) {
             m_docState->addBioMonomer(args[0].toString(), args[1].toString());
             emit structureReady(QStringLiteral("biopolymer_seq_view"), buildBioSequenceViewJson(*m_docState));
+            return;
         } else if (cmd == "bioDeleteMonomer" && !args.isEmpty()) {
             m_docState->deleteBioMonomer(args[0].toInt());
             emit structureReady(QStringLiteral("biopolymer_seq_view"), buildBioSequenceViewJson(*m_docState));
+            return;
         } else if (cmd == "selectRing") {
             m_docState->selectRing(
                 (!args.isEmpty() && args[0].isValid()) ? args[0].toInt() : -1,
@@ -974,19 +977,26 @@ double V8Process::getLargestEmptyAngle(const QVariant& atomId, const QVariantMap
     }
     
     if (neighbors.isEmpty()) return 0;
-    if (neighbors.size() == 1) return neighbors.first() + 2.61799;
-    
-    std::sort(neighbors.begin(), neighbors.end());
-    double maxGap = 0;
-    double bestAngle = 0;
-    for (int i = 0; i < neighbors.size(); i++) {
-        double a1 = neighbors[i];
-        double a2 = neighbors[(i + 1) % neighbors.size()];
+    QList<double> validAngles;
+    validAngles.reserve(neighbors.size());
+    for (double ang : neighbors) {
+        if (std::isfinite(ang)) validAngles.append(ang);
+    }
+    if (validAngles.isEmpty()) return 0;
+    if (validAngles.size() == 1) return validAngles.first() + 2.61799;
+
+    std::sort(validAngles.begin(), validAngles.end());
+    double maxGap = -1.0;
+    double bestAngle = validAngles.first() + M_PI;
+    const int count = validAngles.size();
+    for (int i = 0; i < count; ++i) {
+        const double a1 = validAngles[i];
+        const double a2 = (i + 1 < count) ? validAngles[i + 1] : (validAngles[0] + 2.0 * M_PI);
         double gap = a2 - a1;
-        while (gap <= 0) gap += M_PI * 2;
+        if (gap < 1e-9) gap = 0.0;
         if (gap > maxGap) {
             maxGap = gap;
-            bestAngle = a1 + gap / 2;
+            bestAngle = a1 + gap * 0.5;
         }
     }
     return bestAngle;

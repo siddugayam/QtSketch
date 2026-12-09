@@ -31,15 +31,16 @@ QStringList ExportManager::availableFormats() const {
 }
 
 QVariantMap ExportManager::defaultOptions(const QString& format) const {
+    const QString fmt = format.trimmed().toLower();
     QVariantMap options;
-    if (format == "pdf") {
+    if (fmt == "pdf") {
         options["pageWidthMm"] = 210;  // A4
         options["pageHeightMm"] = 297;
         options["landscape"] = false;
-    } else if (format == "svg") {
+    } else if (fmt == "svg") {
         options["addMetadata"] = true;
         options["textSelectable"] = true;
-    } else if (format == "png") {
+    } else if (fmt == "png") {
         options["dpi"] = 600;
         options["backgroundColor"] = "white";
     }
@@ -49,11 +50,12 @@ QVariantMap ExportManager::defaultOptions(const QString& format) const {
 Exporter* ExportManager::createExporter(const QString& format) {
     // Created on worker threads inside QtConcurrent::run and deleted explicitly;
     // do not parent to `this` (which lives on the GUI thread).
-    if (format == "pdf") {
+    const QString fmt = format.trimmed().toLower();
+    if (fmt == "pdf") {
         return new PdfExporter(nullptr);
-    } else if (format == "svg") {
+    } else if (fmt == "svg") {
         return new SvgExporter(nullptr);
-    } else if (format == "png") {
+    } else if (fmt == "png") {
         return new PngExporter(nullptr);
     }
     return nullptr;
@@ -92,8 +94,13 @@ DrawingStyle drawingStyleFromOptions(const QVariantMap& options) {
         const double v = obj["lineWidth"].toDouble();
         if (std::isfinite(v) && v > 0.0) style.lineWidth = v;
     }
-    if (obj.contains("fontFamily")) style.fontFamily = obj["fontFamily"].toString();
-    if (obj.contains("fontSize")) style.fontSize = obj["fontSize"].toInt();
+    if (obj.contains("fontFamily") && !obj["fontFamily"].toString().trimmed().isEmpty()) {
+        style.fontFamily = obj["fontFamily"].toString();
+    }
+    if (obj.contains("fontSize")) {
+        const int v = obj["fontSize"].toInt();
+        if (v > 0) style.fontSize = v;
+    }
     if (obj.contains("monochrome")) style.monochrome = obj["monochrome"].toBool();
     // modelToMmScale is fixed per-document (not derived from bondLength here)
     // -- same invariant DocumentState itself preserves.
@@ -108,13 +115,55 @@ PageSettings pageSettingsFromOptions(const QVariantMap& options) {
     PageSettings page = PageSettings::defaults();
     if (!options.contains("pageSettings")) return page;
     QJsonObject obj = QJsonObject::fromVariantMap(options["pageSettings"].toMap());
-    if (obj.contains("widthMm")) page.widthMm = obj["widthMm"].toDouble();
-    if (obj.contains("heightMm")) page.heightMm = obj["heightMm"].toDouble();
-    if (obj.contains("marginLeftMm")) page.marginLeftMm = obj["marginLeftMm"].toDouble();
-    if (obj.contains("marginRightMm")) page.marginRightMm = obj["marginRightMm"].toDouble();
-    if (obj.contains("marginTopMm")) page.marginTopMm = obj["marginTopMm"].toDouble();
-    if (obj.contains("marginBottomMm")) page.marginBottomMm = obj["marginBottomMm"].toDouble();
+    if (obj.contains("widthMm")) {
+        const double v = obj["widthMm"].toDouble();
+        if (std::isfinite(v) && v > 0.0) page.widthMm = v;
+    }
+    if (obj.contains("heightMm")) {
+        const double v = obj["heightMm"].toDouble();
+        if (std::isfinite(v) && v > 0.0) page.heightMm = v;
+    }
+    const auto readMargin = [&](const char* key, double& dst) {
+        if (obj.contains(QLatin1StringView(key))) {
+            const double v = obj[QLatin1StringView(key)].toDouble();
+            if (std::isfinite(v) && v >= 0.0) dst = v;
+        }
+    };
+    readMargin("marginLeftMm", page.marginLeftMm);
+    readMargin("marginRightMm", page.marginRightMm);
+    readMargin("marginTopMm", page.marginTopMm);
+    readMargin("marginBottomMm", page.marginBottomMm);
     return page;
+}
+
+bool isReactionPayload(const QString& text) {
+    const QString trimmed = text.trimmed();
+    if (trimmed.startsWith(QLatin1String("$RXN"))) return true;
+    return !trimmed.contains(QLatin1Char('\n')) &&
+           (trimmed.contains(QLatin1String(">>")) || trimmed.count(QLatin1Char('>')) == 2);
+}
+
+void appendReactionComponentsToArray(int rx, int arr, QList<int>& ownedHandles, int* addedCount = nullptr) {
+    const int iters[3] = {
+        indigoIterateReactants(rx),
+        indigoIterateCatalysts(rx),
+        indigoIterateProducts(rx),
+    };
+    for (int it : iters) {
+        if (it < 0) continue;
+        int comp = 0;
+        while ((comp = indigoNext(it)) > 0) {
+            int cloned = indigoClone(comp);
+            indigoFree(comp);
+            if (cloned >= 0) {
+                if (indigoHasCoord(cloned) <= 0) indigoLayout(cloned);
+                indigoArrayAdd(arr, cloned);
+                ownedHandles.append(cloned);
+                if (addedCount) ++(*addedCount);
+            }
+        }
+        indigoFree(it);
+    }
 }
 } // namespace
 
@@ -136,12 +185,14 @@ bool ExportManager::buildSceneFromMolfile(const QString& molfile, RenderScene& s
 
     DrawingStyle drawingStyle = drawingStyleFromOptions(options);
     PageSettings pageSettings = pageSettingsFromOptions(options);
-    RenderPrimitives prims = RenderPrimitiveBuilder::build(mol, /*showExplicitH=*/false, drawingStyle.bondLength);
+    const bool showExplicitH = options.value(QStringLiteral("showExplicitH"), false).toBool();
+    RenderPrimitives prims = RenderPrimitiveBuilder::build(mol, showExplicitH, drawingStyle.bondLength);
 
     return scene.build(prims, drawingStyle, pageSettings);
 }
 
-bool ExportManager::buildSceneFromProjectJson(const QString& projectJson, RenderScene& scene) {
+bool ExportManager::buildSceneFromProjectJson(const QString& projectJson, RenderScene& scene,
+                                               const QVariantMap& options) {
     if (projectJson.isEmpty()) return false;
 
     QJsonParseError parseError;
@@ -158,7 +209,8 @@ bool ExportManager::buildSceneFromProjectJson(const QString& projectJson, Render
     if (!ProjectFile::fromJson(json, mol, drawingStyle, pageSettings)) return false;
     if (!mol.isValid()) return false;
 
-    RenderPrimitives prims = RenderPrimitiveBuilder::build(mol, /*showExplicitH=*/false, drawingStyle.bondLength);
+    const bool showExplicitH = options.value(QStringLiteral("showExplicitH"), false).toBool();
+    RenderPrimitives prims = RenderPrimitiveBuilder::build(mol, showExplicitH, drawingStyle.bondLength);
     return scene.build(prims, drawingStyle, pageSettings);
 }
 
@@ -175,7 +227,7 @@ void ExportManager::exportProjectToFile(const QString& projectJson, const QUrl& 
         bool success = false;
         QString error;
 
-        QString actualFormat = format;
+        QString actualFormat = format.trimmed().toLower();
         if (actualFormat.isEmpty()) {
             actualFormat = ExportManager::detectFormatFromPath(path);
         }
@@ -192,7 +244,7 @@ void ExportManager::exportProjectToFile(const QString& projectJson, const QUrl& 
         exporter->setExportOptions(options);
 
         RenderScene scene;
-        if (!ExportManager::buildSceneFromProjectJson(projectJson, scene)) {
+        if (!ExportManager::buildSceneFromProjectJson(projectJson, scene, options)) {
             error = "Failed to build render scene from document snapshot";
             delete exporter;
             emitOnGuiThread(self, [success, error](ExportManager* m) {
@@ -233,7 +285,7 @@ void ExportManager::exportToFile(const QString& molfile, const QUrl& fileUrl,
         QString error;
 
         // Detect format from path if not specified
-        QString actualFormat = format;
+        QString actualFormat = format.trimmed().toLower();
         if (actualFormat.isEmpty()) {
             actualFormat = ExportManager::detectFormatFromPath(path);
         }
@@ -305,30 +357,14 @@ void ExportManager::exportReactionGridToFile(const QString& molfile, const QUrl&
             int rx = indigoLoadReactionFromString(molfile.toUtf8().constData());
             if (rx >= 0) {
                 int arr = indigoCreateArray();
+                QList<int> owned;
                 int count = 0;
-                int comp;
-
-                int reactants = indigoIterateReactants(rx);
-                if (reactants >= 0) {
-                    while ((comp = indigoNext(reactants)) > 0) {
-                        indigoArrayAdd(arr, comp);
-                        indigoFree(comp);
-                        count++;
-                    }
-                    indigoFree(reactants);
-                }
-                int products = indigoIterateProducts(rx);
-                if (products >= 0) {
-                    while ((comp = indigoNext(products)) > 0) {
-                        indigoArrayAdd(arr, comp);
-                        indigoFree(comp);
-                        count++;
-                    }
-                    indigoFree(products);
-                }
+                appendReactionComponentsToArray(rx, arr, owned, &count);
 
                 if (count > 0) {
-                    indigoSetOption("render-output-format", format.toUtf8().constData());
+                    QString actualFormat = format.trimmed().toLower();
+                    if (actualFormat.isEmpty()) actualFormat = ExportManager::detectFormatFromPath(path);
+                    indigoSetOption("render-output-format", actualFormat.toUtf8().constData());
                     int res = indigoRenderGridToFile(arr, nullptr, count, path.toUtf8().constData());
                     success = (res >= 0);
                     if (!success) {
@@ -339,6 +375,7 @@ void ExportManager::exportReactionGridToFile(const QString& molfile, const QUrl&
                 }
 
                 indigoFree(arr);
+                for (int h : owned) indigoFree(h);
                 indigoFree(rx);
             } else {
                 error = QString("Failed to load reaction: %1").arg(indigoGetLastError());
@@ -380,19 +417,28 @@ void ExportManager::exportBatchGridToFile(const QStringList& molfiles, const QUr
             QList<int> loadedMols;
 
             for (const QString& molfile : molfiles) {
-                if (molfile.isEmpty()) continue;
-                bool isRxn = molfile.trimmed().startsWith("$RXN") || molfile.contains(">>");
-                int mol = isRxn ? indigoLoadReactionFromString(molfile.toUtf8().constData())
-                                : indigoLoadMoleculeFromString(molfile.toUtf8().constData());
-                if (mol >= 0) {
-                    indigoArrayAdd(arr, mol);
-                    loadedMols.append(mol);
+                if (molfile.trimmed().isEmpty()) continue;
+                if (isReactionPayload(molfile)) {
+                    int rx = indigoLoadReactionFromString(molfile.toUtf8().constData());
+                    if (rx >= 0) {
+                        appendReactionComponentsToArray(rx, arr, loadedMols);
+                        indigoFree(rx);
+                    }
+                } else {
+                    int mol = indigoLoadMoleculeFromString(molfile.toUtf8().constData());
+                    if (mol >= 0) {
+                        if (indigoHasCoord(mol) <= 0) indigoLayout(mol);
+                        indigoArrayAdd(arr, mol);
+                        loadedMols.append(mol);
+                    }
                 }
             }
 
             if (!loadedMols.isEmpty()) {
                 const int nColumns = std::max(1, static_cast<int>(std::ceil(std::sqrt(static_cast<double>(loadedMols.size())))));
-                indigoSetOption("render-output-format", format.toUtf8().constData());
+                QString actualFormat = format.trimmed().toLower();
+                if (actualFormat.isEmpty()) actualFormat = ExportManager::detectFormatFromPath(path);
+                indigoSetOption("render-output-format", actualFormat.toUtf8().constData());
                 int res = indigoRenderGridToFile(arr, nullptr, nColumns, path.toUtf8().constData());
                 success = (res >= 0);
                 if (!success) {
@@ -440,6 +486,11 @@ void ExportManager::exportBatchToFile(const QStringList& molfiles, const QUrl& f
     if (molfiles.size() > 1) {
         // For multiple molecules, use Indigo's grid rendering
         exportBatchGridToFile(molfiles, fileUrl, format, options);
+        return;
+    }
+
+    if (isReactionPayload(molfiles[0])) {
+        exportReactionGridToFile(molfiles[0], fileUrl, format, options);
         return;
     }
 

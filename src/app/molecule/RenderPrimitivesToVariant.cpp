@@ -1,25 +1,27 @@
 // src/app/molecule/RenderPrimitivesToVariant.cpp
 #include "RenderPrimitivesToVariant.h"
 #include <QVariantList>
+#include <algorithm>
+
+namespace {
+template <typename SetType>
+QVariantList sortedIdsToVariantList(const SetType& ids) {
+    QList<int> sorted(ids.begin(), ids.end());
+    std::sort(sorted.begin(), sorted.end());
+    QVariantList out;
+    out.reserve(sorted.size());
+    for (int id : sorted) out.append(id);
+    return out;
+}
+} // namespace
 
 QVariantMap selectionStateToVariant(const SelectionState& sel) {
     QVariantMap m;
-    QVariantList atomIds;
-    for (AtomId id : sel.atoms) atomIds.append(id);
-    QVariantList bondIds;
-    for (BondId id : sel.bonds) bondIds.append(id);
-    QVariantList rxnArrowIds;
-    for (RxnArrowId id : sel.rxnArrows) rxnArrowIds.append(id);
-    QVariantList rxnPlusIds;
-    for (RxnPlusId id : sel.rxnPluses) rxnPlusIds.append(id);
-    QVariantList multitailArrowIds;
-    for (MultitailArrowId id : sel.multitailArrows) multitailArrowIds.append(id);
-
-    m["atom_ids"] = atomIds;
-    m["bond_ids"] = bondIds;
-    m["rxnArrow_ids"] = rxnArrowIds;
-    m["rxnPlus_ids"] = rxnPlusIds;
-    m["multitailArrow_ids"] = multitailArrowIds;
+    m["atom_ids"] = sortedIdsToVariantList(sel.atoms);
+    m["bond_ids"] = sortedIdsToVariantList(sel.bonds);
+    m["rxnArrow_ids"] = sortedIdsToVariantList(sel.rxnArrows);
+    m["rxnPlus_ids"] = sortedIdsToVariantList(sel.rxnPluses);
+    m["multitailArrow_ids"] = sortedIdsToVariantList(sel.multitailArrows);
     m["bbox"] = QVariant(); // always null in every real code path
     return m;
 }
@@ -120,7 +122,7 @@ static QVariantMap imagePrimToVariant(const ImagePrim& img) {
     m["w"] = img.w;
     m["h"] = img.h;
     if (img.bitmap.startsWith("data:image/")) {
-        m["bitmap"] = QString::fromLatin1(img.bitmap);
+        m["bitmap"] = QString::fromUtf8(img.bitmap);
     } else if (!img.bitmap.isEmpty()) {
         m["bitmap"] = QStringLiteral("data:image/png;base64,") + QString::fromLatin1(img.bitmap.toBase64());
     } else {

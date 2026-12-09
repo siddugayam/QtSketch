@@ -27,9 +27,18 @@
 #include <QMap>
 #include <QSet>
 #include <QDateTime>
+#include <memory>
 #include "EditableMolecule.h"
 #include "BiopolymerModification.h"
 #include "BiopolymerTerminal.h"
+
+class AbstractExtendedConnectionStore {
+public:
+    virtual ~AbstractExtendedConnectionStore() = default;
+    virtual std::unique_ptr<AbstractExtendedConnectionStore> clone() const = 0;
+    virtual void onResidueDeleted(int residueId) = 0;
+    virtual void onChainRemoved(int chainId) = 0;
+};
 
 using AtomId = int;
 using BondId = int;
@@ -225,6 +234,9 @@ public:
     
     // Set the bond connecting two residues
     void setResidueConnection(int fromResidueId, int toResidueId, BondId bondId, const QString& type);
+
+    // Remove the connection between two residues
+    bool removeResidueConnection(int fromResidueId, int toResidueId);
     
     // Get the bond connecting two residues
     BondId connectionBond(int fromResidueId, int toResidueId) const;
@@ -463,6 +475,11 @@ public:
     // Finalize after deserialization (rebuild any runtime data)
     void finalizeAfterDeserialization();
 
+    AbstractExtendedConnectionStore* extendedConnectionStore() const { return m_extConnStore.get(); }
+    void setExtendedConnectionStore(std::unique_ptr<AbstractExtendedConnectionStore> store) {
+        m_extConnStore = std::move(store);
+    }
+
 private:
     // ID counters (monotonic, never reused)
     int m_nextResidueId = 1;
@@ -487,6 +504,9 @@ private:
     
     // Import provenance
     ImportProvenance m_importProvenance;
+
+    // Extended connection storage (disulfides, interchain, branches, cyclizations)
+    std::unique_ptr<AbstractExtendedConnectionStore> m_extConnStore;
     
     // Validation cache
     mutable QHash<int, MappingValidity> m_validationCache;

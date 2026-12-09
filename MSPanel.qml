@@ -303,7 +303,12 @@ Rectangle {
                             visible: plotItem.hoverActive
                             font { family: Theme.fontMono; pixelSize: 11 }
                             color: Theme.accent
-                            text: "Cursor m/z " + plotItem.hoverMz.toFixed(4) + "  (" + plotItem.hoverRelIntensity.toFixed(1) + "%)"
+                            text: "Cursor m/z " + plotItem.hoverMz.toFixed(4) + "  ("
+                                  + (plotItem.relativeIntensity
+                                     ? (plotItem.hoverRelIntensity.toFixed(1) + "%")
+                                     : (plotItem.hoverIntensity >= 100000
+                                        ? Number(plotItem.hoverIntensity).toExponential(2)
+                                        : Number(plotItem.hoverIntensity).toFixed(1))) + ")"
                         }
                     }
                 }

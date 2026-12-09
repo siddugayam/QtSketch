@@ -71,18 +71,20 @@ function paint(ctx, width, height, thumb, strokeColor) {
     }
 
     if (thumb.atoms) {
+        var isSingleAtom = (thumb.bonds.length === 0 && thumb.atoms.length === 1)
         for (var j = 0; j < thumb.atoms.length; j++) {
             var a = thumb.atoms[j]
-            if (a.label && a.label !== "C") {
-                if (a.color) {
-                    ctx.fillStyle = a.color
-                    ctx.font = "7px sans-serif"
+            if (a.label && (a.label !== "C" || isSingleAtom)) {
+                if (a.color || isSingleAtom) {
+                    ctx.fillStyle = a.color || strokeColor
+                    ctx.font = (isSingleAtom ? "8px" : "7px") + " sans-serif"
                     ctx.textAlign = "center"
                     ctx.textBaseline = "middle"
                     ctx.fillText(a.label, a.x * width, a.y * height)
                 } else {
                     // JS-worker-engine thumbnails carry no color field -- keep the
                     // exact original monochrome-dot behavior, unchanged.
+                    ctx.fillStyle = strokeColor
                     ctx.beginPath()
                     ctx.arc(a.x * width, a.y * height, 1.5, 0, Math.PI * 2)
                     ctx.fill()

@@ -140,11 +140,18 @@ void MSPeakListModel::rebuildView() {
             }
         }
 
+        if (!m_mzFilterText.isEmpty() && !hasRange) {
+            endResetModel();
+            emit modelUpdated();
+            return;
+        }
+
         const double minAbsInt = (m_minRelIntensityPct / 100.0) * m_maxIntensity;
+        const double intTol = (m_minRelIntensityPct > 0.0) ? std::max(1e-300, minAbsInt * 1e-9) : 0.0;
         m_filteredIndices.reserve(m_spectrum->peaks.size());
         for (size_t i = 0; i < m_spectrum->peaks.size(); ++i) {
             const ms::MSPeak& pk = m_spectrum->peaks[i];
-            if (pk.intensity + 1e-12 < minAbsInt) continue;
+            if (m_minRelIntensityPct > 0.0 && (pk.intensity + intTol < minAbsInt)) continue;
             if (hasRange && (pk.mz < minMz || pk.mz > maxMz)) continue;
             m_filteredIndices.push_back(i);
         }
@@ -377,6 +384,7 @@ void MSFacade::exportMzmlToUrl(const QUrl& fileUrl,
 
     m_busy = true;
     m_lastError.clear();
+    m_warnings.clear();
     m_statusMessage = QStringLiteral("Exporting mzML…");
     emit busyChanged();
     emit statusChanged();

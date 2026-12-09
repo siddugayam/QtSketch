@@ -45,11 +45,13 @@ FusedRingSystemInput detectFusedRingDirections(int mol, const std::vector<std::s
     std::map<int, std::vector<int>> adj;
     int atomIter = indigoIterateAtoms(mol);
     if (atomIter > 0) {
-        while (int atom = indigoNext(atomIter)) {
+        int atom = 0;
+        while ((atom = indigoNext(atomIter)) > 0) {
             int idx = indigoIndex(atom);
             int neiIter = indigoIterateNeighbors(atom);
             if (neiIter > 0) {
-                while (int nei = indigoNext(neiIter)) {
+                int nei = 0;
+                while ((nei = indigoNext(neiIter)) > 0) {
                     adj[idx].push_back(indigoIndex(nei));
                     indigoFree(nei);
                 }
@@ -67,11 +69,13 @@ FusedRingSystemInput detectFusedRingDirections(int mol, const std::vector<std::s
     } else {
         int sssrIter = indigoIterateSSSR(mol);
         if (sssrIter > 0) {
-            while (int subMol = indigoNext(sssrIter)) {
+            int subMol = 0;
+            while ((subMol = indigoNext(sssrIter)) > 0) {
                 std::set<int> rNodes;
                 int rAtomIter = indigoIterateAtoms(subMol);
                 if (rAtomIter > 0) {
-                    while (int a = indigoNext(rAtomIter)) {
+                    int a = 0;
+                    while ((a = indigoNext(rAtomIter)) > 0) {
                         rNodes.insert(indigoIndex(a));
                         indigoFree(a);
                     }

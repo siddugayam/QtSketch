@@ -211,13 +211,14 @@ public:
     void setBondEzSpecified(BondId id, int stereo);
 
     // Returns a molfile with double bonds whose stereo was never specified
-    // (m_ezWasSpecified == 0) made collinear to prevent coordinate-based inference
-    // from fabricating E/Z labels. Only used for IUPAC naming, never mutates
-    // the actual document.
+    // (m_ezWasSpecified == 0) marked as unspecified (V2000 cis/trans either) so
+    // coordinate-based inference does not fabricate E/Z labels. Only used for
+    // IUPAC naming; never mutates the actual document.
     QString molfileForNaming() const;
 
     // Atom/bond CRUD with stable never-reused external IDs
     AtomId addAtom(const QString& symbol, double x, double y);
+    AtomId addPseudoAtom(const QString& label, double x, double y);
     bool removeAtom(AtomId id);
     BondId addBond(AtomId a, AtomId b, int order);
     bool removeBond(BondId id);
@@ -610,6 +611,8 @@ private:
     static Direction directionFromIndigoBondStereo(int indigoValue);
     int allocVertexId();             // shared monotonic counter so AtomId and SGroupId never collide
     void assignFreshAtomBondIds();   // extracted from the constructor's own loop, shared with loadFrom
+    void purgeAtomSidecars(AtomId id);
+    void purgeBondSidecars(BondId id);
 };
 
 #endif // EDITABLEMOLECULE_H

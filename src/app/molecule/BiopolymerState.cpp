@@ -15,7 +15,8 @@ BiopolymerState::BiopolymerState(const BiopolymerState& other)
       m_terminals(other.m_terminals),
       m_modifications(other.m_modifications),
       m_atomToResidue(other.m_atomToResidue),
-      m_importProvenance(other.m_importProvenance)
+      m_importProvenance(other.m_importProvenance),
+      m_extConnStore(other.m_extConnStore ? other.m_extConnStore->clone() : nullptr)
 {
     // Validation cache is intentionally not copied (will be rebuilt on demand)
 }
@@ -34,6 +35,7 @@ BiopolymerState& BiopolymerState::operator=(const BiopolymerState& other) {
         m_modifications = other.m_modifications;
         m_atomToResidue = other.m_atomToResidue;
         m_importProvenance = other.m_importProvenance;
+        m_extConnStore = other.m_extConnStore ? other.m_extConnStore->clone() : nullptr;
         // Validation cache is intentionally not copied (will be rebuilt on demand)
         invalidateValidationCache();
     }
@@ -64,9 +66,11 @@ bool BiopolymerState::removeChain(int chainId) {
     // Remove all residues and per-residue modifications in this chain
     for (int residueId : it->residueIds) {
         removeModificationsFromResidue(residueId);
+        if (m_extConnStore) m_extConnStore->onResidueDeleted(residueId);
         m_residues.remove(residueId);
     }
     removeTerminalsFromChain(chainId);
+    if (m_extConnStore) m_extConnStore->onChainRemoved(chainId);
     
     // Remove connections involving this chain's residues
     QList<BiopolymerConnection> keptConnections;
@@ -203,6 +207,7 @@ bool BiopolymerState::deleteResidue(int residueId) {
     
     // Remove modifications, residue-bound terminals, and residue
     removeModificationsFromResidue(residueId);
+    if (m_extConnStore) m_extConnStore->onResidueDeleted(residueId);
     for (auto tIt = m_terminals.begin(); tIt != m_terminals.end(); ) {
         if (tIt->residueId == residueId) {
             tIt = m_terminals.erase(tIt);
@@ -358,6 +363,18 @@ void BiopolymerState::setResidueConnection(int fromResidueId, int toResidueId, B
     conn.type = type;
     m_connections.append(conn);
     invalidateValidationCache();
+}
+
+bool BiopolymerState::removeResidueConnection(int fromResidueId, int toResidueId) {
+    for (int i = 0; i < m_connections.size(); ++i) {
+        if (m_connections[i].fromResidueId == fromResidueId &&
+            m_connections[i].toResidueId == toResidueId) {
+            m_connections.removeAt(i);
+            invalidateValidationCache();
+            return true;
+        }
+    }
+    return false;
 }
 
 BondId BiopolymerState::connectionBond(int fromResidueId, int toResidueId) const {
@@ -1021,7 +1038,10 @@ bool BiopolymerState::hasUnsupportedModifications() const {
 
 bool BiopolymerState::hasUnsupportedConnections() const {
     for (const auto& conn : m_connections) {
-        if (conn.type != "peptide" && conn.type != "phosphodiester") {
+        const QString t = conn.type.trimmed().toLower();
+        if (t != QLatin1String("peptide") &&
+            t != QLatin1String("phosphodiester") &&
+            t != QLatin1String("disulfide")) {
             return true;
         }
     }

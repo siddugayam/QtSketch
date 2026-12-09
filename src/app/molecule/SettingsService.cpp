@@ -10,6 +10,7 @@
 #include <QFontDatabase>
 #include <QDebug>
 #include <QDir>
+#include <cmath>
 
 SettingsService::SettingsService(QObject* parent) : QObject(parent) {
     // Load presets from storage
@@ -23,7 +24,9 @@ SettingsService::SettingsService(QObject* parent) : QObject(parent) {
 }
 
 SettingsService::~SettingsService() {
-    savePresetsToStorage();
+    if (m_presetsDirty) {
+        savePresetsToStorage();
+    }
 }
 
 void SettingsService::initializeDraft(const DrawingStyle& style, const PageSettings& pageSettings) {
@@ -36,26 +39,53 @@ void SettingsService::initializeDraft(const DrawingStyle& style, const PageSetti
 
 void SettingsService::initializeDraftFromJson(const QJsonObject& style, const QJsonObject& pageSettings) {
     DrawingStyle ds = DrawingStyle::defaults();
-    if (style.contains("bondLength")) ds.bondLength = style["bondLength"].toDouble();
-    if (style.contains("lineWidth")) ds.lineWidth = style["lineWidth"].toDouble();
-    if (style.contains("fontFamily")) ds.fontFamily = style["fontFamily"].toString();
-    if (style.contains("fontSize")) ds.fontSize = style["fontSize"].toInt();
+    if (style.contains("bondLength")) {
+        const double v = style["bondLength"].toDouble();
+        if (std::isfinite(v) && v > 0.0) ds.bondLength = v;
+    }
+    if (style.contains("lineWidth")) {
+        const double v = style["lineWidth"].toDouble();
+        if (std::isfinite(v) && v > 0.0) ds.lineWidth = v;
+    }
+    if (style.contains("fontFamily") && !style["fontFamily"].toString().trimmed().isEmpty()) {
+        ds.fontFamily = style["fontFamily"].toString();
+    }
+    if (style.contains("fontSize")) {
+        const int v = style["fontSize"].toInt();
+        if (v > 0) ds.fontSize = v;
+    }
     if (style.contains("monochrome")) ds.monochrome = style["monochrome"].toBool();
-    if (style.contains("modelToMmScale")) ds.modelToMmScale = style["modelToMmScale"].toDouble();
+    if (style.contains("modelToMmScale")) {
+        const double v = style["modelToMmScale"].toDouble();
+        if (std::isfinite(v) && v > 0.0) ds.modelToMmScale = v;
+    }
 
     PageSettings ps = PageSettings::defaults();
-    if (pageSettings.contains("widthMm")) ps.widthMm = pageSettings["widthMm"].toDouble();
-    if (pageSettings.contains("heightMm")) ps.heightMm = pageSettings["heightMm"].toDouble();
-    if (pageSettings.contains("marginLeftMm")) ps.marginLeftMm = pageSettings["marginLeftMm"].toDouble();
-    if (pageSettings.contains("marginRightMm")) ps.marginRightMm = pageSettings["marginRightMm"].toDouble();
-    if (pageSettings.contains("marginTopMm")) ps.marginTopMm = pageSettings["marginTopMm"].toDouble();
-    if (pageSettings.contains("marginBottomMm")) ps.marginBottomMm = pageSettings["marginBottomMm"].toDouble();
+    if (pageSettings.contains("widthMm")) {
+        const double v = pageSettings["widthMm"].toDouble();
+        if (std::isfinite(v) && v > 0.0) ps.widthMm = v;
+    }
+    if (pageSettings.contains("heightMm")) {
+        const double v = pageSettings["heightMm"].toDouble();
+        if (std::isfinite(v) && v > 0.0) ps.heightMm = v;
+    }
+    const auto readMargin = [&](const char* key, double& dst) {
+        if (pageSettings.contains(QLatin1StringView(key))) {
+            const double v = pageSettings[QLatin1StringView(key)].toDouble();
+            if (std::isfinite(v) && v >= 0.0) dst = v;
+        }
+    };
+    readMargin("marginLeftMm", ps.marginLeftMm);
+    readMargin("marginRightMm", ps.marginRightMm);
+    readMargin("marginTopMm", ps.marginTopMm);
+    readMargin("marginBottomMm", ps.marginBottomMm);
 
     initializeDraft(ds, ps);
 }
 
 // Setters with emit
 void SettingsService::setDraftBondLength(double value) {
+    if (!std::isfinite(value) || value <= 0.0) return;
     if (m_draftDrawingStyle.bondLength != value) {
         m_draftDrawingStyle.bondLength = value;
         emit draftChanged();
@@ -63,6 +93,7 @@ void SettingsService::setDraftBondLength(double value) {
 }
 
 void SettingsService::setDraftLineWidth(double value) {
+    if (!std::isfinite(value) || value <= 0.0) return;
     if (m_draftDrawingStyle.lineWidth != value) {
         m_draftDrawingStyle.lineWidth = value;
         emit draftChanged();
@@ -70,6 +101,7 @@ void SettingsService::setDraftLineWidth(double value) {
 }
 
 void SettingsService::setDraftFontFamily(const QString& value) {
+    if (value.trimmed().isEmpty()) return;
     if (m_draftDrawingStyle.fontFamily != value) {
         m_draftDrawingStyle.fontFamily = value;
         emit draftChanged();
@@ -77,6 +109,7 @@ void SettingsService::setDraftFontFamily(const QString& value) {
 }
 
 void SettingsService::setDraftFontSize(int value) {
+    if (value <= 0) return;
     if (m_draftDrawingStyle.fontSize != value) {
         m_draftDrawingStyle.fontSize = value;
         emit draftChanged();
@@ -91,6 +124,7 @@ void SettingsService::setDraftMonochrome(bool value) {
 }
 
 void SettingsService::setDraftPageWidth(double value) {
+    if (!std::isfinite(value) || value <= 0.0) return;
     if (m_draftPageSettings.widthMm != value) {
         m_draftPageSettings.widthMm = value;
         emit draftChanged();
@@ -98,6 +132,7 @@ void SettingsService::setDraftPageWidth(double value) {
 }
 
 void SettingsService::setDraftPageHeight(double value) {
+    if (!std::isfinite(value) || value <= 0.0) return;
     if (m_draftPageSettings.heightMm != value) {
         m_draftPageSettings.heightMm = value;
         emit draftChanged();
@@ -105,6 +140,7 @@ void SettingsService::setDraftPageHeight(double value) {
 }
 
 void SettingsService::setDraftMarginLeft(double value) {
+    if (!std::isfinite(value) || value < 0.0) return;
     if (m_draftPageSettings.marginLeftMm != value) {
         m_draftPageSettings.marginLeftMm = value;
         emit draftChanged();
@@ -112,6 +148,7 @@ void SettingsService::setDraftMarginLeft(double value) {
 }
 
 void SettingsService::setDraftMarginRight(double value) {
+    if (!std::isfinite(value) || value < 0.0) return;
     if (m_draftPageSettings.marginRightMm != value) {
         m_draftPageSettings.marginRightMm = value;
         emit draftChanged();
@@ -119,6 +156,7 @@ void SettingsService::setDraftMarginRight(double value) {
 }
 
 void SettingsService::setDraftMarginTop(double value) {
+    if (!std::isfinite(value) || value < 0.0) return;
     if (m_draftPageSettings.marginTopMm != value) {
         m_draftPageSettings.marginTopMm = value;
         emit draftChanged();
@@ -126,6 +164,7 @@ void SettingsService::setDraftMarginTop(double value) {
 }
 
 void SettingsService::setDraftMarginBottom(double value) {
+    if (!std::isfinite(value) || value < 0.0) return;
     if (m_draftPageSettings.marginBottomMm != value) {
         m_draftPageSettings.marginBottomMm = value;
         emit draftChanged();
@@ -191,6 +230,7 @@ bool SettingsService::loadPreset(int index) {
     
     const StylePreset& preset = m_presets[index];
     m_draftDrawingStyle = preset.drawingStyle;
+    m_draftDrawingStyle.modelToMmScale = m_originalDrawingStyle.modelToMmScale;
     m_draftPageSettings = preset.pageSettings;
     emit draftChanged();
     return true;
@@ -216,6 +256,7 @@ bool SettingsService::savePreset(const QString& name, bool allowOverwrite) {
             // Update existing preset
             m_presets[i].drawingStyle = m_draftDrawingStyle;
             m_presets[i].pageSettings = m_draftPageSettings;
+            m_presetsDirty = false;
             savePresetsToStorage();
             emit presetsChanged();
             return true;
@@ -229,6 +270,7 @@ bool SettingsService::savePreset(const QString& name, bool allowOverwrite) {
     preset.drawingStyle = m_draftDrawingStyle;
     preset.pageSettings = m_draftPageSettings;
     m_presets.append(preset);
+    m_presetsDirty = false;
     savePresetsToStorage();
     emit presetsChanged();
     return true;
@@ -244,6 +286,7 @@ bool SettingsService::deletePreset(int index) {
     }
     
     m_presets.removeAt(index);
+    m_presetsDirty = false;
     savePresetsToStorage();
     emit presetsChanged();
     return true;
@@ -292,8 +335,45 @@ bool SettingsService::hasChanges() const {
 
 void SettingsService::resetDraftToDefaults() {
     m_draftDrawingStyle = DrawingStyle::defaults();
+    m_draftDrawingStyle.modelToMmScale = m_originalDrawingStyle.modelToMmScale;
     m_draftPageSettings = PageSettings::defaults();
     emit draftChanged();
+}
+
+void SettingsService::ensureBuiltInPresets() {
+    StylePreset builtins[3];
+    builtins[0].name = QStringLiteral("Default");
+    builtins[0].isBuiltIn = true;
+    builtins[0].drawingStyle = DrawingStyle::defaults();
+    builtins[0].pageSettings = PageSettings::defaults();
+
+    builtins[1].name = QStringLiteral("Publication");
+    builtins[1].isBuiltIn = true;
+    builtins[1].drawingStyle = DrawingStyle(1.5, 0.6, QStringLiteral("Arial"), 10, true);
+    builtins[1].pageSettings = PageSettings(210, 297, 10, 10, 10, 10);
+
+    builtins[2].name = QStringLiteral("Presentation");
+    builtins[2].isBuiltIn = true;
+    builtins[2].drawingStyle = DrawingStyle(2.0, 1.0, QStringLiteral("Arial"), 14, false);
+    builtins[2].drawingStyle.modelToMmScale = 5.08 / 1.5;
+    builtins[2].pageSettings = PageSettings(210, 297, 20, 20, 20, 20);
+
+    int insertPos = 0;
+    for (const StylePreset& b : builtins) {
+        int found = -1;
+        for (int i = 0; i < m_presets.size(); ++i) {
+            if (m_presets[i].name.compare(b.name, Qt::CaseInsensitive) == 0) {
+                found = i;
+                break;
+            }
+        }
+        if (found >= 0) {
+            m_presets[found].isBuiltIn = true;
+        } else {
+            m_presets.insert(insertPos, b);
+        }
+        ++insertPos;
+    }
 }
 
 QString SettingsService::getPresetsPath() const {
@@ -308,29 +388,7 @@ void SettingsService::loadPresetsFromStorage() {
     QFile file(path);
     
     if (!file.open(QIODevice::ReadOnly)) {
-        // No file yet, use defaults
-        // Add some built-in presets
-        StylePreset defaultPreset;
-        defaultPreset.name = "Default";
-        defaultPreset.isBuiltIn = true;
-        defaultPreset.drawingStyle = DrawingStyle::defaults();
-        defaultPreset.pageSettings = PageSettings::defaults();
-        m_presets.append(defaultPreset);
-        
-        StylePreset publicationPreset;
-        publicationPreset.name = "Publication";
-        publicationPreset.isBuiltIn = true;
-        publicationPreset.drawingStyle = DrawingStyle(1.5, 0.6, "Arial", 10, true);
-        publicationPreset.pageSettings = PageSettings(210, 297, 10, 10, 10, 10);
-        m_presets.append(publicationPreset);
-        
-        StylePreset presentationPreset;
-        presentationPreset.name = "Presentation";
-        presentationPreset.isBuiltIn = true;
-        presentationPreset.drawingStyle = DrawingStyle(2.0, 1.0, "Arial", 14, false);
-        presentationPreset.pageSettings = PageSettings(210, 297, 20, 20, 20, 20);
-        m_presets.append(presentationPreset);
-        
+        ensureBuiltInPresets();
         m_presetsLoaded = true;
         return;
     }
@@ -344,13 +402,8 @@ void SettingsService::loadPresetsFromStorage() {
         // keep a copy; the next save overwrites this file
         QFile::remove(path + ".corrupt");
         QFile::copy(path, path + ".corrupt");
-        // Use defaults
-        StylePreset defaultPreset;
-        defaultPreset.name = "Default";
-        defaultPreset.isBuiltIn = true;
-        defaultPreset.drawingStyle = DrawingStyle::defaults();
-        defaultPreset.pageSettings = PageSettings::defaults();
-        m_presets.append(defaultPreset);
+        ensureBuiltInPresets();
+        m_presetsDirty = true;
         m_presetsLoaded = true;
         return;
     }
@@ -360,30 +413,44 @@ void SettingsService::loadPresetsFromStorage() {
         if (value.isObject()) {
             QJsonObject obj = value.toObject();
             StylePreset preset;
-            preset.name = obj["name"].toString();
+            preset.name = obj["name"].toString().trimmed();
+            if (preset.name.isEmpty()) continue;
             preset.isBuiltIn = obj.contains("isBuiltIn") ? obj["isBuiltIn"].toBool() :
-                               (preset.name == "Default" || preset.name == "Publication" || preset.name == "Presentation");
+                               (preset.name.compare(QLatin1String("Default"), Qt::CaseInsensitive) == 0 ||
+                                preset.name.compare(QLatin1String("Publication"), Qt::CaseInsensitive) == 0 ||
+                                preset.name.compare(QLatin1String("Presentation"), Qt::CaseInsensitive) == 0);
             
             QJsonObject styleObj = obj["drawingStyle"].toObject();
-            preset.drawingStyle.bondLength = styleObj["bondLength"].toDouble(1.5);
-            preset.drawingStyle.lineWidth = styleObj["lineWidth"].toDouble(0.6);
+            const double bl = styleObj["bondLength"].toDouble(1.5);
+            const double lw = styleObj["lineWidth"].toDouble(0.6);
+            const int fs = styleObj["fontSize"].toInt(10);
+            const double mms = styleObj["modelToMmScale"].toDouble(5.08 / 1.5);
+            preset.drawingStyle.bondLength = (std::isfinite(bl) && bl > 0.0) ? bl : 1.5;
+            preset.drawingStyle.lineWidth = (std::isfinite(lw) && lw > 0.0) ? lw : 0.6;
             preset.drawingStyle.fontFamily = styleObj["fontFamily"].toString("Arial");
-            preset.drawingStyle.fontSize = styleObj["fontSize"].toInt(10);
+            if (preset.drawingStyle.fontFamily.trimmed().isEmpty()) preset.drawingStyle.fontFamily = QStringLiteral("Arial");
+            preset.drawingStyle.fontSize = (fs > 0) ? fs : 10;
             preset.drawingStyle.monochrome = styleObj["monochrome"].toBool(true);
-            preset.drawingStyle.modelToMmScale = styleObj["modelToMmScale"].toDouble(5.08 / 1.5);
+            preset.drawingStyle.modelToMmScale = (std::isfinite(mms) && mms > 0.0) ? mms : (5.08 / 1.5);
             
             QJsonObject pageObj = obj["pageSettings"].toObject();
-            preset.pageSettings.widthMm = pageObj["widthMm"].toDouble(210);
-            preset.pageSettings.heightMm = pageObj["heightMm"].toDouble(297);
-            preset.pageSettings.marginLeftMm = pageObj["marginLeftMm"].toDouble(0);
-            preset.pageSettings.marginRightMm = pageObj["marginRightMm"].toDouble(0);
-            preset.pageSettings.marginTopMm = pageObj["marginTopMm"].toDouble(0);
-            preset.pageSettings.marginBottomMm = pageObj["marginBottomMm"].toDouble(0);
+            const double pw = pageObj["widthMm"].toDouble(210);
+            const double ph = pageObj["heightMm"].toDouble(297);
+            const auto validMargin = [&](const char* k) {
+                const double v = pageObj[QLatin1StringView(k)].toDouble(0);
+                return (std::isfinite(v) && v >= 0.0) ? v : 0.0;
+            };
+            preset.pageSettings.widthMm = (std::isfinite(pw) && pw > 0.0) ? pw : 210.0;
+            preset.pageSettings.heightMm = (std::isfinite(ph) && ph > 0.0) ? ph : 297.0;
+            preset.pageSettings.marginLeftMm = validMargin("marginLeftMm");
+            preset.pageSettings.marginRightMm = validMargin("marginRightMm");
+            preset.pageSettings.marginTopMm = validMargin("marginTopMm");
+            preset.pageSettings.marginBottomMm = validMargin("marginBottomMm");
             
             m_presets.append(preset);
         }
     }
-    
+    ensureBuiltInPresets();
     m_presetsLoaded = true;
 }
 

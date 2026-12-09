@@ -1,5 +1,115 @@
 // src/app/molecule/BiopolymerConnectionExtended.cpp
 #include "BiopolymerConnectionExtended.h"
+#include <algorithm>
+
+namespace {
+
+struct ExtendedConnectionStoreImpl : public AbstractExtendedConnectionStore {
+    QMap<int, BiopolymerDisulfide> m_disulfides;
+    QMap<int, BiopolymerInterchainConnection> m_interchainConnections;
+    QMap<int, BiopolymerBranch> m_branches;
+    QMap<int, BiopolymerCyclization> m_cyclizations;
+    QMap<int, BiopolymerExtendedConnection> m_extendedConnections;
+    int m_nextDisulfideId = 1;
+    int m_nextInterchainConnectionId = 1;
+    int m_nextBranchId = 1;
+    int m_nextCyclizationId = 1;
+    int m_nextExtendedConnectionId = 1;
+
+    std::unique_ptr<AbstractExtendedConnectionStore> clone() const override {
+        return std::make_unique<ExtendedConnectionStoreImpl>(*this);
+    }
+
+    void onResidueDeleted(int residueId) override {
+        for (auto it = m_disulfides.begin(); it != m_disulfides.end(); ) {
+            if (it->involvesResidue(residueId)) {
+                m_extendedConnections.remove(it.key());
+                it = m_disulfides.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        for (auto it = m_interchainConnections.begin(); it != m_interchainConnections.end(); ) {
+            if (it->involvesResidue(residueId)) {
+                m_extendedConnections.remove(it.key());
+                it = m_interchainConnections.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        for (auto it = m_branches.begin(); it != m_branches.end(); ) {
+            if (it->isAttachedTo(residueId)) {
+                m_extendedConnections.remove(it.key());
+                it = m_branches.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        for (auto it = m_cyclizations.begin(); it != m_cyclizations.end(); ) {
+            if (it->involvesResidue(residueId)) {
+                m_extendedConnections.remove(it.key());
+                it = m_cyclizations.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
+
+    void onChainRemoved(int chainId) override {
+        for (auto it = m_disulfides.begin(); it != m_disulfides.end(); ) {
+            if (it->involvesChain(chainId)) {
+                m_extendedConnections.remove(it.key());
+                it = m_disulfides.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        for (auto it = m_interchainConnections.begin(); it != m_interchainConnections.end(); ) {
+            if (it->involvesChain(chainId)) {
+                m_extendedConnections.remove(it.key());
+                it = m_interchainConnections.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        for (auto it = m_branches.begin(); it != m_branches.end(); ) {
+            if (it->isInChain(chainId)) {
+                m_extendedConnections.remove(it.key());
+                it = m_branches.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        for (auto it = m_cyclizations.begin(); it != m_cyclizations.end(); ) {
+            if (it->involvesChain(chainId)) {
+                m_extendedConnections.remove(it.key());
+                it = m_cyclizations.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
+};
+
+ExtendedConnectionStoreImpl& ensureStore(BiopolymerState& state) {
+    if (auto* existing = dynamic_cast<ExtendedConnectionStoreImpl*>(state.extendedConnectionStore())) {
+        return *existing;
+    }
+    auto created = std::make_unique<ExtendedConnectionStoreImpl>();
+    auto* raw = created.get();
+    state.setExtendedConnectionStore(std::move(created));
+    return *raw;
+}
+
+const ExtendedConnectionStoreImpl& readStore(const BiopolymerState& state) {
+    static const ExtendedConnectionStoreImpl kEmptyStore;
+    if (const auto* existing = dynamic_cast<const ExtendedConnectionStoreImpl*>(state.extendedConnectionStore())) {
+        return *existing;
+    }
+    return kEmptyStore;
+}
+
+} // namespace
 
 // ========== Helper Functions ==========
 
@@ -569,12 +679,11 @@ QList<BiopolymerInterchainConnection> ExtendedConnectionValidator::getPossibleIn
 bool ExtendedConnectionValidator::areResiduesCompatibleForDisulfide(int residueId1, int residueId2) const {
     const BiopolymerResidue* res1 = m_state.residue(residueId1);
     const BiopolymerResidue* res2 = m_state.residue(residueId2);
-    
     if (!res1 || !res2) return false;
-    
-    // For now, just check if both are cysteine (C)
-    // In reality, this would check for sulfur-containing residues
-    return res1->identity.symbol == "C" && res2->identity.symbol == "C";
+    const QString s1 = res1->identity.symbol.trimmed().toUpper();
+    const QString s2 = res2->identity.symbol.trimmed().toUpper();
+    return (s1 == QLatin1String("C") || s1 == QLatin1String("CYS")) &&
+           (s2 == QLatin1String("C") || s2 == QLatin1String("CYS"));
 }
 
 bool ExtendedConnectionValidator::areResiduesCompatibleForConnection(int residueId1, int residueId2) const {
@@ -624,27 +733,22 @@ ExtendedConnectionManager::~ExtendedConnectionManager() = default;
 // ========== Disulfide Management ==========
 
 int ExtendedConnectionManager::addDisulfide(const BiopolymerDisulfide& disulfide) {
-    // Check if ID is valid
-    int disulfidId = disulfide.disulfideId;
-    if (disulfidId < 0) {
-        disulfidId = allocateDisulfideId();
-    }
-    
-    // Validate
     ExtendedConnectionValidator validator(m_state);
     if (!validator.validateDisulfide(disulfide)) {
         return -1;
     }
-    
-    // Add to storage
+    auto& s = ensureStore(m_state);
+    int disulfidId = disulfide.disulfideId;
+    if (disulfidId <= 0) {
+        disulfidId = allocateDisulfideId();
+    } else {
+        s.m_nextDisulfideId = std::max(s.m_nextDisulfideId, disulfidId + 1);
+    }
     BiopolymerDisulfide newDisulfide = disulfide;
     newDisulfide.disulfideId = disulfidId;
-    m_disulfides[disulfidId] = newDisulfide;
-    
-    // Add to extended connections
-    BiopolymerExtendedConnection extended = BiopolymerExtendedConnection::createDisulfide(disulfidId, newDisulfide);
-    m_extendedConnections[disulfidId] = extended;
-    
+    s.m_disulfides[disulfidId] = newDisulfide;
+    const int extId = allocateExtendedConnectionId();
+    s.m_extendedConnections[extId] = BiopolymerExtendedConnection::createDisulfide(disulfidId, newDisulfide);
     return disulfidId;
 }
 
@@ -675,130 +779,104 @@ int ExtendedConnectionManager::addDisulfide(int residueId1, int residueId2, Bond
 }
 
 bool ExtendedConnectionManager::removeDisulfide(int disulfidId) {
-    auto it = m_disulfides.find(disulfidId);
-    if (it == m_disulfides.end()) {
+    auto& s = ensureStore(m_state);
+    auto it = s.m_disulfides.find(disulfidId);
+    if (it == s.m_disulfides.end()) {
         return false;
     }
-    
-    m_disulfides.erase(it);
-    m_extendedConnections.remove(disulfidId);
+    s.m_disulfides.erase(it);
+    for (auto eit = s.m_extendedConnections.begin(); eit != s.m_extendedConnections.end(); ) {
+        if (eit->isDisulfide() && eit->disulfide.disulfideId == disulfidId) eit = s.m_extendedConnections.erase(eit);
+        else ++eit;
+    }
     return true;
 }
 
 void ExtendedConnectionManager::removeDisulfidesFromResidue(int residueId) {
-    QList<int> toRemove;
-    for (auto it = m_disulfides.begin(); it != m_disulfides.end(); ++it) {
-        if (it->residueId1 == residueId || it->residueId2 == residueId) {
-            toRemove.append(it.key());
-        }
-    }
-    
-    for (int id : toRemove) {
-        m_disulfides.remove(id);
-        m_extendedConnections.remove(id);
-    }
+    ensureStore(m_state).onResidueDeleted(residueId);
 }
 
 void ExtendedConnectionManager::removeDisulfidesFromChain(int chainId) {
+    auto& s = ensureStore(m_state);
     QList<int> toRemove;
-    for (auto it = m_disulfides.begin(); it != m_disulfides.end(); ++it) {
-        if (it->chainId1 == chainId || it->chainId2 == chainId) {
-            toRemove.append(it.key());
-        }
+    for (auto it = s.m_disulfides.begin(); it != s.m_disulfides.end(); ++it) {
+        if (it->chainId1 == chainId || it->chainId2 == chainId) toRemove.append(it.key());
     }
-    
-    for (int id : toRemove) {
-        m_disulfides.remove(id);
-        m_extendedConnections.remove(id);
-    }
+    for (int id : toRemove) removeDisulfide(id);
 }
 
 BiopolymerDisulfide* ExtendedConnectionManager::getDisulfide(int disulfidId) {
-    auto it = m_disulfides.find(disulfidId);
-    return (it != m_disulfides.end()) ? &it.value() : nullptr;
+    auto& s = ensureStore(m_state);
+    auto it = s.m_disulfides.find(disulfidId);
+    return (it != s.m_disulfides.end()) ? &it.value() : nullptr;
 }
 
 const BiopolymerDisulfide* ExtendedConnectionManager::getDisulfide(int disulfidId) const {
-    auto it = m_disulfides.find(disulfidId);
-    return (it != m_disulfides.end()) ? &it.value() : nullptr;
+    const auto& s = readStore(m_state);
+    auto it = s.m_disulfides.find(disulfidId);
+    return (it != s.m_disulfides.end()) ? &it.value() : nullptr;
 }
 
 QList<BiopolymerDisulfide> ExtendedConnectionManager::allDisulfides() const {
-    return m_disulfides.values();
+    return readStore(m_state).m_disulfides.values();
 }
 
 QList<BiopolymerDisulfide> ExtendedConnectionManager::disulfidesForResidue(int residueId) const {
     QList<BiopolymerDisulfide> result;
-    for (const auto& ds : m_disulfides) {
-        if (ds.residueId1 == residueId || ds.residueId2 == residueId) {
-            result.append(ds);
-        }
+    for (const auto& ds : readStore(m_state).m_disulfides) {
+        if (ds.residueId1 == residueId || ds.residueId2 == residueId) result.append(ds);
     }
     return result;
 }
 
 QList<BiopolymerDisulfide> ExtendedConnectionManager::disulfidesForChain(int chainId) const {
     QList<BiopolymerDisulfide> result;
-    for (const auto& ds : m_disulfides) {
-        if (ds.chainId1 == chainId || ds.chainId2 == chainId) {
-            result.append(ds);
-        }
+    for (const auto& ds : readStore(m_state).m_disulfides) {
+        if (ds.chainId1 == chainId || ds.chainId2 == chainId) result.append(ds);
     }
     return result;
 }
 
 bool ExtendedConnectionManager::hasDisulfides(int residueId) const {
-    for (const auto& ds : m_disulfides) {
-        if (ds.residueId1 == residueId || ds.residueId2 == residueId) {
-            return true;
-        }
+    for (const auto& ds : readStore(m_state).m_disulfides) {
+        if (ds.residueId1 == residueId || ds.residueId2 == residueId) return true;
     }
     return false;
 }
 
 bool ExtendedConnectionManager::hasChainDisulfides(int chainId) const {
-    for (const auto& ds : m_disulfides) {
-        if (ds.chainId1 == chainId || ds.chainId2 == chainId) {
-            return true;
-        }
+    for (const auto& ds : readStore(m_state).m_disulfides) {
+        if (ds.chainId1 == chainId || ds.chainId2 == chainId) return true;
     }
     return false;
 }
 
 QList<BiopolymerDisulfide> ExtendedConnectionManager::interchainDisulfides() const {
     QList<BiopolymerDisulfide> result;
-    for (const auto& ds : m_disulfides) {
-        if (!ds.isIntrachain) {
-            result.append(ds);
-        }
+    for (const auto& ds : readStore(m_state).m_disulfides) {
+        if (!ds.isIntrachain) result.append(ds);
     }
     return result;
 }
 
 QList<BiopolymerDisulfide> ExtendedConnectionManager::intrachainDisulfides() const {
     QList<BiopolymerDisulfide> result;
-    for (const auto& ds : m_disulfides) {
-        if (ds.isIntrachain) {
-            result.append(ds);
-        }
+    for (const auto& ds : readStore(m_state).m_disulfides) {
+        if (ds.isIntrachain) result.append(ds);
     }
     return result;
 }
 
 BiopolymerDisulfide* ExtendedConnectionManager::findDisulfide(int residueId1, int residueId2) {
-    for (auto& ds : m_disulfides) {
-        if (ds.connects(residueId1, residueId2)) {
-            return &ds;
-        }
+    for (auto& ds : ensureStore(m_state).m_disulfides) {
+        if (ds.connects(residueId1, residueId2)) return &ds;
     }
     return nullptr;
 }
 
 const BiopolymerDisulfide* ExtendedConnectionManager::findDisulfide(int residueId1, int residueId2) const {
-    for (const auto& ds : m_disulfides) {
-        if (ds.connects(residueId1, residueId2)) {
-            return &ds;
-        }
+    for (const auto& ds : readStore(m_state).m_disulfides) {
+        if (ds.connects(residueId1, residueId2)) return &ds;
     }
     return nullptr;
 }
@@ -806,23 +884,22 @@ const BiopolymerDisulfide* ExtendedConnectionManager::findDisulfide(int residueI
 // ========== Interchain Connection Management ==========
 
 int ExtendedConnectionManager::addInterchainConnection(const BiopolymerInterchainConnection& connection) {
-    int connectionId = connection.connectionId;
-    if (connectionId < 0) {
-        connectionId = allocateInterchainConnectionId();
-    }
-    
     ExtendedConnectionValidator validator(m_state);
     if (!validator.validateInterchain(connection)) {
         return -1;
     }
-    
+    auto& s = ensureStore(m_state);
+    int connectionId = connection.connectionId;
+    if (connectionId <= 0) {
+        connectionId = allocateInterchainConnectionId();
+    } else {
+        s.m_nextInterchainConnectionId = std::max(s.m_nextInterchainConnectionId, connectionId + 1);
+    }
     BiopolymerInterchainConnection newConnection = connection;
     newConnection.connectionId = connectionId;
-    m_interchainConnections[connectionId] = newConnection;
-    
-    BiopolymerExtendedConnection extended = BiopolymerExtendedConnection::createInterchain(connectionId, newConnection);
-    m_extendedConnections[connectionId] = extended;
-    
+    s.m_interchainConnections[connectionId] = newConnection;
+    const int extId = allocateExtendedConnectionId();
+    s.m_extendedConnections[extId] = BiopolymerExtendedConnection::createInterchain(connectionId, newConnection);
     return connectionId;
 }
 
@@ -844,71 +921,64 @@ int ExtendedConnectionManager::addInterchainConnection(int chainId1, int residue
 }
 
 bool ExtendedConnectionManager::removeInterchainConnection(int connectionId) {
-    auto it = m_interchainConnections.find(connectionId);
-    if (it == m_interchainConnections.end()) {
+    auto& s = ensureStore(m_state);
+    auto it = s.m_interchainConnections.find(connectionId);
+    if (it == s.m_interchainConnections.end()) {
         return false;
     }
-    
-    m_interchainConnections.erase(it);
-    m_extendedConnections.remove(connectionId);
+    s.m_interchainConnections.erase(it);
+    for (auto eit = s.m_extendedConnections.begin(); eit != s.m_extendedConnections.end(); ) {
+        if (eit->isInterchain() && eit->interchain.connectionId == connectionId) eit = s.m_extendedConnections.erase(eit);
+        else ++eit;
+    }
     return true;
 }
 
 void ExtendedConnectionManager::removeInterchainConnectionsFromChain(int chainId) {
+    auto& s = ensureStore(m_state);
     QList<int> toRemove;
-    for (auto it = m_interchainConnections.begin(); it != m_interchainConnections.end(); ++it) {
-        if (it->chainId1 == chainId || it->chainId2 == chainId) {
-            toRemove.append(it.key());
-        }
+    for (auto it = s.m_interchainConnections.begin(); it != s.m_interchainConnections.end(); ++it) {
+        if (it->chainId1 == chainId || it->chainId2 == chainId) toRemove.append(it.key());
     }
-    
-    for (int id : toRemove) {
-        m_interchainConnections.remove(id);
-        m_extendedConnections.remove(id);
-    }
+    for (int id : toRemove) removeInterchainConnection(id);
 }
 
 void ExtendedConnectionManager::removeInterchainConnectionsFromResidue(int residueId) {
+    auto& s = ensureStore(m_state);
     QList<int> toRemove;
-    for (auto it = m_interchainConnections.begin(); it != m_interchainConnections.end(); ++it) {
-        if (it->residueId1 == residueId || it->residueId2 == residueId) {
-            toRemove.append(it.key());
-        }
+    for (auto it = s.m_interchainConnections.begin(); it != s.m_interchainConnections.end(); ++it) {
+        if (it->residueId1 == residueId || it->residueId2 == residueId) toRemove.append(it.key());
     }
-    
-    for (int id : toRemove) {
-        m_interchainConnections.remove(id);
-        m_extendedConnections.remove(id);
-    }
+    for (int id : toRemove) removeInterchainConnection(id);
 }
 
 BiopolymerInterchainConnection* ExtendedConnectionManager::getInterchainConnection(int connectionId) {
-    auto it = m_interchainConnections.find(connectionId);
-    return (it != m_interchainConnections.end()) ? &it.value() : nullptr;
+    auto& s = ensureStore(m_state);
+    auto it = s.m_interchainConnections.find(connectionId);
+    return (it != s.m_interchainConnections.end()) ? &it.value() : nullptr;
 }
 
 const BiopolymerInterchainConnection* ExtendedConnectionManager::getInterchainConnection(int connectionId) const {
-    auto it = m_interchainConnections.find(connectionId);
-    return (it != m_interchainConnections.end()) ? &it.value() : nullptr;
+    const auto& s = readStore(m_state);
+    auto it = s.m_interchainConnections.find(connectionId);
+    return (it != s.m_interchainConnections.end()) ? &it.value() : nullptr;
 }
 
 QList<BiopolymerInterchainConnection> ExtendedConnectionManager::allInterchainConnections() const {
-    return m_interchainConnections.values();
+    return readStore(m_state).m_interchainConnections.values();
 }
 
 QList<BiopolymerInterchainConnection> ExtendedConnectionManager::interchainConnectionsForChain(int chainId) const {
     QList<BiopolymerInterchainConnection> result;
-    for (const auto& ic : m_interchainConnections) {
-        if (ic.chainId1 == chainId || ic.chainId2 == chainId) {
-            result.append(ic);
-        }
+    for (const auto& ic : readStore(m_state).m_interchainConnections) {
+        if (ic.chainId1 == chainId || ic.chainId2 == chainId) result.append(ic);
     }
     return result;
 }
 
 QList<BiopolymerInterchainConnection> ExtendedConnectionManager::interchainConnectionsBetween(int chainId1, int chainId2) const {
     QList<BiopolymerInterchainConnection> result;
-    for (const auto& ic : m_interchainConnections) {
+    for (const auto& ic : readStore(m_state).m_interchainConnections) {
         if ((ic.chainId1 == chainId1 && ic.chainId2 == chainId2) ||
             (ic.chainId1 == chainId2 && ic.chainId2 == chainId1)) {
             result.append(ic);
@@ -918,7 +988,7 @@ QList<BiopolymerInterchainConnection> ExtendedConnectionManager::interchainConne
 }
 
 bool ExtendedConnectionManager::areChainsConnected(int chainId1, int chainId2) const {
-    for (const auto& ic : m_interchainConnections) {
+    for (const auto& ic : readStore(m_state).m_interchainConnections) {
         if ((ic.chainId1 == chainId1 && ic.chainId2 == chainId2) ||
             (ic.chainId1 == chainId2 && ic.chainId2 == chainId1)) {
             return true;
@@ -928,7 +998,7 @@ bool ExtendedConnectionManager::areChainsConnected(int chainId1, int chainId2) c
 }
 
 BiopolymerInterchainConnection* ExtendedConnectionManager::findInterchainConnection(int residueId1, int residueId2) {
-    for (auto& ic : m_interchainConnections) {
+    for (auto& ic : ensureStore(m_state).m_interchainConnections) {
         if ((ic.residueId1 == residueId1 && ic.residueId2 == residueId2) ||
             (ic.residueId1 == residueId2 && ic.residueId2 == residueId1)) {
             return &ic;
@@ -938,7 +1008,7 @@ BiopolymerInterchainConnection* ExtendedConnectionManager::findInterchainConnect
 }
 
 const BiopolymerInterchainConnection* ExtendedConnectionManager::findInterchainConnection(int residueId1, int residueId2) const {
-    for (const auto& ic : m_interchainConnections) {
+    for (const auto& ic : readStore(m_state).m_interchainConnections) {
         if ((ic.residueId1 == residueId1 && ic.residueId2 == residueId2) ||
             (ic.residueId1 == residueId2 && ic.residueId2 == residueId1)) {
             return &ic;
@@ -950,23 +1020,22 @@ const BiopolymerInterchainConnection* ExtendedConnectionManager::findInterchainC
 // ========== Branch Management ==========
 
 int ExtendedConnectionManager::addBranch(const BiopolymerBranch& branch) {
-    int branchId = branch.branchId;
-    if (branchId < 0) {
-        branchId = allocateBranchId();
-    }
-    
     ExtendedConnectionValidator validator(m_state);
     if (!validator.validateBranch(branch)) {
         return -1;
     }
-    
+    auto& s = ensureStore(m_state);
+    int branchId = branch.branchId;
+    if (branchId <= 0) {
+        branchId = allocateBranchId();
+    } else {
+        s.m_nextBranchId = std::max(s.m_nextBranchId, branchId + 1);
+    }
     BiopolymerBranch newBranch = branch;
     newBranch.branchId = branchId;
-    m_branches[branchId] = newBranch;
-    
-    BiopolymerExtendedConnection extended = BiopolymerExtendedConnection::createBranch(branchId, newBranch);
-    m_extendedConnections[branchId] = extended;
-    
+    s.m_branches[branchId] = newBranch;
+    const int extId = allocateExtendedConnectionId();
+    s.m_extendedConnections[extId] = BiopolymerExtendedConnection::createBranch(branchId, newBranch);
     return branchId;
 }
 
@@ -986,92 +1055,77 @@ int ExtendedConnectionManager::addBranch(int chainId, int residueId, int branchC
 }
 
 bool ExtendedConnectionManager::removeBranch(int branchId) {
-    auto it = m_branches.find(branchId);
-    if (it == m_branches.end()) {
-        return false;
+    auto& s = ensureStore(m_state);
+    auto it = s.m_branches.find(branchId);
+    if (it == s.m_branches.end()) return false;
+    s.m_branches.erase(it);
+    for (auto eit = s.m_extendedConnections.begin(); eit != s.m_extendedConnections.end(); ) {
+        if (eit->isBranch() && eit->branch.branchId == branchId) eit = s.m_extendedConnections.erase(eit);
+        else ++eit;
     }
-    
-    m_branches.erase(it);
-    m_extendedConnections.remove(branchId);
     return true;
 }
 
 void ExtendedConnectionManager::removeBranchesFromChain(int chainId) {
+    auto& s = ensureStore(m_state);
     QList<int> toRemove;
-    for (auto it = m_branches.begin(); it != m_branches.end(); ++it) {
-        if (it->chainId == chainId || it->branchChainId == chainId) {
-            toRemove.append(it.key());
-        }
+    for (auto it = s.m_branches.begin(); it != s.m_branches.end(); ++it) {
+        if (it->chainId == chainId || it->branchChainId == chainId) toRemove.append(it.key());
     }
-    
-    for (int id : toRemove) {
-        m_branches.remove(id);
-        m_extendedConnections.remove(id);
-    }
+    for (int id : toRemove) removeBranch(id);
 }
 
 void ExtendedConnectionManager::removeBranchesFromResidue(int residueId) {
+    auto& s = ensureStore(m_state);
     QList<int> toRemove;
-    for (auto it = m_branches.begin(); it != m_branches.end(); ++it) {
-        if (it->residueId == residueId || it->branchResidueId == residueId) {
-            toRemove.append(it.key());
-        }
+    for (auto it = s.m_branches.begin(); it != s.m_branches.end(); ++it) {
+        if (it->residueId == residueId || it->branchResidueId == residueId) toRemove.append(it.key());
     }
-    
-    for (int id : toRemove) {
-        m_branches.remove(id);
-        m_extendedConnections.remove(id);
-    }
+    for (int id : toRemove) removeBranch(id);
 }
 
 BiopolymerBranch* ExtendedConnectionManager::getBranch(int branchId) {
-    auto it = m_branches.find(branchId);
-    return (it != m_branches.end()) ? &it.value() : nullptr;
+    auto& s = ensureStore(m_state);
+    auto it = s.m_branches.find(branchId);
+    return (it != s.m_branches.end()) ? &it.value() : nullptr;
 }
 
 const BiopolymerBranch* ExtendedConnectionManager::getBranch(int branchId) const {
-    auto it = m_branches.find(branchId);
-    return (it != m_branches.end()) ? &it.value() : nullptr;
+    const auto& s = readStore(m_state);
+    auto it = s.m_branches.find(branchId);
+    return (it != s.m_branches.end()) ? &it.value() : nullptr;
 }
 
 QList<BiopolymerBranch> ExtendedConnectionManager::allBranches() const {
-    return m_branches.values();
+    return readStore(m_state).m_branches.values();
 }
 
 QList<BiopolymerBranch> ExtendedConnectionManager::branchesForChain(int chainId) const {
     QList<BiopolymerBranch> result;
-    for (const auto& br : m_branches) {
-        if (br.chainId == chainId || br.branchChainId == chainId) {
-            result.append(br);
-        }
+    for (const auto& br : readStore(m_state).m_branches) {
+        if (br.chainId == chainId || br.branchChainId == chainId) result.append(br);
     }
     return result;
 }
 
 QList<BiopolymerBranch> ExtendedConnectionManager::branchesFromResidue(int residueId) const {
     QList<BiopolymerBranch> result;
-    for (const auto& br : m_branches) {
-        if (br.residueId == residueId) {
-            result.append(br);
-        }
+    for (const auto& br : readStore(m_state).m_branches) {
+        if (br.residueId == residueId) result.append(br);
     }
     return result;
 }
 
 bool ExtendedConnectionManager::isBranchPoint(int residueId) const {
-    for (const auto& br : m_branches) {
-        if (br.residueId == residueId) {
-            return true;
-        }
+    for (const auto& br : readStore(m_state).m_branches) {
+        if (br.residueId == residueId) return true;
     }
     return false;
 }
 
 bool ExtendedConnectionManager::hasChainBranches(int chainId) const {
-    for (const auto& br : m_branches) {
-        if (br.chainId == chainId || br.branchChainId == chainId) {
-            return true;
-        }
+    for (const auto& br : readStore(m_state).m_branches) {
+        if (br.chainId == chainId || br.branchChainId == chainId) return true;
     }
     return false;
 }
@@ -1079,80 +1133,73 @@ bool ExtendedConnectionManager::hasChainBranches(int chainId) const {
 // ========== Cyclization Management ==========
 
 int ExtendedConnectionManager::addCyclization(const BiopolymerCyclization& cyclization) {
-    int cyclizationId = cyclization.cyclizationId;
-    if (cyclizationId < 0) {
-        cyclizationId = allocateCyclizationId();
-    }
-    
     ExtendedConnectionValidator validator(m_state);
     if (!validator.validateCyclization(cyclization)) {
         return -1;
     }
-    
+    auto& s = ensureStore(m_state);
+    int cyclizationId = cyclization.cyclizationId;
+    if (cyclizationId <= 0) {
+        cyclizationId = allocateCyclizationId();
+    } else {
+        s.m_nextCyclizationId = std::max(s.m_nextCyclizationId, cyclizationId + 1);
+    }
     BiopolymerCyclization newCyclization = cyclization;
     newCyclization.cyclizationId = cyclizationId;
-    m_cyclizations[cyclizationId] = newCyclization;
-    
-    BiopolymerExtendedConnection extended = BiopolymerExtendedConnection::createCyclization(cyclizationId, newCyclization);
-    m_extendedConnections[cyclizationId] = extended;
-    
+    s.m_cyclizations[cyclizationId] = newCyclization;
+    const int extId = allocateExtendedConnectionId();
+    s.m_extendedConnections[extId] = BiopolymerExtendedConnection::createCyclization(cyclizationId, newCyclization);
     return cyclizationId;
 }
 
 bool ExtendedConnectionManager::removeCyclization(int cyclizationId) {
-    auto it = m_cyclizations.find(cyclizationId);
-    if (it == m_cyclizations.end()) {
-        return false;
+    auto& s = ensureStore(m_state);
+    auto it = s.m_cyclizations.find(cyclizationId);
+    if (it == s.m_cyclizations.end()) return false;
+    s.m_cyclizations.erase(it);
+    for (auto eit = s.m_extendedConnections.begin(); eit != s.m_extendedConnections.end(); ) {
+        if (eit->isCyclization() && eit->cyclization.cyclizationId == cyclizationId) eit = s.m_extendedConnections.erase(eit);
+        else ++eit;
     }
-    
-    m_cyclizations.erase(it);
-    m_extendedConnections.remove(cyclizationId);
     return true;
 }
 
 void ExtendedConnectionManager::removeCyclizationsFromResidue(int residueId) {
+    auto& s = ensureStore(m_state);
     QList<int> toRemove;
-    for (auto it = m_cyclizations.begin(); it != m_cyclizations.end(); ++it) {
-        if (it->residueIds.contains(residueId)) {
-            toRemove.append(it.key());
-        }
+    for (auto it = s.m_cyclizations.begin(); it != s.m_cyclizations.end(); ++it) {
+        if (it->residueIds.contains(residueId)) toRemove.append(it.key());
     }
-    
-    for (int id : toRemove) {
-        m_cyclizations.remove(id);
-        m_extendedConnections.remove(id);
-    }
+    for (int id : toRemove) removeCyclization(id);
 }
 
 BiopolymerCyclization* ExtendedConnectionManager::getCyclization(int cyclizationId) {
-    auto it = m_cyclizations.find(cyclizationId);
-    return (it != m_cyclizations.end()) ? &it.value() : nullptr;
+    auto& s = ensureStore(m_state);
+    auto it = s.m_cyclizations.find(cyclizationId);
+    return (it != s.m_cyclizations.end()) ? &it.value() : nullptr;
 }
 
 const BiopolymerCyclization* ExtendedConnectionManager::getCyclization(int cyclizationId) const {
-    auto it = m_cyclizations.find(cyclizationId);
-    return (it != m_cyclizations.end()) ? &it.value() : nullptr;
+    const auto& s = readStore(m_state);
+    auto it = s.m_cyclizations.find(cyclizationId);
+    return (it != s.m_cyclizations.end()) ? &it.value() : nullptr;
 }
 
 QList<BiopolymerCyclization> ExtendedConnectionManager::allCyclizations() const {
-    return m_cyclizations.values();
+    return readStore(m_state).m_cyclizations.values();
 }
 
 QList<BiopolymerCyclization> ExtendedConnectionManager::cyclizationsForResidue(int residueId) const {
     QList<BiopolymerCyclization> result;
-    for (const auto& cyc : m_cyclizations) {
-        if (cyc.residueIds.contains(residueId)) {
-            result.append(cyc);
-        }
+    for (const auto& cyc : readStore(m_state).m_cyclizations) {
+        if (cyc.residueIds.contains(residueId)) result.append(cyc);
     }
     return result;
 }
 
 bool ExtendedConnectionManager::isInCyclization(int residueId) const {
-    for (const auto& cyc : m_cyclizations) {
-        if (cyc.residueIds.contains(residueId)) {
-            return true;
-        }
+    for (const auto& cyc : readStore(m_state).m_cyclizations) {
+        if (cyc.residueIds.contains(residueId)) return true;
     }
     return false;
 }
@@ -1160,90 +1207,91 @@ bool ExtendedConnectionManager::isInCyclization(int residueId) const {
 // ========== Extended Connection Management ==========
 
 int ExtendedConnectionManager::addExtendedConnection(const BiopolymerExtendedConnection& connection) {
-    int connectionId = connection.id;
-    if (connectionId < 0) {
-        connectionId = allocateExtendedConnectionId();
-    }
-    
     ExtendedConnectionValidator validator(m_state);
     if (!validator.validateExtendedConnection(connection)) {
         return -1;
     }
-    
+    auto& s = ensureStore(m_state);
+    int connectionId = connection.id;
+    if (connectionId <= 0) {
+        connectionId = allocateExtendedConnectionId();
+    } else {
+        s.m_nextExtendedConnectionId = std::max(s.m_nextExtendedConnectionId, connectionId + 1);
+    }
     BiopolymerExtendedConnection newConnection = connection;
     newConnection.id = connectionId;
-    m_extendedConnections[connectionId] = newConnection;
-    
-    // Also add to specific storage based on type
+    s.m_extendedConnections[connectionId] = newConnection;
     switch (connection.subtype) {
-        case ConnectionSubtype::Disulfide:
-            m_disulfides[connectionId] = connection.asDisulfide();
+        case ConnectionSubtype::Disulfide: {
+            BiopolymerDisulfide ds = connection.asDisulfide();
+            if (ds.disulfideId <= 0) ds.disulfideId = allocateDisulfideId();
+            s.m_disulfides[ds.disulfideId] = ds;
+            s.m_extendedConnections[connectionId].disulfide = ds;
             break;
-        case ConnectionSubtype::Interchain:
-            m_interchainConnections[connectionId] = connection.asInterchain();
+        }
+        case ConnectionSubtype::Interchain: {
+            BiopolymerInterchainConnection ic = connection.asInterchain();
+            if (ic.connectionId <= 0) ic.connectionId = allocateInterchainConnectionId();
+            s.m_interchainConnections[ic.connectionId] = ic;
+            s.m_extendedConnections[connectionId].interchain = ic;
             break;
-        case ConnectionSubtype::Branch:
-            m_branches[connectionId] = connection.asBranch();
+        }
+        case ConnectionSubtype::Branch: {
+            BiopolymerBranch br = connection.asBranch();
+            if (br.branchId <= 0) br.branchId = allocateBranchId();
+            s.m_branches[br.branchId] = br;
+            s.m_extendedConnections[connectionId].branch = br;
             break;
-        case ConnectionSubtype::Cyclization:
-            m_cyclizations[connectionId] = connection.asCyclization();
+        }
+        case ConnectionSubtype::Cyclization: {
+            BiopolymerCyclization cyc = connection.asCyclization();
+            if (cyc.cyclizationId <= 0) cyc.cyclizationId = allocateCyclizationId();
+            s.m_cyclizations[cyc.cyclizationId] = cyc;
+            s.m_extendedConnections[connectionId].cyclization = cyc;
             break;
+        }
         default:
             break;
     }
-    
     return connectionId;
 }
 
 bool ExtendedConnectionManager::removeExtendedConnection(int connectionId) {
-    auto it = m_extendedConnections.find(connectionId);
-    if (it == m_extendedConnections.end()) {
-        return false;
-    }
-    
-    // Remove from specific storage
+    auto& s = ensureStore(m_state);
+    auto it = s.m_extendedConnections.find(connectionId);
+    if (it == s.m_extendedConnections.end()) return false;
     switch (it->subtype) {
-        case ConnectionSubtype::Disulfide:
-            m_disulfides.remove(connectionId);
-            break;
-        case ConnectionSubtype::Interchain:
-            m_interchainConnections.remove(connectionId);
-            break;
-        case ConnectionSubtype::Branch:
-            m_branches.remove(connectionId);
-            break;
-        case ConnectionSubtype::Cyclization:
-            m_cyclizations.remove(connectionId);
-            break;
-        default:
-            break;
+        case ConnectionSubtype::Disulfide: s.m_disulfides.remove(it->disulfide.disulfideId); break;
+        case ConnectionSubtype::Interchain: s.m_interchainConnections.remove(it->interchain.connectionId); break;
+        case ConnectionSubtype::Branch: s.m_branches.remove(it->branch.branchId); break;
+        case ConnectionSubtype::Cyclization: s.m_cyclizations.remove(it->cyclization.cyclizationId); break;
+        default: break;
     }
-    
-    m_extendedConnections.erase(it);
+    s.m_extendedConnections.erase(it);
     return true;
 }
 
 BiopolymerExtendedConnection* ExtendedConnectionManager::getExtendedConnection(int connectionId) {
-    auto it = m_extendedConnections.find(connectionId);
-    return (it != m_extendedConnections.end()) ? &it.value() : nullptr;
+    auto& s = ensureStore(m_state);
+    auto it = s.m_extendedConnections.find(connectionId);
+    return (it != s.m_extendedConnections.end()) ? &it.value() : nullptr;
 }
 
 const BiopolymerExtendedConnection* ExtendedConnectionManager::getExtendedConnection(int connectionId) const {
-    auto it = m_extendedConnections.find(connectionId);
-    return (it != m_extendedConnections.end()) ? &it.value() : nullptr;
+    const auto& s = readStore(m_state);
+    auto it = s.m_extendedConnections.find(connectionId);
+    return (it != s.m_extendedConnections.end()) ? &it.value() : nullptr;
 }
 
 QList<BiopolymerExtendedConnection> ExtendedConnectionManager::allExtendedConnections() const {
-    return m_extendedConnections.values();
+    return readStore(m_state).m_extendedConnections.values();
 }
 
 QList<BiopolymerExtendedConnection> ExtendedConnectionManager::extendedConnectionsByType(
     ConnectionSubtype subtype) const {
     QList<BiopolymerExtendedConnection> result;
-    for (const auto& conn : m_extendedConnections) {
-        if (conn.subtype == subtype) {
-            result.append(conn);
-        }
+    for (const auto& conn : readStore(m_state).m_extendedConnections) {
+        if (conn.subtype == subtype) result.append(conn);
     }
     return result;
 }
@@ -1251,47 +1299,47 @@ QList<BiopolymerExtendedConnection> ExtendedConnectionManager::extendedConnectio
 // ========== Query Methods ==========
 
 int ExtendedConnectionManager::disulfideCount() const {
-    return m_disulfides.size();
+    return readStore(m_state).m_disulfides.size();
 }
 
 int ExtendedConnectionManager::interchainConnectionCount() const {
-    return m_interchainConnections.size();
+    return readStore(m_state).m_interchainConnections.size();
 }
 
 int ExtendedConnectionManager::branchCount() const {
-    return m_branches.size();
+    return readStore(m_state).m_branches.size();
 }
 
 int ExtendedConnectionManager::cyclizationCount() const {
-    return m_cyclizations.size();
+    return readStore(m_state).m_cyclizations.size();
 }
 
 int ExtendedConnectionManager::extendedConnectionCount() const {
-    return m_extendedConnections.size();
+    return readStore(m_state).m_extendedConnections.size();
 }
 
 bool ExtendedConnectionManager::hasExtendedConnections() const {
-    return !m_extendedConnections.isEmpty();
+    return !readStore(m_state).m_extendedConnections.isEmpty();
 }
 
 bool ExtendedConnectionManager::hasDisulfides() const {
-    return !m_disulfides.isEmpty();
+    return !readStore(m_state).m_disulfides.isEmpty();
 }
 
 bool ExtendedConnectionManager::hasInterchainConnections() const {
-    return !m_interchainConnections.isEmpty();
+    return !readStore(m_state).m_interchainConnections.isEmpty();
 }
 
 bool ExtendedConnectionManager::hasBranches() const {
-    return !m_branches.isEmpty();
+    return !readStore(m_state).m_branches.isEmpty();
 }
 
 bool ExtendedConnectionManager::hasCyclizations() const {
-    return !m_cyclizations.isEmpty();
+    return !readStore(m_state).m_cyclizations.isEmpty();
 }
 
 bool ExtendedConnectionManager::hasInterchainConnectionsBetweenChains() const {
-    return !m_interchainConnections.isEmpty();
+    return !readStore(m_state).m_interchainConnections.isEmpty();
 }
 
 // ========== Validation ==========
@@ -1315,29 +1363,23 @@ bool ExtendedConnectionManager::areAllInterchainConnectionsValid() const {
 
 QList<BiopolymerExtendedConnection> ExtendedConnectionManager::connectionsForResidue(int residueId) const {
     QList<BiopolymerExtendedConnection> result;
-    for (const auto& conn : m_extendedConnections) {
-        if (conn.involvesResidue(residueId)) {
-            result.append(conn);
-        }
+    for (const auto& conn : readStore(m_state).m_extendedConnections) {
+        if (conn.involvesResidue(residueId)) result.append(conn);
     }
     return result;
 }
 
 QList<BiopolymerExtendedConnection> ExtendedConnectionManager::connectionsForChain(int chainId) const {
     QList<BiopolymerExtendedConnection> result;
-    for (const auto& conn : m_extendedConnections) {
-        if (conn.involvesChain(chainId)) {
-            result.append(conn);
-        }
+    for (const auto& conn : readStore(m_state).m_extendedConnections) {
+        if (conn.involvesChain(chainId)) result.append(conn);
     }
     return result;
 }
 
 bool ExtendedConnectionManager::isResidueInExtendedConnection(int residueId) const {
-    for (const auto& conn : m_extendedConnections) {
-        if (conn.involvesResidue(residueId)) {
-            return true;
-        }
+    for (const auto& conn : readStore(m_state).m_extendedConnections) {
+        if (conn.involvesResidue(residueId)) return true;
     }
     return false;
 }
@@ -1345,42 +1387,42 @@ bool ExtendedConnectionManager::isResidueInExtendedConnection(int residueId) con
 // ========== ID Management ==========
 
 int ExtendedConnectionManager::allocateDisulfideId() {
-    return m_nextDisulfideId++;
+    return ensureStore(m_state).m_nextDisulfideId++;
 }
 
 int ExtendedConnectionManager::allocateInterchainConnectionId() {
-    return m_nextInterchainConnectionId++;
+    return ensureStore(m_state).m_nextInterchainConnectionId++;
 }
 
 int ExtendedConnectionManager::allocateBranchId() {
-    return m_nextBranchId++;
+    return ensureStore(m_state).m_nextBranchId++;
 }
 
 int ExtendedConnectionManager::allocateCyclizationId() {
-    return m_nextCyclizationId++;
+    return ensureStore(m_state).m_nextCyclizationId++;
 }
 
 int ExtendedConnectionManager::allocateExtendedConnectionId() {
-    return m_nextExtendedConnectionId++;
+    return ensureStore(m_state).m_nextExtendedConnectionId++;
 }
 
 int ExtendedConnectionManager::nextDisulfideId() const {
-    return m_nextDisulfideId;
+    return readStore(m_state).m_nextDisulfideId;
 }
 
 int ExtendedConnectionManager::nextInterchainConnectionId() const {
-    return m_nextInterchainConnectionId;
+    return readStore(m_state).m_nextInterchainConnectionId;
 }
 
 int ExtendedConnectionManager::nextBranchId() const {
-    return m_nextBranchId;
+    return readStore(m_state).m_nextBranchId;
 }
 
 int ExtendedConnectionManager::nextCyclizationId() const {
-    return m_nextCyclizationId;
+    return readStore(m_state).m_nextCyclizationId;
 }
 
 int ExtendedConnectionManager::nextExtendedConnectionId() const {
-    return m_nextExtendedConnectionId;
+    return readStore(m_state).m_nextExtendedConnectionId;
 }
 

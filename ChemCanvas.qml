@@ -422,9 +422,12 @@ Item {
             if (val.elements && val.elements.trim().length > 0) sketch.setAtomQueryList(id, val.elements, !!val.notList)
             else sketch.clearAtomQueryList(id, "C")
         } else if (type === "atomProps") {
-            sketch.changeAtomIsotope(id, val.isotope || 0)
-            sketch.changeAtomRadical(id, val.radical || 0)
-            sketch.changeAtomValence(id, val.valence !== undefined ? val.valence : -1)
+            if (val.changeIsotope === undefined || val.changeIsotope)
+                sketch.changeAtomIsotope(id, val.isotope || 0)
+            if (val.changeRadical === undefined || val.changeRadical)
+                sketch.changeAtomRadical(id, val.radical || 0)
+            if (val.changeValence === undefined || val.changeValence)
+                sketch.changeAtomValence(id, val.valence !== undefined ? val.valence : -1)
         } else if (type === "rgroupDefine") {
             sketch.addRGroup(id)
         } else if (type === "rgroupDelete") {

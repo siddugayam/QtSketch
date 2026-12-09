@@ -564,20 +564,6 @@ public:
     
 private:
     BiopolymerState& m_state;
-    
-    // Storage for extended connections
-    QMap<int, BiopolymerDisulfide> m_disulfides;
-    QMap<int, BiopolymerInterchainConnection> m_interchainConnections;
-    QMap<int, BiopolymerBranch> m_branches;
-    QMap<int, BiopolymerCyclization> m_cyclizations;
-    QMap<int, BiopolymerExtendedConnection> m_extendedConnections;
-    
-    // ID counters
-    int m_nextDisulfideId = 1;
-    int m_nextInterchainConnectionId = 1;
-    int m_nextBranchId = 1;
-    int m_nextCyclizationId = 1;
-    int m_nextExtendedConnectionId = 1;
 };
 
 

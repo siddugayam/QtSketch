@@ -252,24 +252,28 @@ static QString buildAnyBondElementSmarts(int refMol, std::vector<int> &outDfsOrd
     std::vector<std::vector<int>> adj(n);
     {
         int it = indigoIterateAtoms(refMol);
-        int idx = 0;
-        int a;
-        while ((a = indigoNext(it)) != 0) {
-            atomicNum[idx] = indigoAtomicNumber(a);
-            std::vector<int> neis;
-            int neiIter = indigoIterateNeighbors(a);
-            int nei;
-            while ((nei = indigoNext(neiIter)) != 0) {
-                neis.push_back(indigoIndex(nei));
-                indigoFree(nei);
+        if (it > 0) {
+            int idx = 0;
+            int a = 0;
+            while ((a = indigoNext(it)) > 0) {
+                atomicNum[idx] = indigoAtomicNumber(a);
+                std::vector<int> neis;
+                int neiIter = indigoIterateNeighbors(a);
+                if (neiIter > 0) {
+                    int nei = 0;
+                    while ((nei = indigoNext(neiIter)) > 0) {
+                        neis.push_back(indigoIndex(nei));
+                        indigoFree(nei);
+                    }
+                    indigoFree(neiIter);
+                }
+                std::sort(neis.begin(), neis.end());
+                adj[idx] = neis;
+                indigoFree(a);
+                ++idx;
             }
-            indigoFree(neiIter);
-            std::sort(neis.begin(), neis.end());
-            adj[idx] = neis;
-            indigoFree(a);
-            ++idx;
+            indigoFree(it);
         }
-        indigoFree(it);
     }
 
     std::vector<bool> visited(n, false);
@@ -403,88 +407,108 @@ bool skeletonMatchRetainedSystem(int mol, const std::set<int> &ringAtoms,
     std::vector<int> refTotalH(refAtomCount, 0);
     {
         int it = indigoIterateAtoms(refAromMol);
-        int idx = 0, a;
-        while ((a = indigoNext(it)) != 0) {
-            // indigoCountImplicitHydrogens returns -1 (not 0) for a plain
-            // lowercase aromatic nitrogen with no explicit H/charge marker
-            // (e.g. quinoline's own "n1", pyridine-type) -- confirmed via
-            // direct instrumentation: every aromatic carbon position in
-            // this same reference returns its correct 0 or 1 count, only
-            // the bare aromatic "n" positions return -1. A negative return
-            // here is Indigo reporting it can't compute an implicit-H count
-            // via its normal mechanism for this already fully
-            // valence-satisfied aromatic position, not that the count is
-            // unknown or that this position should be excluded -- the
-            // correct expected count for exactly this shape is 0 (no H),
-            // matching real pyridine-type nitrogen chemistry. Treating it
-            // as a hard -1 (as the surrounding expectedH>=0 checks do)
-            // silently undercounts this position's saturation when the
-            // real molecule has it reduced (e.g. quinoline -> piperidine-
-            // fused-ring), which then fails buildHydroPrefix's even-count
-            // check and falls through to a generic fusion citation instead
-            // of this retained name.
-            int h = indigoCountImplicitHydrogens(a);
-            refTotalH[idx] = (h < 0) ? 0 : h;
-            indigoFree(a);
-            ++idx;
+        if (it > 0) {
+            int idx = 0, a = 0;
+            while ((a = indigoNext(it)) > 0) {
+                int h = indigoCountImplicitHydrogens(a);
+                refTotalH[idx] = (h < 0) ? 0 : h;
+                indigoFree(a);
+                ++idx;
+            }
+            indigoFree(it);
         }
-        indigoFree(it);
     }
 
-    // Extract the candidate submolecule WITHOUT aromatizing it -- we want
-    // its ACTUAL bond orders/implicit-H pattern as present in the real
-    // input molecule, since that is exactly what reveals which positions
-    // are saturated (per this task's own explicit instruction; this is the
-    // one deliberate difference from matchesRetainedSystem's extraction).
     std::vector<int> verts(ringAtoms.begin(), ringAtoms.end());
     int sub = indigoGetSubmolecule(mol, static_cast<int>(verts.size()), verts.data());
+    if (sub < 0) {
+        indigoFree(queryMol);
+        indigoFree(refAromMol);
+        indigoFree(refMol);
+        return false;
+    }
     int clone = indigoClone(sub);
+    if (clone < 0) {
+        indigoFree(sub);
+        indigoFree(queryMol);
+        indigoFree(refAromMol);
+        indigoFree(refMol);
+        return false;
+    }
+
+    // Reject ring triple bonds (arynes/cycloalkynes) before any-bond SMARTS matching
+    bool hasTripleRingBond = false;
+    int cbIter = indigoIterateBonds(clone);
+    if (cbIter > 0) {
+        int cb = 0;
+        while ((cb = indigoNext(cbIter)) > 0) {
+            if (indigoBondOrder(cb) == 3) hasTripleRingBond = true;
+            indigoFree(cb);
+        }
+        indigoFree(cbIter);
+    }
+    if (hasTripleRingBond) {
+        indigoFree(clone);
+        indigoFree(sub);
+        indigoFree(queryMol);
+        indigoFree(refAromMol);
+        indigoFree(refMol);
+        return false;
+    }
 
     int matcher = indigoSubstructureMatcher(clone, "");
+    if (matcher < 0) {
+        indigoFree(clone);
+        indigoFree(sub);
+        indigoFree(queryMol);
+        indigoFree(refAromMol);
+        indigoFree(refMol);
+        return false;
+    }
     int match = indigoMatch(matcher, queryMol);
     bool success = (match > 0);
 
     if (success) {
-        // Single-mapping derivation (the pre-existing logic, unchanged):
-        // builds baseAtomMap (qPos -> real target atom index) and the set
-        // of saturated qPos positions from the ONE correspondence indigoMatch
-        // happened to return.
         std::map<int,int> baseAtomMap;
         std::vector<int> saturatedQPos;
 
         int qIter = indigoIterateAtoms(queryMol);
         int qLocalPos = 0;
-        int qAtom;
-        while ((qAtom = indigoNext(qIter)) != 0) {
-            int tAtom = indigoMapAtom(match, qAtom);
-            if (tAtom <= 0) {
-                success = false;
-                indigoFree(qAtom);
-                break;
-            }
-            int cloneIdx = indigoIndex(tAtom);
-            if (cloneIdx < 0 || cloneIdx >= static_cast<int>(verts.size()) ||
-                qLocalPos >= static_cast<int>(dfsOrderToQPos.size())) {
+        if (qIter > 0) {
+            int qAtom = 0;
+            while ((qAtom = indigoNext(qIter)) > 0) {
+                int tAtom = indigoMapAtom(match, qAtom);
+                if (tAtom <= 0) {
+                    success = false;
+                    indigoFree(qAtom);
+                    break;
+                }
+                int cloneIdx = indigoIndex(tAtom);
+                if (cloneIdx < 0 || cloneIdx >= static_cast<int>(verts.size()) ||
+                    qLocalPos >= static_cast<int>(dfsOrderToQPos.size())) {
+                    indigoFree(tAtom);
+                    success = false;
+                    indigoFree(qAtom);
+                    break;
+                }
+                int realIdx = verts[cloneIdx];
+                int qPos = dfsOrderToQPos[qLocalPos];
+                baseAtomMap[qPos] = realIdx;
+
+                int actualH = indigoCountImplicitHydrogens(tAtom);
                 indigoFree(tAtom);
-                success = false;
+                int expectedH = (qPos >= 0 && qPos < static_cast<int>(refTotalH.size())) ? refTotalH[qPos] : -1;
+                if (expectedH >= 0 && actualH > expectedH) {
+                    saturatedQPos.push_back(qPos);
+                }
+
+                ++qLocalPos;
                 indigoFree(qAtom);
-                break;
             }
-            int realIdx = verts[cloneIdx];
-            int qPos = dfsOrderToQPos[qLocalPos];
-            baseAtomMap[qPos] = realIdx;
-
-            int actualH = indigoCountImplicitHydrogens(tAtom);
-            indigoFree(tAtom);
-            int expectedH = (qPos >= 0 && qPos < static_cast<int>(refTotalH.size())) ? refTotalH[qPos] : -1;
-            if (expectedH >= 0 && actualH > expectedH) {
-                saturatedQPos.push_back(qPos);
-            }
-
-            ++qLocalPos;
-            indigoFree(qAtom);
+            indigoFree(qIter);
+        } else {
+            success = false;
         }
-        indigoFree(qIter);
 
 
         // Numbering-direction tie-break (Task 2): enumerate every mapping
@@ -548,15 +572,15 @@ bool skeletonMatchRetainedSystem(int mol, const std::set<int> &ringAtoms,
             if (!sys.indicatedHydrogenLocant.isEmpty() && !outResult.hydroLocants.isEmpty()) {
                 std::set<int> ketoRealAtoms;
                 int aIt = indigoIterateAtoms(mol);
-                if (aIt >= 0) {
-                    int a;
-                    while ((a = indigoNext(aIt)) != 0) {
+                if (aIt > 0) {
+                    int a = 0;
+                    while ((a = indigoNext(aIt)) > 0) {
                         int aIdx = indigoIndex(a);
                         if (ringAtoms.count(aIdx) && indigoAtomicNumber(a) == 6) {
                             int nIt = indigoIterateNeighbors(a);
-                            if (nIt >= 0) {
-                                int nei;
-                                while ((nei = indigoNext(nIt)) != 0) {
+                            if (nIt > 0) {
+                                int nei = 0;
+                                while ((nei = indigoNext(nIt)) > 0) {
                                     int nIdx = indigoIndex(nei);
                                     int b = indigoBond(nei);
                                     int ord = (b >= 0) ? indigoBondOrder(b) : 0;
@@ -588,7 +612,7 @@ bool skeletonMatchRetainedSystem(int mol, const std::set<int> &ringAtoms,
                     outResult.hydroLocants.append(sys.indicatedHydrogenLocant);
                     std::sort(outResult.hydroLocants.begin(), outResult.hydroLocants.end(), locantLess);
                     outResult.indicatedHydrogenLocant = ketoLocs[0];
-                } else if (indigoCountAtoms(mol) > static_cast<int>(ringAtoms.size()) &&
+                } else if (indigoCountHeavyAtoms(mol) > static_cast<int>(ringAtoms.size()) &&
                            !bestHydroLocants.contains(sys.indicatedHydrogenLocant) &&
                            outResult.hydroLocants.size() >= 2 &&
                            outResult.hydroLocants.size() % 2 == 0) {
@@ -646,17 +670,19 @@ static int computeHeteroatomRank(const RetainedRingSystem &sys) {
     
     int bestRank = 999;
     int atomIter = indigoIterateAtoms(refMol);
-    while (int atom = indigoNext(atomIter)) {
-        // Get atomic symbol
-        const char *sym = indigoSymbol(atom);
-        if (sym && sym[0] != '\0') {
-            QString atomicSymbol = QString::fromUtf8(sym);
-            int rank = getHeteroatomRank(atomicSymbol);
-            if (rank < bestRank) bestRank = rank;
+    if (atomIter > 0) {
+        int atom = 0;
+        while ((atom = indigoNext(atomIter)) > 0) {
+            const char *sym = indigoSymbol(atom);
+            if (sym && sym[0] != '\0') {
+                QString atomicSymbol = QString::fromUtf8(sym);
+                int rank = getHeteroatomRank(atomicSymbol);
+                if (rank < bestRank) bestRank = rank;
+            }
+            indigoFree(atom);
         }
-        indigoFree(atom);
+        indigoFree(atomIter);
     }
-    indigoFree(atomIter);
     indigoFree(refMol);
     return bestRank;
 }
@@ -708,13 +734,17 @@ static bool isPreferredBase(const RetainedRingSystem &a, int aHeteroatomRank, in
 std::vector<std::vector<int>> computeAutomorphisms(int refMol, bool preserveBondOrders) {
     std::vector<int> atomHandles;
     int iter = indigoIterateAtoms(refMol);
-    int h;
-    while ((h = indigoNext(iter)) != 0) atomHandles.push_back(h);
-    indigoFree(iter);
+    if (iter > 0) {
+        int h = 0;
+        while ((h = indigoNext(iter)) > 0) atomHandles.push_back(h);
+        indigoFree(iter);
+    }
 
     int n = static_cast<int>(atomHandles.size());
+    if (n == 0) return {};
     std::vector<int> atomicNum(n);
     std::vector<int> implicitH(n, 0);
+    std::vector<int> degree(n, 0);
     for (int i = 0; i < n; ++i) {
         atomicNum[i] = indigoAtomicNumber(atomHandles[i]);
         if (preserveBondOrders) {
@@ -726,42 +756,67 @@ std::vector<std::vector<int>> computeAutomorphisms(int refMol, bool preserveBond
     std::vector<std::vector<int>> adjOrder(n, std::vector<int>(n, 0));
     for (int i = 0; i < n; ++i) {
         int neiIter = indigoIterateNeighbors(atomHandles[i]);
-        int nei;
-        while ((nei = indigoNext(neiIter)) != 0) {
-            int j = indigoIndex(nei);
-            if (j >= 0 && j < n) {
-                if (preserveBondOrders) {
-                    int b = indigoBond(nei);
-                    int ord = (b >= 0) ? indigoBondOrder(b) : 1;
-                    if (b >= 0) indigoFree(b);
-                    adjOrder[i][j] = (ord > 0) ? ord : 1;
-                } else {
-                    adjOrder[i][j] = 1;
+        if (neiIter > 0) {
+            int nei = 0;
+            while ((nei = indigoNext(neiIter)) > 0) {
+                int j = indigoIndex(nei);
+                if (j >= 0 && j < n) {
+                    if (preserveBondOrders) {
+                        int b = indigoBond(nei);
+                        int ord = (b >= 0) ? indigoBondOrder(b) : 1;
+                        if (b >= 0) indigoFree(b);
+                        adjOrder[i][j] = (ord > 0) ? ord : 1;
+                    } else {
+                        adjOrder[i][j] = 1;
+                    }
+                    degree[i]++;
                 }
+                indigoFree(nei);
             }
-            indigoFree(nei);
+            indigoFree(neiIter);
         }
-        indigoFree(neiIter);
     }
     for (int i = 0; i < n; ++i) indigoFree(atomHandles[i]);
+
+    // Connected BFS ordering so every step (after component roots) is constrained by
+    // at least one already-mapped neighbor, pruning O(n!) non-adjacent choices immediately.
+    std::vector<int> order;
+    order.reserve(n);
+    std::vector<bool> queued(n, false);
+    for (int root = 0; root < n; ++root) {
+        if (queued[root]) continue;
+        queued[root] = true;
+        order.push_back(root);
+        for (size_t head = order.size() - 1; head < order.size(); ++head) {
+            int u = order[head];
+            for (int v = 0; v < n; ++v) {
+                if (adjOrder[u][v] != 0 && !queued[v]) {
+                    queued[v] = true;
+                    order.push_back(v);
+                }
+            }
+        }
+    }
 
     std::vector<std::vector<int>> results;
     std::vector<int> perm(n, -1);
     std::vector<bool> used(n, false);
 
-    std::function<void(int)> backtrack = [&](int i) {
-        if (i == n) { results.push_back(perm); return; }
+    std::function<void(int)> backtrack = [&](int step) {
+        if (step == n) { results.push_back(perm); return; }
+        int i = order[step];
         for (int j = 0; j < n; ++j) {
             if (used[j]) continue;
-            if (atomicNum[j] != atomicNum[i]) continue;
+            if (atomicNum[j] != atomicNum[i] || degree[j] != degree[i]) continue;
             if (preserveBondOrders && implicitH[j] != implicitH[i]) continue;
             bool ok = true;
-            for (int k = 0; k < i && ok; ++k) {
+            for (int prevStep = 0; prevStep < step && ok; ++prevStep) {
+                int k = order[prevStep];
                 if (adjOrder[i][k] != adjOrder[j][perm[k]]) ok = false;
             }
             if (!ok) continue;
             perm[i] = j; used[j] = true;
-            backtrack(i + 1);
+            backtrack(step + 1);
             used[j] = false; perm[i] = -1;
         }
     };

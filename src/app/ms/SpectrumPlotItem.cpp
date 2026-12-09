@@ -55,6 +55,7 @@ void SpectrumPlotItem::setSpectrum(std::shared_ptr<const ms::MSSpectrum> spectru
     const bool wasHoverActive = m_hoverActive;
     m_hoverActive = false;
     m_dragMode = DragMode::None;
+    m_dragButton = Qt::NoButton;
 
     if (m_spectrum && !m_spectrum->peaks.empty()) {
         m_sortedPeaks = m_spectrum->peaks;
@@ -138,7 +139,7 @@ void SpectrumPlotItem::zoomToMzRange(double minMz, double maxMz) {
         maxMz = mid + minSpan * 0.5;
     }
     m_viewMinMz = std::max(0.0, minMz);
-    m_viewMaxMz = maxMz;
+    m_viewMaxMz = std::max(m_viewMinMz + minSpan, maxMz);
     m_isZoomed = (std::abs(m_viewMinMz - m_fullMinMz) > 1e-6 || std::abs(m_viewMaxMz - m_fullMaxMz) > 1e-6);
     emit viewRangeChanged();
     update();

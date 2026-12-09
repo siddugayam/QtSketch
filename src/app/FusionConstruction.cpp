@@ -75,17 +75,27 @@ static FusionComponent classifyMonocycle(int ringIdx, const std::set<int> &ringA
             comp.prefix = "cycloocta";
             comp.seniorityRank = 105;
         } else {
-            comp.name = "cyclooctane";
-            comp.prefix = "cycloocta";
+            comp.name.clear();
+            comp.prefix.clear();
             comp.seniorityRank = 110;
         }
         return comp;
     }
 
     // Heterocycles
+    int totalHetero = 0;
+    for (const auto &kv : heteroCounts) {
+        totalHetero += kv.second;
+    }
     int numO = heteroCounts[8];
     int numS = heteroCounts[16];
     int numN = heteroCounts[7];
+    if (numO + numS + numN != totalHetero) {
+        comp.name.clear();
+        comp.prefix.clear();
+        comp.seniorityRank = 35;
+        return comp;
+    }
 
     std::vector<int> nitrogens;
     for (int a : ringAtoms) {
@@ -93,6 +103,14 @@ static FusionComponent classifyMonocycle(int ringIdx, const std::set<int> &ringA
             nitrogens.push_back(a);
         }
     }
+
+    auto areAdjacent = [&](int a1, int a2) -> bool {
+        if (a1 < 0 || a2 < 0 || a1 >= static_cast<int>(g.nodes.size())) return false;
+        for (int nei : g.nodes[a1].neighbors) {
+            if (nei == a2) return true;
+        }
+        return false;
+    };
 
     if (nAtoms == 5) {
         if (numO == 1 && numN == 0 && numS == 0) {
@@ -102,13 +120,7 @@ static FusionComponent classifyMonocycle(int ringIdx, const std::set<int> &ringA
         } else if (numN == 1 && numO == 0 && numS == 0) {
             comp.name = "pyrrole"; comp.prefix = "pyrrolo"; comp.seniorityRank = 13;
         } else if (numN == 2 && numO == 0 && numS == 0) {
-            bool adjacent = false;
-            if (nitrogens.size() == 2) {
-                int n1 = nitrogens[0], n2 = nitrogens[1];
-                for (int nei : g.nodes[n1].neighbors) {
-                    if (nei == n2) { adjacent = true; break; }
-                }
-            }
+            bool adjacent = (nitrogens.size() == 2) && areAdjacent(nitrogens[0], nitrogens[1]);
             if (adjacent) {
                 comp.name = "pyrazole"; comp.prefix = "pyrazolo"; comp.seniorityRank = 10;
             } else {
@@ -118,9 +130,7 @@ static FusionComponent classifyMonocycle(int ringIdx, const std::set<int> &ringA
             int adjPairs = 0;
             for (size_t i = 0; i < nitrogens.size(); ++i) {
                 for (size_t j = i + 1; j < nitrogens.size(); ++j) {
-                    for (int nei : g.nodes[nitrogens[i]].neighbors) {
-                        if (nei == nitrogens[j]) adjPairs++;
-                    }
+                    if (areAdjacent(nitrogens[i], nitrogens[j])) adjPairs++;
                 }
             }
             if (adjPairs >= 2) {
@@ -130,12 +140,24 @@ static FusionComponent classifyMonocycle(int ringIdx, const std::set<int> &ringA
             }
         } else if (numN == 4 && numO == 0 && numS == 0) {
             comp.name = "tetrazole"; comp.prefix = "tetrazolo"; comp.seniorityRank = 4;
-        } else if (numO == 1 && numN == 1) {
-            comp.name = "oxazole"; comp.prefix = "oxazolo"; comp.seniorityRank = 15;
-        } else if (numS == 1 && numN == 1) {
-            comp.name = "thiazole"; comp.prefix = "thiazolo"; comp.seniorityRank = 16;
+        } else if (numO == 1 && numN == 1 && numS == 0) {
+            int oNode = -1;
+            for (int a : ringAtoms) if (g.nodes[a].atomicNumber == 8) { oNode = a; break; }
+            if (oNode != -1 && !nitrogens.empty() && areAdjacent(oNode, nitrogens[0])) {
+                comp.name = "isoxazole"; comp.prefix = "isoxazolo"; comp.seniorityRank = 15;
+            } else {
+                comp.name = "oxazole"; comp.prefix = "oxazolo"; comp.seniorityRank = 15;
+            }
+        } else if (numS == 1 && numN == 1 && numO == 0) {
+            int sNode = -1;
+            for (int a : ringAtoms) if (g.nodes[a].atomicNumber == 16) { sNode = a; break; }
+            if (sNode != -1 && !nitrogens.empty() && areAdjacent(sNode, nitrogens[0])) {
+                comp.name = "isothiazole"; comp.prefix = "isothiazolo"; comp.seniorityRank = 16;
+            } else {
+                comp.name = "thiazole"; comp.prefix = "thiazolo"; comp.seniorityRank = 16;
+            }
         } else {
-            comp.name = "heterocycle"; comp.prefix = "hetero"; comp.seniorityRank = 30;
+            comp.name.clear(); comp.prefix.clear(); comp.seniorityRank = 30;
         }
     } else if (nAtoms == 6) {
         auto twoHeteroDist = [&](int a1, int a2) {
@@ -198,7 +220,7 @@ static FusionComponent classifyMonocycle(int ringIdx, const std::set<int> &ringA
             else { comp.name = "1,4-thiazine"; comp.prefix = "[1,4]thiazino"; }
             comp.seniorityRank = 18;
         } else {
-            comp.name = "heterocycle"; comp.prefix = "hetero"; comp.seniorityRank = 14;
+            comp.name.clear(); comp.prefix.clear(); comp.seniorityRank = 14;
         }
     } else if (nAtoms == 7) {
         if (numN == 1 && numO == 0 && numS == 0) {
@@ -228,10 +250,10 @@ static FusionComponent classifyMonocycle(int ringIdx, const std::set<int> &ringA
         } else if (numS == 1 && numN == 1 && numO == 0) {
             comp.name = "1,4-thiazepine"; comp.prefix = "[1,4]thiazepino"; comp.seniorityRank = 29;
         } else {
-            comp.name = "heterocycle"; comp.prefix = "hetero"; comp.seniorityRank = 35;
+            comp.name.clear(); comp.prefix.clear(); comp.seniorityRank = 35;
         }
     } else {
-        comp.name = "heterocycle"; comp.prefix = "hetero"; comp.seniorityRank = 35;
+        comp.name.clear(); comp.prefix.clear(); comp.seniorityRank = 35;
     }
     return comp;
 }
@@ -585,14 +607,21 @@ ComponentTree decomposeComponentTree(
     ParentScore bestScore;
     bool found = false;
 
+    bool bestAllNamed = false;
+
     for (size_t i = 0; i < candidateTrees.size(); ++i) {
         if (!allowFr32 && hitsFr32Limitation(candidateTrees[i])) {
             continue;
         }
+        bool allNamed = true;
+        for (const auto &c : candidateTrees[i].components) {
+            if (c.name.isEmpty()) { allNamed = false; break; }
+        }
         ParentScore s = scoreTree(candidateTrees[i], g);
-        if (!found || bestScore < s) {
+        if (!found || (allNamed && !bestAllNamed) || (allNamed == bestAllNamed && bestScore < s)) {
             bestScore = s;
             bestTree = candidateTrees[i];
+            bestAllNamed = allNamed;
             found = true;
         }
     }
@@ -1063,6 +1092,9 @@ QString encodeFusionDescriptor(const ComponentTree &tree, const Graph &g, int mo
     if (!tree.valid || tree.components.size() < 2 || tree.junctions.empty()) {
         return QString();
     }
+    for (const auto &c : tree.components) {
+        if (c.name.isEmpty()) return QString();
+    }
 
     std::vector<std::vector<ComponentNumbering>> allCompNumberings(tree.components.size());
     for (size_t i = 0; i < tree.components.size(); ++i) {
@@ -1131,8 +1163,12 @@ QString encodeFusionDescriptor(const ComponentTree &tree, const Graph &g, int mo
             int c1 = j.comp1, c2 = j.comp2;
 
             const QString &parentName = tree.components[tree.parentIndex].name;
-            bool c1IsParent = (tree.components[c1].name == parentName);
-            bool c2IsParent = (tree.components[c2].name == parentName);
+            auto isCoParent = [&](int idx) {
+                return idx == tree.parentIndex ||
+                       (tree.components[idx].name == parentName && tree.components[idx].order >= 2);
+            };
+            bool c1IsParent = isCoParent(c1);
+            bool c2IsParent = isCoParent(c2);
 
             int att = c1, host = c2;
             if (c1IsParent != c2IsParent) {
@@ -1193,7 +1229,7 @@ QString encodeFusionDescriptor(const ComponentTree &tree, const Graph &g, int mo
             loc1 = addPrimesToLocant(loc1, attPrimes);
             loc2 = addPrimesToLocant(loc2, attPrimes);
 
-            if (tree.components[host].name == parentName) {
+            if (isCoParent(host)) {
                 if (distinctParents.count(host) == 0) {
                     distinctParents[host] = nextParentPrime++;
                 }
@@ -1201,7 +1237,7 @@ QString encodeFusionDescriptor(const ComponentTree &tree, const Graph &g, int mo
                 letter = addPrimesToLocant(letter, hPrimes);
             }
 
-            bool isHostParent = (tree.components[host].name == parentName || tree.components[host].order == 0);
+            bool isHostParent = isCoParent(host);
             bool hasHigherOrderChildren = false;
             for (const auto &otherJ : tree.junctions) {
                 int o1 = otherJ.comp1, o2 = otherJ.comp2;
@@ -1320,11 +1356,18 @@ QString constructFusionName(const ComponentTree &tree, const Graph &g, int mol) 
     if (!tree.valid || tree.components.empty()) {
         return QString();
     }
+    for (const auto &c : tree.components) {
+        if (c.name.isEmpty()) return QString();
+    }
     if (tree.components.size() == 1) {
         return tree.components[0].name;
     }
 
     const QString &parentName = tree.components[tree.parentIndex].name;
+    auto isCoParent = [&](int idx) {
+        return idx == tree.parentIndex ||
+               (tree.components[idx].name == parentName && tree.components[idx].order >= 2);
+    };
 
     // Generate numberings for all components
     std::vector<std::vector<ComponentNumbering>> allCompNumberings(tree.components.size());
@@ -1385,8 +1428,8 @@ QString constructFusionName(const ComponentTree &tree, const Graph &g, int mol) 
         for (size_t ji : junctionOrder) {
             const auto &j = tree.junctions[ji];
             int c1 = j.comp1, c2 = j.comp2;
-            bool c1IsParent = (tree.components[c1].name == parentName || tree.components[c1].order == 0);
-            bool c2IsParent = (tree.components[c2].name == parentName || tree.components[c2].order == 0);
+            bool c1IsParent = isCoParent(c1);
+            bool c2IsParent = isCoParent(c2);
 
             int att = c1, host = c2;
             if (c1IsParent != c2IsParent) {
@@ -1440,7 +1483,7 @@ QString constructFusionName(const ComponentTree &tree, const Graph &g, int mol) 
             QString loc1 = attNum.atomLocants.count(firstHost) ? attNum.atomLocants.at(firstHost) : QString();
             QString loc2 = attNum.atomLocants.count(secondHost) ? attNum.atomLocants.at(secondHost) : QString();
 
-            bool isHostParent = (tree.components[host].name == parentName || tree.components[host].order == 0);
+            bool isHostParent = isCoParent(host);
             if (isHostParent) {
                 QString periParentLetters;
                 QString periAttLocants;
@@ -1882,7 +1925,7 @@ QString constructFusionName(const ComponentTree &tree, const Graph &g, int mol) 
     std::vector<BranchResult> topBranches;
     std::set<int> visitedTop;
     for (size_t i = 0; i < tree.components.size(); ++i) {
-        if (tree.components[i].name == parentName || tree.components[i].order == 0) {
+        if (isCoParent(static_cast<int>(i))) {
             for (int child : treeAdj[i]) {
                 if (visitedTop.count(child) == 0 && junctionMap.count({static_cast<int>(i), child})) {
                     visitedTop.insert(child);
@@ -1896,7 +1939,7 @@ QString constructFusionName(const ComponentTree &tree, const Graph &g, int mol) 
     std::map<int, QStringList> multiParentJunctions;
     for (const auto &kv : junctionMap) {
         int host = kv.first.first;
-        if (tree.components[host].name == parentName || tree.components[host].order == 0) {
+        if (isCoParent(host)) {
             int att = kv.first.second;
             multiParentJunctions[att].append(kv.second.piece);
         }
@@ -1965,8 +2008,8 @@ QString constructFusionName(const ComponentTree &tree, const Graph &g, int mol) 
 
     // Format parent string
     int parentCount = 0;
-    for (const auto &c : tree.components) {
-        if (c.name == parentName) parentCount++;
+    for (size_t ci = 0; ci < tree.components.size(); ++ci) {
+        if (isCoParent(static_cast<int>(ci))) parentCount++;
     }
     QString parentString;
     if (parentCount > 1) {
@@ -2153,8 +2196,13 @@ QString nameBySkeletalReplacementFallback(
             case 7: return 5;
             case 15: return 6;
             case 33: return 7;
-            case 14: return 8;
-            case 5: return 9;
+            case 51: return 8;
+            case 83: return 9;
+            case 14: return 10;
+            case 32: return 11;
+            case 50: return 12;
+            case 82: return 13;
+            case 5: return 14;
             default: return 100;
         }
     };
@@ -2175,17 +2223,24 @@ QString nameBySkeletalReplacementFallback(
 
     std::map<int, QString> bestNumbering;
     std::vector<int> bestRanks;
+    std::vector<std::pair<int, int>> bestSeniorityAtLocs;
 
     for (const auto &numMap : validNumberings) {
         std::vector<int> ranks;
+        std::vector<std::pair<int, int>> seniorityAtLocs;
         for (int hNode : heteroNodes) {
             if (numMap.count(hNode)) {
-                ranks.push_back(locantRank(numMap.at(hNode)));
+                int lr = locantRank(numMap.at(hNode));
+                ranks.push_back(lr);
+                seniorityAtLocs.push_back({lr, heteroSeniority(g.nodes[hNode].atomicNumber)});
             }
         }
         std::sort(ranks.begin(), ranks.end());
-        if (bestRanks.empty() || ranks < bestRanks) {
+        std::sort(seniorityAtLocs.begin(), seniorityAtLocs.end());
+        if (bestRanks.empty() || ranks < bestRanks ||
+            (ranks == bestRanks && seniorityAtLocs < bestSeniorityAtLocs)) {
             bestRanks = ranks;
+            bestSeniorityAtLocs = seniorityAtLocs;
             bestNumbering = numMap;
         }
     }
@@ -2390,55 +2445,67 @@ QString nameByBridgedFusedFallback(
             std::map<int, int> cloneIndigoToNode;
             Graph coreG;
             int aIter = indigoIterateAtoms(clone);
-            while (int a = indigoNext(aIter)) {
-                int indIdx = indigoIndex(a);
-                int nodeId = static_cast<int>(coreG.nodes.size());
-                cloneIndigoToNode[indIdx] = nodeId;
-                GraphNode node;
-                node.id = nodeId;
-                node.indigoIdx = indIdx;
-                node.atomicNumber = indigoAtomicNumber(a);
-                node.totalH = 0;
-                coreG.nodes.push_back(node);
-                indigoFree(a);
+            if (aIter > 0) {
+                int a = 0;
+                while ((a = indigoNext(aIter)) > 0) {
+                    int indIdx = indigoIndex(a);
+                    int nodeId = static_cast<int>(coreG.nodes.size());
+                    cloneIndigoToNode[indIdx] = nodeId;
+                    GraphNode node;
+                    node.id = nodeId;
+                    node.indigoIdx = indIdx;
+                    node.atomicNumber = indigoAtomicNumber(a);
+                    node.totalH = 0;
+                    coreG.nodes.push_back(node);
+                    indigoFree(a);
+                }
+                indigoFree(aIter);
             }
-            indigoFree(aIter);
 
             std::vector<std::set<int>> coreRings;
             int ringIter = indigoIterateSSSR(clone);
-            while (int r = indigoNext(ringIter)) {
-                std::set<int> rAtoms;
-                int raIter = indigoIterateAtoms(r);
-                while (int a = indigoNext(raIter)) {
-                    int indIdx = indigoIndex(a);
-                    if (cloneIndigoToNode.count(indIdx)) {
-                        rAtoms.insert(cloneIndigoToNode[indIdx]);
+            if (ringIter > 0) {
+                int r = 0;
+                while ((r = indigoNext(ringIter)) > 0) {
+                    std::set<int> rAtoms;
+                    int raIter = indigoIterateAtoms(r);
+                    if (raIter > 0) {
+                        int a = 0;
+                        while ((a = indigoNext(raIter)) > 0) {
+                            int indIdx = indigoIndex(a);
+                            if (cloneIndigoToNode.count(indIdx)) {
+                                rAtoms.insert(cloneIndigoToNode[indIdx]);
+                            }
+                            indigoFree(a);
+                        }
+                        indigoFree(raIter);
                     }
-                    indigoFree(a);
+                    coreRings.push_back(rAtoms);
+                    indigoFree(r);
                 }
-                indigoFree(raIter);
-                coreRings.push_back(rAtoms);
-                indigoFree(r);
+                indigoFree(ringIter);
             }
-            indigoFree(ringIter);
 
             int bIter = indigoIterateBonds(clone);
-            while (int b = indigoNext(bIter)) {
-                int sH = indigoSource(b);
-                int dH = indigoDestination(b);
-                int srcInd = indigoIndex(sH);
-                int dstInd = indigoIndex(dH);
-                indigoFree(sH);
-                indigoFree(dH);
-                if (cloneIndigoToNode.count(srcInd) && cloneIndigoToNode.count(dstInd)) {
-                    int src = cloneIndigoToNode[srcInd];
-                    int dst = cloneIndigoToNode[dstInd];
-                    coreG.nodes[src].neighbors.push_back(dst);
-                    coreG.nodes[dst].neighbors.push_back(src);
+            if (bIter > 0) {
+                int b = 0;
+                while ((b = indigoNext(bIter)) > 0) {
+                    int sH = indigoSource(b);
+                    int dH = indigoDestination(b);
+                    int srcInd = indigoIndex(sH);
+                    int dstInd = indigoIndex(dH);
+                    indigoFree(sH);
+                    indigoFree(dH);
+                    if (cloneIndigoToNode.count(srcInd) && cloneIndigoToNode.count(dstInd)) {
+                        int src = cloneIndigoToNode[srcInd];
+                        int dst = cloneIndigoToNode[dstInd];
+                        coreG.nodes[src].neighbors.push_back(dst);
+                        coreG.nodes[dst].neighbors.push_back(src);
+                    }
+                    indigoFree(b);
                 }
-                indigoFree(b);
+                indigoFree(bIter);
             }
-            indigoFree(bIter);
 
             ComponentTree coreTree = decomposeComponentTree(coreG, coreRings, coreIn, clone);
             if (coreTree.valid && !hitsFr32Limitation(coreTree) && coreTree.components.size() >= 2) {
@@ -2450,8 +2517,30 @@ QString nameByBridgedFusedFallback(
                     QString bridgeName;
                     QString locs;
                     if (bridge.size() == 2 && g.nodes[bridge[0]].atomicNumber == 6 && g.nodes[bridge[1]].atomicNumber == 6) {
-                        bridgeName = "etheno";
-                        locs = "1,12";
+                        int bOrd = 0;
+                        for (size_t ni = 0; ni < g.nodes[bridge[0]].neighbors.size(); ++ni) {
+                            if (g.nodes[bridge[0]].neighbors[ni] == bridge[1] &&
+                                ni < g.nodes[bridge[0]].bondOrders.size()) {
+                                bOrd = g.nodes[bridge[0]].bondOrders[ni];
+                                break;
+                            }
+                        }
+                        if (bOrd == 0) {
+                            for (const auto &gb : g.bonds) {
+                                if ((gb.u == bridge[0] && gb.v == bridge[1]) ||
+                                    (gb.u == bridge[1] && gb.v == bridge[0])) {
+                                    bOrd = gb.order;
+                                    break;
+                                }
+                            }
+                        }
+                        if (bOrd == 2 || bOrd == 4) {
+                            bridgeName = "etheno";
+                            locs = "1,12";
+                        } else if (bOrd == 1) {
+                            bridgeName = "ethano";
+                            locs = "1,12";
+                        }
                     } else if (bridge.size() == 3) {
                         bool hasN = false;
                         for (int bAtom : bridge) if (g.nodes[bAtom].atomicNumber == 7) hasN = true;

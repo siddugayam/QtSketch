@@ -810,6 +810,63 @@ static void test_postMergeSweepRegressions() {
                   isoR.experiment.spectra[0].precursors[0].hasIsolationLowerOffset &&
                   !isoR.experiment.spectra[0].precursors[0].hasIsolationUpperOffset,
               "single isolation window offset round-trips through mzML without fabricating a 0.0 sibling offset");
+
+        // Round-3 MS regressions: invalid m/z filter returns 0 rows, MS:1000786 value attribute + scanList param isolation,
+        // and oversized Base64 rejection before decode
+        sciFacade.setPeakFilter(0.0, false, QStringLiteral("not_a_number"));
+        CHECK(sciFacade.peakModel()->rowCount() == 0,
+              "invalid non-numeric m/z filter returns 0 peaks instead of matching all peaks");
+
+        const QString oversizedB64(static_cast<qsizetype>(ms::MzmlBinaryCodec::kMaxPointsPerSpectrum * 6), QLatin1Char('A'));
+        std::vector<double> dummyOut;
+        QString b64Err;
+        CHECK(!ms::MzmlBinaryCodec::decodeBase64Floats(
+                  oversizedB64, -1, ms::MzmlFloatPrecision::Float32, ms::MzmlCompressionMode::None, dummyOut, b64Err),
+              "MzmlBinaryCodec rejects oversized Base64 payload before decoding");
+
+        const QByteArray suppMzml = QByteArrayLiteral(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+            "<mzML xmlns=\"http://psi.hupo.org/ms/mzml\" version=\"1.1.0\">\n"
+            "  <run id=\"r1\">\n"
+            "    <spectrumList count=\"1\">\n"
+            "      <spectrum index=\"0\" id=\"scan=1\" defaultArrayLength=\"1\">\n"
+            "        <cvParam accession=\"MS:1000511\" name=\"ms level\" value=\"1\"/>\n"
+            "        <cvParam accession=\"MS:1000127\" name=\"centroid spectrum\" value=\"\"/>\n"
+            "        <scanList count=\"1\">\n"
+            "          <cvParam accession=\"MS:1000795\" name=\"no combination\" value=\"\"/>\n"
+            "          <userParam name=\"wrapper_only_leak\" value=\"1\"/>\n"
+            "          <scan/>\n"
+            "        </scanList>\n"
+            "        <binaryDataArrayList count=\"3\">\n"
+            "          <binaryDataArray>\n"
+            "            <cvParam accession=\"MS:1000514\" name=\"m/z array\" value=\"\"/>\n"
+            "            <cvParam accession=\"MS:1000523\" name=\"64-bit float\" value=\"\"/>\n"
+            "            <cvParam accession=\"MS:1000576\" name=\"no compression\" value=\"\"/>\n"
+            "            <binary>AAAAAAAAWUA=</binary>\n"
+            "          </binaryDataArray>\n"
+            "          <binaryDataArray>\n"
+            "            <cvParam accession=\"MS:1000515\" name=\"intensity array\" value=\"\"/>\n"
+            "            <cvParam accession=\"MS:1000523\" name=\"64-bit float\" value=\"\"/>\n"
+            "            <cvParam accession=\"MS:1000576\" name=\"no compression\" value=\"\"/>\n"
+            "            <binary>AAAAAAAA8D8=</binary>\n"
+            "          </binaryDataArray>\n"
+            "          <binaryDataArray>\n"
+            "            <cvParam accession=\"MS:1000786\" name=\"non-standard data array\" value=\"ion_mobility\"/>\n"
+            "            <cvParam accession=\"MS:1000523\" name=\"64-bit float\" value=\"\"/>\n"
+            "            <cvParam accession=\"MS:1000576\" name=\"no compression\" value=\"\"/>\n"
+            "            <binary>AAAAAAAACEA=</binary>\n"
+            "          </binaryDataArray>\n"
+            "        </binaryDataArrayList>\n"
+            "      </spectrum>\n"
+            "    </spectrumList>\n"
+            "  </run>\n"
+            "</mzML>\n");
+        const auto suppRes = ms::MzmlReader::readBytes(suppMzml);
+        CHECK(suppRes.ok && suppRes.experiment.spectra.size() == 1 &&
+                  !suppRes.experiment.spectra[0].extraMetadata.contains(QStringLiteral("wrapper_only_leak")) &&
+                  suppRes.experiment.spectra[0].extraMetadata.contains(
+                      QStringLiteral("supplementary_array:non-standard data array (ion_mobility)")),
+              "MzmlReader isolates scanList wrapper params and names MS:1000786 array from cvParam value");
     }
 }
 

@@ -9,11 +9,18 @@ OPENCV_SUBMODULE_COMMIT=66f3c2673cd424a9c282fb0c8622a4ae43d3e81d
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 DEST="$ROOT/imago"
 
+case "$(uname -m)" in
+    x86_64|amd64)  FILE_ARCH="x86-64" ;;
+    aarch64|arm64) FILE_ARCH="aarch64" ;;
+    *) FILE_ARCH="" ;;
+esac
+
 if [ "${1:-}" != "--force" ] \
     && [ -f "$DEST/lib/libimago.so" ] \
     && [ -f "$DEST/include/imago_c.h" ] \
     && [ -f "$DEST/LICENSE" ] \
     && [ -f "$DEST/LICENSE-OpenCV" ] \
+    && { [ -z "$FILE_ARCH" ] || file "$DEST/lib/libimago.so" | grep -q "$FILE_ARCH"; } \
     && SYMS="$(nm -D "$DEST/lib/libimago.so" 2>/dev/null)" \
     && [ -n "$SYMS" ] \
     && ! grep -Fq "indigoAllocSessionId" <<<"$SYMS"; then

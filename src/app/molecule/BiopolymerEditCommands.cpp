@@ -33,44 +33,26 @@ bool AddChainCommand::isValid() const {
 // ========== RemoveChainCommand ==========
 
 void RemoveChainCommand::execute(EditableMolecule& molecule, BiopolymerState& bioState) {
-    // Remove atoms and bonds from molecule
+    m_prevMolSnap = std::make_shared<MoleculeSnapshot>(molecule.snapshot());
+    m_prevBioSnap = std::make_shared<BiopolymerState>(bioState);
+
     for (BondId bondId : bondIds) {
         molecule.removeBond(bondId);
     }
     for (AtomId atomId : atomIds) {
         molecule.removeAtom(atomId);
     }
-    
-    // Remove the chain from biopolymer state
     bioState.removeChain(chainId);
 }
 
 void RemoveChainCommand::invert(EditableMolecule& molecule, BiopolymerState& bioState) {
-    // Re-add the chain to biopolymer state first (to get the chainId back)
-    PolymerType type = BiopolymerState::polymerTypeFromString(polymerTypeStr);
-    int newChainId = bioState.addChain(chainName, type);
-    
-    // The chainId should be the same (since we use monotonic IDs)
-    if (newChainId != chainId) {
-        // This shouldn't happen if IDs are managed correctly
+    if (m_prevMolSnap && m_prevMolSnap->isValid() && m_prevBioSnap) {
+        molecule.restore(*m_prevMolSnap);
+        bioState = *m_prevBioSnap;
         return;
     }
-    
-    // Re-add residues to the chain
-    for (int residueId : residueIds) {
-        // We need to re-create the residue with its atoms
-        // For simplicity, we'll just restore the residue structure
-        // In a full implementation, we'd need to restore the atom/bond mappings
-    }
-    
-    // Re-add atoms and bonds
-    // Note: This is simplified - in reality we'd need to restore coordinates too
-    for (AtomId atomId : atomIds) {
-        // Placeholder - actual atom restoration would need symbol and position
-    }
-    for (BondId bondId : bondIds) {
-        // Placeholder - actual bond restoration would need endpoints and order
-    }
+    PolymerType type = BiopolymerState::polymerTypeFromString(polymerTypeStr);
+    bioState.addChain(chainName, type);
 }
 
 QString RemoveChainCommand::description() const {
@@ -152,26 +134,24 @@ bool AddResidueCommand::isValid() const {
 // ========== InsertResidueCommand ==========
 
 void InsertResidueCommand::execute(EditableMolecule& molecule, BiopolymerState& bioState) {
+    m_prevMolSnap = std::make_shared<MoleculeSnapshot>(molecule.snapshot());
+    m_prevBioSnap = std::make_shared<BiopolymerState>(bioState);
     PolymerType type = BiopolymerState::polymerTypeFromString(polymerTypeStr);
-    
-    // Add the residue
-    int newResidueId = bioState.insertResidueBefore(chainId, beforeResidueId, {
-        symbol, symbol, BiopolymerState::polymerTypeToString(type), false, "", {}
-    });
-    
-    if (newResidueId != residueId) {
-        return;
-    }
-    
-    // Set the atoms
+
+    int newResidueId = (beforeResidueId >= 0)
+        ? bioState.insertResidueBefore(chainId, beforeResidueId, {
+              symbol, symbol, BiopolymerState::polymerTypeToString(type), false, "", {}
+          })
+        : bioState.addResidue(chainId, {
+              symbol, symbol, BiopolymerState::polymerTypeToString(type), false, "", {}
+          });
+    if (residueId == -1) residueId = newResidueId;
+    if (newResidueId != residueId) return;
+
     if (!createdAtomIds.isEmpty()) {
         bioState.setResidueAtoms(residueId, createdAtomIds);
     }
-    
-    // Create the bond to the next residue
-    if (newBondToNext != -1) {
-        // The bond should already exist in the molecule
-        // We just need to set it in the biopolymer state
+    if (newBondToNext != -1 && beforeResidueId >= 0) {
         const BiopolymerResidue* residue = bioState.residue(residueId);
         const BiopolymerResidue* nextRes = bioState.residue(beforeResidueId);
         if (residue && nextRes) {
@@ -181,24 +161,26 @@ void InsertResidueCommand::execute(EditableMolecule& molecule, BiopolymerState& 
 }
 
 void InsertResidueCommand::invert(EditableMolecule& molecule, BiopolymerState& bioState) {
-    // Remove bonds (in reverse order of creation)
+    if (m_prevBioSnap) {
+        if (m_prevMolSnap && m_prevMolSnap->isValid()) {
+            molecule.restore(*m_prevMolSnap);
+        }
+        for (auto it = createdBondIds.rbegin(); it != createdBondIds.rend(); ++it) {
+            molecule.removeBond(*it);
+        }
+        for (AtomId atomId : createdAtomIds) {
+            molecule.removeAtom(atomId);
+        }
+        bioState = *m_prevBioSnap;
+        return;
+    }
     for (auto it = createdBondIds.rbegin(); it != createdBondIds.rend(); ++it) {
         molecule.removeBond(*it);
     }
-    
-    // Remove atoms
     for (AtomId atomId : createdAtomIds) {
         molecule.removeAtom(atomId);
     }
-    
-    // Remove the residue
     bioState.deleteResidue(residueId);
-    
-    // Recreate the bond between neighbors
-    if (oldBondBetweenNeighbors != -1) {
-        // In a full implementation, we'd need to know the atom endpoints
-        // For now, we'll just note that this would recreate the bond
-    }
 }
 
 QString InsertResidueCommand::description() const {
@@ -212,48 +194,40 @@ bool InsertResidueCommand::isValid() const {
 // ========== ReplaceResidueCommand ==========
 
 void ReplaceResidueCommand::execute(EditableMolecule& molecule, BiopolymerState& bioState) {
-    // Remove old atoms and bonds
+    m_prevMolSnap = std::make_shared<MoleculeSnapshot>(molecule.snapshot());
+    m_prevBioSnap = std::make_shared<BiopolymerState>(bioState);
+
     for (BondId bondId : oldBondIds) {
         molecule.removeBond(bondId);
     }
     for (AtomId atomId : oldAtomIds) {
         molecule.removeAtom(atomId);
     }
-    
-    // Add new atoms and bonds
-    // In a full implementation, we'd create them with proper positions
-    
-    // Replace the residue in biopolymer state
     PolymerType type = BiopolymerState::polymerTypeFromString(polymerTypeStr);
     bioState.replaceResidue(residueId, {
         newSymbol, newSymbol, BiopolymerState::polymerTypeToString(type), false, "", {}
     });
-    
-    // Set the new atoms
     if (!newAtomIds.isEmpty()) {
         bioState.setResidueAtoms(residueId, newAtomIds);
     }
 }
 
 void ReplaceResidueCommand::invert(EditableMolecule& molecule, BiopolymerState& bioState) {
-    // Remove new atoms and bonds
     for (BondId bondId : newBondIds) {
         molecule.removeBond(bondId);
     }
     for (AtomId atomId : newAtomIds) {
         molecule.removeAtom(atomId);
     }
-    
-    // Add old atoms and bonds back
-    // In a full implementation, we'd restore them with original positions
-    
-    // Restore the old residue
+    if (m_prevMolSnap && m_prevMolSnap->isValid() && m_prevBioSnap) {
+        molecule.restore(*m_prevMolSnap);
+        bioState = *m_prevBioSnap;
+        return;
+    }
     PolymerType type = BiopolymerState::polymerTypeFromString(polymerTypeStr);
     bioState.replaceResidue(residueId, {
         oldSymbol, oldSymbol, BiopolymerState::polymerTypeToString(type), false, "", {}
     });
-    
-    // Set the old atoms
     if (!oldAtomIds.isEmpty()) {
         bioState.setResidueAtoms(residueId, oldAtomIds);
     }
@@ -270,45 +244,35 @@ bool ReplaceResidueCommand::isValid() const {
 // ========== DeleteResidueCommand ==========
 
 void DeleteResidueCommand::execute(EditableMolecule& molecule, BiopolymerState& bioState) {
-    // Remove bonds first
+    m_prevMolSnap = std::make_shared<MoleculeSnapshot>(molecule.snapshot());
+    m_prevBioSnap = std::make_shared<BiopolymerState>(bioState);
+
     for (BondId bondId : deletedBondIds) {
         molecule.removeBond(bondId);
     }
-    
-    // Remove atoms
     for (AtomId atomId : deletedAtomIds) {
         molecule.removeAtom(atomId);
     }
-    
-    // Remove the residue from biopolymer state
     bioState.deleteResidue(residueId);
-    
-    // If there's a bond to recreate between neighbors, create it
     if (bondToRecreate != -1 && prevResidueId != -1 && nextResidueId != -1) {
-        // In a full implementation, we'd create the bond between the neighbors
-        // bioState.setResidueConnection(prevResidueId, nextResidueId, bondToRecreate, "peptide");
+        bioState.setResidueConnection(prevResidueId, nextResidueId, bondToRecreate, "peptide");
     }
 }
 
 void DeleteResidueCommand::invert(EditableMolecule& molecule, BiopolymerState& bioState) {
-    // Re-add the residue
-    PolymerType type = BiopolymerState::polymerTypeFromString(polymerTypeStr);
-    int newResidueId = bioState.insertResidueBefore(chainId, nextResidueId, {
-        symbol, symbol, BiopolymerState::polymerTypeToString(type), false, "", {}
-    });
-    
-    if (newResidueId != residueId) {
-        // ID mismatch - can't properly undo
+    if (m_prevMolSnap && m_prevMolSnap->isValid() && m_prevBioSnap) {
+        molecule.restore(*m_prevMolSnap);
+        bioState = *m_prevBioSnap;
         return;
     }
-    
-    // Set the atoms
-    if (!deletedAtomIds.isEmpty()) {
-        bioState.setResidueAtoms(residueId, deletedAtomIds);
+    PolymerType type = BiopolymerState::polymerTypeFromString(polymerTypeStr);
+    const MonomerIdentity id{symbol, symbol, BiopolymerState::polymerTypeToString(type), false, "", {}};
+    int newResidueId = (nextResidueId >= 0)
+        ? bioState.insertResidueBefore(chainId, nextResidueId, id)
+        : bioState.addResidue(chainId, id, position);
+    if (newResidueId >= 0 && !deletedAtomIds.isEmpty()) {
+        bioState.setResidueAtoms(newResidueId, deletedAtomIds);
     }
-    
-    // Restore bonds
-    // In a full implementation, we'd recreate the bonds with proper endpoints
 }
 
 QString DeleteResidueCommand::description() const {
@@ -322,42 +286,31 @@ bool DeleteResidueCommand::isValid() const {
 // ========== DeleteResidueRangeCommand ==========
 
 void DeleteResidueRangeCommand::execute(EditableMolecule& molecule, BiopolymerState& bioState) {
-    // Remove bonds first
+    m_prevMolSnap = std::make_shared<MoleculeSnapshot>(molecule.snapshot());
+    m_prevBioSnap = std::make_shared<BiopolymerState>(bioState);
+
     for (BondId bondId : deletedBondIds) {
         molecule.removeBond(bondId);
     }
-    
-    // Remove atoms
     for (AtomId atomId : deletedAtomIds) {
         molecule.removeAtom(atomId);
     }
-    
-    // Remove the residues from biopolymer state
     bioState.deleteResidueRange(chainId, startPosition, endPosition);
-    
-    // If there's a bond to recreate, create it
-    if (bondToRecreate != -1) {
-        // In a full implementation, we'd create the bond
-    }
 }
 
 void DeleteResidueRangeCommand::invert(EditableMolecule& molecule, BiopolymerState& bioState) {
-    PolymerType type = BiopolymerState::polymerTypeFromString(polymerTypeStr);
-    
-    // Re-add residues in order
-    for (int i = 0; i < deletedResidueIds.size(); ++i) {
-        int residueId = deletedResidueIds[i];
-        QString symbol = deletedSymbols[i];
-        
-        // Insert at the correct position
-        int position = startPosition + i;
-        bioState.insertResidueBefore(chainId, -1, {  // -1 means append
-            symbol, symbol, BiopolymerState::polymerTypeToString(type), false, "", {}
-        });
+    if (m_prevMolSnap && m_prevMolSnap->isValid() && m_prevBioSnap) {
+        molecule.restore(*m_prevMolSnap);
+        bioState = *m_prevBioSnap;
+        return;
     }
-    
-    // Note: This is a simplified implementation
-    // In a full implementation, we'd need to properly restore atoms, bonds, and positions
+    PolymerType type = BiopolymerState::polymerTypeFromString(polymerTypeStr);
+    for (int i = 0; i < deletedResidueIds.size() && i < deletedSymbols.size(); ++i) {
+        const QString& sym = deletedSymbols[i];
+        bioState.addResidue(chainId, {
+            sym, sym, BiopolymerState::polymerTypeToString(type), false, "", {}
+        }, startPosition + i);
+    }
 }
 
 QString DeleteResidueRangeCommand::description() const {
@@ -372,21 +325,23 @@ bool DeleteResidueRangeCommand::isValid() const {
 // ========== ConnectResiduesCommand ==========
 
 void ConnectResiduesCommand::execute(EditableMolecule& molecule, BiopolymerState& bioState) {
-    // The bond should already exist in the molecule
-    // We just need to record it in the biopolymer state
+    m_prevMolSnap = std::make_shared<MoleculeSnapshot>(molecule.snapshot());
+    m_prevBioSnap = std::make_shared<BiopolymerState>(bioState);
+    if (bondId != -1 && molecule.bondOrder(bondId) < 0 && fromAtomId != -1 && toAtomId != -1) {
+        bondId = molecule.addBond(fromAtomId, toAtomId, 1);
+    }
     bioState.setResidueConnection(fromResidueId, toResidueId, bondId, connectionType);
 }
 
 void ConnectResiduesCommand::invert(EditableMolecule& molecule, BiopolymerState& bioState) {
-    // Remove the bond from the molecule
     if (bondId != -1) {
         molecule.removeBond(bondId);
     }
-    
-    // Remove the connection from biopolymer state
-    // Note: BiopolymerState doesn't have a removeConnection method yet
-    // For now, we'll just clear it by setting to -1
-    bioState.setResidueConnection(fromResidueId, toResidueId, -1, "");
+    if (m_prevBioSnap) {
+        bioState = *m_prevBioSnap;
+        return;
+    }
+    bioState.removeResidueConnection(fromResidueId, toResidueId);
 }
 
 QString ConnectResiduesCommand::description() const {

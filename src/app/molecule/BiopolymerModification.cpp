@@ -541,18 +541,13 @@ ModificationDatabase::ModificationRecord ModificationDatabase::getModification(M
 }
 
 QList<ModificationDatabase::ModificationRecord> ModificationDatabase::allModifications() const {
-    QList<ModificationRecord> all;
-    for (const auto& entry : m_modificationsByName) {
-        all.append(entry);
-    }
-    return all;
+    return m_allRecords;
 }
 
 QList<ModificationDatabase::ModificationRecord> ModificationDatabase::modificationsForResidue(
     const QString& residueSymbol, PolymerType polymerType) const {
     QList<ModificationRecord> result;
-    for (const auto& entry : m_modificationsByName) {
-        const ModificationRecord& record = entry;
+    for (const ModificationRecord& record : m_allRecords) {
         if (record.applicableTo.contains(polymerType) || record.applicableTo.isEmpty()) {
             if (record.applicableResidues.isEmpty() || 
                 record.applicableResidues.contains(residueSymbol)) {
@@ -566,8 +561,7 @@ QList<ModificationDatabase::ModificationRecord> ModificationDatabase::modificati
 QList<ModificationDatabase::ModificationRecord> ModificationDatabase::modificationsForPolymerType(
     PolymerType polymerType) const {
     QList<ModificationRecord> result;
-    for (const auto& entry : m_modificationsByName) {
-        const ModificationRecord& record = entry;
+    for (const ModificationRecord& record : m_allRecords) {
         if (record.applicableTo.contains(polymerType) || record.applicableTo.isEmpty()) {
             result.append(record);
         }
@@ -581,7 +575,21 @@ bool ModificationDatabase::isKnownModification(const QString& name) const {
 
 void ModificationDatabase::registerCustomModification(const ModificationRecord& record) {
     if (!record.name.isEmpty()) {
-        m_modificationsByName[record.name] = record;
+        bool replaced = false;
+        for (ModificationRecord& existing : m_allRecords) {
+            if (existing.name == record.name && existing.type == record.type &&
+                existing.applicableResidues == record.applicableResidues) {
+                existing = record;
+                replaced = true;
+                break;
+            }
+        }
+        if (!replaced) {
+            m_allRecords.append(record);
+        }
+        if (!m_modificationsByName.contains(record.name)) {
+            m_modificationsByName[record.name] = record;
+        }
         m_modificationsByType[record.type].append(record);
     }
 }
@@ -825,15 +833,21 @@ bool ModificationManager::addModification(const BiopolymerModification& modifica
 }
 
 int ModificationManager::addModification(int residueId, ModificationType type, const QString& name) {
-    // Create a new modification
     int modId = nextModificationId();
-    BiopolymerModification mod(modId, residueId, type, name, "");
-    
-    // Get details from database
+    const QString initialName = name.isEmpty() ? modificationTypeToString(type) : name;
+    BiopolymerModification mod(modId, residueId, type, initialName, "");
+
     ModificationDatabase& db = ModificationDatabase::instance();
-    ModificationDatabase::ModificationRecord record = db.getModification(name);
-    if (!name.isEmpty() && !record.name.isEmpty()) {
-        mod.name = record.name;
+    const BiopolymerResidue* residue = m_state.residue(residueId);
+    const QString resSym = residue ? residue->identity.symbol : QString();
+    ModificationDatabase::ModificationRecord record = !name.isEmpty()
+        ? db.getModification(name)
+        : db.getModification(type, resSym);
+    if (record.name.isEmpty() && !name.isEmpty()) {
+        record = db.getModification(type, resSym);
+    }
+    if (!record.name.isEmpty()) {
+        if (name.isEmpty()) mod.name = record.name;
         mod.shortName = record.shortName;
         mod.chemicalFormula = record.chemicalFormula;
         mod.molecularWeight = record.molecularWeight;
@@ -841,12 +855,10 @@ int ModificationManager::addModification(int residueId, ModificationType type, c
         mod.position = record.defaultPosition;
         mod.isSupported = record.isSupported;
     }
-    
-    // Add the modification
+
     if (addModification(mod)) {
         return modId;
     }
-    
     return -1;
 }
 
@@ -1164,10 +1176,6 @@ QList<int> ModificationManager::allBranchPoints() const {
     return points;
 }
 
-int ModificationManager::nextModificationId() const {
-    int maxId = 0;
-    for (const BiopolymerModification& mod : allModifications()) {
-        maxId = std::max(maxId, mod.modificationId);
-    }
-    return maxId + 1;
+int ModificationManager::nextModificationId() {
+    return m_state.allocateModificationId();
 }

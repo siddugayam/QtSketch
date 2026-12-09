@@ -22,14 +22,14 @@ FusionGraphContext::FusionGraphContext(const Graph &g, int mol,
     } else {
         int sssrIter = indigoIterateSSSR(mol);
         m_allDisjoint = true;
-        if (sssrIter >= 0) {
+        if (sssrIter > 0) {
             int subMol = 0;
-            while ((subMol = indigoNext(sssrIter)) != 0) {
+            while ((subMol = indigoNext(sssrIter)) > 0) {
                 std::set<int> rAtoms;
                 int ringAtomIter = indigoIterateAtoms(subMol);
-                if (ringAtomIter >= 0) {
+                if (ringAtomIter > 0) {
                     int ringAtomHandle = 0;
-                    while ((ringAtomHandle = indigoNext(ringAtomIter)) != 0) {
+                    while ((ringAtomHandle = indigoNext(ringAtomIter)) > 0) {
                         rAtoms.insert(indigoIndex(ringAtomHandle));
                         indigoFree(ringAtomHandle);
                     }

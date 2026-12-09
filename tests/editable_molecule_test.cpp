@@ -2345,6 +2345,83 @@ static void test_disjointSGroupAndAtomIdsAndReactionRxn() {
           "preserveExtensionData preserves reacting-center flag on corresponding bond");
 }
 
+static void test_round3SweepRegressions() {
+    std::printf("--- test_round3SweepRegressions ---\n");
+    EditableMolecule mol;
+    AtomId pseudo = mol.addPseudoAtom("Ala", 1.0, 2.0);
+    CHECK(pseudo >= 0 && mol.atomSymbol(pseudo) == "Ala", "addPseudoAtom creates pseudoatom with symbol Ala");
+
+    // Sidecar purge on removeBond / removeAtom
+    EditableMolecule sm;
+    AtomId a1 = sm.addAtom("C", 0.0, 0.0);
+    AtomId a2 = sm.addAtom("C", 1.5, 0.0);
+    BondId b1 = sm.addBond(a1, a2, 2);
+    sm.setAtomStereoDescriptor(a1, "(R)", 4, 0);
+    sm.setAtomCheckWarning(a1, true);
+    sm.setAtomCheckWarningText(a1, "warnA");
+    sm.setBondCheckWarningText(b1, "warnB");
+    sm.setBondStereoCipLabel(b1, "(E)");
+    sm.setBondEzSpecified(b1, true);
+    CHECK(sm.removeBond(b1), "removeBond succeeds");
+    CHECK(sm.bondStoredCipLabel(b1).isEmpty() && sm.bondCheckWarningText(b1).isEmpty(),
+          "removeBond purges bond CIP and check-warning sidecars");
+    CHECK(sm.removeAtom(a1), "removeAtom succeeds");
+    CHECK(sm.atomStoredCipLabel(a1).isEmpty() && !sm.atomCheckWarning(a1) && sm.atomCheckWarningText(a1).isEmpty(),
+          "removeAtom purges atom stereo and check-warning sidecars");
+
+    // insertStructure with an AtomId gap and coincident coordinates maps all inserted atoms
+    EditableMolecule host;
+    AtomId h0 = host.addAtom("C", 0.0, 0.0);
+    AtomId hGap = host.addAtom("O", 5.0, 5.0);
+    AtomId h2 = host.addAtom("N", 3.0, 0.0);
+    host.removeAtom(hGap); // creates sparse index gap in host
+    Q_UNUSED(h0);
+    Q_UNUSED(h2);
+
+    EditableMolecule frag;
+    AtomId f0 = frag.addAtom("C", 0.0, 0.0); // coincident with host h0!
+    AtomId f1 = frag.addAtom("S", 0.0, 1.5);
+    frag.addBond(f0, f1, 1);
+    StringResult fragMol = frag.toMolfile();
+    CHECK(fragMol.success, "fragment molfile serialized");
+    EditableMolecule::InsertResult inserted = host.insertStructure(
+        fragMol.value, [](double x, double y) { return QPointF(x, y); });
+    CHECK(inserted.createdAtoms.size() == 2 && !inserted.createdAtoms.contains(h0) &&
+              host.atomCount() == 4 && host.bondCount() == 1,
+          "insertStructure maps coincident-coordinate atoms via mergeMap without aliasing existing atoms");
+
+    // molfileForNaming preserves specified Z geometry without inverting to E when an adjacent double bond is unspecified
+    EditableMolecule diene;
+    // C1(0,1) - C2(1,0) = C3(2.5,0) - C4(3.5,1) [Z across C2=C3] - C5(5.0,1) = C6(6.0,2)
+    AtomId c1 = diene.addAtom("C", 0.0, 1.0);
+    AtomId c2 = diene.addAtom("C", 1.0, 0.0);
+    AtomId c3 = diene.addAtom("C", 2.5, 0.0);
+    AtomId c4 = diene.addAtom("C", 3.5, 1.0);
+    AtomId c5 = diene.addAtom("C", 5.0, 1.0);
+    AtomId c6 = diene.addAtom("C", 6.0, 2.0);
+    diene.addBond(c1, c2, 1);
+    BondId dbZ = diene.addBond(c2, c3, 2);
+    diene.addBond(c3, c4, 1);
+    diene.addBond(c4, c5, 1);
+    BondId dbUnspec = diene.addBond(c5, c6, 2);
+    diene.setBondEzSpecified(dbZ, true);
+    diene.setBondEzSpecified(dbUnspec, false);
+
+    QString namingMf = diene.molfileForNaming();
+    CHECK(!namingMf.isEmpty(), "molfileForNaming succeeds on Z+unspecified diene");
+    int nm = indigoLoadMoleculeFromString(namingMf.toUtf8().constData());
+    CHECK(nm >= 0, "Indigo loads molfileForNaming output");
+    if (nm >= 0) {
+        const char* smi = indigoCanonicalSmiles(nm);
+        const QString canSmi = smi ? QString::fromUtf8(smi) : QString();
+        // Specified Z bond must stay cis (/...\ or \.../), never inverted to trans (/.../ or \...\)
+        const bool hasCis = canSmi.contains("/C=C\\") || canSmi.contains("\\C=C/");
+        const bool hasTrans = canSmi.contains("/C=C/") || canSmi.contains("\\C=C\\");
+        CHECK(hasCis && !hasTrans, "molfileForNaming preserves specified Z bond without inverting or fabricating E/Z");
+        indigoFree(nm);
+    }
+}
+
 int main() {
     unsigned long long session = indigoAllocSessionId();
     indigoSetSessionId(session);
@@ -2406,6 +2483,7 @@ int main() {
     test_scaleAllCoordinatesPreservesRelativePositions();
     test_scaleAllCoordinatesWithCentroid();
     test_disjointSGroupAndAtomIdsAndReactionRxn();
+    test_round3SweepRegressions();
 
     indigoReleaseSessionId(session);
     std::printf("Summary: %d passed, %d failed.\n", g_pass, g_fail);

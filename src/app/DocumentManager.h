@@ -18,6 +18,7 @@ class DocumentManager : public QObject {
 
 public:
     explicit DocumentManager(QObject *parent = nullptr);
+    ~DocumentManager() override;
 
     QVariantList docIds() const;
     int activeDocId() const { return m_activeDocId; }

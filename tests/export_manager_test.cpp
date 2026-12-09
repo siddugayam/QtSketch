@@ -208,6 +208,16 @@ int main() {
         CHECK(args.size() == 2, "exportFinished has 2 arguments for bogus format");
         CHECK(args[0].toBool() == false, "exportFinished success is false for bogus format");
         CHECK(!args[1].toString().isEmpty(), "exportFinished error is non-empty for bogus format");
+
+        // Test 7: case-insensitive format strings ("PNG", "SVG")
+        std::printf("--- Test 7: case-insensitive format strings ---\n");
+        QString upperPngPath = tempDir.filePath("test_upper.PNG");
+        QSignalSpy spyUpper(&manager, &ExportManager::exportFinished);
+        manager.exportToFile(benzeneMolfile, QUrl::fromLocalFile(upperPngPath), "PNG");
+        CHECK(waitForExport(manager, spyUpper, 10000), "exportToFile with uppercase PNG finished");
+        CHECK(spyUpper.count() == 1 && spyUpper.takeFirst()[0].toBool(), "uppercase PNG export succeeded");
+        CHECK(QFileInfo::exists(upperPngPath), "uppercase PNG output file exists");
+        QFile::remove(upperPngPath);
     }
 
     std::printf("\nSummary: %d passed, %d failed.\n", g_pass, g_fail);

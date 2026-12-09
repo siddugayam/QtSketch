@@ -366,6 +366,7 @@ ApplicationWindow {
     // Load a job's result into the tab that asked for it; report an empty or unreadable result.
     function applyJobResult(kind, label, molfile) {
         let problem = ""
+        let applied = false
         if (!molfile) {
             problem = label + ": no result. The structure may be empty or not supported by this operation."
         } else {
@@ -378,6 +379,7 @@ ApplicationWindow {
             if (target && !target.loadMolfile(molfile, centerOnPage, preserveExt)) {
                 problem = label + ": the result could not be loaded into the document."
             } else if (target) {
+                applied = true
                 if (kind === "load_input" || kind === "biopolymer") {
                     const tTag = _asyncTags[kind]
                     if (tTag && tTag.docId !== undefined) clearDocSaveAssociation(tTag.docId)
@@ -392,6 +394,7 @@ ApplicationWindow {
             messageDialogsGroup.workerErrorDialog.severe = false
             messageDialogsGroup.workerErrorDialog.open()
         }
+        return applied
     }
     // Batch file replies are loaded into the active tab, so drop them if the
     // tab that asked is no longer active or has changed.
@@ -1071,11 +1074,19 @@ ApplicationWindow {
             // Biopolymer load
             function onBiopolymerLoaded(molfile) {
                 window.isProcessing = false
-                window.applyJobResult("biopolymer", "Load biopolymer", molfile)
+                const pendingUrl = window._pendingBioImportUrl
+                const tTag = window._asyncTags["biopolymer"]
+                window._pendingBioImportUrl = ""
+                if (window.applyJobResult("biopolymer", "Load biopolymer", molfile)) {
+                    if (pendingUrl.toString() !== "" && tTag && tTag.docId !== undefined) {
+                        window.setImportedDocTitle(tTag.docId, pendingUrl)
+                    }
+                }
                 biopolymerDialog.onLoadSuccess()
             }
             function onBiopolymerLoadError(error) {
                 window.isProcessing = false
+                window._pendingBioImportUrl = ""
                 if (biopolymerDialog.visible) {
                     biopolymerDialog.showLoadError(error)
                 } else {
@@ -2483,6 +2494,7 @@ ApplicationWindow {
         onExportBatchFileRequested: {
             _pendingBatchAction = "export_file"
             if (activeSketch) activeSketch.sendCommand("getSdfBatchMolfiles")
+            sdfRecordPicker.close()
         }
     }
 
@@ -2566,7 +2578,9 @@ ApplicationWindow {
             messageDialogsGroup.workerErrorDialog.open()
             return
         }
-        ExportManager.exportProjectToFile(projectJson, window.pendingRenderUrl, format, {})
+        ExportManager.exportProjectToFile(projectJson, window.pendingRenderUrl, format, {
+            showExplicitH: activeCanvas ? activeCanvas.showExplicitH : false
+        })
     }
 
     Connections {
@@ -2579,6 +2593,22 @@ ApplicationWindow {
                 messageDialogsGroup.workerErrorDialog.open()
             }
         }
+    }
+
+    property url _pendingBioImportUrl: ""
+
+    function inferFastaSeqType(text) {
+        const lines = String(text || "").split(/\r?\n/)
+        let letters = ""
+        for (let i = 0; i < lines.length; ++i) {
+            const trimmed = lines[i].trim()
+            if (trimmed.startsWith(">") || trimmed.startsWith(";")) continue
+            letters += trimmed.toUpperCase().replace(/[^A-Z]/g, "")
+        }
+        if (letters.length === 0) return "PEPTIDE"
+        if (/^[ACGU]+$/.test(letters) && letters.indexOf("U") !== -1) return "RNA"
+        if (/^[ACGTN]+$/.test(letters)) return "DNA"
+        return "PEPTIDE"
     }
 
     function showOpenReadError(fileUrl) {
@@ -2654,19 +2684,19 @@ ApplicationWindow {
         if (fileStr.endsWith(".fasta") || fileStr.endsWith(".fa")) {
             window.isProcessing = true
             window.tagAsync("biopolymer")
-            setImportedDocTitle(DocumentManager.activeDocId, fileUrl)
-            indigoSvc.loadBioFasta(data, "DNA")
+            window._pendingBioImportUrl = fileUrl
+            indigoSvc.loadBioFasta(data, window.inferFastaSeqType(data))
             return true
         } else if (fileStr.endsWith(".helm")) {
             window.isProcessing = true
             window.tagAsync("biopolymer")
-            setImportedDocTitle(DocumentManager.activeDocId, fileUrl)
+            window._pendingBioImportUrl = fileUrl
             indigoSvc.loadBioHelm(data)
             return true
         } else if (fileStr.endsWith(".idt")) {
             window.isProcessing = true
             window.tagAsync("biopolymer")
-            setImportedDocTitle(DocumentManager.activeDocId, fileUrl)
+            window._pendingBioImportUrl = fileUrl
             indigoSvc.loadBioIdt(data)
             return true
         } else {
@@ -2809,6 +2839,7 @@ ApplicationWindow {
                 biopolymerDialog.showLoadError("another structure job is still running. Try again when it finishes.")
                 return
             }
+            window._pendingBioImportUrl = ""
             window.isProcessing = true
             window.tagAsync("biopolymer")
             if      (format === "Sequence") indigoSvc.loadBioSequence(text, seqType)
@@ -2838,14 +2869,26 @@ ApplicationWindow {
         id: atomPropsDialog
         property int targetDocId: -1
         onPropertiesChanged: function(atomId, isotope, radical, valence) {
-            let targetCanvas = activeCanvas
+            let targetCanvas = null
             if (targetDocId >= 0) {
                 for (let i = 0; i < canvasRepeater.count; ++i) {
                     const c = canvasRepeater.itemAt(i)
-                    if (c && c.docId === targetDocId) { targetCanvas = c; break }
+                    if (c && c.modelData === targetDocId) { targetCanvas = c; break }
                 }
+            } else {
+                targetCanvas = activeCanvas
             }
-            if (targetCanvas) targetCanvas.applyPropertyChange("atomProps", atomId, { isotope: isotope, radical: radical, valence: valence })
+            if (targetCanvas) {
+                const flags = atomPropsDialog.lastChangeFlags || { isotope: true, radical: true, valence: true }
+                targetCanvas.applyPropertyChange("atomProps", atomId, {
+                    isotope: isotope,
+                    radical: radical,
+                    valence: valence,
+                    changeIsotope: !!flags.isotope,
+                    changeRadical: !!flags.radical,
+                    changeValence: !!flags.valence
+                })
+            }
         }
     }
 

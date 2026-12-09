@@ -37,6 +37,15 @@ DocumentManager::DocumentManager(QObject *parent) : QObject(parent) {
     addDocument();
 }
 
+DocumentManager::~DocumentManager() {
+    // Destroy V8Process children before m_templateLibrary goes out of scope so
+    // their raw m_templateLibrary pointers never dangle during teardown.
+    const auto docs = std::exchange(m_documents, {});
+    m_recoveryIds.clear();
+    m_order.clear();
+    qDeleteAll(docs);
+}
+
 QVariantList DocumentManager::docIds() const {
     QVariantList out;
     for (int id : m_order) out.append(id);
@@ -58,11 +67,14 @@ int DocumentManager::addDocument() {
         // findTemplatesDir() result, so these paths won't exist either) is safe and
         // never crashes. No existence check needed here; TemplateLibrary already does
         // the only check that matters, per file, internally.
-        QString dir = findTemplatesDir();
+        const QString dir = findTemplatesDir();
+        const auto tplPath = [&](const QString &name) {
+            return dir.isEmpty() ? QString() : (dir + QLatin1Char('/') + name);
+        };
         m_templateLibrary = std::make_unique<TemplateLibrary>(
-            dir + QStringLiteral("/fg.sdf"),
-            dir + QStringLiteral("/library.sdf"),
-            dir + QStringLiteral("/salts-and-solvents.sdf"));
+            tplPath(QStringLiteral("fg.sdf")),
+            tplPath(QStringLiteral("library.sdf")),
+            tplPath(QStringLiteral("salts-and-solvents.sdf")));
     }
     auto *proc = new V8Process(this, m_templateLibrary.get());
     QTimer::singleShot(0, proc, [proc]() { proc->init(); });
@@ -79,12 +91,14 @@ void DocumentManager::closeDocument(int docId) {
     V8Process *proc = m_documents.take(docId);
     m_recoveryIds.remove(docId);
     m_order.removeAll(docId);
+    const bool activeChanged = (m_activeDocId == docId);
+    if (activeChanged) {
+        m_activeDocId = m_order.isEmpty() ? -1 : m_order.last();
+    }
     proc->deleteLater();
     emit docIdsChanged();
-    if (m_activeDocId == docId) {
-        m_activeDocId = -1;
-        if (!m_order.isEmpty()) setActiveDocId(m_order.last());
-        else emit activeDocIdChanged();
+    if (activeChanged) {
+        emit activeDocIdChanged();
     }
 }
 

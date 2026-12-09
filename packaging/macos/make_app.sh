@@ -71,13 +71,27 @@ for l in LGPL-3.0-only GPL-3.0-only LGPL-2.1-only; do
 done
 
 # macdeployqt can return non-zero on harmless warnings; verify bundled frameworks explicitly.
-"$MACDEPLOYQT" "$APP" -qmldir="$ROOT" -no-strip >/dev/null 2>&1 || true
+QML_DIR="$BUILD/Sketch/App"
+[ -d "$QML_DIR" ] || QML_DIR="$ROOT"
+"$MACDEPLOYQT" "$APP" -qmldir="$QML_DIR" -no-strip >/dev/null 2>&1 || true
 for fw in QtCore QtGui QtQml QtQuick; do
     [ -d "$APP/Contents/Frameworks/$fw.framework" ] || { echo "macdeployqt did not bundle $fw"; exit 1; }
 done
 
-# Fix any remaining Homebrew or temporary build paths in Mach-O load commands (multi-pass for newly copied dylibs).
-for _pass in 1 2 3; do
+# Drop unused plugins that macdeployqt copies without their optional/GPL frameworks.
+rm -f "$APP/Contents/PlugIns/imageformats/libqpdf.dylib" \
+      "$APP/Contents/PlugIns/platforminputcontexts/libqtvirtualkeyboardplugin.dylib" \
+      "$APP/Contents/PlugIns/quick"/libqtvkb*.dylib \
+      "$APP/Contents/PlugIns/quick/libvirtualkeyboardplugin.dylib" \
+      "$APP/Contents/PlugIns/quick/libpdfquickplugin.dylib" \
+      "$APP/Contents/PlugIns/quick"/libqtquickscene*.dylib \
+      "$APP/Contents/PlugIns/quick"/libqtquicktimeline*.dylib \
+      "$APP/Contents/PlugIns/quick/libqtqmlstatemachineplugin.dylib"
+rm -rf "$APP/Contents/Resources/qml/QtQuick"/{VirtualKeyboard,Pdf,Scene2D,Scene3D,Timeline}
+
+# Fix any remaining Homebrew or temporary build paths in Mach-O load commands (multi-pass until convergence).
+for _pass in 1 2 3 4 5 6 7 8; do
+    copied_any=0
     while IFS= read -r f; do
         file "$f" | grep -q "Mach-O" || continue
         chmod u+w "$f"
@@ -94,7 +108,8 @@ for _pass in 1 2 3; do
             [ -n "$dep" ] || continue
             case "$dep" in
                 /opt/homebrew/*.framework/*|/usr/local/*.framework/*)
-                    rel="${dep##*/lib/}"
+                    prefix="${dep%%/*.framework/*}"
+                    rel="${dep#"$prefix/"}"
                     install_name_tool -change "$dep" "@executable_path/../Frameworks/$rel" "$f" 2>/dev/null || true
                     ;;
                 /opt/homebrew/*.dylib|/usr/local/*.dylib)
@@ -103,6 +118,7 @@ for _pass in 1 2 3; do
                         cp -L "$dep" "$APP/Contents/Frameworks/$base"
                         chmod u+w "$APP/Contents/Frameworks/$base"
                         install_name_tool -id "@rpath/$base" "$APP/Contents/Frameworks/$base" 2>/dev/null || true
+                        copied_any=1
                     fi
                     install_name_tool -change "$dep" "@executable_path/../Frameworks/$base" "$f" 2>/dev/null || true
                     ;;
@@ -115,15 +131,18 @@ for _pass in 1 2 3; do
             esac
         done < <(otool -L "$f" | awk 'NR>1{print $1}')
     done < <(find "$APP/Contents" -type f \( -name "*.dylib" -o -path "*.framework/Versions/*/*" -o -path "*/MacOS/*" \))
+    [ "$copied_any" -eq 1 ] || [ "$_pass" -lt 2 ] || break
 done
 
-# Drop absolute build RPATHs so only bundled Frameworks are searched at runtime.
-otool -l "$BIN" | awk '/LC_RPATH/{getline; getline; print $2}' | { grep '^/' || true; } | while read -r rp; do
-    [ -n "$rp" ] && install_name_tool -delete_rpath "$rp" "$BIN" 2>/dev/null || true
-done
+# Drop absolute build/Homebrew RPATHs from the main executable and all bundled dylibs.
+while IFS= read -r mach; do
+    file "$mach" | grep -q "Mach-O" || continue
+    chmod u+w "$mach"
+    while IFS= read -r rp; do
+        [ -n "$rp" ] && install_name_tool -delete_rpath "$rp" "$mach" 2>/dev/null || true
+    done < <(otool -l "$mach" | awk '/LC_RPATH/{getline; getline; print $2}' | { grep '^/' || true; })
+done < <(find "$APP/Contents" -type f \( -name "*.dylib" -o -path "*.framework/Versions/*/*" -o -path "*/MacOS/*" \))
 install_name_tool -add_rpath @executable_path/../Frameworks "$BIN" 2>/dev/null || true
-
-rm -f "$APP/Contents/PlugIns/imageformats/libqpdf.dylib"
 # Prefix = .. sets the bundle root to QtSketch.app/Contents so PlugIns and
 # Resources/qml resolve properly when launched standalone without Homebrew Qt.
 printf '[Paths]\nPrefix = ..\nPlugins = PlugIns\nImports = Resources/qml\nQmlImports = Resources/qml\nQml2Imports = Resources/qml\n' > "$APP/Contents/Resources/qt.conf"
@@ -136,8 +155,8 @@ chmod u+w "$PL"
 /usr/libexec/PlistBuddy -c "Set :LSMinimumSystemVersion $MINOS" "$PL" 2>/dev/null \
     || /usr/libexec/PlistBuddy -c "Add :LSMinimumSystemVersion string $MINOS" "$PL"
 if [ -n "${QTSKETCH_VERSION:-}" ]; then
-    /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $QTSKETCH_VERSION" "$PL" 2>/dev/null \
-        || /usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string $QTSKETCH_VERSION" "$PL"
+    /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString \"$QTSKETCH_VERSION\"" "$PL" 2>/dev/null \
+        || /usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string \"$QTSKETCH_VERSION\"" "$PL"
 fi
 /usr/libexec/PlistBuddy -c "Add :NSHighResolutionCapable bool true" "$PL" 2>/dev/null || true
 

@@ -442,6 +442,7 @@ private:
     bool m_parseSuccess = false;
     
     // Helper methods
+    void clearParseState();
     FormatDetection detectFormatInternal() const;
     
     // Parse FASTA internally

@@ -7,21 +7,22 @@ VER="${INDIGO_VERSION:-1.45.0}"
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 DEST="$ROOT/indigo"
 
+ARCH="$(uname -m)"
 if [ "${1:-}" != "--force" ] \
     && [ -f "$DEST/lib/libindigo.dylib" ] \
     && [ -f "$DEST/lib/libindigo-inchi.dylib" ] \
     && [ -f "$DEST/lib/libindigo-renderer.dylib" ] \
     && [ -f "$DEST/api/c/indigo/indigo.h" ] \
     && [ -f "$DEST/LICENSE" ] \
-    && [ -f "$DEST/LICENCE-InChI" ]; then
-    echo "Indigo $VER already present in $DEST (pass --force to re-download)"
+    && [ -f "$DEST/LICENCE-InChI" ] \
+    && file "$DEST/lib/libindigo.dylib" | grep -q "$ARCH"; then
+    echo "Indigo $VER ($ARCH) already present in $DEST (pass --force to re-download)"
     exit 0
 fi
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
-ARCH="$(uname -m)"
 mkdir -p "$DEST/lib"
 
 python3 - "$VER" "$ARCH" "$TMP" "$DEST/lib" <<'PY'

@@ -26,6 +26,8 @@ private:
     TerminalType m_type;
     TerminalPosition m_position;
     int m_terminalId = -1;
+    BiopolymerTerminal m_savedTerminal;
+    bool m_hasSavedTerminal = false;
 };
 
 // Remove terminal command
@@ -85,6 +87,8 @@ private:
     ModificationType m_type;
     QString m_name;
     int m_modificationId = -1;
+    BiopolymerModification m_savedModification;
+    bool m_hasSavedModification = false;
 };
 
 // Remove modification command

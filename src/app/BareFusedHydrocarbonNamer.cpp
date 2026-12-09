@@ -46,6 +46,11 @@ BareFusedHydrocarbonResult tryNameBareFusedHydrocarbon(
         if (node.atomicNumber != 6) {
             return {BareFusedDisposition::NotMatched, {}, ""};
         }
+        for (int ord : node.bondOrders) {
+            if (ord == 3) {
+                return {BareFusedDisposition::NotMatched, {}, ""};
+            }
+        }
     }
 
     // Gate 5: g node set == union(ringAtoms); every bond internal (bare)
@@ -117,8 +122,11 @@ BareFusedHydrocarbonResult tryNameBareFusedHydrocarbon(
     int interiorCount = static_cast<int>(interiorGraphNodes.size());
     int totalAtoms = static_cast<int>(g.nodes.size());
 
-    // Acenaphthylene: 11-atom perimeter, 1 interior atom, 12 total carbons
-    if (perimLen == 11 && interiorCount == 1 && totalAtoms == 12) {
+    std::vector<int> sortedSizes = input.ringSizes;
+    std::sort(sortedSizes.begin(), sortedSizes.end());
+
+    // Acenaphthylene: {5,6,6}, 11-atom perimeter, 1 interior atom, 12 total carbons
+    if (sortedSizes == std::vector<int>{5, 6, 6} && perimLen == 11 && interiorCount == 1 && totalAtoms == 12) {
         if (sp3Atoms.empty()) {
             return {BareFusedDisposition::Named, {true, "acenaphthylene", "", NamingStatus::SystematicIupacName}, ""};
         } else if (sp3Atoms.size() == 2) {
@@ -141,8 +149,8 @@ BareFusedHydrocarbonResult tryNameBareFusedHydrocarbon(
         }
     }
 
-    // Phenalene: 12-atom perimeter, 1 interior atom, 13 total carbons
-    if (perimLen == 12 && interiorCount == 1 && totalAtoms == 13) {
+    // Phenalene: {6,6,6}, 12-atom perimeter, 1 interior atom, 13 total carbons
+    if (sortedSizes == std::vector<int>{6, 6, 6} && perimLen == 12 && interiorCount == 1 && totalAtoms == 13) {
         if (sp3Atoms.empty()) {
             return {BareFusedDisposition::Rejected, {}, "requires indicated-hydrogen tautomer"};
         }
@@ -178,8 +186,8 @@ BareFusedHydrocarbonResult tryNameBareFusedHydrocarbon(
             "non-Kekule diradical phenalene isomer (sp3 at an unstarred position) is not a closed-shell parent hydride, not supported."};
     }
 
-    // Pyrene: 14-atom perimeter, 2 interior atoms, 16 total carbons
-    if (perimLen == 14 && interiorCount == 2 && totalAtoms == 16) {
+    // Pyrene: {6,6,6,6}, 14-atom perimeter, 2 interior atoms, 16 total carbons
+    if (sortedSizes == std::vector<int>{6, 6, 6, 6} && perimLen == 14 && interiorCount == 2 && totalAtoms == 16) {
         if (sp3Atoms.empty()) {
             return {BareFusedDisposition::Named, {true, "pyrene", "", NamingStatus::SystematicIupacName}, ""};
         }

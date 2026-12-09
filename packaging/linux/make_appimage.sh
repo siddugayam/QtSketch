@@ -92,11 +92,23 @@ done
 cp "$ROOT/packaging/linux/qtsketch.desktop" "$ROOT/dist/qtsketch.desktop"
 cp "$ROOT/icons/app_icon.png" "$ROOT/dist/qtsketch.png"
 
-export QML_SOURCES_PATHS="$ROOT"
+QML_DIR="$BUILD/Sketch/App"
+[ -d "$QML_DIR" ] || QML_DIR="$ROOT"
+export QML_SOURCES_PATHS="$QML_DIR"
 export EXTRA_QT_MODULES="svg"
 export LD_LIBRARY_PATH="$APPDIR/usr/lib${QT_LIB_DIR:+:$QT_LIB_DIR}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export LDAI_OUTPUT="$ROOT/dist/QtSketch-$VERSION-$ARCH.AppImage"
 rm -f "$LDAI_OUTPUT" "$LDAI_OUTPUT.sha256"
+
+# Strip built binaries with the host toolchain's strip, then tell linuxdeploy not to run
+# its older bundled strip (which fails on Ubuntu 24.04 ELF .relr.dyn / 0x13 sections).
+if command -v strip >/dev/null 2>&1; then
+    strip "$APPDIR/usr/bin/QtSketch" 2>/dev/null || true
+    for so in "$APPDIR/usr/lib"/libimago*.so*; do
+        [ -f "$so" ] && [ ! -L "$so" ] && strip --strip-unneeded "$so" 2>/dev/null || true
+    done
+fi
+export NO_STRIP=true
 
 "$TOOLS/linuxdeploy-$ARCH.AppImage" --appdir "$APPDIR" \
     --desktop-file "$ROOT/dist/qtsketch.desktop" \

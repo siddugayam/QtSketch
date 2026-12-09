@@ -10,6 +10,10 @@ TaskDialog {
 
     property int atomId: -1
     property string atomLabel: ""
+    property int _origIsotope: 0
+    property int _origRadicalIdx: 0
+    property int _origValenceIdx: 0
+    property var lastChangeFlags: ({ isotope: true, radical: true, valence: true })
 
     signal propertiesChanged(int atomId, int isotope, int radical, int valence)
 
@@ -31,14 +35,31 @@ TaskDialog {
         atomId    = id
         atomLabel = props.label || ""
         titleLabel.text = "Element: " + (props.label || "?")
-        isotopeBox.value      = props.isotope || 0
-        radicalCombo.currentIndex    = _radicalToIndex(props.radical || 0)
+        const iso = props.isotope || 0
+        const radIdx = _radicalToIndex(props.radical || 0)
         // valence: -1 → index 0 (Auto), 0..8 → index 1..9
-        valenceCombo.currentIndex = props.explicitValence >= 0 ? props.explicitValence + 1 : 0
+        const expVal = (props.explicitValence !== undefined && props.explicitValence >= 0)
+                       ? Math.min(8, props.explicitValence) : -1
+        const valIdx = expVal >= 0 ? expVal + 1 : 0
+        _origIsotope = iso
+        _origRadicalIdx = radIdx
+        _origValenceIdx = valIdx
+        isotopeBox.value = iso
+        radicalCombo.currentIndex = radIdx
+        valenceCombo.currentIndex = valIdx
         open()
     }
 
     onAccepted: {
+        if (isotopeBox.contentItem && isotopeBox.contentItem.text !== undefined) {
+            const parsed = isotopeBox.valueFromText(isotopeBox.contentItem.text, isotopeBox.locale)
+            isotopeBox.value = Math.max(isotopeBox.from, Math.min(isotopeBox.to, isNaN(parsed) ? 0 : parsed))
+        }
+        const isoChanged = isotopeBox.value !== _origIsotope
+        const radChanged = radicalCombo.currentIndex !== _origRadicalIdx
+        const valChanged = valenceCombo.currentIndex !== _origValenceIdx
+        if (!isoChanged && !radChanged && !valChanged) return
+        root.lastChangeFlags = { isotope: isoChanged, radical: radChanged, valence: valChanged }
         const valence = valenceCombo.currentIndex > 0 ? valenceCombo.currentIndex - 1 : -1
         root.propertiesChanged(atomId, isotopeBox.value, _indexToRadical(radicalCombo.currentIndex), valence)
     }

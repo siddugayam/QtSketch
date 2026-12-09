@@ -7,25 +7,26 @@ VER="${INDIGO_VERSION:-1.45.0}"
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 DEST="$ROOT/indigo"
 
+case "$(uname -m)" in
+    x86_64|amd64)  ARCH_TAG="x86_64"; FILE_ARCH="x86-64" ;;
+    aarch64|arm64) ARCH_TAG="aarch64"; FILE_ARCH="aarch64" ;;
+    *) echo "Unsupported CPU architecture: $(uname -m)"; exit 1 ;;
+esac
+
 if [ "${1:-}" != "--force" ] \
     && [ -f "$DEST/lib/libindigo.so" ] \
     && [ -f "$DEST/lib/libindigo-inchi.so" ] \
     && [ -f "$DEST/lib/libindigo-renderer.so" ] \
     && [ -f "$DEST/api/c/indigo/indigo.h" ] \
     && [ -f "$DEST/LICENSE" ] \
-    && [ -f "$DEST/LICENCE-InChI" ]; then
-    echo "Indigo $VER already present in $DEST (pass --force to re-download)"
+    && [ -f "$DEST/LICENCE-InChI" ] \
+    && file "$DEST/lib/libindigo.so" | grep -q "$FILE_ARCH"; then
+    echo "Indigo $VER ($ARCH_TAG) already present in $DEST (pass --force to re-download)"
     exit 0
 fi
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
-
-case "$(uname -m)" in
-    x86_64|amd64)  ARCH_TAG="x86_64" ;;
-    aarch64|arm64) ARCH_TAG="aarch64" ;;
-    *) echo "Unsupported CPU architecture: $(uname -m)"; exit 1 ;;
-esac
 
 mkdir -p "$DEST/lib"
 

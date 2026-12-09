@@ -78,6 +78,13 @@ MSExportResult MzmlWriter::writeBytes(const MSExperiment& experiment,
     for (size_t si = 0; si < experiment.spectra.size(); ++si) {
         const MSSpectrum& spec = experiment.spectra[si];
         const QString specLabel = spec.id.isEmpty() ? QStringLiteral("index=%1").arg(si) : spec.id;
+        if (spec.peaks.size() > static_cast<size_t>(MzmlBinaryCodec::kMaxPointsPerSpectrum)) {
+            res.error = QStringLiteral("Cannot export spectrum '%1': peak count (%2) exceeds maximum supported (%3)")
+                            .arg(specLabel)
+                            .arg(spec.peaks.size())
+                            .arg(MzmlBinaryCodec::kMaxPointsPerSpectrum);
+            return res;
+        }
 
         int annotatedPeakCount = 0;
         for (const MSPeak& pk : spec.peaks) {
@@ -298,16 +305,16 @@ MSExportResult MzmlWriter::writeBytes(const MSExperiment& experiment,
             writeCvParam(w, QStringLiteral("MS:1000796"), QStringLiteral("spectrum title"), spec.title);
         }
         if (spec.hasTic && std::isfinite(spec.tic)) {
-            writeCvParam(w, QStringLiteral("MS:1000285"), QStringLiteral("total ion current"), QString::number(spec.tic, 'g', 12));
+            writeCvParam(w, QStringLiteral("MS:1000285"), QStringLiteral("total ion current"), QString::number(spec.tic, 'g', 17));
         }
         if (spec.hasBasePeakMz && std::isfinite(spec.basePeakMz)) {
             writeCvParam(w, QStringLiteral("MS:1000504"), QStringLiteral("base peak m/z"),
-                         QString::number(spec.basePeakMz, 'g', 12),
+                         QString::number(spec.basePeakMz, 'g', 17),
                          QStringLiteral("MS"), QStringLiteral("MS:1000040"), QStringLiteral("m/z"));
         }
         if (spec.hasBasePeakIntensity && std::isfinite(spec.basePeakIntensity)) {
             writeCvParam(w, QStringLiteral("MS:1000505"), QStringLiteral("base peak intensity"),
-                         QString::number(spec.basePeakIntensity, 'g', 12));
+                         QString::number(spec.basePeakIntensity, 'g', 17));
         }
 
         for (auto it = spec.extraMetadata.cbegin(); it != spec.extraMetadata.cend(); ++it) {
@@ -326,7 +333,7 @@ MSExportResult MzmlWriter::writeBytes(const MSExperiment& experiment,
             writeCvParam(w,
                          QStringLiteral("MS:1000016"),
                          QStringLiteral("scan start time"),
-                         QString::number(spec.retentionTimeSeconds, 'g', 12),
+                         QString::number(spec.retentionTimeSeconds, 'g', 17),
                          QStringLiteral("UO"),
                          QStringLiteral("UO:0000010"),
                          QStringLiteral("second"));
@@ -352,17 +359,17 @@ MSExportResult MzmlWriter::writeBytes(const MSExperiment& experiment,
                     w.writeStartElement(QStringLiteral("isolationWindow"));
                     if (prec.hasIsolationTargetMz) {
                         writeCvParam(w, QStringLiteral("MS:1000827"), QStringLiteral("isolation window target m/z"),
-                                     QString::number(prec.isolationTargetMz, 'g', 12),
+                                     QString::number(prec.isolationTargetMz, 'g', 17),
                                      QStringLiteral("MS"), QStringLiteral("MS:1000040"), QStringLiteral("m/z"));
                     }
                     if (writeLower) {
                         writeCvParam(w, QStringLiteral("MS:1000828"), QStringLiteral("isolation window lower offset"),
-                                     QString::number(prec.isolationLowerOffset, 'g', 12),
+                                     QString::number(prec.isolationLowerOffset, 'g', 17),
                                      QStringLiteral("MS"), QStringLiteral("MS:1000040"), QStringLiteral("m/z"));
                     }
                     if (writeUpper) {
                         writeCvParam(w, QStringLiteral("MS:1000829"), QStringLiteral("isolation window upper offset"),
-                                     QString::number(prec.isolationUpperOffset, 'g', 12),
+                                     QString::number(prec.isolationUpperOffset, 'g', 17),
                                      QStringLiteral("MS"), QStringLiteral("MS:1000040"), QStringLiteral("m/z"));
                     }
                     w.writeEndElement(); // isolationWindow
@@ -374,7 +381,7 @@ MSExportResult MzmlWriter::writeBytes(const MSExperiment& experiment,
                     w.writeStartElement(QStringLiteral("selectedIon"));
                     if (prec.hasSelectedIonMz) {
                         writeCvParam(w, QStringLiteral("MS:1000744"), QStringLiteral("selected ion m/z"),
-                                     QString::number(prec.selectedIonMz, 'g', 12),
+                                     QString::number(prec.selectedIonMz, 'g', 17),
                                      QStringLiteral("MS"), QStringLiteral("MS:1000040"), QStringLiteral("m/z"));
                     }
                     if (prec.hasChargeState) {
@@ -383,7 +390,7 @@ MSExportResult MzmlWriter::writeBytes(const MSExperiment& experiment,
                     }
                     if (prec.hasPeakIntensity) {
                         writeCvParam(w, QStringLiteral("MS:1000042"), QStringLiteral("peak intensity"),
-                                     QString::number(prec.peakIntensity, 'g', 12));
+                                     QString::number(prec.peakIntensity, 'g', 17));
                     }
                     w.writeEndElement(); // selectedIon
                     w.writeEndElement(); // selectedIonList
@@ -404,7 +411,7 @@ MSExportResult MzmlWriter::writeBytes(const MSExperiment& experiment,
                         writeCvParam(w,
                                      QStringLiteral("MS:1000045"),
                                      QStringLiteral("collision energy"),
-                                     QString::number(prec.collisionEnergy, 'g', 12),
+                                     QString::number(prec.collisionEnergy, 'g', 17),
                                      QStringLiteral("UO"),
                                      isPercent ? QStringLiteral("UO:0000187") : QStringLiteral("UO:0000266"),
                                      isPercent ? QStringLiteral("percent") : QStringLiteral("electronvolt"));
@@ -412,7 +419,7 @@ MSExportResult MzmlWriter::writeBytes(const MSExperiment& experiment,
                         writeCvParam(w,
                                      QStringLiteral("MS:1000045"),
                                      QStringLiteral("collision energy"),
-                                     QString::number(prec.collisionEnergy, 'g', 12));
+                                     QString::number(prec.collisionEnergy, 'g', 17));
                     }
                 }
                 w.writeEndElement(); // activation

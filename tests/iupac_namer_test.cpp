@@ -10214,6 +10214,55 @@ int main() {
                 failed++;
             }
         }
+
+        // Round-3 IUPAC regressions: isoxazole vs oxazole fused ring, arsindole vs isoarsindole,
+        // acridophosphine vs phosphanthridine, and hypervalent halogen refusal (never misnamed "chloro")
+        {
+            const std::vector<std::pair<const char *, const char *>> round3Named = {
+                {"C1=CC2=C(N=C1)ON=C2", "isoxazolo[5,4-b]pyridine"},
+                {"C1=CC2=C(N=C1)SN=C2", "isothiazolo[5,4-b]pyridine"},
+                {"[AsH]1C=CC2=CC=CC=C21", "1-benzarsole"},
+                {"[AsH]1C=C2C=CC=CC2=C1", "2-benzarsole"},
+                {"c1ccc2pc3ccccc3cc2c1", "acridophosphine"},
+                {"c1ccc2ccc3cccpc3c2c1", "phosphanthridine"},
+            };
+            for (const auto &tc : round3Named) {
+                int m = indigoLoadMoleculeFromString(tc.first);
+                if (m > 0) {
+                    auto res = IupacNamer::generateName(m);
+                    indigoFree(m);
+                    const std::string got = res.name.toStdString();
+                    const std::string exp = tc.second;
+                    const std::string expBare = (exp.rfind("1H-", 0) == 0 || exp.rfind("2H-", 0) == 0) ? exp.substr(3) : exp;
+                    if (res.success && (got == exp || got == expBare)) {
+                        std::cout << "[PASS] ROUND3 " << tc.first << " -> " << got << "\n";
+                        passed++;
+                    } else {
+                        std::cout << "[FAIL] ROUND3 " << tc.first << " expected '" << exp << "', got success="
+                                  << res.success << " name='" << got << "' err='" << res.error.toStdString() << "'\n";
+                        failed++;
+                    }
+                } else {
+                    failed++;
+                }
+            }
+
+            // Hypervalent chloryl on benzene or methane must not be misnamed "chlorobenzene" / "chloromethane"
+            for (const char *hvSmi : {"O=[Cl](=O)c1ccccc1", "O=[Cl](=O)CC(=O)O"}) {
+                int m = indigoLoadMoleculeFromString(hvSmi);
+                if (m > 0) {
+                    auto res = IupacNamer::generateName(m);
+                    indigoFree(m);
+                    if (!res.success || (!res.name.contains("chlorobenzene") && res.name != "chloroacetic acid")) {
+                        std::cout << "[PASS] ROUND3 hypervalent Cl not misnamed simple chloro (" << hvSmi << ")\n";
+                        passed++;
+                    } else {
+                        std::cout << "[FAIL] ROUND3 hypervalent Cl misnamed: " << res.name.toStdString() << "\n";
+                        failed++;
+                    }
+                }
+            }
+        }
     }
 
     std::cout << "\nSummary: " << passed << " passed, " << failed << " failed.\n";

@@ -56,6 +56,7 @@ Item {
                 win._pendingCloseDocId = -1
             }
         }
+        onRejected: win._pendingCloseDocId = -1
     }
 
     MessageDialog {

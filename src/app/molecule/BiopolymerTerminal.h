@@ -25,9 +25,11 @@ enum class TerminalType {
     Hydroxyl_3,     // 3' hydroxyl (DNA/RNA)
     Amine,          // Amine group (NH2)
     Acetyl,         // Acetyl group (COCH3)
+    Formyl,         // Formyl group (CHO)
     Amide,          // Amide group (CONH2)
     Carboxyl,       // Carboxyl group (COOH)
     Methyl,         // Methyl group (CH3)
+    MethylEster,    // Methyl ester group (COOCH3)
     Hydroxyl,       // Hydroxyl group (OH)
     Phosphonate,    // Phosphonate group
     Biotin,         // Biotin label
@@ -376,7 +378,7 @@ private:
     BiopolymerState& m_state;
     
     // Next terminal ID
-    int nextTerminalId() const;
+    int nextTerminalId();
 };
 
 // ========== Terminal Edit Commands ==========

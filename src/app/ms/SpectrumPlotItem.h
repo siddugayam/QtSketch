@@ -103,6 +103,7 @@ private:
 
     enum class DragMode { None, RubberBandZoom, Pan };
     DragMode m_dragMode = DragMode::None;
+    Qt::MouseButton m_dragButton = Qt::NoButton;
     QPointF m_dragStartPos;
     QPointF m_dragCurrentPos;
     double m_panStartMinMz = 0.0;

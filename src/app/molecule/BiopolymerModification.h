@@ -275,6 +275,7 @@ private:
     // Initialize the database
     void initialize();
     
+    QList<ModificationRecord> m_allRecords;
     QMap<QString, ModificationRecord> m_modificationsByName;
     QMap<ModificationType, QList<ModificationRecord>> m_modificationsByType;
 };
@@ -439,7 +440,7 @@ private:
     BiopolymerState& m_state;
     
     // Next modification ID
-    int nextModificationId() const;
+    int nextModificationId();
 };
 
 #endif // BIOPOLYMERMODIFICATION_H

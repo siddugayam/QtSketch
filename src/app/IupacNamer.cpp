@@ -3754,7 +3754,8 @@ QString nameSubstituentSubtree(
             subName = nameBranchGraph(g, rootIdx, parentIdx, ctx.allIndependentRings, forbiddenNodes,
                                       ctx.stereoByGraphId, ctx.handledBranchStereoIds, ctx.mol, bondStereo, ctx.handledBranchBonds);
         }
-    } else if (nZ == 9 || nZ == 17 || nZ == 35 || nZ == 53) {
+    } else if ((nZ == 9 || nZ == 17 || nZ == 35 || nZ == 53) &&
+               g.nodes[rootIdx].neighbors.size() == 1 && order == 1) {
         subName = halogenPrefix(nZ);
     } else if (nZ == 51) {
         int dblO = 0, sglO_OH = 0;
@@ -7433,6 +7434,9 @@ QString nameBranchGraph(const Graph &g, int rootIdx, int parentIdx, const std::v
 
     int rZ = g.nodes[rootIdx].atomicNumber;
     if (rZ == 9 || rZ == 17 || rZ == 35 || rZ == 53) {
+        if (g.nodes[rootIdx].neighbors.size() != 1 || g.nodes[rootIdx].bondOrders[0] != 1) {
+            return QString();
+        }
         return halogenPrefix(rZ);
     }
 
@@ -7740,6 +7744,9 @@ QString nameBranchGraph(const Graph &g, int rootIdx, int parentIdx, const std::v
                                       std::set<std::pair<int, int>> *candBondsOut) -> QString {
         int z = g.nodes[nei].atomicNumber;
         if (z == 9 || z == 17 || z == 35 || z == 53) {
+            if (g.nodes[nei].neighbors.size() != 1 || g.nodes[nei].bondOrders[0] != 1) {
+                return QString();
+            }
             return halogenPrefix(z);
         }
         // Preserve existing Phase 16/44 acyclic side-branch azide rejection pins (Tests 606/golden Row 546).
@@ -9207,9 +9214,9 @@ QString nameAcyclicChainParentWithSubstituents(
         // et al.) already falls back to the correct, ring-aware nameBranchGraph whenever
         // this function returns "".
         {
-            std::vector<bool> reachVisited(g.nodes.size(), false);
+            std::vector<int> reachParent(g.nodes.size(), -2);
             std::vector<int> stack = {startCarbon};
-            reachVisited[startCarbon] = true;
+            reachParent[startCarbon] = -1;
             while (!stack.empty()) {
                 int curr = stack.back();
                 stack.pop_back();
@@ -9218,9 +9225,13 @@ QString nameAcyclicChainParentWithSubstituents(
                 }
                 for (size_t k = 0; k < g.nodes[curr].neighbors.size(); ++k) {
                     int nei = g.nodes[curr].neighbors[k];
-                    if (g.nodes[nei].atomicNumber == 6 && !excludeNodes.count(nei) && !reachVisited[nei]) {
-                        reachVisited[nei] = true;
-                        stack.push_back(nei);
+                    if (g.nodes[nei].atomicNumber == 6 && !excludeNodes.count(nei)) {
+                        if (reachParent[nei] == -2) {
+                            reachParent[nei] = curr;
+                            stack.push_back(nei);
+                        } else if (nei != reachParent[curr]) {
+                            return ""; // Non-aromatic carbon cycle reached
+                        }
                     }
                 }
             }
@@ -9229,10 +9240,13 @@ QString nameAcyclicChainParentWithSubstituents(
         std::vector<int> currentPath = {startCarbon};
         std::vector<bool> visited(g.nodes.size(), false);
         visited[startCarbon] = true;
+        constexpr size_t kMaxCandidatePaths = 4096;
 
         auto dfs = [&](auto self, int curr) -> void {
+            if (candidatePaths.size() >= kMaxCandidatePaths) return;
             candidatePaths.push_back(currentPath);
             for (int nei : g.nodes[curr].neighbors) {
+                if (candidatePaths.size() >= kMaxCandidatePaths) return;
                 if (g.nodes[nei].atomicNumber == 6 && !excludeNodes.count(nei) && !visited[nei]) {
                     visited[nei] = true;
                     currentPath.push_back(nei);
@@ -9392,7 +9406,8 @@ QString nameAcyclicChainParentWithSubstituents(
                     }
 
                     QString subName;
-                    if (nz == 9 || nz == 17 || nz == 35 || nz == 53) {
+                    if ((nz == 9 || nz == 17 || nz == 35 || nz == 53) &&
+                        g.nodes[nei].neighbors.size() == 1 && order == 1) {
                         subName = halogenPrefix(nz);
                     } else {
                         std::set<int> acycForbidden = excludeNodes;
@@ -14044,46 +14059,79 @@ std::vector<RingSystemNameResult> nameLinearChainFusion(
                         input.ringSizes.resize(N);
                         input.ringDirectedCycles.resize(N);
                         for (int i = 0; i < N; ++i) {
-                            input.ringDirectedCycles[i] = cyclesN[i];
                             input.ringSizes[i] = static_cast<int>(nodesN[i].size());
                         }
                         input.ringAtoms = nodesN;
+
+                        auto buildGraphRingCycle = [&](const std::set<int> &rNodes, int u, int v) {
+                            std::vector<int> cyc;
+                            cyc.push_back(u);
+                            cyc.push_back(v);
+                            int prev = u, curr = v;
+                            while (cyc.size() < rNodes.size()) {
+                                int nxt = -1;
+                                for (int nei : g.nodes[curr].neighbors) {
+                                    if (rNodes.count(nei) && nei != prev) { nxt = nei; break; }
+                                }
+                                if (nxt == -1) break;
+                                cyc.push_back(nxt);
+                                prev = curr;
+                                curr = nxt;
+                            }
+                            return cyc;
+                        };
+
+                        std::vector<std::vector<int>> rAdj(N);
                         for (int i = 0; i < N; ++i) {
                             for (int j = i + 1; j < N; ++j) {
                                 if (shared[i][j] == 2 && sharedNodesPairs[i][j].size() == 2) {
-                                    FusedRingEdge edge;
-                                    edge.ring1 = i;
-                                    edge.ring2 = j;
-                                    int bhA = sharedNodesPairs[i][j][0];
-                                    int bhB = sharedNodesPairs[i][j][1];
-                                    // bondIndex is ring1's own directed-cycle position of this
-                                    // shared edge (FusedRingOrientation.h's documented contract),
-                                    // NOT a raw g.nodes[].neighbors index.
-                                    const std::vector<int> &ring1Cycle = cyclesN[i];
-                                    int ring1Size = static_cast<int>(ring1Cycle.size());
-                                    CycleEdgeIndex idxA(-1), idxB(-1);
-                                    for (int k = 0; k < ring1Size; ++k) {
-                                        if (ring1Cycle[k] == bhA) idxA = CycleEdgeIndex(k);
-                                        if (ring1Cycle[k] == bhB) idxB = CycleEdgeIndex(k);
-                                    }
-                                    bool foundBond = false;
-                                    if (idxA.value != -1 && idxB.value != -1) {
-                                        if ((idxA.value + 1) % ring1Size == idxB.value) {
-                                            edge.bondIndex = idxA;
-                                            foundBond = true;
-                                        } else if ((idxB.value + 1) % ring1Size == idxA.value) {
-                                            edge.bondIndex = idxB;
-                                            foundBond = true;
-                                        }
-                                    }
-                                    if (foundBond) {
-                                        input.fusions.push_back(edge);
-                                    }
+                                    rAdj[i].push_back(j);
+                                    rAdj[j].push_back(i);
                                 }
                             }
                         }
-                        assert(validateFusionInput(g, input));
-                        periphMapN4Precomp = computePeripheralNumberingGeneral(g, input, substituentBearingNodes, hydroPositionNodes, &tiedPeriphMaps, false, principalRingAtomsSet);
+                        int rootR = 0;
+                        for (int i = 0; i < N; ++i) {
+                            if (rAdj[i].size() <= 1) { rootR = i; break; }
+                        }
+                        bool treeOk = !rAdj[rootR].empty();
+                        if (treeOk) {
+                            std::vector<bool> visR(N, false);
+                            visR[rootR] = true;
+                            int firstNei = rAdj[rootR][0];
+                            struct QItem { int r; int u; int v; };
+                            std::vector<QItem> bfsQ = {{rootR, sharedNodesPairs[rootR][firstNei][0], sharedNodesPairs[rootR][firstNei][1]}};
+                            for (size_t qi = 0; qi < bfsQ.size(); ++qi) {
+                                QItem cur = bfsQ[qi];
+                                std::vector<int> cyc = buildGraphRingCycle(nodesN[cur.r], cur.u, cur.v);
+                                if (cyc.size() != nodesN[cur.r].size()) { treeOk = false; break; }
+                                input.ringDirectedCycles[cur.r] = cyc;
+                                for (int nextR : rAdj[cur.r]) {
+                                    if (visR[nextR]) continue;
+                                    visR[nextR] = true;
+                                    int bhA = sharedNodesPairs[cur.r][nextR][0];
+                                    int bhB = sharedNodesPairs[cur.r][nextR][1];
+                                    int kFound = -1, outU = -1, outV = -1;
+                                    for (size_t c = 0; c < cyc.size(); ++c) {
+                                        int c1 = cyc[c], c2 = cyc[(c + 1) % cyc.size()];
+                                        if ((c1 == bhA && c2 == bhB) || (c1 == bhB && c2 == bhA)) {
+                                            kFound = static_cast<int>(c);
+                                            outU = c1;
+                                            outV = c2;
+                                            break;
+                                        }
+                                    }
+                                    if (kFound == -1) { treeOk = false; break; }
+                                    input.fusions.push_back({cur.r, nextR, CycleEdgeIndex(kFound)});
+                                    bfsQ.push_back({nextR, outV, outU});
+                                }
+                                if (!treeOk) break;
+                            }
+                            if (bfsQ.size() != static_cast<size_t>(N)) treeOk = false;
+                        }
+                        if (treeOk && validateFusionInput(g, input)) {
+                            periphMapN4Precomp = computePeripheralNumberingGeneral(g, input, substituentBearingNodes, hydroPositionNodes, &tiedPeriphMaps, false, principalRingAtomsSet);
+                        }
                         if (!periphMapN4Precomp.empty()) {
                             periphMapN4PrecompValid = true;
                         }
@@ -15115,17 +15163,29 @@ static BranchingSaturationResult modelBranchingSystemSaturation(
     std::vector<int> currentMatching;
     int maxMatchingSize = 0;
     std::vector<std::vector<int>> allMaxMatchings;
+    int matchSteps = 0;
+    constexpr int kMaxMatchSteps = 32768;
+    constexpr size_t kMaxSavedMatchings = 1024;
 
     std::function<void(int)> dfsMatch = [&](int edgeIdx) {
+        if (++matchSteps > kMaxMatchSteps) return;
         if (edgeIdx == static_cast<int>(candEdges.size())) {
             int sz = static_cast<int>(currentMatching.size());
             if (sz > maxMatchingSize) {
                 maxMatchingSize = sz;
                 allMaxMatchings.clear();
                 allMaxMatchings.push_back(currentMatching);
-            } else if (sz == maxMatchingSize && sz > 0) {
+            } else if (sz == maxMatchingSize && sz > 0 && allMaxMatchings.size() < kMaxSavedMatchings) {
                 allMaxMatchings.push_back(currentMatching);
             }
+            return;
+        }
+
+        int unmatchedCap1 = 0;
+        for (int vi = 0; vi < numV; ++vi) {
+            if (capacity[vi] >= 1 && !matched[vi]) unmatchedCap1++;
+        }
+        if (static_cast<int>(currentMatching.size()) + (unmatchedCap1 / 2) < maxMatchingSize) {
             return;
         }
 
@@ -17655,7 +17715,8 @@ static QString nameDivalentLinker(
                     if (dioylMode && (nei == oxo0 || nei == oxo1)) continue;
                     int nz = g.nodes[nei].atomicNumber;
                     QString sn;
-                    if (nz == 9 || nz == 17 || nz == 35 || nz == 53) {
+                    if ((nz == 9 || nz == 17 || nz == 35 || nz == 53) &&
+                        g.nodes[nei].neighbors.size() == 1 && g.nodes[c].bondOrders[nb] == 1) {
                         sn = halogenPrefix(nz);
                     } else {
                         std::set<int> forb = outsideForbidden;
@@ -19639,6 +19700,7 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
             } else {
                 // Couldn't iterate neighbors - still owns chargedNitrogenAtom, free it here.
                 indigoFree(chargedNitrogenAtom);
+                chargedNitrogenAtom = -1;
             }
             
             if (isProtonatedAmine) {
@@ -19713,9 +19775,10 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                     // Neutral name doesn't match expected pattern - fall through to rejection
                     return {false, "", "Charged atoms are not supported"};
                 }
-            } else {
+            } else if (chargedNitrogenAtom != -1) {
                 // Not a valid protonated amine - free chargedNitrogenAtom
                 indigoFree(chargedNitrogenAtom);
+                chargedNitrogenAtom = -1;
             }
             
             // If we found a charged nitrogen but it's not a protonated amine, fall through
@@ -20554,7 +20617,7 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                     if (nZ == 1) {
                         hCount++;
                         indigoFree(nei);
-                    } else if (nZ == 6) {
+                    } else if (nZ == 6 && order == 1) {
                         carbonNeighbors.push_back(nei);
                     } else {
                         // Non-carbon, non-hydrogen neighbor - not valid
@@ -20612,11 +20675,18 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                                 }
 
                                 int nZ = indigoAtomicNumber(traceNei);
+                                if (nZ == 1) {
+                                    indigoFree(traceNei);
+                                    continue;
+                                }
+                                int tBond = indigoBond(traceNei);
+                                int tOrd = (tBond >= 0) ? indigoBondOrder(tBond) : 0;
+                                if (tBond >= 0) indigoFree(tBond);
                                 int nCharge = 0;
                                 indigoGetCharge(traceNei, &nCharge);
 
-                                // Check for branching, heteroatoms, or rings
-                                if (nZ != 6 || nCharge != 0) {
+                                // Check for branching, heteroatoms, unsaturation, or rings
+                                if (nZ != 6 || nCharge != 0 || tOrd != 1) {
                                     validChain = false;
                                     indigoFree(traceNei);
                                 } else {
@@ -21911,8 +21981,8 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
             if (n.atomicNumber == 15) countP++;
             else if (n.atomicNumber == 8) countO++;
         }
-        // All 4 dinuclear phosphorus oxoacids have exactly 2 P atoms
-        if (countP == 2) {
+        // All 4 dinuclear phosphorus oxoacids have exactly 2 P atoms and only P/O heavy atoms
+        if (countP == 2 && countP + countO == static_cast<int>(g.nodes.size())) {
             // Find P-P bond and bridging oxygen candidates
             int bridgingO = -1;
             int bridgingCount = 0;
@@ -21967,10 +22037,14 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                         } else if (order == 1 && g.nodes[nei].neighbors.size() == 1 && g.nodes[nei].totalH > 0) {
                             if (pIdx == 0) p1_terminalOH++;
                             else p2_terminalOH++;
+                        } else {
+                            valid = false;
                         }
-                    } else if (g.nodes[nei].atomicNumber == 15) {
+                    } else if (g.nodes[nei].atomicNumber == 15 && order == 1) {
                         if (pIdx == 0) p1_directP++;
                         else p2_directP++;
+                    } else {
+                        valid = false;
                     }
                 }
             }
@@ -22006,8 +22080,8 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
             if (n.atomicNumber == 33) countAs++;
             else if (n.atomicNumber == 8) countO++;
         }
-        // All 4 dinuclear arsenic oxoacids have exactly 2 As atoms
-        if (countAs == 2) {
+        // All 4 dinuclear arsenic oxoacids have exactly 2 As atoms and only As/O heavy atoms
+        if (countAs == 2 && countAs + countO == static_cast<int>(g.nodes.size())) {
             // Find As-As bond and bridging oxygen candidates
             int bridgingO = -1;
             int bridgingCount = 0;
@@ -22062,10 +22136,14 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                         } else if (order == 1 && g.nodes[nei].neighbors.size() == 1 && g.nodes[nei].totalH > 0) {
                             if (asIdx == 0) as1_terminalOH++;
                             else as2_terminalOH++;
+                        } else {
+                            valid = false;
                         }
-                    } else if (g.nodes[nei].atomicNumber == 33) {
+                    } else if (g.nodes[nei].atomicNumber == 33 && order == 1) {
                         if (asIdx == 0) as1_directAs++;
                         else as2_directAs++;
+                    } else {
+                        valid = false;
                     }
                 }
             }
@@ -22101,8 +22179,8 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
             if (n.atomicNumber == 5) countB++;
             else if (n.atomicNumber == 8) countO++;
         }
-        // Both dinuclear boron oxoacids have exactly 2 B atoms
-        if (countB == 2) {
+        // Both dinuclear boron oxoacids have exactly 2 B atoms and only B/O heavy atoms
+        if (countB == 2 && countB + countO == static_cast<int>(g.nodes.size())) {
             // Find B-B bond and bridging oxygen candidates
             int bridgingO = -1;
             int bridgingCount = 0;
@@ -22154,10 +22232,14 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                         } else if (order == 1 && g.nodes[nei].neighbors.size() == 1 && g.nodes[nei].totalH > 0) {
                             if (bIdx == 0) b1_terminalOH++;
                             else b2_terminalOH++;
+                        } else {
+                            valid = false;
                         }
-                    } else if (g.nodes[nei].atomicNumber == 5) {
+                    } else if (g.nodes[nei].atomicNumber == 5 && order == 1) {
                         if (bIdx == 0) b1_directB++;
                         else b2_directB++;
+                    } else {
+                        valid = false;
                     }
                 }
             }
@@ -22185,8 +22267,8 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
             if (n.atomicNumber == 51) countSb++;
             else if (n.atomicNumber == 8) countO++;
         }
-        // All 4 dinuclear antimony oxoacids have exactly 2 Sb atoms
-        if (countSb == 2) {
+        // All 4 dinuclear antimony oxoacids have exactly 2 Sb atoms and only Sb/O heavy atoms
+        if (countSb == 2 && countSb + countO == static_cast<int>(g.nodes.size())) {
             // Find Sb-Sb bond and bridging oxygen candidates
             int bridgingO = -1;
             int bridgingCount = 0;
@@ -22241,10 +22323,14 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                         } else if (order == 1 && g.nodes[nei].neighbors.size() == 1 && g.nodes[nei].totalH > 0) {
                             if (sbIdx == 0) sb1_terminalOH++;
                             else sb2_terminalOH++;
+                        } else {
+                            valid = false;
                         }
-                    } else if (g.nodes[nei].atomicNumber == 51) {
+                    } else if (g.nodes[nei].atomicNumber == 51 && order == 1) {
                         if (sbIdx == 0) sb1_directSb++;
                         else sb2_directSb++;
+                    } else {
+                        valid = false;
                     }
                 }
             }
@@ -26611,7 +26697,8 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                     } else {
                         subNames.push_back(nameBranchGraph(g, nei, bNode, allSSSRRings, ringNodeSet, {}, nullptr, mol));
                     }
-                } else if (nz == 9 || nz == 17 || nz == 35 || nz == 53) {
+                } else if ((nz == 9 || nz == 17 || nz == 35 || nz == 53) &&
+                           g.nodes[nei].neighbors.size() == 1 && g.nodes[nei].bondOrders[0] == 1) {
                     subNames.push_back(halogenPrefix(nz));
                 }
             }
@@ -29363,7 +29450,8 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                         int nz = g.nodes[nei].atomicNumber;
                         QString subName;
                         if (isPrincipalC && (nz == 7 || nz == 8)) {
-                        } else if (nz == 9 || nz == 17 || nz == 35 || nz == 53) {
+                        } else if ((nz == 9 || nz == 17 || nz == 35 || nz == 53) &&
+                                   g.nodes[nei].neighbors.size() == 1 && g.nodes[nei].bondOrders[0] == 1) {
                             subName = halogenPrefix(nz);
                         } else if (allRingSubstituentNodes.count(nei)) {
                             for (const auto &info : ringSubstituentInfos) {
@@ -29677,7 +29765,8 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                     QString dName = nameDimerChalcogen(nei, cNode, "ditellanyl");
                     if (dName.isEmpty()) return {false, "", "Unrecognized or unsupported substituent."};
                     locantSubstituents[locant].append(dName);
-                } else if (z == 9 || z == 17 || z == 35 || z == 53) {
+                } else if ((z == 9 || z == 17 || z == 35 || z == 53) &&
+                           g.nodes[nei].neighbors.size() == 1 && order == 1) {
                     locantSubstituents[locant].append(halogenPrefix(z));
                 } else if (z == 8 && order == 1 && etherOxygens.count(nei)) {
                     int alkylNei = -1;
@@ -30091,7 +30180,8 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                     int nz = g.nodes[nei].atomicNumber;
                     if (nz == 6) {
                         subNames.push_back(nameBranchGraph(g, nei, bNode, allSSSRRings, {}, {}, nullptr, mol));
-                    } else if (nz == 9 || nz == 17 || nz == 35 || nz == 53) {
+                    } else if ((nz == 9 || nz == 17 || nz == 35 || nz == 53) &&
+                               g.nodes[nei].neighbors.size() == 1 && g.nodes[nei].bondOrders[0] == 1) {
                         subNames.push_back(halogenPrefix(nz));
                     }
                 }
@@ -34339,25 +34429,40 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                         if (parentMol >= 0) {
                             auto atomSym = [](int z) -> const char * {
                                 switch (z) {
+                                    case 5: return "B";
+                                    case 6: return "C";
                                     case 7: return "N";
                                     case 8: return "O";
+                                    case 14: return "Si";
                                     case 15: return "P";
                                     case 16: return "S";
+                                    case 32: return "Ge";
                                     case 33: return "As";
                                     case 34: return "Se";
+                                    case 50: return "Sn";
+                                    case 51: return "Sb";
                                     case 52: return "Te";
-                                    default: return "C";
+                                    case 80: return "Hg";
+                                    case 83: return "Bi";
+                                    default: return nullptr;
                                 }
                             };
                             std::map<int, int> gToParentAtom;
                             std::map<int, int> parentIdxToG;
+                            bool allParentSymsOk = true;
                             for (int gn : parentNodes) {
                                 const char *sym = atomSym(g.nodes[gn].atomicNumber);
+                                if (!sym) { allParentSymsOk = false; break; }
                                 int ah = indigoAddAtom(parentMol, sym);
                                 if (ah >= 0) {
                                     gToParentAtom[gn] = ah;
                                     parentIdxToG[indigoIndex(ah)] = gn;
                                 }
+                            }
+                            if (!allParentSymsOk) {
+                                for (auto &kv : gToParentAtom) indigoFree(kv.second);
+                                indigoFree(parentMol);
+                                return {false, "", "bridged fused ring systems (P-25.4) are not yet supported."};
                             }
                             std::map<std::pair<int, int>, int> kekBondOrders;
                             int kekMol = indigoClone(mol);
@@ -34605,7 +34710,17 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
 
                     return {false, "", "ortho- and peri-fused ring systems (P-25.3.1.1.2) are not yet supported."};
                 }
-                if (tree.valid && (tree.components.size() >= 2 || (tree.components.size() == 1 && N_rings >= 4))) {
+                bool hasSaturatedCarbon = false;
+                for (int n : allSSSRNodes) {
+                    if (g.nodes[n].atomicNumber == 6) {
+                        int doubleOrAromCount = 0;
+                        for (int order : g.nodes[n].bondOrders) {
+                            if (order >= 2) doubleOrAromCount++;
+                        }
+                        if (doubleOrAromCount == 0) { hasSaturatedCarbon = true; break; }
+                    }
+                }
+                if (!hasSaturatedCarbon && tree.valid && (tree.components.size() >= 2 || (tree.components.size() == 1 && N_rings >= 4))) {
                     QString name = constructFusionName(tree, g, mol);
                     if (!name.isEmpty()) {
                         if (!hasExoSub) {

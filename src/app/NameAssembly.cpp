@@ -24,7 +24,7 @@ QString chainRoot(int len) {
     return "";
 }
 
-// Multiplying prefixes (2..20)
+// Multiplying prefixes (2..100, IUPAC P-14.2.1)
 QString multiPrefix(int count) {
     static const QString prefixes[] = {
         "", "", "di", "tri", "tetra", "penta", "hexa", "hepta", "octa", "nona", "deca",
@@ -32,6 +32,10 @@ QString multiPrefix(int count) {
         "octadeca", "nonadeca", "icosa"
     };
     if (count >= 2 && count <= 20) return prefixes[count];
+    if (count >= 21 && count <= 100) {
+        QString root = chainRoot(count);
+        return root.isEmpty() ? "" : (root + "a");
+    }
     return "";
 }
 

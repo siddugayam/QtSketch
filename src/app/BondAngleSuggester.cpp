@@ -10,6 +10,7 @@ std::optional<double> BondAngleSuggester::suggestAngle(int fromAtomId, const QVa
     if (fromAtom.isEmpty()) return std::nullopt;
     double cx = fromAtom.value(QStringLiteral("x")).toDouble();
     double cy = fromAtom.value(QStringLiteral("y")).toDouble();
+    if (!std::isfinite(cx) || !std::isfinite(cy)) return std::nullopt;
 
     QList<double> existingAngles;
     QList<int> neighborIds;
@@ -25,6 +26,7 @@ std::optional<double> BondAngleSuggester::suggestAngle(int fromAtomId, const QVa
         if (other.isEmpty()) continue;
         double ox = other.value(QStringLiteral("x")).toDouble();
         double oy = other.value(QStringLiteral("y")).toDouble();
+        if (!std::isfinite(ox) || !std::isfinite(oy)) continue;
         existingAngles.append(std::atan2(oy - cy, ox - cx));
         neighborIds.append(otherId);
     }
@@ -51,6 +53,7 @@ std::optional<double> BondAngleSuggester::suggestAngle(int fromAtomId, const QVa
                 if (grandparent.isEmpty()) continue;
                 double gx = grandparent.value(QStringLiteral("x")).toDouble();
                 double gy = grandparent.value(QStringLiteral("y")).toDouble();
+                if (!std::isfinite(gx) || !std::isfinite(gy) || !std::isfinite(nx) || !std::isfinite(ny)) continue;
                 double dirIn = std::atan2(ny - gy, nx - gx);
                 double dirOut = existingAngle + M_PI;
                 double delta = dirOut - dirIn;
@@ -81,6 +84,7 @@ std::optional<double> BondAngleSuggester::suggestFallbackAngle(int fromAtomId, c
     if (fromAtom.isEmpty()) return std::nullopt;
     double cx = fromAtom.value(QStringLiteral("x")).toDouble();
     double cy = fromAtom.value(QStringLiteral("y")).toDouble();
+    if (!std::isfinite(cx) || !std::isfinite(cy)) return std::nullopt;
 
     QList<double> neighbors;
     for (const QVariant& bVar : bondsList) {
@@ -95,6 +99,7 @@ std::optional<double> BondAngleSuggester::suggestFallbackAngle(int fromAtomId, c
         if (other.isEmpty()) continue;
         double ox = other.value(QStringLiteral("x")).toDouble();
         double oy = other.value(QStringLiteral("y")).toDouble();
+        if (!std::isfinite(ox) || !std::isfinite(oy)) continue;
         neighbors.append(std::atan2(oy - cy, ox - cx));
     }
 
@@ -104,14 +109,17 @@ std::optional<double> BondAngleSuggester::suggestFallbackAngle(int fromAtomId, c
                                                                        // own 1-neighbor constant exactly
 
     std::sort(neighbors.begin(), neighbors.end());
-    double maxGap = 0;
-    double bestAngle = 0;
+    double maxGap = -1.0;
+    double bestAngle = 0.0;
     for (int i = 0; i < neighbors.size(); i++) {
-        double a1 = neighbors[i];
-        double a2 = neighbors[(i + 1) % neighbors.size()];
-        double gap = a2 - a1;
-        while (gap <= 0) gap += 2 * M_PI;
-        if (gap > maxGap) { maxGap = gap; bestAngle = a1 + gap / 2; }
+        const double a1 = neighbors[i];
+        const double gap = (i + 1 < neighbors.size())
+                               ? (neighbors[i + 1] - a1)
+                               : ((neighbors.front() + 2.0 * M_PI) - a1);
+        if (gap > maxGap) {
+            maxGap = gap;
+            bestAngle = a1 + gap / 2.0;
+        }
     }
     return bestAngle;
 }

@@ -132,8 +132,10 @@ private:
     // Loaded presets
     QList<StylePreset> m_presets;
 
-    // Track if presets are loaded
+    // Track if presets are loaded / modified
     bool m_presetsLoaded = false;
+    bool m_presetsDirty = false;
+    void ensureBuiltInPresets();
 };
 
 #endif // SETTINGSSERVICE_H

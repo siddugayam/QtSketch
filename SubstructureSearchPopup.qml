@@ -14,7 +14,11 @@ AnchoredPicker {
     property string statusText: ""
     property bool statusIsError: false
 
-    onOpened: smartsInput.forceActiveFocus()
+    onOpened: {
+        root.statusText = ""
+        root.statusIsError = false
+        smartsInput.forceActiveFocus()
+    }
 
     ColumnLayout {
         anchors.fill: parent
@@ -35,7 +39,7 @@ AnchoredPicker {
             }
             Button {
                 text: "Clear"
-                onClicked: { root.clearRequested(); root.statusText = "" }
+                onClicked: { root.clearRequested(); root.statusText = ""; root.statusIsError = false }
             }
             Item { Layout.fillWidth: true }
         }
