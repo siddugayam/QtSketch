@@ -374,10 +374,10 @@ std::map<int, QString> computePeripheralNumberingGeneral(
             if (z != 6) {
                 auto it = cand.locantMap.find(atom);
                 if (it != cand.locantMap.end()) {
-                    int locKey = encodeLocantKey(it->second);
+                    int numLoc = encodeLocantKey(it->second) / 27;
                     int rank = heteroSeniorityRank(z);
-                    cand.heteroatomLocants.push_back(locKey);
-                    cand.heteroatomSeniorityAtLocants.push_back({locKey, rank});
+                    cand.heteroatomLocants.push_back(numLoc);
+                    cand.heteroatomSeniorityAtLocants.push_back({numLoc, rank});
                 }
             }
         }
