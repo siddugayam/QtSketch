@@ -2518,10 +2518,11 @@ QString nameByBridgedFusedFallback(
                     QString locs;
                     if (bridge.size() == 2 && g.nodes[bridge[0]].atomicNumber == 6 && g.nodes[bridge[1]].atomicNumber == 6) {
                         int bOrd = 0;
-                        for (size_t ni = 0; ni < g.nodes[bridge[0]].neighbors.size(); ++ni) {
-                            if (g.nodes[bridge[0]].neighbors[ni] == bridge[1] &&
-                                ni < g.nodes[bridge[0]].bondOrders.size()) {
-                                bOrd = g.nodes[bridge[0]].bondOrders[ni];
+                        const GraphNode &bridgeNode = g.nodes[bridge[0]];
+                        const size_t pairedCount = std::min(bridgeNode.neighbors.size(), bridgeNode.bondOrders.size());
+                        for (size_t ni = 0; ni < pairedCount; ++ni) {
+                            if (bridgeNode.neighbors[ni] == bridge[1]) {
+                                bOrd = bridgeNode.bondOrders[ni];
                                 break;
                             }
                         }

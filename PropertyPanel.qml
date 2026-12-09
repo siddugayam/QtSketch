@@ -810,7 +810,11 @@ Rectangle {
                 font { pixelSize: Theme.fontSizeBody; family: Theme.fontMono }
                 validator: IntValidator { bottom: -3; top: 3 }
                 onEditingFinished: {
-                    if (root.selAtom && !root.selAtom.isSgroup) {
+                    // A partial entry such as "-" or "" can still reach here on focus loss;
+                    // applyPropertyChange would turn it into charge 0, so restore instead.
+                    if (!acceptableInput) {
+                        text = root.selAtom ? (root.selAtom.charge > 0 ? "+" + root.selAtom.charge : root.selAtom.charge.toString()) : "0"
+                    } else if (root.selAtom && !root.selAtom.isSgroup) {
                         canvas.applyPropertyChange("atomCharge", root.selAtom.id, text)
                     }
                     focus = false

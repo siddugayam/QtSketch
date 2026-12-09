@@ -894,9 +894,10 @@ Item {
         // Another item took the pointer grab mid-gesture (a popup or dialog opened, the
         // window lost focus, ...). No onReleased will follow, so end every gesture here:
         // otherwise its flags stay set and later hover moves keep panning, rotating,
-        // resizing or dragging a placement ghost. Live move/rotate/resize edits are
-        // already applied to the document, so they are committed (one undo step, same as
-        // a release); previews that were never applied are dropped.
+        // resizing or dragging a placement ghost. Move/rotate/resize edits the user can
+        // already see are committed (one undo step, same as a release), including image
+        // moves and resizes that only exist as a preview until release; other previews
+        // (placement ghosts, chain previews, rubber bands) are dropped.
         property int activeButton: Qt.NoButton
 
         function resetLocalGestureFlags() {
@@ -936,13 +937,24 @@ Item {
             }
             if (resizingSelection) {
                 resizingSelection = false
-                if (selectedImageId < 0)
+                if (selectedImageId >= 0) {
+                    const factor = currentResizeFactor
+                    if (Math.abs(factor - 1.0) >= 1e-3)
+                        sketch.sendCommand("resizeImage", [selectedImageId, factor, resizeAnchorChemX, resizeAnchorChemY])
+                } else {
                     sketch.commitScale()
+                }
                 currentResizeFactor = 1.0
                 _renderVersion++
             }
             if (movingImage) {
-                movingImage = false   // image moves are only applied on release
+                movingImage = false
+                // Same displacement the preview shows (mouseX/Y - pressX/Y) and the same
+                // 2 px no-op threshold as onReleased.
+                const imgDx = mouseX - pressX
+                const imgDy = mouseY - pressY
+                if (selectedImageId >= 0 && imgDx * imgDx + imgDy * imgDy > 4)
+                    sketch.sendCommand("moveImage", [selectedImageId, imgDx / root.chemScale, imgDy / root.chemScale])
                 _renderVersion++
             }
             if (isAppControllerDragging) {

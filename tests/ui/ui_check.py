@@ -10,6 +10,12 @@ import tempfile
 import time
 from contextlib import contextmanager
 
+
+def require(condition, message=""):
+    """Fail the current check. Unlike assert, this still runs under python -O."""
+    if not condition:
+        raise AssertionError(message)
+
 if sys.platform == "win32":
     import ctypes.wintypes
     import winreg
@@ -271,7 +277,7 @@ class Sketch:
                     main_win = wins[0]
                     break
                 time.sleep(0.25)
-            assert main_win is not None, f"main window not found; windows={[ (w.window_text(), w.class_name()) for w in self.app.windows(visible_only=False) ]}"
+            require(main_win is not None, f"main window not found; windows={[ (w.window_text(), w.class_name()) for w in self.app.windows(visible_only=False) ]}")
             self.win = self.app.window(handle=main_win.handle)
             self.win.wait("visible ready", timeout=20)
             time.sleep(2)                      # first QML scene paint
@@ -318,7 +324,7 @@ class Sketch:
 
     def button(self, name):
         m = [c for c in self.controls("Button") if c.window_text() == name]
-        assert len(m) == 1, f"expected 1 visible button {name!r}, found {len(m)}"
+        require(len(m) == 1, f"expected 1 visible button {name!r}, found {len(m)}")
         return m[0]
 
     def shot(self):
@@ -328,7 +334,7 @@ class Sketch:
             img = self.win.capture_as_image()
         except OSError:
             img = _print_window_capture(self.win.handle, self.win.rectangle())
-        assert max(lum(p) for p in _pixels(img.convert("RGB"))) > 200, "window screenshot capture is blank/black"
+        require(max(lum(p) for p in _pixels(img.convert("RGB"))) > 200, "window screenshot capture is blank/black")
         return img
 
     def local(self, rect):
@@ -429,7 +435,7 @@ def lum(px):
 
 def _crop(img, box):
     l, t, r, b = box
-    assert r > l and b > t, f"invalid crop box {box}"
+    require(r > l and b > t, f"invalid crop box {box}")
     return img.crop(box).convert("RGB")
 
 
@@ -463,10 +469,10 @@ def ink_runs(img, y, x0, x1, threshold=200):
 @check
 def check_launch_and_selected_state():
     with clean_settings_group("toolFlyouts"), sketch() as s:
-        assert s.win.window_text() != ""
+        require(s.win.window_text() != "")
         s.button("Open")
-        assert s.button("Selection tool (S)").get_toggle_state() == 1
-        assert s.button("Single bond (B)").get_toggle_state() == 0
+        require(s.button("Selection tool (S)").get_toggle_state() == 1)
+        require(s.button("Single bond (B)").get_toggle_state() == 0)
 
 
 @check
@@ -475,7 +481,7 @@ def check_icons_full_strength():
         img = s.shot()
         for name in ("Open", "Single bond (B)", "Selection tool (S)"):
             l, t, r, b = s.local(s.button(name).rectangle())
-            assert min_lum(img, (l + 2, t + 2, r - 2, b - 2)) < 60, f"{name} icon too light"
+            require(min_lum(img, (l + 2, t + 2, r - 2, b - 2)) < 60, f"{name} icon too light")
 
 
 @check
@@ -488,7 +494,7 @@ def check_text_sharper_than_baseline():
         l, t, r, b = s.local(cb.rectangle())
         label_box = (l + (b - t), t, r, b)   # exclude checkbox square
         ratio = solid_ratio(img, label_box)
-        assert ratio > base + 0.05, f"solid ratio {ratio:.3f} not above baseline {base:.3f}"
+        require(ratio > base + 0.05, f"solid ratio {ratio:.3f} not above baseline {base:.3f}")
 
 
 def _ruler_tick_widths(s):
@@ -502,7 +508,7 @@ def _ruler_tick_widths(s):
 def check_ruler_ticks_one_pixel():
     with sketch() as s:
         runs = _ruler_tick_widths(s)
-        assert runs and max(runs) == 1, f"tick widths {sorted(set(runs))}"
+        require(runs and max(runs) == 1, f"tick widths {sorted(set(runs))}")
 
 
 @check
@@ -510,7 +516,7 @@ def check_ruler_ticks_one_pixel_at_150():
     factor = f"{1.5 / max(0.5, dpi_scale()):.8f}"
     with sketch({"QT_SCALE_FACTOR": factor}) as s:
         runs = _ruler_tick_widths(s)
-        assert runs and max(runs) == 1, f"tick widths {sorted(set(runs))}"
+        require(runs and max(runs) == 1, f"tick widths {sorted(set(runs))}")
 
 
 @check
@@ -518,7 +524,7 @@ def check_ruler_ticks_one_pixel_at_100():
     factor = f"{1.0 / max(0.5, dpi_scale()):.8f}"
     with sketch({"QT_SCALE_FACTOR": factor}) as s:
         runs = _ruler_tick_widths(s)
-        assert runs and max(runs) == 1, f"tick widths {sorted(set(runs))}"
+        require(runs and max(runs) == 1, f"tick widths {sorted(set(runs))}")
 
 
 def open_flyout(s, name):
@@ -533,8 +539,8 @@ def check_text_tools_render_inside_cells():
     with clean_settings_group("toolFlyouts"), sketch() as s:
         def check_cell(name, img):
             l, t, r, b = s.local(s.button(name).rectangle())
-            assert min_lum(img, (l + 2, t + 2, r - 2, b - 2)) < 60, f"{name}: no dark icon pixels"
-            assert min_lum(img, (l - 4, t + 4, l - 1, b - 4)) > 200, f"{name}: content spills left of its cell"
+            require(min_lum(img, (l + 2, t + 2, r - 2, b - 2)) < 60, f"{name}: no dark icon pixels")
+            require(min_lum(img, (l - 4, t + 4, l - 1, b - 4)) > 200, f"{name}: content spills left of its cell")
 
         open_flyout(s, "Selection tool (S)")
         img = s.shot()
@@ -578,7 +584,7 @@ def _palette(s):
 def check_palette_order():
     with clean_settings_group("toolFlyouts"), sketch() as s:
         names, _ = _palette(s)
-        assert names == PALETTE, names
+        require(names == PALETTE, names)
 
 
 @check
@@ -590,10 +596,10 @@ def check_palette_fits_small_window():
         w = s.win.rectangle()
         vruler = [c for c in s.controls("Image") if c.window_text() == "Vertical ruler"][0].rectangle()
         _, btns = _palette(s)
-        assert len(btns) == len(PALETTE), [b.window_text() for b in btns]
+        require(len(btns) == len(PALETTE), [b.window_text() for b in btns])
         for b in btns:
             r = b.rectangle()
-            assert r.top >= w.top and r.bottom <= vruler.bottom + 2, f"{b.window_text()} clipped"
+            require(r.top >= w.top and r.bottom <= vruler.bottom + 2, f"{b.window_text()} clipped")
 
 
 ATOMS = [
@@ -612,11 +618,11 @@ def _atom_bar(s):
 @check
 def check_atom_bar():
     with clean_settings_group("toolFlyouts"), sketch() as s:
-        assert [b.window_text() for b in _atom_bar(s)] == ATOMS, [b.window_text() for b in _atom_bar(s)]
-        assert sum(1 for b in s.controls("Button") if b.window_text() == "Carbon") == 1
+        require([b.window_text() for b in _atom_bar(s)] == ATOMS, [b.window_text() for b in _atom_bar(s)])
+        require(sum(1 for b in s.controls("Button") if b.window_text() == "Carbon") == 1)
         s.click(s.button("Bromine"))
         time.sleep(0.3)
-        assert s.button("Bromine").get_toggle_state() == 1
+        require(s.button("Bromine").get_toggle_state() == 1)
 
 
 @check
@@ -628,19 +634,19 @@ def check_atom_bar_fits_small_window():
         w = s.win.rectangle()
         vruler = [c for c in s.controls("Image") if c.window_text() == "Vertical ruler"][0].rectangle()
         bars = _atom_bar(s)
-        assert len(bars) == len(ATOMS), [b.window_text() for b in bars]
+        require(len(bars) == len(ATOMS), [b.window_text() for b in bars])
         for b in bars:
             r = b.rectangle()
-            assert w.left <= r.left and r.right <= w.right and r.bottom <= vruler.bottom + 2, f"{b.window_text()} clipped"
+            require(w.left <= r.left and r.right <= w.right and r.bottom <= vruler.bottom + 2, f"{b.window_text()} clipped")
 
 
 @check
 def check_status_bar_texts():
     with sketch() as s:
         texts = [t.window_text() for t in s.controls("Text")]
-        assert any(re.fullmatch(r"\d+ atoms? \u00b7 \d+ bonds?", t) for t in texts), texts
-        assert not any(t.startswith("Tool:") for t in texts)
-        assert "Selection" in texts
+        require(any(re.fullmatch(r"\d+ atoms? \u00b7 \d+ bonds?", t) for t in texts), texts)
+        require(not any(t.startswith("Tool:") for t in texts))
+        require("Selection" in texts)
 
 
 @check
@@ -649,12 +655,12 @@ def check_density_toggle_visible():
         img = s.shot()
         btn = [b for b in s.controls("Button") if b.window_text().startswith("Switch to")][0]
         l, t, r, b = s.local(btn.rectangle())
-        assert min_lum(img, (l + 2, t + 2, r - 2, b - 2)) < 100, "density toggle renders blank"
+        require(min_lum(img, (l + 2, t + 2, r - 2, b - 2)) < 100, "density toggle renders blank")
 
 
 def _combo(s, name):
     m = [c for c in s.controls("ComboBox") if c.window_text() == name]
-    assert len(m) == 1, f"combo {name!r}: {len(m)}"
+    require(len(m) == 1, f"combo {name!r}: {len(m)}")
     return m[0]
 
 
@@ -698,7 +704,7 @@ def _pick(s, name, item):
             s.keys(cb, "{DOWN}")
             time.sleep(0.1)
     time.sleep(0.4)
-    assert _combo_text(s, name) == item, f"{name}: could not select {item!r}"
+    require(_combo_text(s, name) == item, f"{name}: could not select {item!r}")
 
 
 @check
@@ -707,14 +713,14 @@ def check_document_settings_in_panel():
     # Snapshot only panelState (ensure docked for the check) and pageSize.
     with _ui_setting("panelState", "docked"), _ui_setting("pageSize", "A4"):
         with sketch() as s:
-            assert not any(b.window_text() == "ACD/ChemSketch" for b in s.controls("Button"))
+            require(not any(b.window_text() == "ACD/ChemSketch" for b in s.controls("Button")))
             ruler = [c for c in s.controls("Image") if c.window_text() == "Horizontal ruler"][0]
             for n in ("Drawing style", "Stereo flag", "Page size"):
-                assert _combo(s, n).rectangle().left > ruler.rectangle().right
+                require(_combo(s, n).rectangle().left > ruler.rectangle().right)
             _pick(s, "Page size", "A3")
             time.sleep(0.6)   # let QtCore Settings write
         with sketch() as s:
-            assert _combo_text(s, "Page size") == "A3"
+            require(_combo_text(s, "Page size") == "A3")
 
 
 @check
@@ -724,13 +730,13 @@ def check_stereo_flag_per_document():
             _pick(s, "Stereo flag", "Relative")
             s.click(s.button("New document"))
             time.sleep(1)
-            assert _combo_text(s, "Stereo flag") == "Absolute"
+            require(_combo_text(s, "Stereo flag") == "Absolute")
             # Switch back to the first tab and verify the flag follows the document
             tabs = [t for t in s.controls("TabItem")]
-            assert len(tabs) >= 2
+            require(len(tabs) >= 2)
             s.click(tabs[0])
             time.sleep(0.4)
-            assert _combo_text(s, "Stereo flag") == "Relative"
+            require(_combo_text(s, "Stereo flag") == "Relative")
 
 
 TOOLBAR = ["Open", "Save", "Undo", "Redo", "Cut", "Copy", "Paste", "Clean 2D", "Layout",
@@ -744,11 +750,11 @@ def check_toolbar():
         row = sorted([b for b in s.controls("Button") if abs(b.rectangle().top - top) < 6
                       and b.window_text() not in ("Minimize", "Maximize", "Close")],
                      key=lambda b: b.rectangle().left)
-        assert [b.window_text() for b in row] == TOOLBAR, [b.window_text() for b in row]
+        require([b.window_text() for b in row] == TOOLBAR, [b.window_text() for b in row])
         s.click(s.button("Arrange"))
         time.sleep(0.4)
         items = [m.window_text() for m in s.menu_items()]
-        assert "Align left edges" in items and "Flip selection vertically" in items, items
+        require("Align left edges" in items and "Flip selection vertically" in items, items)
 
 
 @check
@@ -756,15 +762,15 @@ def check_menu_bar_order():
     with sketch() as s:
         top = [m for m in s.controls("MenuItem")]
         names = [m.window_text() for m in sorted(top, key=lambda m: m.rectangle().left)]
-        assert names == ["File", "Edit", "View", "Structure", "Reaction", "Tools", "Help"], names
+        require(names == ["File", "Edit", "View", "Structure", "Reaction", "Tools", "Help"], names)
 
 
 @check
 def check_title_and_new_tab_button():
     with sketch() as s:
-        assert s.win.window_text() == "Untitled 1 \u2014 Sketch", s.win.window_text()
+        require(s.win.window_text() == "Untitled 1 \u2014 Sketch", s.win.window_text())
         w = s.win.rectangle()
-        assert s.button("New document").rectangle().left - w.left < 0.4 * w.width()
+        require(s.button("New document").rectangle().left - w.left < 0.4 * w.width())
 
 
 @check
@@ -775,7 +781,7 @@ def check_new_tab_button_with_many_tabs():
             time.sleep(0.4)
         w = s.win.rectangle()
         r = s.button("New document").rectangle()
-        assert w.left <= r.left and r.right <= w.right
+        require(w.left <= r.left and r.right <= w.right)
 
 
 @check
@@ -783,14 +789,14 @@ def check_bond_flyout_pick_and_remember():
     with clean_settings_group("toolFlyouts"):
         with sketch() as s:
             names = [b.window_text() for b in s.controls("Button")]
-            assert "Single bond (B)" in names and "Wedge bond" not in names   # variants hidden
+            require("Single bond (B)" in names and "Wedge bond" not in names)   # variants hidden
             b = s.button("Single bond (B)")
             r = b.rectangle()
             s.click(b, coords=(r.width() - 3, r.height() - 3))                # corner
             time.sleep(0.4)
             s.click(s.button("Wedge bond"))
             time.sleep(0.4)
-            assert s.button("Wedge bond").get_toggle_state() == 1
+            require(s.button("Wedge bond").get_toggle_state() == 1)
         with sketch() as s:                                                   # remembered after restart
             s.button("Wedge bond")
 
@@ -814,7 +820,7 @@ def check_flyout_keyboard():
             # Navigate inside the popup using keyboard only (no UIA focus jump)
             s.keys(s.win, "{RIGHT}{RIGHT}{ENTER}")
             time.sleep(0.4)
-            assert s.button("Triple bond").get_toggle_state() == 1
+            require(s.button("Triple bond").get_toggle_state() == 1)
 
 
 def _capture_baseline():
@@ -825,7 +831,7 @@ def _capture_baseline():
         before_path = os.path.join(scratch_dir, "ui_before.png")
         img.save(before_path)
         cbs = [c for c in s.controls("CheckBox") if c.window_text() == "Show Hydrogens"]
-        assert len(cbs) == 1, f"expected 1 'Show Hydrogens' CheckBox, found {len(cbs)}"
+        require(len(cbs) == 1, f"expected 1 'Show Hydrogens' CheckBox, found {len(cbs)}")
         l, t, r, b = s.local(cbs[0].rectangle())
         label_box = (l + (b - t), t, r, b)   # exclude checkbox square
         ratio = solid_ratio(img, label_box)
