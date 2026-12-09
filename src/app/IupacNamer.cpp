@@ -10634,7 +10634,7 @@ static QString joinLocantsAndSubstituent(const QStringList &locStrs, const QStri
         else if (locStrs.size() == 4) mult = "tetrakis";
         else if (locStrs.size() == 5) mult = "pentakis";
         else if (locStrs.size() == 6) mult = "hexakis";
-        QString wrapped = (pName.startsWith("(") || pName.startsWith("[")) ? pName : ("(" + pName + ")");
+        QString wrapped = isEntirelyBracketEnclosed(pName) ? pName : ("(" + pName + ")");
         return base + mult + wrapped;
     }
     return base + multiPrefix(locStrs.size()) + pName;
@@ -10954,15 +10954,20 @@ static NSubstituentPrefixResult tryBuildPrincipalNSubstituentPrefix(
     }
 
     out.coveredSubstitutedNitrogens = static_cast<int>(substitutedGroups.size());
+    std::map<QString, QStringList> locantsBySub;
     for (size_t gi = 0; gi < substitutedGroups.size(); ++gi) {
         QString loc = "N" + QString(static_cast<int>(gi), '\'');
-        const auto &subs = substitutedGroups[gi].subs;
-        if (subs.size() == 2 && subs[0] == subs[1]) {
-            out.fragments.push_back({subs[0], loc + "," + loc + "-" + formatMultipliedComplexOrSimpleSubstituent(2, subs[0])});
+        for (const QString &sn : substitutedGroups[gi].subs) {
+            locantsBySub[sn].append(loc);
+        }
+    }
+    for (const auto &kv : locantsBySub) {
+        const QString &sn = kv.first;
+        const QStringList &locs = kv.second;
+        if (locs.size() > 1) {
+            out.fragments.push_back({sn, locs.join(",") + "-" + formatMultipliedComplexOrSimpleSubstituent(locs.size(), sn)});
         } else {
-            for (const QString &sn : subs) {
-                out.fragments.push_back({sn, loc + "-" + sn});
-            }
+            out.fragments.push_back({sn, locs[0] + "-" + sn});
         }
     }
 
@@ -12192,10 +12197,16 @@ QString nameAmineSubstituentPrefix(int nNode, int fromNode, const Graph &g,
     // is already enclosed, silently dropping the enclosure it should have
     // gotten when attached to its own parent substituent.
     auto ensureWrapped = [](const QString &s) -> QString {
-        if ((s.startsWith("(") && s.endsWith(")")) || (s.startsWith("[") && s.endsWith("]"))) return s;
+        if (isEntirelyBracketEnclosed(s)) return s;
         return "(" + s + ")";
     };
-    return a + ensureWrapped(b) + "amino";
+    QString raw = a + ensureWrapped(b) + "amino";
+    if (isEntirelyBracketEnclosed(a) || isEntirelyBracketEnclosed(b)) {
+        if (raw.contains('{')) return "(" + raw + ")";
+        if (raw.contains('[')) return "{" + raw + "}";
+        return "[" + raw + "]";
+    }
+    return raw;
 }
 
 // Names a diazenyl substituent (-N=N-R) reached as a substituent at `nNode`
@@ -23333,13 +23344,15 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                                         }
                                     }
                                 } else if (remAlkylLen == 2) {
-                                    if (bisRes.name.count("(ethyl)amino") == 2) {
+                                    const int etCnt = bisRes.name.count("(ethyl)amino");
+                                    const bool isBisGrouped = (etCnt == 1 && (bisRes.name.contains("bis(") || bisRes.name.contains("bis[")));
+                                    if (etCnt == 2 || isBisGrouped) {
                                         static const QRegularExpression reBisEtAm(QStringLiteral(
-                                            "(\\[(?:[^\\[\\]]|\\[[^\\]]*\\])*\\]|\\((?:[^()]|\\([^()]*\\))*\\)|[a-z0-9,-]+)\\(ethyl\\)amino"));
+                                            "\\{?(\\[(?:[^\\[\\]]|\\[[^\\]]*\\])*\\]|\\((?:[^()]|\\([^()]*\\))*\\)|[a-z0-9,-]+)\\(ethyl\\)amino\\}?"));
                                         auto etIt = reBisEtAm.globalMatch(bisRes.name);
                                         int matchCnt = 0;
                                         while (etIt.hasNext()) { etIt.next(); matchCnt++; }
-                                        if (matchCnt == 2) {
+                                        if (matchCnt == etCnt) {
                                             QString cationName = bisRes.name;
                                             cationName.replace(reBisEtAm, "{\\1(diethyl)azaniumyl}");
                                             for (int nH : chargedNitrogenAtomsQ) indigoFree(nH);
@@ -30175,7 +30188,7 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
             if (subNCount > 0) {
                 preNaphthNSub = tryBuildPrincipalNSubstituentPrefix(g, principalCarbons, winningType, allSSSRRings, ringNodeSet, mol,
                                                                     stereoByGraphId, &bestSig.handledBranchStereoIds, branchBondStereo, &bestSig.handledBranchBonds, ensureStereo);
-                if (preNaphthNSub.handled && static_cast<int>(preNaphthNSub.fragments.size()) >= subNCount) {
+                if (preNaphthNSub.handled && preNaphthNSub.coveredSubstitutedNitrogens == subNCount) {
                     usedNaphthNSub = true;
                 }
             }
@@ -33605,7 +33618,7 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                 if (subNCount > 0) {
                     auto nsub = tryBuildPrincipalNSubstituentPrefix(g, principalCarbons, winningType, allSSSRRings, ringNodeSet, mol,
                                                                      stereoByGraphId, &out.handledStereoIds, prepBondStereo, &out.handledBonds, ensureStereo);
-                    if (nsub.handled && static_cast<int>(nsub.fragments.size()) >= subNCount) {
+                    if (nsub.handled && nsub.coveredSubstitutedNitrogens == subNCount) {
                         out.ctx.nSubFragments = std::move(nsub.fragments);
                         usedPrepNSub = true;
                     }

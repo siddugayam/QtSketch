@@ -9288,7 +9288,7 @@ int main() {
             {"Task 6C WS1 IODOXAMIC ACID (P-51.4.1 tetraoxa multiplicative)", "O=C(Nc1c(I)c(C(O)=O)c(I)cc1I)CCOCCOCCOCCOCCC(Nc1c(I)c(C(O)=O)c(I)cc1I)=O", "3,3'-[(4,7,10,13-tetraoxahexadecanedioyl)bis(azanediyl)]bis(2,4,6-triiodobenzenecarboxylic acid)", false, ""},
             {"Task 6C WS1 PYRITINOL (disulfanediylbis methylene)", "Cc1c(O)c(CO)c(CSSCc2c(CO)c(O)c(C)nc2)cn1", "5,5'-[disulfanediylbis(methylene)]bis(4-hydroxymethyl-2-methylpyridin-3-ol)", false, ""},
             {"Task 6C WS1 BENFLUOREX (ester subordinate amine branch)", "CC(NCCOC(c1ccccc1)=O)Cc1cc(C(F)(F)F)ccc1", "(2-[(2-[3-(trifluoromethyl)phenyl]-1-methylethyl)amino]ethyl) benzenecarboxylate", false, ""},
-            {"Task 6C WS1 MEBEVERINE (ester tertiary amine branch)", "CCN(C(Cc1ccc(OC)cc1)C)CCCCOC(c1cc(OC)c(OC)cc1)=O", "(4-(2-(4-methoxyphenyl)-1-methylethyl)(ethyl)aminobutyl) 3,4-dimethoxybenzenecarboxylate", false, ""},
+            {"Task 6C WS1 MEBEVERINE (ester tertiary amine branch)", "CCN(C(Cc1ccc(OC)cc1)C)CCCCOC(c1cc(OC)c(OC)cc1)=O", "(4-[(2-(4-methoxyphenyl)-1-methylethyl)(ethyl)amino]butyl) 3,4-dimethoxybenzenecarboxylate", false, ""},
             {"Task 6C WS1 AMOPROXAN (branched morpholinylmethyl ester)", "COc1c(OC)c(OC)cc(C(OC(CN2CCOCC2)COCCC(C)C)=O)c1", "(1-(morpholin-4-ylmethyl)-2-[(3-methylbutyl)oxy]ethyl) 3,4,5-trimethoxybenzenecarboxylate", false, ""},
             {"Task 6C WS1 BROMHEXINE (multi-ring amine seniority)", "CN(C1CCCCC1)Cc1c(N)c(Br)cc(Br)c1", "2,4-dibromo-6-[cyclohexyl(methyl)aminomethyl]aniline", false, ""},
             {"Task 6C WS1 DIFENOXIN (terminal cyano branch exclusion)", "N#CC(c1ccccc1)(c1ccccc1)CCN1CCC(c2ccccc2)(C(O)=O)CC1", "1-(3-cyano-3,3-diphenylpropyl)-4-phenylpiperidine-4-carboxylic acid", false, ""},
@@ -9404,7 +9404,7 @@ int main() {
             {"RISP_CORE1", "O=c1ccnc2ccccn12", true, "4H-pyrido[1,2-a]pyrimidin-4-one"},
             {"RISPERIDONE", "Cc1nc2ccccn2c(=O)c1CCN1CCC(c2noc3cc(F)ccc23)CC1", true, "2-methyl-3-(2-{4-(6-fluoro[1,2]benzoxazol-3-yl)piperidin-1-yl}ethyl)-4H-pyrido[1,2-a]pyrimidin-4-one"},
             {"DONEPEZIL", "COc1cc2c(cc1OC)C(=O)C(CC1CCN(Cc3ccccc3)CC1)C2", true, "2-[[1-(phenylmethyl)piperidin-4-yl]methyl]-5,6-dimethoxy-1,2-dihydroinden-3-one"},
-            {"METHOTREXATE", "CN(Cc1cnc2nc(N)nc(N)c2n1)c1ccc(C(=O)N[C@@H](CCC(=O)O)C(=O)O)cc1", true, "(2S)-2-{4-[[(2,4-diaminopteridin-6-yl)methyl](methyl)amino]benzamido}pentanedioic acid"},
+            {"METHOTREXATE", "CN(Cc1cnc2nc(N)nc(N)c2n1)c1ccc(C(=O)N[C@@H](CCC(=O)O)C(=O)O)cc1", true, "(2S)-2-(4-{[(2,4-diaminopteridin-6-yl)methyl](methyl)amino}benzamido)pentanedioic acid"},
             {"FAMCICLOVIR", "CC(=O)OCC(CCn1cnc2cnc(N)nc21)COC(C)=O", true, "(4-(2-aminopurin-9-yl)-2-(ethanoyloxymethyl)butyl) ethanoate"},
             {"ROW_466_NEG", "C1CCc2cc(-c3ccccc3)ccc2C1", false, ""},
             {"ROW_694_NEG", "CN=C1CN(=O)=C(c2ccccc2)c2cc(Cl)ccc2N1", false, ""},
@@ -9763,7 +9763,7 @@ int main() {
              "1-(4,5-dihydroimidazol-2-yl)-1,2,3,4-tetrahydronaphthalene"},
             {"PHENTOLAMINE",
              "Cc1ccc(N(c2cc(O)ccc2)CC2NCCN=2)cc1",
-             "3-[(4,5-dihydroimidazol-2-yl)methyl](4-methylphenyl)aminophenol"},
+             "3-{[(4,5-dihydroimidazol-2-yl)methyl](4-methylphenyl)amino}phenol"},
             {"RILMENIDINE",
              "C1N=C(NC(C2CC2)C2CC2)OC1",
              "N-(dicyclopropylmethyl)-4,5-dihydrooxazol-2-amine"},
@@ -9856,7 +9856,7 @@ int main() {
              "4-[((1R,3R)-1-[(4-phenylphenyl)methyl]-4-ethoxy-3-methyl-4-oxobutyl)amino]-4-oxobutanoic acid"},
             {"VORASIDENIB",
              "C[C@H](C(F)(F)F)Nc1nc(-c2nc(Cl)ccc2)nc(N[C@@H](C(F)(F)F)C)n1",
-             "6-(6-chloropyridin-2-yl)-N-[(1R)-2,2,2-trifluoro-1-methylethyl]-N'-[(1R)-2,2,2-trifluoro-1-methylethyl]-1,3,5-triazine-2,4-diamine"},
+             "6-(6-chloropyridin-2-yl)-N,N'-bis[(1R)-2,2,2-trifluoro-1-methylethyl]-1,3,5-triazine-2,4-diamine"},
         };
         for (const auto &c : cases) {
             int m = indigoLoadMoleculeFromString(c.smiles);
@@ -9986,10 +9986,10 @@ int main() {
              "(3S)-N-methyl-2-cyclohexyl-3-hydroxy-2-[(1R)-1-hydroxyethyl]butanamide"},
             {"WS3_ASYM_DIAMIDE_ORDER_A",
              "CN(c1ccccc1)C(=O)CCC(=O)NC",
-             "N-methyl-N'-methyl-N-phenylbutanediamide"},
+             "N,N'-dimethyl-N-phenylbutanediamide"},
             {"WS3_ASYM_DIAMIDE_ORDER_B",
              "CNC(=O)CCC(=O)N(C)c1ccccc1",
-             "N-methyl-N'-methyl-N-phenylbutanediamide"},
+             "N,N'-dimethyl-N-phenylbutanediamide"},
             {"WS3_BIS_ALLYL_BENZAMIDE",
              "C=CCN(CC=C)C(=O)c1ccccc1",
              "N,N-bis(prop-2-en-1-yl)benzenecarboxamide"},
@@ -10093,7 +10093,10 @@ int main() {
              "9-[(2R,3R,4S,5R)-3,4-dihydroxy-5-(hydroxymethyl)tetrahydrofuran-2-yl]purin-6-amine"},
             {"TOFACITINIB",
              "C[C@@H]1CCN(C(=O)CC#N)C[C@@H]1N(C)c1ncnc2[nH]ccc12",
-             "4-[(3R,4R)-1-(2-cyano-1-oxoethyl)-4-methylpiperidin-3-yl](methyl)amino-7H-pyrrolo[2,3-d]pyrimidine"},
+             "4-{[(3R,4R)-1-(2-cyano-1-oxoethyl)-4-methylpiperidin-3-yl](methyl)amino}-7H-pyrrolo[2,3-d]pyrimidine"},
+            {"BISQUAT_BRANCHED_CHAIN",
+             "C[N+](C)(C)CC(C)C[N+](C)(C)C",
+             "N,N,N,N',N',N'-hexamethyl-2-methylpropane-1,3-diaminium"},
             {"WS6D4_BITHIONOLATE",
              "[O-]c1c(Sc2c([O-])c(Cl)cc(Cl)c2)cc(Cl)cc1Cl",
              "6,6'-sulfanediylbis(2,4-dichlorophenolate)(2-)"},
@@ -10149,17 +10152,16 @@ int main() {
             }
         }
 
-        // These used to get a wrong name: a branched bis-quaternary cation, and
-        // chiral structures whose name lost the stereodescriptor. They must be
-        // refused for now; update these if correct naming is added later.
-        // TOFACITINIB, ETHINYL_ESTRADIOL and DOLASETRON were pinned in the WS2,
-        // WS4 and WS6D1 lists with names that had lost their stereodescriptors.
+        // These used to get a wrong name: chiral structures whose name lost the
+        // stereodescriptor. They must be refused for now; update these if
+        // correct naming is added later.
+        // ETHINYL_ESTRADIOL and DOLASETRON were pinned in the WS4 and WS6D1 lists
+        // with names that had lost their stereodescriptors.
         struct RefuseCase {
             const char *label;
             const char *smiles;
         };
         const std::vector<RefuseCase> refuseCases = {
-            {"BISQUAT_BRANCHED_CHAIN", "C[N+](C)(C)CC(C)C[N+](C)(C)C"},
             {"ETHINYL_ESTRADIOL", "C#C[C@]1([C@]2(C)[C@H]([C@H]3[C@H](CC2)c2c(cc(cc2)O)CC3)CC1)O"},
             {"DOLASETRON", "O=C(c1c2c(cccc2)[nH]c1)O[C@H]1C[C@@H]2N3CC(=O)[C@H](C2)C[C@H]3C1"},
         };
@@ -10402,7 +10404,7 @@ int main() {
             {"C[n+]1cc2ccccc2cc1",
              "2-methylisoquinolin-2-ium"},
             {"CC[N+](Cc1c(Cl)cccc1)(CCNC(C(NCC[N+](Cc1c(Cl)cccc1)(CC)CC)=O)=O)CC",
-             "N-(2-{[(2-chlorophenyl)methyl](diethyl)azaniumyl}ethyl)-N'-(2-{[(2-chlorophenyl)methyl](diethyl)azaniumyl}ethyl)ethanediamide"},
+             "N,N'-bis(2-{[(2-chlorophenyl)methyl](diethyl)azaniumyl}ethyl)ethanediamide"},
             {"COc1c(OC)cc(CC2[N+](CCC(OCCCCCOC(CC[N+]3(C(Cc4cc(OC)c(OC)cc4)c4c(cc(c(c4)OC)OC)CC3)C)=O)=O)(C)CCc3c2cc(c(c3)OC)OC)cc1",
              "(5-[(2-(1-[(3,4-dimethoxyphenyl)methyl]-6,7-dimethoxy-2-methyl-1,2,3,4-tetrahydroisoquinolin-2-ium-2-yl)ethyl)carbonyloxy]pentyl) 3-(1-[(3,4-dimethoxyphenyl)methyl]-6,7-dimethoxy-2-methyl-1,2,3,4-tetrahydroisoquinolin-2-ium-2-yl)propanoate"},
             {"COc1c(OC)c(OC)cc(CC2[N+](CCCOC(CCC(OCCC[N+]3(C(Cc4cc(OC)c(OC)c(OC)c4)c4c(cc(c(c4OC)OC)OC)CC3)C)=O)=O)(C)CCc3cc(c(c(OC)c23)OC)OC)c1",
@@ -10574,7 +10576,7 @@ int main() {
              false},
             {"WS5_MIBEFRADIL",
              "COCC(O[C@]1([C@@H](C(C)C)c2c(cc(cc2)F)CC1)CCN(CCCc1[nH]c2c(cccc2)n1)C)=O",
-             "((1R,2S)-2-(2-(3-(benzimidazol-2-yl)propyl)(methyl)aminoethyl)-6-fluoro-1-(1-methylethyl)-1,2,3,4-tetrahydronaphthalen-2-yl) 2-methoxyethanoate",
+             "((1R,2S)-2-(2-[(3-(benzimidazol-2-yl)propyl)(methyl)amino]ethyl)-6-fluoro-1-(1-methylethyl)-1,2,3,4-tetrahydronaphthalen-2-yl) 2-methoxyethanoate",
              false},
             // WS5.3: N-sulfonyl heterocycles, N-substituted diamines, and ring-N AMINE seniority
             {"WS5_BARICITINIB",
@@ -10656,6 +10658,10 @@ int main() {
             {"[AsH]1C=C2C=CC=CC2=C1", "2-benzarsole"},
             {"c1ccc2pc3ccccc3cc2c1", "acridophosphine"},
             {"c1ccc2ccc3cccpc3c2c1", "phosphanthridine"},
+            {"CCN(C)C(NC)=C[N+]([O-])=O", "N-ethyl-N,N'-dimethyl-2-nitroethene-1,1-diamine"},
+            {"CN(C)C(=O)CCC(=O)NC", "N,N,N'-trimethylbutanediamide"},
+            {"CCN(Cc1ccc(Cl)cc1)c1ncnc2[nH]ccc12", "4-{[(4-chlorophenyl)methyl](ethyl)amino}-7H-pyrrolo[2,3-d]pyrimidine"},
+            {"CN(Cc1ccc(C(F)(F)F)cc1)c1ncnc2[nH]ccc12", "4-{[[4-(trifluoromethyl)phenyl]methyl](methyl)amino}-7H-pyrrolo[2,3-d]pyrimidine"},
         };
         for (const auto &nc : round2NamedCases) {
             int m = indigoLoadMoleculeFromString(nc.first);
