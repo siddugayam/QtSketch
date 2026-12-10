@@ -64,6 +64,8 @@ struct MSPrecursorInfo {
     bool hasIsolationTargetMz = false;
     double isolationTargetMz = 0.0;
     bool hasIsolationOffsets = false;
+    bool hasIsolationLowerOffset = false;
+    bool hasIsolationUpperOffset = false;
     double isolationLowerOffset = 0.0;
     double isolationUpperOffset = 0.0;
 
@@ -130,15 +132,15 @@ struct MSSpectrum {
                 bestMz = pk.mz;
             }
         }
-        if (!hasTic) {
+        if (!hasTic && std::isfinite(sumInt)) {
             tic = sumInt;
             hasTic = true;
         }
-        if (!hasBasePeakMz && maxInt >= 0.0) {
+        if (!hasBasePeakMz && maxInt >= 0.0 && std::isfinite(bestMz)) {
             basePeakMz = bestMz;
             hasBasePeakMz = true;
         }
-        if (!hasBasePeakIntensity && maxInt >= 0.0) {
+        if (!hasBasePeakIntensity && maxInt >= 0.0 && std::isfinite(maxInt)) {
             basePeakIntensity = maxInt;
             hasBasePeakIntensity = true;
         }

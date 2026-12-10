@@ -7,7 +7,7 @@ Popup {
     width: 400
     height: Math.min(600, 76 + filteredCommands.length * 36)
     x: parent ? (parent.width - width) / 2 : 0
-    y: parent ? (parent.height - height) / 4 : 0
+    y: parent ? Math.max(24, Math.round(parent.height * 0.14)) : 24
     modal: true
     focus: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
@@ -120,10 +120,16 @@ Popup {
             }
 
             Keys.onUpPressed: {
-                if (listView.currentIndex > 0) listView.currentIndex--
+                if (listView.currentIndex > 0) {
+                    listView.currentIndex--
+                    listView.positionViewAtIndex(listView.currentIndex, ListView.Contain)
+                }
             }
             Keys.onDownPressed: {
-                if (listView.currentIndex < filteredCommands.length - 1) listView.currentIndex++
+                if (listView.currentIndex < filteredCommands.length - 1) {
+                    listView.currentIndex++
+                    listView.positionViewAtIndex(listView.currentIndex, ListView.Contain)
+                }
             }
             Keys.onReturnPressed: {
                 root.executeSelected()
@@ -141,7 +147,9 @@ Popup {
             model: root.filteredCommands
             
             delegate: Rectangle {
-                width: ListView.view.width
+                required property int index
+                required property var modelData
+                width: listView.width
                 height: 36
                 color: ListView.isCurrentItem ? Theme.selected : (mouseArea.containsMouse ? Theme.hover : "transparent")
                 radius: 4

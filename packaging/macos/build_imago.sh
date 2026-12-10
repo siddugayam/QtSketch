@@ -9,15 +9,17 @@ OPENCV_SUBMODULE_COMMIT=66f3c2673cd424a9c282fb0c8622a4ae43d3e81d
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 DEST="$ROOT/imago"
 
+ARCH="$(uname -m)"
 if [ "${1:-}" != "--force" ] \
     && [ -f "$DEST/lib/libimago.dylib" ] \
     && [ -f "$DEST/include/imago_c.h" ] \
     && [ -f "$DEST/LICENSE" ] \
     && [ -f "$DEST/LICENSE-OpenCV" ] \
+    && file "$DEST/lib/libimago.dylib" | grep -q "$ARCH" \
     && SYMS="$(nm -gU "$DEST/lib/libimago.dylib" 2>/dev/null)" \
     && [ -n "$SYMS" ] \
     && ! grep -Fq "_indigoAllocSessionId" <<<"$SYMS"; then
-    echo "Imago already built in $DEST (pass --force to rebuild)"
+    echo "Imago ($ARCH) already built in $DEST (pass --force to rebuild)"
     exit 0
 fi
 
@@ -37,6 +39,7 @@ curl -fsSL "https://codeload.github.com/opencv/opencv/tar.gz/$OPENCV_SUBMODULE_C
 # Fix legacy Classic Mac OS TARGET_OS_MAC guards in bundled zlib and libpng headers for modern Xcode SDKs.
 python3 - "$TMP/src" <<'PY'
 import os
+import re
 import sys
 
 src = sys.argv[1]
@@ -59,7 +62,7 @@ with open(cmakelists, "r", encoding="utf-8") as f:
     lines = f.readlines()
 with open(cmakelists, "w", encoding="utf-8") as f:
     for line in lines:
-        if "add_subdirectory" in line and ("tools" in line or "bindings" in line):
+        if re.search(r"add_subdirectory\s*\(\s*(tools|bindings)\b", line):
             f.write("# " + line)
         else:
             f.write(line)

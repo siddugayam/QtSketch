@@ -240,6 +240,18 @@ int main() {
     // Clean up created user preset
     CHECK(service.deletePreset(service.getPresets().size() - 1), "delete custom preset succeeds");
 
+    // Test 11: loadPreset and resetDraftToDefaults preserve document's custom modelToMmScale
+    std::printf("--- Test 11: modelToMmScale preserved across loadPreset and resetDraftToDefaults ---\n");
+    QJsonObject customScaleStyle = styleJson;
+    customScaleStyle["modelToMmScale"] = 4.25;
+    service.initializeDraftFromJson(customScaleStyle, pageJson);
+    CHECK(service.loadPreset(0), "loadPreset(0) succeeds");
+    CHECK(qFuzzyCompare(service.getDraftDrawingStyleJson()["modelToMmScale"].toDouble(), 4.25),
+          "loadPreset preserves original document modelToMmScale");
+    service.resetDraftToDefaults();
+    CHECK(qFuzzyCompare(service.getDraftDrawingStyleJson()["modelToMmScale"].toDouble(), 4.25),
+          "resetDraftToDefaults preserves original document modelToMmScale");
+
     std::printf("\nSummary: %d passed, %d failed.\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;
 }

@@ -10,8 +10,8 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # development stays as fast as possible -- -O2 on a file the size of IupacNamer.cpp would
 # add real seconds to every single-file rebuild for no benefit to a test binary.
 
-find_package(Qt6 6.6 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 Concurrent Svg SvgWidgets Test)
-qt_standard_project_setup(REQUIRES 6.6)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 Concurrent Svg SvgWidgets Test)
+qt_standard_project_setup(REQUIRES 6.8)
 qt_policy(SET QTP0004 OLD)
 
 option(QTSKETCH_WITH_IMAGO "Link EPAM Imago for image-to-structure recognition when imago/ is present" ON)
@@ -327,38 +327,60 @@ if (WIN32)
     get_filename_component(QTSKETCH_QT_BIN_DIR "${QTSKETCH_QMAKE_EXE}" DIRECTORY)
     find_program(QTSKETCH_WINDEPLOYQT windeployqt HINTS "${QTSKETCH_QT_BIN_DIR}")
     if (QTSKETCH_WINDEPLOYQT)
-        get_filename_component(QTSKETCH_COMPILER_BIN_DIR "${CMAKE_CXX_COMPILER}" DIRECTORY)
-        add_custom_command(TARGET sketch POST_BUILD
-            # --no-compiler-runtime: windeployqt's own libstdc++-6.dll/
-            # libgcc_s_seh-1.dll/libwinpthread-1.dll come from Qt's bundled
-            # MinGW toolchain, not CMAKE_CXX_COMPILER's (C:/mingw64). Those
-            # versions mismatch (confirmed: different hash/date, missing
-            # exports like nanosleep64) what indigo.dll/imago.dll were built
-            # against and actually need, and Windows resolves same-named
-            # DLLs from this directory before PATH - so letting windeployqt
-            # overwrite them here breaks Imago at runtime. Copy the correct
-            # ones from the real compiler's own bin dir instead, below.
-            COMMAND "${QTSKETCH_WINDEPLOYQT}" --no-compiler-runtime --qmldir "${CMAKE_CURRENT_SOURCE_DIR}" $<TARGET_FILE:sketch>
-            # windeployqt only deploys the "windows" platform plugin sketch.exe
-            # itself needs. Test executables living in this same flat build/
-            # dir use QT_QPA_PLATFORM=offscreen and, once Qt DLLs are bundled
-            # here, resolve their platform plugin from this directory too
-            # (Windows DLL search favors the local dir over Qt's own install) -
-            # so without this, deploying Qt for sketch.exe breaks every other
-            # Qt-based test binary's offscreen run.
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                "${QTSKETCH_QT_BIN_DIR}/../plugins/platforms/qoffscreen.dll"
-                $<TARGET_FILE_DIR:sketch>/platforms/qoffscreen.dll
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                "${QTSKETCH_COMPILER_BIN_DIR}/libstdc++-6.dll"
-                "${QTSKETCH_COMPILER_BIN_DIR}/libgcc_s_seh-1.dll"
-                "${QTSKETCH_COMPILER_BIN_DIR}/libwinpthread-1.dll"
-                $<TARGET_FILE_DIR:sketch>
-            COMMENT "Deploying Qt6 DLLs next to sketch.exe"
-        )
+        if (MSVC)
+            add_custom_command(TARGET sketch POST_BUILD
+                COMMAND "${QTSKETCH_WINDEPLOYQT}" --qmldir "${CMAKE_CURRENT_SOURCE_DIR}" $<TARGET_FILE:sketch>
+                COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:sketch>/platforms
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    "${QTSKETCH_QT_BIN_DIR}/../plugins/platforms/$<IF:$<CONFIG:Debug>,qoffscreend.dll,qoffscreen.dll>"
+                    "$<TARGET_FILE_DIR:sketch>/platforms/$<IF:$<CONFIG:Debug>,qoffscreend.dll,qoffscreen.dll>"
+                COMMENT "Deploying Qt6 DLLs next to sketch.exe (MSVC)"
+            )
+        else()
+            get_filename_component(QTSKETCH_COMPILER_BIN_DIR "${CMAKE_CXX_COMPILER}" DIRECTORY)
+            add_custom_command(TARGET sketch POST_BUILD
+                # --no-compiler-runtime: windeployqt's own libstdc++-6.dll/
+                # libgcc_s_seh-1.dll/libwinpthread-1.dll come from Qt's bundled
+                # MinGW toolchain, not CMAKE_CXX_COMPILER's (C:/mingw64). Those
+                # versions mismatch (confirmed: different hash/date, missing
+                # exports like nanosleep64) what indigo.dll/imago.dll were built
+                # against and actually need, and Windows resolves same-named
+                # DLLs from this directory before PATH - so letting windeployqt
+                # overwrite them here breaks Imago at runtime. Copy the correct
+                # ones from the real compiler's own bin dir instead, below.
+                COMMAND "${QTSKETCH_WINDEPLOYQT}" --no-compiler-runtime --qmldir "${CMAKE_CURRENT_SOURCE_DIR}" $<TARGET_FILE:sketch>
+                # windeployqt only deploys the "windows" platform plugin sketch.exe
+                # itself needs. Test executables living in this same flat build/
+                # dir use QT_QPA_PLATFORM=offscreen and, once Qt DLLs are bundled
+                # here, resolve their platform plugin from this directory too
+                # (Windows DLL search favors the local dir over Qt's own install) -
+                # so without this, deploying Qt for sketch.exe breaks every other
+                # Qt-based test binary's offscreen run.
+                COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:sketch>/platforms
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    "${QTSKETCH_QT_BIN_DIR}/../plugins/platforms/qoffscreen.dll"
+                    "$<TARGET_FILE_DIR:sketch>/platforms/qoffscreen.dll"
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    "${QTSKETCH_COMPILER_BIN_DIR}/libstdc++-6.dll"
+                    "${QTSKETCH_COMPILER_BIN_DIR}/libgcc_s_seh-1.dll"
+                    "${QTSKETCH_COMPILER_BIN_DIR}/libwinpthread-1.dll"
+                    $<TARGET_FILE_DIR:sketch>
+                COMMENT "Deploying Qt6 DLLs next to sketch.exe"
+            )
+        endif()
     else()
         message(WARNING "windeployqt not found next to qmake - sketch.exe won't have Qt6 DLLs bundled")
     endif()
+    add_custom_command(TARGET sketch POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory
+            $<TARGET_FILE_DIR:sketch>/indigo/data/molecules/basic
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            ${CMAKE_CURRENT_SOURCE_DIR}/assets/monomer_library.ket
+            $<TARGET_FILE_DIR:sketch>/indigo/data/molecules/basic/monomer_library.ket
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+            ${CMAKE_CURRENT_SOURCE_DIR}/templates
+            $<TARGET_FILE_DIR:sketch>/templates
+    )
 endif()
 
 add_custom_command(TARGET sketch POST_BUILD
@@ -734,13 +756,39 @@ else()
     # present when Qt itself was built with -qt-zlib, which no standard binary
     # Qt distribution (including this project's own Qt 6.11.1 mingw_64 install)
     # ships, so that fallback can never succeed and would hard-fail configure.
-    set(ZLIB_INCLUDE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/zlib ${CMAKE_CURRENT_SOURCE_DIR}/zlib/build_mingw)
-    if(WIN32)
+    if(MSVC)
+        set(ZLIB_BUILD_INC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/zlib/build_msvc)
+        if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/zlib/build_msvc/Release/zlibstatic.lib")
+            set(ZLIB_LIBRARY ${CMAKE_CURRENT_SOURCE_DIR}/zlib/build_msvc/Release/zlibstatic.lib)
+        elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/zlib/build_msvc/Debug/zlibstaticd.lib")
+            set(ZLIB_LIBRARY ${CMAKE_CURRENT_SOURCE_DIR}/zlib/build_msvc/Debug/zlibstaticd.lib)
+        else()
+            set(ZLIB_LIBRARY ${CMAKE_CURRENT_SOURCE_DIR}/zlib/build_msvc/zlibstatic.lib)
+        endif()
+        if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/zlib/build_msvc/Debug/zlibstaticd.lib")
+            set(ZLIB_LIBRARY_DEBUG ${CMAKE_CURRENT_SOURCE_DIR}/zlib/build_msvc/Debug/zlibstaticd.lib)
+        endif()
+    elseif(WIN32)
+        set(ZLIB_BUILD_INC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/zlib/build_mingw)
         set(ZLIB_LIBRARY ${CMAKE_CURRENT_SOURCE_DIR}/zlib/build_mingw/libzlibstatic.a)
     else()
+        set(ZLIB_BUILD_INC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/zlib/build_mingw)
         set(ZLIB_LIBRARY ${CMAKE_CURRENT_SOURCE_DIR}/zlib/build_mingw/libz.a)
     endif()
-    find_package(ZLIB REQUIRED)
+    if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/zlib/zlib.h" OR NOT EXISTS "${ZLIB_LIBRARY}")
+        message(FATAL_ERROR
+            "ZLIB not found via system find_package(ZLIB) and vendored static archive '${ZLIB_LIBRARY}' "
+            "(with '${CMAKE_CURRENT_SOURCE_DIR}/zlib/zlib.h') is missing. Install system zlib (or pass -DZLIB_ROOT=...) "
+            "or build https://github.com/madler/zlib into zlib/build_mingw (MinGW) or zlib/build_msvc (MSVC).")
+    endif()
+    add_library(ZLIB::ZLIB STATIC IMPORTED)
+    set_target_properties(ZLIB::ZLIB PROPERTIES
+        IMPORTED_LOCATION "${ZLIB_LIBRARY}"
+        INTERFACE_INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/zlib;${ZLIB_BUILD_INC_DIR}"
+    )
+    if(DEFINED ZLIB_LIBRARY_DEBUG)
+        set_target_properties(ZLIB::ZLIB PROPERTIES IMPORTED_LOCATION_DEBUG "${ZLIB_LIBRARY_DEBUG}")
+    endif()
     set(QTSKETCH_ZLIB_TARGET ZLIB::ZLIB)
 endif()
 add_library(ms_engine STATIC
@@ -790,4 +838,12 @@ target_include_directories(ms_spectrum_io_test PRIVATE
 )
 target_link_libraries(ms_spectrum_io_test PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Concurrent Qt6::Test ms_engine)
 add_test(NAME ms_spectrum_io_test COMMAND ms_spectrum_io_test)
+
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+    add_test(
+        NAME static_ui_checks
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/ui/static_checks.py"
+    )
+endif()
 

@@ -5,6 +5,86 @@
 #include <QTextStream>
 #include <algorithm>
 
+namespace {
+
+QString chainNameForIndex(int index) {
+    QString name;
+    int n = std::max(0, index);
+    do {
+        name.prepend(QLatin1Char('A' + (n % 26)));
+        n = (n / 26) - 1;
+    } while (n >= 0);
+    return name;
+}
+
+bool isPureRnaAlphabet(const QString& seq, bool& sawU) {
+    sawU = false;
+    bool sawAny = false;
+    for (QChar ch : seq) {
+        const QChar u = ch.toUpper();
+        if (u.isSpace() || u == QLatin1Char('-') || u == QLatin1Char('_')) continue;
+        sawAny = true;
+        if (u == QLatin1Char('U')) sawU = true;
+        if (u != QLatin1Char('A') && u != QLatin1Char('C') && u != QLatin1Char('G') &&
+            u != QLatin1Char('U') && u != QLatin1Char('N')) {
+            return false;
+        }
+    }
+    return sawAny;
+}
+
+bool isPureDnaAlphabet(const QString& seq) {
+    bool sawAny = false;
+    for (QChar ch : seq) {
+        const QChar u = ch.toUpper();
+        if (u.isSpace() || u == QLatin1Char('-') || u == QLatin1Char('_')) continue;
+        sawAny = true;
+        if (u != QLatin1Char('A') && u != QLatin1Char('C') && u != QLatin1Char('G') &&
+            u != QLatin1Char('T') && u != QLatin1Char('N')) {
+            return false;
+        }
+    }
+    return sawAny;
+}
+
+PolymerType inferChainPolymerType(const QString& seq, PolymerType defaultType) {
+    bool sawU = false;
+    const bool pureRna = isPureRnaAlphabet(seq, sawU);
+    const bool pureDna = isPureDnaAlphabet(seq);
+    if (defaultType == PolymerType::RNA && pureRna) return PolymerType::RNA;
+    if (defaultType == PolymerType::DNA) {
+        if (pureRna && sawU) return PolymerType::RNA;
+        if (pureDna) return PolymerType::DNA;
+    }
+    if (pureRna && sawU) return PolymerType::RNA;
+    if (defaultType == PolymerType::Unknown && pureDna) return PolymerType::DNA;
+    return (defaultType == PolymerType::Unknown) ? PolymerType::Peptide : defaultType;
+}
+
+bool isValidMonomerForChainType(const QString& symbol, PolymerType polyType) {
+    if (polyType == PolymerType::DNA || polyType == PolymerType::RNA) {
+        return BiopolymerImportSession::isValidNucleotide(symbol);
+    }
+    return BiopolymerImportSession::isValidAminoAcid(symbol);
+}
+
+bool isSequenceChunkValid(const QString& chunk) {
+    bool sawSymbol = false;
+    for (QChar c : chunk) {
+        if (c.isSpace() || c == QLatin1Char('-') || c == QLatin1Char('_')) continue;
+        sawSymbol = true;
+        const QString sym(1, c.toUpper());
+        if (!BiopolymerImportSession::isValidAminoAcid(sym) &&
+            !BiopolymerImportSession::isValidNucleotide(sym) &&
+            !BiopolymerImportSession::isAmbiguousSymbol(sym)) {
+            return false;
+        }
+    }
+    return sawSymbol;
+}
+
+} // namespace
+
 // ========== SourceLocation Implementation ==========
 
 QString SourceLocation::toString() const {
@@ -115,13 +195,17 @@ BiopolymerImportSession::~BiopolymerImportSession() {
 
 // ========== Source Management ==========
 
-void BiopolymerImportSession::setSourceText(const QString& text) {
-    m_sourceText = text;
+void BiopolymerImportSession::clearParseState() {
     m_isParsed = false;
     m_parseSuccess = false;
     m_parsedChains.clear();
     m_issues.clear();
     m_unsupportedFeatures.clear();
+}
+
+void BiopolymerImportSession::setSourceText(const QString& text) {
+    m_sourceText = text;
+    clearParseState();
     
     // Auto-detect format
     if (!m_formatExplicit) {
@@ -149,6 +233,9 @@ ImportFormat BiopolymerImportSession::format() const {
 }
 
 void BiopolymerImportSession::setFormat(ImportFormat format) {
+    if (m_format != format || !m_formatExplicit) {
+        clearParseState();
+    }
     m_format = format;
     m_formatExplicit = true;
 }
@@ -186,18 +273,19 @@ FormatDetection BiopolymerImportSession::detectFormatInternal() const {
     
     // Check for simple format (comma-separated chains)
     if (text.contains(',')) {
-        QList<QString> parts = text.split(',');
+        const QStringList parts = text.split(',');
         bool allValid = true;
+        int nonEmptyCount = 0;
         for (const QString& part : parts) {
-            QString trimmed = part.trimmed();
+            const QString trimmed = part.trimmed();
             if (trimmed.isEmpty()) continue;
-            if (!isValidAminoAcid(trimmed) && !isValidNucleotide(trimmed) &&
-                !isAmbiguousSymbol(trimmed) && trimmed != "-") {
+            ++nonEmptyCount;
+            if (!isSequenceChunkValid(trimmed)) {
                 allValid = false;
                 break;
             }
         }
-        if (allValid && parts.size() > 1) {
+        if (allValid && nonEmptyCount > 1) {
             return {ImportFormat::Simple, 0.7, "Comma-separated chains"};
         }
     }
@@ -225,14 +313,13 @@ FormatDetection BiopolymerImportSession::detectFormatInternal() const {
 // ========== Parsing ==========
 
 ParseResult BiopolymerImportSession::parse() {
+    clearParseState();
     if (m_sourceText.isEmpty()) {
         return ParseResult{false, "Empty source text", {}, 
                           {{ImportIssueSeverity::Error, "EMPTY_SOURCE", 
                             "Source text is empty", {}, "Provide input text"}}, {},
                           false, false};
     }
-    
-    m_isParsed = true;
     
     // Use explicit format if set
     if (m_formatExplicit && m_format != ImportFormat::Unknown) {
@@ -242,6 +329,7 @@ ParseResult BiopolymerImportSession::parse() {
     // Auto-detect and parse
     FormatDetection detection = detectFormatInternal();
     m_format = detection.format;
+    m_isParsed = true;
     
     switch (m_format) {
         case ImportFormat::FASTA:
@@ -250,43 +338,41 @@ ParseResult BiopolymerImportSession::parse() {
             return parseSequenceInternal(m_sourceText);
         case ImportFormat::Simple:
             return parseSimpleInternal(m_sourceText);
-        default:
-            // Try common formats in order
-            ParseResult result;
-            
-            // Try FASTA
-            result = parseFastaInternal(m_sourceText);
+        default: {
+            ParseResult result = parseFastaInternal(m_sourceText);
             if (result.success) {
                 m_format = ImportFormat::FASTA;
                 return result;
             }
-            
-            // Try Sequence
+            clearParseState();
+            m_isParsed = true;
             result = parseSequenceInternal(m_sourceText);
             if (result.success) {
                 m_format = ImportFormat::Sequence;
                 return result;
             }
-            
-            // Try Simple
+            clearParseState();
+            m_isParsed = true;
             result = parseSimpleInternal(m_sourceText);
             if (result.success) {
                 m_format = ImportFormat::Simple;
                 return result;
             }
-            
-            // All failed
-            return ParseResult{false, "Could not parse input in any known format", 
-                              {}, 
-                              {{ImportIssueSeverity::Error, "PARSE_FAILED", 
-                                "Failed to parse input", {}, "Check input format"}}, 
-                              {}, false, false};
+            clearParseState();
+            m_isParsed = true;
+            m_issues = {{ImportIssueSeverity::Error, "PARSE_FAILED",
+                         "Failed to parse input", {}, "Check input format"}};
+            return ParseResult{false, "Could not parse input in any known format",
+                              {}, m_issues, {}, false, false};
+        }
     }
 }
 
 ParseResult BiopolymerImportSession::parseAs(ImportFormat format) {
+    clearParseState();
     m_format = format;
     m_formatExplicit = true;
+    m_isParsed = true;
     
     switch (format) {
         case ImportFormat::FASTA:
@@ -296,21 +382,16 @@ ParseResult BiopolymerImportSession::parseAs(ImportFormat format) {
         case ImportFormat::Simple:
             return parseSimpleInternal(m_sourceText);
         default:
+            m_issues = {{ImportIssueSeverity::Error, "UNSUPPORTED_FORMAT",
+                         QString("Format not supported: %1").arg(ImportFormatRegistry::formatName(format)),
+                         {}, QString("Use FASTA, Sequence, or Simple format")}};
             return ParseResult{false, QString("Format '%1' not yet implemented").arg(ImportFormatRegistry::formatName(format)),
-                              {}, 
-                              {{ImportIssueSeverity::Error, "UNSUPPORTED_FORMAT", 
-                                QString("Format not supported: %1").arg(ImportFormatRegistry::formatName(format)), 
-                                {}, QString("Use FASTA, Sequence, or Simple format")}}, 
-                              {}, false, false};
+                              {}, m_issues, {}, false, false};
     }
 }
 
 ParseResult BiopolymerImportSession::reparse() {
-    m_isParsed = false;
-    m_parseSuccess = false;
-    m_parsedChains.clear();
-    m_issues.clear();
-    m_unsupportedFeatures.clear();
+    clearParseState();
     return parse();
 }
 
@@ -330,6 +411,36 @@ ParseResult BiopolymerImportSession::parseFastaInternal(const QString& text) {
     int recordIndex = 0;
     ParsedChain* currentChain = nullptr;
     
+    auto finalizeFastaChain = [&](ParsedChain* chainPtr) {
+        QString rawSymbols;
+        for (const ParsedMonomer& m : chainPtr->monomers) rawSymbols.append(m.symbol);
+        chainPtr->polymerType = inferChainPolymerType(rawSymbols, m_options.defaultPolymerType);
+        chainPtr->polymerTypeStr = BiopolymerState::polymerTypeToString(chainPtr->polymerType);
+        for (ParsedMonomer& m : chainPtr->monomers) {
+            if (isValidMonomerForChainType(m.symbol, chainPtr->polymerType)) {
+                m.isAmbiguous = false;
+                m.isSupported = true;
+            } else if (isAmbiguousSymbol(m.symbol)) {
+                m.isAmbiguous = true;
+                m.isSupported = m_options.autoResolveAmbiguous;
+                result.hasAmbiguousSymbols = true;
+                result.issues.append({
+                    ImportIssueSeverity::Warning, "AMBIGUOUS_SYMBOL",
+                    QString("Ambiguous symbol '%1'").arg(m.symbol),
+                    m.location,
+                    QString("Resolve to a specific monomer or enable auto-resolve")
+                });
+            }
+        }
+        const QList<ImportIssue> chainIssues = validateChain(*chainPtr, chainPtr->recordIndex);
+        result.issues.append(chainIssues);
+        for (const auto& issue : chainIssues) {
+            if (issue.blocksCommit()) result.success = false;
+        }
+        m_parsedChains.append(*chainPtr);
+        delete chainPtr;
+    };
+
     for (const QString& line : lines) {
         currentLine++;
         
@@ -340,20 +451,9 @@ ParseResult BiopolymerImportSession::parseFastaInternal(const QString& text) {
         
         // FASTA header line (starts with '>')
         if (trimmed.startsWith('>')) {
-            // Finalize previous chain
             if (currentChain) {
-                // Validate the chain
-                QList<ImportIssue> chainIssues = validateChain(*currentChain, recordIndex - 1);
-                result.issues.append(chainIssues);
-                
-                for (const auto& issue : chainIssues) {
-                    if (issue.blocksCommit()) {
-                        result.success = false;
-                    }
-                }
-                
-                m_parsedChains.append(*currentChain);
-                delete currentChain;
+                finalizeFastaChain(currentChain);
+                currentChain = nullptr;
             }
             
             // Parse header
@@ -378,7 +478,6 @@ ParseResult BiopolymerImportSession::parseFastaInternal(const QString& text) {
         } else {
             // Sequence line
             if (!currentChain) {
-                // Sequence without header
                 result.issues.append({
                     ImportIssueSeverity::Error, "MISSING_HEADER",
                     "Sequence line without header",
@@ -389,54 +488,27 @@ ParseResult BiopolymerImportSession::parseFastaInternal(const QString& text) {
                 continue;
             }
             
-            // Track body location
             if (currentChain->bodyLocation.line < 0) {
                 currentChain->bodyLocation = SourceLocation{currentLine, 1, currentChain->recordIndex, currentChain->recordId};
             }
             
-            // Parse sequence line
             QString sequence = normalizeSequence(line);
             int column = 1;
             
             for (QChar c : sequence) {
                 QString symbol(1, c.toUpper());
-                
+                if (symbol == "-" || symbol == "_") {
+                    column++;
+                    continue;
+                }
                 ParsedMonomer monomer;
                 monomer.symbol = symbol;
                 monomer.originalSymbol = symbol;
                 monomer.position = currentChain->monomers.size() + 1;
                 monomer.location = SourceLocation{currentLine, column, currentChain->recordIndex, currentChain->recordId};
-                
-                // Check if symbol is valid
-                if (isValidAminoAcid(symbol)) {
-                    monomer.isSupported = true;
-                } else if (isValidNucleotide(symbol)) {
-                    monomer.isSupported = true;
-                    // Update polymer type based on nucleotides
-                    if (currentChain->polymerType == PolymerType::Peptide) {
-                        currentChain->polymerType = PolymerType::DNA;
-                        currentChain->polymerTypeStr = "DNA";
-                    }
-                } else if (isAmbiguousSymbol(symbol)) {
-                    monomer.isAmbiguous = true;
-                    monomer.isSupported = m_options.autoResolveAmbiguous;
-                    result.hasAmbiguousSymbols = true;
-                    
-                    result.issues.append({
-                        ImportIssueSeverity::Warning, "AMBIGUOUS_SYMBOL",
-                        QString("Ambiguous symbol '%1'").arg(symbol),
-                        monomer.location,
-                        QString("Resolve to a specific monomer or enable auto-resolve")
-                    });
-                } else if (symbol == "-" || symbol == "_") {
-                    // Gap or separator, skip
-                    column++;
-                    continue;
-                } else {
-                    // Unsupported symbol
+                if (!isValidAminoAcid(symbol) && !isValidNucleotide(symbol) && !isAmbiguousSymbol(symbol)) {
                     monomer.isSupported = false;
                     result.hasUnsupportedChemistry = true;
-                    
                     result.issues.append({
                         ImportIssueSeverity::Error, "UNSUPPORTED_SYMBOL",
                         QString("Unsupported symbol '%1'").arg(symbol),
@@ -444,10 +516,8 @@ ParseResult BiopolymerImportSession::parseFastaInternal(const QString& text) {
                         QString("Use standard amino acid or nucleotide symbols")
                     });
                     result.success = false;
-                    
                     m_unsupportedFeatures.insert(QString("SYMBOL_%1").arg(symbol));
                 }
-                
                 currentChain->monomers.append(monomer);
                 column++;
             }
@@ -456,24 +526,17 @@ ParseResult BiopolymerImportSession::parseFastaInternal(const QString& text) {
     
     // Finalize last chain
     if (currentChain) {
-        QList<ImportIssue> chainIssues = validateChain(*currentChain, recordIndex);
-        result.issues.append(chainIssues);
-        
-        for (const auto& issue : chainIssues) {
-            if (issue.blocksCommit()) {
-                result.success = false;
-            }
-        }
-        
-        m_parsedChains.append(*currentChain);
-        delete currentChain;
+        finalizeFastaChain(currentChain);
+        currentChain = nullptr;
     }
     
     // Check for unsupported features
+    result.unsupportedFeatures = m_unsupportedFeatures;
     if (m_options.detectUnsupportedFeatures) {
         detectUnsupportedFeaturesInChains(result);
     }
     
+    result.chains = m_parsedChains;
     m_parseSuccess = result.success;
     m_issues = result.issues;
     m_unsupportedFeatures = result.unsupportedFeatures;
@@ -482,21 +545,19 @@ ParseResult BiopolymerImportSession::parseFastaInternal(const QString& text) {
 }
 
 void BiopolymerImportSession::detectUnsupportedFeaturesInChains(ParseResult& result) const {
-    // Check for features that are not yet supported
     for (const ParsedChain& chain : m_parsedChains) {
-        // Check for mixed polymer types
-        bool hasPeptide = false;
-        bool hasNucleotide = false;
-        
+        bool hasPeptideOnly = false;
+        bool hasUracil = false;
+
         for (const ParsedMonomer& monomer : chain.monomers) {
-            if (isValidAminoAcid(monomer.symbol)) {
-                hasPeptide = true;
-            } else if (isValidNucleotide(monomer.symbol)) {
-                hasNucleotide = true;
+            if (monomer.symbol == QLatin1String("U")) {
+                hasUracil = true;
+            } else if (isValidAminoAcid(monomer.symbol) && !isValidNucleotide(monomer.symbol)) {
+                hasPeptideOnly = true;
             }
         }
-        
-        if (hasPeptide && hasNucleotide) {
+
+        if (hasPeptideOnly && hasUracil && chain.polymerType != PolymerType::Peptide) {
             result.unsupportedFeatures.insert("MIXED_POLYMER_TYPES");
             result.issues.append({
                 ImportIssueSeverity::Warning, "MIXED_POLYMER_TYPES",
@@ -531,8 +592,8 @@ ParseResult BiopolymerImportSession::parseSequenceInternal(const QString& text) 
     ParsedChain chain;
     chain.name = "A";
     chain.originalName = "A";
-    chain.polymerType = m_options.defaultPolymerType;
-    chain.polymerTypeStr = BiopolymerState::polymerTypeToString(m_options.defaultPolymerType);
+    chain.polymerType = inferChainPolymerType(sequence, m_options.defaultPolymerType);
+    chain.polymerTypeStr = BiopolymerState::polymerTypeToString(chain.polymerType);
     chain.headerLocation = SourceLocation{1, 1, 0, ""};
     chain.bodyLocation = SourceLocation{1, 1, 0, ""};
     chain.recordIndex = 0;
@@ -548,14 +609,8 @@ ParseResult BiopolymerImportSession::parseSequenceInternal(const QString& text) 
         monomer.position = chain.monomers.size() + 1;
         monomer.location = SourceLocation{1, column, 0, ""};
         
-        if (isValidAminoAcid(symbol)) {
+        if (isValidMonomerForChainType(symbol, chain.polymerType)) {
             monomer.isSupported = true;
-        } else if (isValidNucleotide(symbol)) {
-            monomer.isSupported = true;
-            if (chain.polymerType == PolymerType::Peptide) {
-                chain.polymerType = PolymerType::DNA;
-                chain.polymerTypeStr = "DNA";
-            }
         } else if (isAmbiguousSymbol(symbol)) {
             monomer.isAmbiguous = true;
             monomer.isSupported = m_options.autoResolveAmbiguous;
@@ -600,6 +655,8 @@ ParseResult BiopolymerImportSession::parseSequenceInternal(const QString& text) 
     }
     
     m_parsedChains.append(chain);
+    result.unsupportedFeatures = m_unsupportedFeatures;
+    result.chains = m_parsedChains;
     m_parseSuccess = result.success;
     m_issues = result.issues;
     m_unsupportedFeatures = result.unsupportedFeatures;
@@ -630,18 +687,17 @@ ParseResult BiopolymerImportSession::parseSimpleInternal(const QString& text) {
     
     for (int i = 0; i < chainTexts.size(); i++) {
         QString chainText = chainTexts[i].trimmed();
+        QString sequence = normalizeSequence(chainText);
         
         ParsedChain chain;
-        chain.name = QString("%1").arg(char('A' + i));
+        chain.name = chainNameForIndex(i);
         chain.originalName = chain.name;
-        chain.polymerType = m_options.defaultPolymerType;
-        chain.polymerTypeStr = BiopolymerState::polymerTypeToString(m_options.defaultPolymerType);
+        chain.polymerType = inferChainPolymerType(sequence, m_options.defaultPolymerType);
+        chain.polymerTypeStr = BiopolymerState::polymerTypeToString(chain.polymerType);
         chain.headerLocation = SourceLocation{1, 1, i, chain.name};
         chain.bodyLocation = SourceLocation{1, 1, i, chain.name};
         chain.recordIndex = i;
         chain.recordId = chain.name;
-        
-        QString sequence = normalizeSequence(chainText);
         int column = 1;
         
         for (QChar c : sequence) {
@@ -653,14 +709,8 @@ ParseResult BiopolymerImportSession::parseSimpleInternal(const QString& text) {
             monomer.position = chain.monomers.size() + 1;
             monomer.location = SourceLocation{1, column, i, chain.name};
             
-            if (isValidAminoAcid(symbol)) {
+            if (isValidMonomerForChainType(symbol, chain.polymerType)) {
                 monomer.isSupported = true;
-            } else if (isValidNucleotide(symbol)) {
-                monomer.isSupported = true;
-                if (chain.polymerType == PolymerType::Peptide) {
-                    chain.polymerType = PolymerType::DNA;
-                    chain.polymerTypeStr = "DNA";
-                }
             } else if (isAmbiguousSymbol(symbol)) {
                 monomer.isAmbiguous = true;
                 monomer.isSupported = m_options.autoResolveAmbiguous;
@@ -708,13 +758,12 @@ ParseResult BiopolymerImportSession::parseSimpleInternal(const QString& text) {
     }
     
     // Detect unsupported features
+    result.unsupportedFeatures = m_unsupportedFeatures;
     if (m_options.detectUnsupportedFeatures) {
-        ParseResult tempResult = result;
-        detectUnsupportedFeaturesInChains(tempResult);
-        result.unsupportedFeatures = tempResult.unsupportedFeatures;
-        result.issues.append(tempResult.issues);
+        detectUnsupportedFeaturesInChains(result);
     }
     
+    result.chains = m_parsedChains;
     m_parseSuccess = result.success;
     m_issues = result.issues;
     m_unsupportedFeatures = result.unsupportedFeatures;
@@ -1255,7 +1304,7 @@ int BiopolymerImportSession::commitChain(const ParsedChain& chain,
         // Create monomer identity
         MonomerIdentity identity;
         identity.symbol = symbol;
-        identity.alias = IndigoMonomerAdapter::monomerAlias(symbol);
+        identity.alias = IndigoMonomerAdapter::monomerAlias(symbol, chain.polymerType);
         identity.monomerClass = (chain.polymerType == PolymerType::Peptide) ? "AminoAcid" : "Base";
         identity.ambiguous = monomer.isAmbiguous;
         identity.stereochemistry = "L"; // Default for now
@@ -1307,12 +1356,26 @@ QList<AtomId> BiopolymerImportSession::createMonomerAtoms(int residueId,
     QList<AtomId> atomIds;
     
     QString symbol = monomer.resolvedSymbol.isEmpty() ? monomer.symbol : monomer.resolvedSymbol;
-    
-    // Use IndigoMonomerAdapter to create atoms for this monomer
-    // For now, we'll create a simplified representation
-    
-    // Add a central atom (alpha carbon or sugar carbon)
-    AtomId centralAtom = molecule.addAtom(symbol, x, y);
+    static const QHash<QString, QString> kSingleToPseudo = {
+        {QStringLiteral("A"), QStringLiteral("Ala")}, {QStringLiteral("C"), QStringLiteral("Cys")},
+        {QStringLiteral("D"), QStringLiteral("Asp")}, {QStringLiteral("E"), QStringLiteral("Glu")},
+        {QStringLiteral("F"), QStringLiteral("Phe")}, {QStringLiteral("G"), QStringLiteral("Gly")},
+        {QStringLiteral("H"), QStringLiteral("His")}, {QStringLiteral("I"), QStringLiteral("Ile")},
+        {QStringLiteral("K"), QStringLiteral("Lys")}, {QStringLiteral("L"), QStringLiteral("Leu")},
+        {QStringLiteral("M"), QStringLiteral("Met")}, {QStringLiteral("N"), QStringLiteral("Asn")},
+        {QStringLiteral("P"), QStringLiteral("Pro")}, {QStringLiteral("Q"), QStringLiteral("Gln")},
+        {QStringLiteral("R"), QStringLiteral("Arg")}, {QStringLiteral("S"), QStringLiteral("Ser")},
+        {QStringLiteral("T"), QStringLiteral("Thr")}, {QStringLiteral("U"), QStringLiteral("Ura")},
+        {QStringLiteral("V"), QStringLiteral("Val")}, {QStringLiteral("W"), QStringLiteral("Trp")},
+        {QStringLiteral("Y"), QStringLiteral("Tyr")}, {QStringLiteral("X"), QStringLiteral("Xaa")},
+    };
+    const QString pseudoLabel = kSingleToPseudo.value(symbol.toUpper(), symbol);
+
+    // Add a central monomer pseudoatom using its unambiguous 3-letter alias
+    AtomId centralAtom = molecule.addPseudoAtom(pseudoLabel, x, y);
+    if (centralAtom < 0) {
+        centralAtom = molecule.addAtom(QStringLiteral("C"), x, y);
+    }
     atomIds.append(centralAtom);
     
     // Add side chain atoms based on monomer type
@@ -1382,6 +1445,7 @@ ImportOptions BiopolymerImportSession::options() const {
 
 void BiopolymerImportSession::setOptions(const ImportOptions& options) {
     m_options = options;
+    clearParseState();
 }
 
 // ========== Reset ==========
@@ -1425,20 +1489,21 @@ bool BiopolymerImportSession::isValidAminoAcid(const QString& symbol) {
     static const QSet<QString> validAminoAcids = {
         "A", "R", "N", "D", "C", "E", "Q", "G", "H", "I",
         "L", "K", "M", "F", "P", "S", "T", "W", "Y", "V",
-        "Ala", "Arg", "Asn", "Asp", "Cys", "Glu", "Gln", "Gly", "His", "Ile",
-        "Leu", "Lys", "Met", "Phe", "Pro", "Ser", "Thr", "Trp", "Tyr", "Val"
+        "ALA", "ARG", "ASN", "ASP", "CYS", "GLU", "GLN", "GLY", "HIS", "ILE",
+        "LEU", "LYS", "MET", "PHE", "PRO", "SER", "THR", "TRP", "TYR", "VAL"
     };
-    return validAminoAcids.contains(symbol.toUpper());
+    return validAminoAcids.contains(symbol.trimmed().toUpper());
 }
 
 bool BiopolymerImportSession::isValidNucleotide(const QString& symbol) {
     static const QSet<QString> validNucleotides = {
         "A", "G", "C", "T", "U",
-        "dA", "dG", "dC", "dT", "dU",
-        "Ade", "Gua", "Cyt", "Thy", "Ura",
-        "Adenine", "Guanine", "Cytosine", "Thymine", "Uracil"
+        "DA", "DG", "DC", "DT", "DU",
+        "RA", "RG", "RC", "RU",
+        "ADE", "GUA", "CYT", "THY", "URA",
+        "ADENINE", "GUANINE", "CYTOSINE", "THYMINE", "URACIL"
     };
-    return validNucleotides.contains(symbol.toUpper());
+    return validNucleotides.contains(symbol.trimmed().toUpper());
 }
 
 bool BiopolymerImportSession::isAmbiguousSymbol(const QString& symbol) {

@@ -242,12 +242,23 @@ bool RenderScene::build(const RenderPrimitives& prims,
     for (const RxnArrowPrim& arrow : m_prims.rxnArrows) {
         includePoint(arrow.p1x, arrow.p1y);
         includePoint(arrow.p2x, arrow.p2y);
-        // Arrowhead tip, drawn past p2, plus its outline.
+        // Arrowhead tip and wing vertices (when filled-triangle), plus outline stroke.
         const QPointF d(arrow.p2x - arrow.p1x, arrow.p2y - arrow.p1y);
         const double len = std::hypot(d.x(), d.y());
         const double tip = kArrowheadSize + kArrowLineWidth * ptToModelUnits;
-        if (len > 1e-9)
+        const double halfStroke = kArrowLineWidth * ptToModelUnits / 2.0;
+        if (len > 1e-9) {
             includePoint(arrow.p2x + d.x() / len * tip, arrow.p2y + d.y() / len * tip);
+            if (arrow.mode == QStringLiteral("filled-triangle") || arrow.mode.isEmpty()) {
+                const QPolygonF head = arrowheadPolygon(QPointF(arrow.p2x, arrow.p2y),
+                                                        QPointF(arrow.p1x, arrow.p1y),
+                                                        kArrowheadSize);
+                for (const QPointF& vertex : head) {
+                    includeRect(vertex.x() - halfStroke, vertex.y() - halfStroke,
+                                vertex.x() + halfStroke, vertex.y() + halfStroke);
+                }
+            }
+        }
         // Conditions text above and below the midpoint (2 pt gap each side).
         if (arrow.conditionsAbove.isEmpty() && arrow.conditionsBelow.isEmpty()) continue;
         const QSizeF above = measureText(arrow.conditionsAbove);
@@ -257,7 +268,8 @@ bool RenderScene::build(const RenderPrimitives& prims,
                    QSizeF(std::max(above.width(), below.width()), textH * 2));
     }
     for (const RxnPlusPrim& plus : m_prims.rxnPluses) {
-        includePoint(plus.x, plus.y);
+        const double r = kPlusSignSize * 0.5 + kArrowLineWidth * ptToModelUnits * 0.5;
+        includeRect(plus.x - r, plus.y - r, plus.x + r, plus.y + r);
     }
     for (const MultitailArrowPrim& ma : m_prims.multitailArrows) {
         includePoint(ma.headX, ma.headY);
@@ -324,6 +336,30 @@ bool RenderScene::build(const RenderPrimitives& prims,
             includePoint(p1.x() + offset.x(), p1.y() + offset.y());
             includePoint(p0.x() - offset.x(), p0.y() - offset.y());
             includePoint(p1.x() - offset.x(), p1.y() - offset.y());
+        }
+    }
+
+    for (const RGroupPrim& rg : m_prims.rgroups) {
+        if (rg.range.isEmpty()) continue;
+        double minX = std::numeric_limits<double>::max();
+        double minY = std::numeric_limits<double>::max();
+        for (const RGroupMemberPrim& member : rg.members) {
+            for (AtomId atomId : member.atomIds) {
+                for (const AtomPrim& atom : m_prims.atoms) {
+                    if (atom.id == atomId && !atom.isSgroup) {
+                        minX = std::min(minX, atom.x);
+                        minY = std::min(minY, atom.y);
+                    }
+                }
+            }
+        }
+        if (minX != std::numeric_limits<double>::max()) {
+            const QString label = QStringLiteral("R") + QString::number(rg.number)
+                                + QStringLiteral(" (") + rg.range + QStringLiteral(")");
+            const QSizeF lblSize = measureText(label);
+            const double wModel = lblSize.width() * ptToModelUnits;
+            const double hModel = lblSize.height() * ptToModelUnits;
+            includeRect(minX, minY - hModel * 2.0, minX + wModel, minY);
         }
     }
 
@@ -410,8 +446,13 @@ void RenderScene::paint(QPainter* painter) const {
     // to the correct absolute device width: points -> device units (via the
     // device's own DPI) -> model units (dividing by the CTM's own scale).
     const double ctmScale = qAbs(painter->worldTransform().m11());
+    const double deviceDpi = painter->device()->logicalDpiX();
+    const double unfittedCtm = m_modelToMmScale * (deviceDpi / kMmPerInch);
+    const double fitScale = (unfittedCtm > 1e-9 && ctmScale > 0.0 && ctmScale < unfittedCtm - 1e-6)
+        ? (ctmScale / unfittedCtm)
+        : 1.0;
     const double ptToModel = (ctmScale > 1e-9)
-        ? (painter->device()->logicalDpiX() / kPtsPerInch) / ctmScale
+        ? ((deviceDpi / kPtsPerInch) / ctmScale) * fitScale
         : 1.0;
 
     // Paint in the correct order (matching QML layering):
@@ -944,23 +985,34 @@ void RenderScene::drawLabel(QPainter* painter, const QFont& font, const QPointF&
                             const QString& text, Qt::Alignment align,
                             const QPointF& offsetPt) const {
     // Fonts are in points, so draw in device space instead of the scaled, y-flipped model space.
+    // If the caller shrunk the CTM below 1:1 physical scale (e.g. PdfExporter fitFactor < 1 on
+    // >5080 mm drawings), scale glyph size and point offsets by the same fitScale.
+    const double ctmScale = qAbs(painter->worldTransform().m11());
+    const double unfittedCtm = m_modelToMmScale * (painter->device()->logicalDpiX() / kMmPerInch);
+    const double fitScale = (unfittedCtm > 1e-9 && ctmScale > 0.0 && ctmScale < unfittedCtm - 1e-6)
+        ? (ctmScale / unfittedCtm)
+        : 1.0;
     const double ptToDevice = painter->device()->logicalDpiY() / kPtsPerInch;
-    const QPointF anchor = painter->worldTransform().map(modelPos) + offsetPt * ptToDevice;
+    const QPointF anchor = painter->worldTransform().map(modelPos) + offsetPt * (ptToDevice * fitScale);
     const QFontMetricsF fm(font, painter->device());
 
-    double x = anchor.x();
-    if (align & Qt::AlignHCenter) x -= fm.horizontalAdvance(text) / 2;
-    else if (align & Qt::AlignRight) x -= fm.horizontalAdvance(text);
+    double dx = 0.0;
+    if (align & Qt::AlignHCenter) dx -= fm.horizontalAdvance(text) / 2;
+    else if (align & Qt::AlignRight) dx -= fm.horizontalAdvance(text);
 
-    double y = anchor.y();
-    if (align & Qt::AlignVCenter) y += (fm.ascent() - fm.descent()) / 2;
-    else if (align & Qt::AlignTop) y += fm.ascent();
-    else if (align & Qt::AlignBottom) y -= fm.descent();
+    double dy = 0.0;
+    if (align & Qt::AlignVCenter) dy += (fm.ascent() - fm.descent()) / 2;
+    else if (align & Qt::AlignTop) dy += fm.ascent();
+    else if (align & Qt::AlignBottom) dy -= fm.descent();
 
     painter->save();
     painter->resetTransform();
+    painter->translate(anchor);
+    if (fitScale < 1.0) {
+        painter->scale(fitScale, fitScale);
+    }
     painter->setFont(font);
-    painter->drawText(QPointF(x, y), text);
+    painter->drawText(QPointF(dx, dy), text);
     painter->restore();
 }
 

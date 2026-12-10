@@ -171,14 +171,23 @@ static int loadMonomerLibrary() {
 
 // Shared helper: expand monomer handles to atoms, run layout, export molfile.
 // Must be called with the correct Indigo session already set.
-static QString indigoBioExpand(int mol) {
+static QString indigoBioExpand(int mol, QString* outError = nullptr) {
     QString result;
     if (mol < 0) return result;
-    indigoExpandMonomers(mol);
-    indigoExpandedMonomersToAtoms(mol);
+    if (indigoExpandMonomers(mol) < 0) {
+        if (outError && outError->isEmpty()) *outError = QString::fromUtf8(indigoGetLastError());
+        indigoFree(mol);
+        return result;
+    }
+    if (indigoExpandedMonomersToAtoms(mol) < 0) {
+        if (outError && outError->isEmpty()) *outError = QString::fromUtf8(indigoGetLastError());
+        indigoFree(mol);
+        return result;
+    }
     if (indigoLayout(mol) < 0) qWarning() << "Indigo: bio layout failed:" << indigoGetLastError();
     const char* mf = indigoMolfile(mol);
     if (mf) result = QString::fromUtf8(mf);
+    else if (outError && outError->isEmpty()) *outError = QString::fromUtf8(indigoGetLastError());
     indigoFree(mol);
     return result;
 }
@@ -322,7 +331,7 @@ void IndigoService::clean2d(const QString &molfile) {
     QPointer<IndigoService> self = this;
     
     (void)QtConcurrent::run([self, molfile]() {
-        QString resultMol = molfile;
+        QString resultMol;  // empty on failure so the UI reports it
         unsigned long long threadSessionId = indigoAllocSessionId();
         
         try {
@@ -367,7 +376,7 @@ void IndigoService::aromatize(const QString &molfile) {
     QPointer<IndigoService> self = this;
 
     (void)QtConcurrent::run([self, molfile]() {
-        QString resultMol = molfile;
+        QString resultMol;  // empty on failure so the UI reports it
         unsigned long long threadSessionId = indigoAllocSessionId();
 
         try {
@@ -413,8 +422,9 @@ void IndigoService::smiles(const QString &molfile) {
 
         try {
             indigoSetSessionId(threadSessionId);
-            int mol = isReactionFormat(molfile) ? indigoLoadReactionFromString(molfile.toUtf8().constData())
-                                                 : indigoLoadMoleculeFromString(molfile.toUtf8().constData());
+            const QString clean = isReactionFormat(molfile) ? molfile : sanitizeMolfileForAnalysis(molfile);
+            int mol = isReactionFormat(clean) ? indigoLoadReactionFromString(clean.toUtf8().constData())
+                                              : indigoLoadMoleculeFromString(clean.toUtf8().constData());
             if (mol >= 0) {
                 // indigoSmiles produces reaction SMILES ("reactants>>products") natively
                 // when given a reaction handle — no output-format switch needed here.
@@ -440,7 +450,7 @@ void IndigoService::dearomatize(const QString &molfile) {
     if (molfile.isEmpty()) { emit dearomatizeFinished(""); return; }
     QPointer<IndigoService> self = this;
     (void)QtConcurrent::run([self, molfile]() {
-        QString result = molfile;
+        QString result;  // empty on failure so the UI reports it
         unsigned long long sid = indigoAllocSessionId();
         indigoSetSessionId(sid);
         try {
@@ -448,9 +458,12 @@ void IndigoService::dearomatize(const QString &molfile) {
             int mol = isRxn ? indigoLoadReactionFromString(molfile.toUtf8().constData())
                             : indigoLoadMoleculeFromString(molfile.toUtf8().constData());
             if (mol >= 0) {
-                indigoDearomatize(mol);
-                const char* mf = isRxn ? indigoRxnfile(mol) : indigoMolfile(mol);
-                if (mf) result = QString::fromUtf8(mf);
+                if (indigoDearomatize(mol) < 0) {
+                    qWarning() << "Indigo: dearomatize failed:" << indigoGetLastError();
+                } else {
+                    const char* mf = isRxn ? indigoRxnfile(mol) : indigoMolfile(mol);
+                    if (mf) result = QString::fromUtf8(mf);
+                }
                 indigoFree(mol);
             } else {
                 qWarning() << "Indigo: dearomatize load failed:" << indigoGetLastError();
@@ -465,7 +478,7 @@ void IndigoService::unfoldHydrogens(const QString &molfile) {
     if (molfile.isEmpty()) { emit unfoldHydrogensFinished(""); return; }
     QPointer<IndigoService> self = this;
     (void)QtConcurrent::run([self, molfile]() {
-        QString result = molfile;
+        QString result;  // empty on failure so the UI reports it
         unsigned long long sid = indigoAllocSessionId();
         indigoSetSessionId(sid);
         try {
@@ -473,9 +486,12 @@ void IndigoService::unfoldHydrogens(const QString &molfile) {
             int mol = isRxn ? indigoLoadReactionFromString(molfile.toUtf8().constData())
                             : indigoLoadMoleculeFromString(molfile.toUtf8().constData());
             if (mol >= 0) {
-                indigoUnfoldHydrogens(mol);
-                const char* mf = isRxn ? indigoRxnfile(mol) : indigoMolfile(mol);
-                if (mf) result = QString::fromUtf8(mf);
+                if (indigoUnfoldHydrogens(mol) < 0) {
+                    qWarning() << "Indigo: unfoldHydrogens failed:" << indigoGetLastError();
+                } else {
+                    const char* mf = isRxn ? indigoRxnfile(mol) : indigoMolfile(mol);
+                    if (mf) result = QString::fromUtf8(mf);
+                }
                 indigoFree(mol);
             } else {
                 qWarning() << "Indigo: unfoldHydrogens load failed:" << indigoGetLastError();
@@ -490,7 +506,7 @@ void IndigoService::foldHydrogens(const QString &molfile) {
     if (molfile.isEmpty()) { emit foldHydrogensFinished(""); return; }
     QPointer<IndigoService> self = this;
     (void)QtConcurrent::run([self, molfile]() {
-        QString result = molfile;
+        QString result;  // empty on failure so the UI reports it
         unsigned long long sid = indigoAllocSessionId();
         indigoSetSessionId(sid);
         try {
@@ -498,9 +514,12 @@ void IndigoService::foldHydrogens(const QString &molfile) {
             int mol = isRxn ? indigoLoadReactionFromString(molfile.toUtf8().constData())
                             : indigoLoadMoleculeFromString(molfile.toUtf8().constData());
             if (mol >= 0) {
-                indigoFoldHydrogens(mol);
-                const char* mf = isRxn ? indigoRxnfile(mol) : indigoMolfile(mol);
-                if (mf) result = QString::fromUtf8(mf);
+                if (indigoFoldHydrogens(mol) < 0) {
+                    qWarning() << "Indigo: foldHydrogens failed:" << indigoGetLastError();
+                } else {
+                    const char* mf = isRxn ? indigoRxnfile(mol) : indigoMolfile(mol);
+                    if (mf) result = QString::fromUtf8(mf);
+                }
                 indigoFree(mol);
             } else {
                 qWarning() << "Indigo: foldHydrogens load failed:" << indigoGetLastError();
@@ -519,8 +538,9 @@ void IndigoService::canonicalSmiles(const QString &molfile) {
         unsigned long long sid = indigoAllocSessionId();
         indigoSetSessionId(sid);
         try {
-            int mol = isReactionFormat(molfile) ? indigoLoadReactionFromString(molfile.toUtf8().constData())
-                                                 : indigoLoadMoleculeFromString(molfile.toUtf8().constData());
+            const QString clean = isReactionFormat(molfile) ? molfile : sanitizeMolfileForAnalysis(molfile);
+            int mol = isReactionFormat(clean) ? indigoLoadReactionFromString(clean.toUtf8().constData())
+                                              : indigoLoadMoleculeFromString(clean.toUtf8().constData());
             if (mol >= 0) {
                 // Reaction-aware, same as indigoSmiles above.
                 const char* smi = indigoCanonicalSmiles(mol);
@@ -546,7 +566,8 @@ void IndigoService::inchi(const QString &molfile) {
         indigoSetSessionId(sid);
         indigoInchiInit(sid);
         try {
-            int mol = indigoLoadMoleculeFromString(molfile.toUtf8().constData());
+            const QString clean = sanitizeMolfileForAnalysis(molfile);
+            int mol = indigoLoadMoleculeFromString(clean.toUtf8().constData());
             if (mol >= 0) {
                 const char* inchiStr = indigoInchiGetInchi(mol);
                 if (inchiStr) result = QString::fromUtf8(inchiStr);
@@ -577,7 +598,8 @@ void IndigoService::inchiKey(const QString &molfile) {
         indigoSetSessionId(sid);
         indigoInchiInit(sid);
         try {
-            int mol = indigoLoadMoleculeFromString(molfile.toUtf8().constData());
+            const QString clean = sanitizeMolfileForAnalysis(molfile);
+            int mol = indigoLoadMoleculeFromString(clean.toUtf8().constData());
             if (mol >= 0) {
                 const char* inchiStr = indigoInchiGetInchi(mol);
                 // Must copy before the next Indigo call: indigoInchiGetInchi's
@@ -617,8 +639,9 @@ void IndigoService::hash(const QString &molfile) {
         indigoSetSessionId(sid);
         try {
             bool isRxn = isReactionFormat(molfile);
-            int obj = isRxn ? indigoLoadReactionFromString(molfile.toUtf8().constData())
-                             : indigoLoadMoleculeFromString(molfile.toUtf8().constData());
+            const QString clean = isRxn ? molfile : sanitizeMolfileForAnalysis(molfile);
+            int obj = isRxn ? indigoLoadReactionFromString(clean.toUtf8().constData())
+                            : indigoLoadMoleculeFromString(clean.toUtf8().constData());
             if (obj >= 0) {
                 int64_t h = indigoHash(obj);
                 // Negative means Indigo failed; do not show it as a hash.
@@ -645,7 +668,8 @@ void IndigoService::similarity(const QString &molfile, const QString &refSmiles)
         unsigned long long sid = indigoAllocSessionId();
         indigoSetSessionId(sid);
         try {
-            int mol = indigoLoadMoleculeFromString(molfile.toUtf8().constData());
+            const QString clean = sanitizeMolfileForAnalysis(molfile);
+            int mol = indigoLoadMoleculeFromString(clean.toUtf8().constData());
             int ref = indigoLoadMoleculeFromString(refSmiles.toUtf8().constData());
             if (mol >= 0 && ref >= 0) {
                 // Both structures must be aromatized before comparing - the similarity
@@ -779,11 +803,15 @@ void IndigoService::renderReactionGridToFile(const QString &molfile, const QUrl 
                 int comp;
                 // indigoArrayAdd copies, so each component and iterator is freed here.
                 int reactants = indigoIterateReactants(rx);
-                while ((comp = indigoNext(reactants)) > 0) { indigoArrayAdd(arr, comp); indigoFree(comp); count++; }
-                indigoFree(reactants);
+                if (reactants >= 0) {
+                    while ((comp = indigoNext(reactants)) > 0) { indigoArrayAdd(arr, comp); indigoFree(comp); count++; }
+                    indigoFree(reactants);
+                }
                 int products = indigoIterateProducts(rx);
-                while ((comp = indigoNext(products)) > 0) { indigoArrayAdd(arr, comp); indigoFree(comp); count++; }
-                indigoFree(products);
+                if (products >= 0) {
+                    while ((comp = indigoNext(products)) > 0) { indigoArrayAdd(arr, comp); indigoFree(comp); count++; }
+                    indigoFree(products);
+                }
                 if (count > 0) {
                     indigoSetOption("render-output-format", outFormat.toUtf8().constData());
                     int res = indigoRenderGridToFile(arr, nullptr, count, path.toUtf8().constData());
@@ -810,8 +838,9 @@ void IndigoService::renderReactionGridToFile(const QString &molfile, const QUrl 
 
 void IndigoService::exportBatchGridToFile(const QStringList &molfiles, const QUrl &fileUrl, const QString &format) {
     if (molfiles.isEmpty()) { emit renderFinished(false, "No structures to export."); return; }
-    QPointer<IndigoService> self = this;
     QString path = fileUrl.toLocalFile();
+    if (path.isEmpty()) { emit renderFinished(false, "Invalid file path."); return; }
+    QPointer<IndigoService> self = this;
     (void)QtConcurrent::run([self, molfiles, path, format]() {
         bool ok = false;
         QString error;
@@ -956,8 +985,9 @@ void IndigoService::parseIndigoBatchFile(const QUrl &fileUrl, const QString &for
 
 void IndigoService::exportBatchToFile(const QStringList &molfiles, const QUrl &fileUrl, const QString &format) {
     if (molfiles.isEmpty()) { emit renderFinished(false, "No structures to export."); return; }
-    QPointer<IndigoService> self = this;
     QString path = fileUrl.toLocalFile();
+    if (path.isEmpty()) { emit renderFinished(false, "Invalid file path."); return; }
+    QPointer<IndigoService> self = this;
     (void)QtConcurrent::run([self, molfiles, path, format]() {
         bool ok = false;
         QString error;
@@ -1133,7 +1163,7 @@ void IndigoService::normalize(const QString &molfile) {
     if (molfile.isEmpty()) { emit normalizeFinished(""); return; }
     QPointer<IndigoService> self = this;
     (void)QtConcurrent::run([self, molfile]() {
-        QString result = molfile;
+        QString result;  // empty on failure so the UI reports it
         unsigned long long sid = indigoAllocSessionId();
         indigoSetSessionId(sid);
         try {
@@ -1141,9 +1171,12 @@ void IndigoService::normalize(const QString &molfile) {
             int mol = isRxn ? indigoLoadReactionFromString(molfile.toUtf8().constData())
                             : indigoLoadMoleculeFromString(molfile.toUtf8().constData());
             if (mol >= 0) {
-                indigoNormalize(mol, "");
-                const char* mf = isRxn ? indigoRxnfile(mol) : indigoMolfile(mol);
-                if (mf) result = QString::fromUtf8(mf);
+                if (indigoNormalize(mol, "") < 0) {
+                    qWarning() << "Indigo: normalize failed:" << indigoGetLastError();
+                } else {
+                    const char* mf = isRxn ? indigoRxnfile(mol) : indigoMolfile(mol);
+                    if (mf) result = QString::fromUtf8(mf);
+                }
                 indigoFree(mol);
             } else {
                 qWarning() << "Indigo: normalize load failed:" << indigoGetLastError();
@@ -1158,7 +1191,7 @@ void IndigoService::standardize(const QString &molfile) {
     if (molfile.isEmpty()) { emit standardizeFinished(""); return; }
     QPointer<IndigoService> self = this;
     (void)QtConcurrent::run([self, molfile]() {
-        QString result = molfile;
+        QString result;  // empty on failure so the UI reports it
         unsigned long long sid = indigoAllocSessionId();
         indigoSetSessionId(sid);
         try {
@@ -1166,9 +1199,12 @@ void IndigoService::standardize(const QString &molfile) {
             int mol = isRxn ? indigoLoadReactionFromString(molfile.toUtf8().constData())
                             : indigoLoadMoleculeFromString(molfile.toUtf8().constData());
             if (mol >= 0) {
-                indigoStandardize(mol);
-                const char* mf = isRxn ? indigoRxnfile(mol) : indigoMolfile(mol);
-                if (mf) result = QString::fromUtf8(mf);
+                if (indigoStandardize(mol) < 0) {
+                    qWarning() << "Indigo: standardize failed:" << indigoGetLastError();
+                } else {
+                    const char* mf = isRxn ? indigoRxnfile(mol) : indigoMolfile(mol);
+                    if (mf) result = QString::fromUtf8(mf);
+                }
                 indigoFree(mol);
             } else {
                 qWarning() << "Indigo: standardize load failed:" << indigoGetLastError();
@@ -1447,6 +1483,7 @@ void IndigoService::checkStructure(const QString &molfile) {
                     };
                     checkComponents(indigoIterateReactants(rx), "Reactant");
                     checkComponents(indigoIterateProducts(rx), "Product");
+                    checkComponents(indigoIterateCatalysts(rx), "Catalyst");
                     report = lines.isEmpty() ? "No problems found." : lines.join("\n");
                     indigoFree(rx);
                 } else {
@@ -1454,7 +1491,7 @@ void IndigoService::checkStructure(const QString &molfile) {
                 }
                 structured = "{\"issues\":[]}";
             } else {
-                int mol = indigoLoadMoleculeFromString(molfile.toUtf8().constData());
+                int mol = indigoLoadMoleculeFromString(sanitizeMolfileForAnalysis(molfile).toUtf8().constData());
                 if (mol >= 0) {
                     const char* res = indigoCheckObj(mol, "");
                     report = res ? QString::fromUtf8(res).trimmed() : QString();
@@ -1552,7 +1589,8 @@ void IndigoService::substructureSearch(const QString &molfile, const QString &sm
         unsigned long long sid = indigoAllocSessionId();
         indigoSetSessionId(sid);
         try {
-            int mol = indigoLoadMoleculeFromString(molfile.toUtf8().constData());
+            const QString clean = sanitizeMolfileForAnalysis(molfile);
+            int mol = indigoLoadMoleculeFromString(clean.toUtf8().constData());
             if (mol >= 0) {
                 int query = indigoLoadSmartsFromString(smarts.toUtf8().constData());
                 if (query >= 0) {
@@ -1593,15 +1631,18 @@ void IndigoService::substructureSearch(const QString &molfile, const QString &sm
                     }
                     indigoFree(query);
                 } else {
-                    QString err = QString::fromUtf8(indigoGetLastError()).replace("\"", "'");
-                    result = QString("{\"error\":\"Invalid SMARTS: %1\"}").arg(err);
+                    QJsonObject errObj;
+                    errObj["error"] = QString("Invalid SMARTS: %1").arg(QString::fromUtf8(indigoGetLastError()));
+                    result = QString::fromUtf8(QJsonDocument(errObj).toJson(QJsonDocument::Compact));
                 }
                 indigoFree(mol);
             } else {
                 result = "{\"error\":\"Failed to load structure\"}";
             }
         } catch (const std::exception& e) {
-            result = QString("{\"error\":\"%1\"}").arg(QString::fromUtf8(e.what()).replace("\"", "'"));
+            QJsonObject errObj;
+            errObj["error"] = QString::fromUtf8(e.what());
+            result = QString::fromUtf8(QJsonDocument(errObj).toJson(QJsonDocument::Compact));
         } catch (...) {
             result = "{\"error\":\"Unknown exception\"}";
         }
@@ -1631,7 +1672,7 @@ void IndigoService::loadBioSequence(const QString &text, const QString &seqType)
             else {
                 int mol = indigoLoadSequenceFromString(
                     text.toUtf8().constData(), seqType.toUtf8().constData(), lib);
-                if (mol >= 0) result = indigoBioExpand(mol);
+                if (mol >= 0) result = indigoBioExpand(mol, &err);
                 else err = QString::fromUtf8(indigoGetLastError());
                 indigoFree(lib);
             }
@@ -1663,7 +1704,7 @@ void IndigoService::loadBioFasta(const QString &text, const QString &seqType) {
             else {
                 int mol = indigoLoadFastaFromString(
                     text.toUtf8().constData(), seqType.toUtf8().constData(), lib);
-                if (mol >= 0) result = indigoBioExpand(mol);
+                if (mol >= 0) result = indigoBioExpand(mol, &err);
                 else err = QString::fromUtf8(indigoGetLastError());
                 indigoFree(lib);
             }
@@ -1693,7 +1734,7 @@ void IndigoService::loadBioHelm(const QString &text) {
             if (lib < 0) { err = "Monomer library could not be loaded."; }
             else {
                 int mol = indigoLoadHelmFromString(text.toUtf8().constData(), lib);
-                if (mol >= 0) result = indigoBioExpand(mol);
+                if (mol >= 0) result = indigoBioExpand(mol, &err);
                 else err = QString::fromUtf8(indigoGetLastError());
                 indigoFree(lib);
             }
@@ -1724,7 +1765,7 @@ void IndigoService::loadBioIdt(const QString &text) {
             if (lib < 0) { err = "Monomer library could not be loaded."; }
             else {
                 int mol = indigoLoadIdtFromString(text.toUtf8().constData(), lib);
-                if (mol >= 0) result = indigoBioExpand(mol);
+                if (mol >= 0) result = indigoBioExpand(mol, &err);
                 else err = QString::fromUtf8(indigoGetLastError());
                 indigoFree(lib);
             }
@@ -1750,7 +1791,7 @@ void IndigoService::loadBioAxoLabs(const QString &text) {
             if (lib < 0) { err = "Monomer library could not be loaded."; }
             else {
                 int mol = indigoLoadAxoLabsFromString(text.toUtf8().constData(), lib);
-                if (mol >= 0) result = indigoBioExpand(mol);
+                if (mol >= 0) result = indigoBioExpand(mol, &err);
                 else err = QString::fromUtf8(indigoGetLastError());
                 indigoFree(lib);
             }
@@ -1766,8 +1807,20 @@ void IndigoService::loadBioAxoLabs(const QString &text) {
 // ── Biopolymer export ─────────────────────────────────────────────────────────
 // Each function: load molfile → call Indigo serialiser → emit ready signal
 
+static int loadBioMoleculeHandle(const QString &molfile) {
+    if (molfile.trimmed().isEmpty() || isReactionFormat(molfile)) return -1;
+    int mol = indigoLoadMoleculeFromString(molfile.toUtf8().constData());
+    if (mol < 0) {
+        const QString cleaned = sanitizeMolfileForAnalysis(molfile);
+        if (cleaned != molfile) {
+            mol = indigoLoadMoleculeFromString(cleaned.toUtf8().constData());
+        }
+    }
+    return mol;
+}
+
 void IndigoService::exportBioSequence(const QString &molfile) {
-    if (molfile.isEmpty()) { emit bioSequenceReady(""); return; }
+    if (molfile.trimmed().isEmpty() || isReactionFormat(molfile)) { emit bioSequenceReady(""); return; }
     QPointer<IndigoService> self = this;
     (void)QtConcurrent::run([self, molfile]() {
         QString result;
@@ -1776,7 +1829,7 @@ void IndigoService::exportBioSequence(const QString &molfile) {
         try {
             int lib = loadMonomerLibrary();
             if (lib >= 0) {
-                int mol = indigoLoadMoleculeFromString(molfile.toUtf8().constData());
+                int mol = loadBioMoleculeHandle(molfile);
                 if (mol >= 0) {
                     const char* s = indigoSequence(mol, lib);
                     if (s) result = QString::fromUtf8(s);
@@ -1785,13 +1838,14 @@ void IndigoService::exportBioSequence(const QString &molfile) {
                 indigoFree(lib);
             }
         } catch (...) {}
+        indigoFreeAllObjects();
         indigoReleaseSessionId(sid);
         emitOnGuiThread(self, [result](IndigoService *s) { emit s->bioSequenceReady(result); });
     });
 }
 
 void IndigoService::exportBioFasta(const QString &molfile) {
-    if (molfile.isEmpty()) { emit bioFastaReady(""); return; }
+    if (molfile.trimmed().isEmpty() || isReactionFormat(molfile)) { emit bioFastaReady(""); return; }
     QPointer<IndigoService> self = this;
     (void)QtConcurrent::run([self, molfile]() {
         QString result;
@@ -1800,7 +1854,7 @@ void IndigoService::exportBioFasta(const QString &molfile) {
         try {
             int lib = loadMonomerLibrary();
             if (lib >= 0) {
-                int mol = indigoLoadMoleculeFromString(molfile.toUtf8().constData());
+                int mol = loadBioMoleculeHandle(molfile);
                 if (mol >= 0) {
                     const char* s = indigoFasta(mol, lib);
                     if (s) result = QString::fromUtf8(s);
@@ -1809,13 +1863,14 @@ void IndigoService::exportBioFasta(const QString &molfile) {
                 indigoFree(lib);
             }
         } catch (...) {}
+        indigoFreeAllObjects();
         indigoReleaseSessionId(sid);
         emitOnGuiThread(self, [result](IndigoService *s) { emit s->bioFastaReady(result); });
     });
 }
 
 void IndigoService::exportBioHelm(const QString &molfile) {
-    if (molfile.isEmpty()) { emit bioHelmReady(""); return; }
+    if (molfile.trimmed().isEmpty() || isReactionFormat(molfile)) { emit bioHelmReady(""); return; }
     QPointer<IndigoService> self = this;
     (void)QtConcurrent::run([self, molfile]() {
         QString result;
@@ -1824,7 +1879,7 @@ void IndigoService::exportBioHelm(const QString &molfile) {
         try {
             int lib = loadMonomerLibrary();
             if (lib >= 0) {
-                int mol = indigoLoadMoleculeFromString(molfile.toUtf8().constData());
+                int mol = loadBioMoleculeHandle(molfile);
                 if (mol >= 0) {
                     const char* s = indigoHelm(mol, lib);
                     if (s) result = QString::fromUtf8(s);
@@ -1833,13 +1888,14 @@ void IndigoService::exportBioHelm(const QString &molfile) {
                 indigoFree(lib);
             }
         } catch (...) {}
+        indigoFreeAllObjects();
         indigoReleaseSessionId(sid);
         emitOnGuiThread(self, [result](IndigoService *s) { emit s->bioHelmReady(result); });
     });
 }
 
 void IndigoService::exportBioIdt(const QString &molfile) {
-    if (molfile.isEmpty()) { emit bioIdtReady(""); return; }
+    if (molfile.trimmed().isEmpty() || isReactionFormat(molfile)) { emit bioIdtReady(""); return; }
     QPointer<IndigoService> self = this;
     (void)QtConcurrent::run([self, molfile]() {
         QString result;
@@ -1848,7 +1904,7 @@ void IndigoService::exportBioIdt(const QString &molfile) {
         try {
             int lib = loadMonomerLibrary();
             if (lib >= 0) {
-                int mol = indigoLoadMoleculeFromString(molfile.toUtf8().constData());
+                int mol = loadBioMoleculeHandle(molfile);
                 if (mol >= 0) {
                     const char* s = indigoIdt(mol, lib);
                     if (s) result = QString::fromUtf8(s);
@@ -1857,13 +1913,14 @@ void IndigoService::exportBioIdt(const QString &molfile) {
                 indigoFree(lib);
             }
         } catch (...) {}
+        indigoFreeAllObjects();
         indigoReleaseSessionId(sid);
         emitOnGuiThread(self, [result](IndigoService *s) { emit s->bioIdtReady(result); });
     });
 }
 
 void IndigoService::exportBioAxoLabs(const QString &molfile) {
-    if (molfile.isEmpty()) { emit bioAxoLabsReady(""); return; }
+    if (molfile.trimmed().isEmpty() || isReactionFormat(molfile)) { emit bioAxoLabsReady(""); return; }
     QPointer<IndigoService> self = this;
     (void)QtConcurrent::run([self, molfile]() {
         QString result;
@@ -1872,7 +1929,7 @@ void IndigoService::exportBioAxoLabs(const QString &molfile) {
         try {
             int lib = loadMonomerLibrary();
             if (lib >= 0) {
-                int mol = indigoLoadMoleculeFromString(molfile.toUtf8().constData());
+                int mol = loadBioMoleculeHandle(molfile);
                 if (mol >= 0) {
                     const char* s = indigoAxoLabs(mol, lib);
                     if (s) result = QString::fromUtf8(s);
@@ -1881,6 +1938,7 @@ void IndigoService::exportBioAxoLabs(const QString &molfile) {
                 indigoFree(lib);
             }
         } catch (...) {}
+        indigoFreeAllObjects();
         indigoReleaseSessionId(sid);
         emitOnGuiThread(self, [result](IndigoService *s) { emit s->bioAxoLabsReady(result); });
     });
@@ -2008,12 +2066,15 @@ void IndigoService::decomposeToRGroupsPerMolecule(const QStringList &molfiles, c
         try {
             int arr = indigoCreateArray();
             QList<int> loadedMols;
-            for (const QString &mf : molfiles) {
+            QList<int> origIndex;  // position in molfiles of each loaded molecule
+            for (int fi = 0; fi < molfiles.size(); ++fi) {
+                const QString &mf = molfiles[fi];
                 int mol = indigoLoadMoleculeFromString(mf.toUtf8().constData());
                 if (mol >= 0) {
                     if (indigoAromatize(mol) < 0) qWarning() << "Indigo: decomposeToRGroupsPerMolecule aromatize failed:" << indigoGetLastError();
                     indigoArrayAdd(arr, mol);
                     loadedMols.append(mol);
+                    origIndex.append(fi);
                 }
             }
             if (loadedMols.size() >= 2) {
@@ -2035,8 +2096,9 @@ void IndigoService::decomposeToRGroupsPerMolecule(const QStringList &molfiles, c
                                     const char* mf = indigoMolfile(withR);
                                     if (mf) {
                                         QJsonObject obj;
-                                        obj["index"] = idx;
-                                        obj["label"] = (idx < labels.size() && !labels[idx].isEmpty()) ? labels[idx] : QString("Record %1").arg(idx + 1);
+                                        const int orig = idx < origIndex.size() ? origIndex[idx] : idx;
+                                        obj["index"] = orig;
+                                        obj["label"] = (orig < labels.size() && !labels[orig].isEmpty()) ? labels[orig] : QString("Record %1").arg(orig + 1);
                                         obj["molfile"] = QString::fromUtf8(mf);
                                         resultsArray.append(obj);
                                     } else {

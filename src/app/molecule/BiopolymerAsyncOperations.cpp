@@ -342,6 +342,9 @@ void AsyncTask::markWorkerDone() {
 void AsyncTask::cancel() {
     {
         QMutexLocker locker(&m_progressMutex);
+        if (m_progress.isFinished()) {
+            return;
+        }
         m_cancellationToken.cancel();
         m_progress.status = OperationStatus::Cancelled;
     }
@@ -392,7 +395,10 @@ bool AsyncTask::markRunning() {
         m_progress.startTime = QDateTime::currentDateTime();
     }
     emit started(m_id);
-    if (shouldStop()) return false;
+    {
+        QMutexLocker locker(&m_progressMutex);
+        if (shouldStop() || m_progress.status != OperationStatus::Running) return false;
+    }
     emit statusChanged(m_id, OperationStatus::Running);
     return !shouldStop();
 }
@@ -514,7 +520,14 @@ OperationId BiopolymerAsyncOperations::startImport(const QString& format,
 
     ensureThreadPool();
     (void)QtConcurrent::run(m_threadPool, [task]() {
-        struct DoneGuard { AsyncTask* t; ~DoneGuard() { t->markWorkerDone(); } } guard{task};
+        struct DoneGuard {
+            AsyncTask* t;
+            ~DoneGuard() {
+                if (!t->hasDeferredWorkerDone()) {
+                    t->markWorkerDone();
+                }
+            }
+        } guard{task};
         task->execute();
     });
     
@@ -540,7 +553,14 @@ OperationId BiopolymerAsyncOperations::startExport(const QString& format,
 
     ensureThreadPool();
     (void)QtConcurrent::run(m_threadPool, [task]() {
-        struct DoneGuard { AsyncTask* t; ~DoneGuard() { t->markWorkerDone(); } } guard{task};
+        struct DoneGuard {
+            AsyncTask* t;
+            ~DoneGuard() {
+                if (!t->hasDeferredWorkerDone()) {
+                    t->markWorkerDone();
+                }
+            }
+        } guard{task};
         task->execute();
     });
     
@@ -568,7 +588,14 @@ OperationId BiopolymerAsyncOperations::startVectorExport(
 
     ensureThreadPool();
     (void)QtConcurrent::run(m_threadPool, [task]() {
-        struct DoneGuard { AsyncTask* t; ~DoneGuard() { t->markWorkerDone(); } } guard{task};
+        struct DoneGuard {
+            AsyncTask* t;
+            ~DoneGuard() {
+                if (!t->hasDeferredWorkerDone()) {
+                    t->markWorkerDone();
+                }
+            }
+        } guard{task};
         task->execute();
     });
     
@@ -593,7 +620,14 @@ OperationId BiopolymerAsyncOperations::startValidation(const BiopolymerState& st
 
     ensureThreadPool();
     (void)QtConcurrent::run(m_threadPool, [task]() {
-        struct DoneGuard { AsyncTask* t; ~DoneGuard() { t->markWorkerDone(); } } guard{task};
+        struct DoneGuard {
+            AsyncTask* t;
+            ~DoneGuard() {
+                if (!t->hasDeferredWorkerDone()) {
+                    t->markWorkerDone();
+                }
+            }
+        } guard{task};
         task->execute();
     });
     
@@ -601,28 +635,31 @@ OperationId BiopolymerAsyncOperations::startValidation(const BiopolymerState& st
 }
 
 bool BiopolymerAsyncOperations::cancelOperation(OperationId id) {
-    QMutexLocker locker(&m_mutex);
-    AsyncTask* task = m_operations.value(id, nullptr);
-    
+    AsyncTask* task = nullptr;
+    {
+        QMutexLocker locker(&m_mutex);
+        task = m_operations.value(id, nullptr);
+    }
+
     if (task) {
         task->cancel();
-        emit operationCancelled(id);
         return true;
     }
-    
+
     return false;
 }
 
 void BiopolymerAsyncOperations::cancelAllOperations() {
-    QMutexLocker locker(&m_mutex);
-    
-    for (AsyncTask* task : m_operations.values()) {
-        task->cancel();
+    QList<AsyncTask*> tasks;
+    {
+        QMutexLocker locker(&m_mutex);
+        tasks = m_operations.values();
     }
-    
-    // Emit cancelled for all
-    for (OperationId id : m_operations.keys()) {
-        emit operationCancelled(id);
+
+    for (AsyncTask* task : tasks) {
+        if (task) {
+            task->cancel();
+        }
     }
 }
 
@@ -713,7 +750,12 @@ void BiopolymerAsyncOperations::cleanupFinishedOperations() {
     
     QList<OperationId> toRemove;
     for (auto it = m_operations.constBegin(); it != m_operations.constEnd(); ++it) {
+        const OperationStatus st = it.value()->progress().status;
         if (it.value()->progress().isFinished() && it.value()->isWorkerDone()) {
+            if (!it.value()->isFinishNotified()
+                && (st == OperationStatus::Completed || st == OperationStatus::Failed)) {
+                m_cleanedPendingFinish.insert(it.key());
+            }
             toRemove.append(it.key());
             delete it.value();
         }
@@ -733,16 +775,20 @@ void BiopolymerAsyncOperations::clearAllOperations() {
     QMutexLocker locker(&m_mutex);
     qDeleteAll(m_operations.values());
     m_operations.clear();
+    m_cleanedPendingFinish.clear();
 }
 
 void BiopolymerAsyncOperations::setMaxConcurrentOperations(int max) {
-    m_maxConcurrentOperations = max;
+    const int clamped = std::max(1, max);
+    QMutexLocker locker(&m_mutex);
+    m_maxConcurrentOperations = clamped;
     if (m_threadPool) {
-        m_threadPool->setMaxThreadCount(max);
+        m_threadPool->setMaxThreadCount(clamped);
     }
 }
 
 int BiopolymerAsyncOperations::maxConcurrentOperations() const {
+    QMutexLocker locker(&m_mutex);
     return m_maxConcurrentOperations;
 }
 
@@ -761,9 +807,15 @@ void BiopolymerAsyncOperations::onTaskFinished(OperationId id,
     bool allDone = false;
     {
         QMutexLocker locker(&m_mutex);
-        knownTask = m_operations.contains(id);
+        AsyncTask* task = m_operations.value(id, nullptr);
+        if (task) {
+            task->setFinishNotified(true);
+            knownTask = true;
+        } else if (m_cleanedPendingFinish.remove(id)) {
+            knownTask = true;
+        }
         if (knownTask) {
-            allDone = true;
+            allDone = m_cleanedPendingFinish.isEmpty();
             for (AsyncTask* other : m_operations) {
                 if (other && other->id() != id && other->progress().isActive()) {
                     allDone = false;
@@ -774,6 +826,11 @@ void BiopolymerAsyncOperations::onTaskFinished(OperationId id,
                 QList<OperationId> staleIds;
                 for (auto it = m_operations.constBegin(); it != m_operations.constEnd(); ++it) {
                     if (it.key() != id && it.value()->progress().isFinished() && it.value()->isWorkerDone()) {
+                        const OperationStatus st = it.value()->progress().status;
+                        if (!it.value()->isFinishNotified()
+                            && (st == OperationStatus::Completed || st == OperationStatus::Failed)) {
+                            m_cleanedPendingFinish.insert(it.key());
+                        }
                         staleIds.append(it.key());
                         if (m_operations.size() - staleIds.size() <= 128) break;
                     }
@@ -817,6 +874,14 @@ void ImportTask::execute() {
     
     try {
         ImportOptions options;
+        const QString seqUpper = m_seqType.trimmed().toUpper();
+        if (seqUpper == QStringLiteral("RNA")) {
+            options.defaultPolymerType = PolymerType::RNA;
+        } else if (seqUpper == QStringLiteral("DNA")) {
+            options.defaultPolymerType = PolymerType::DNA;
+        } else if (seqUpper == QStringLiteral("PEPTIDE") || seqUpper == QStringLiteral("PROTEIN")) {
+            options.defaultPolymerType = PolymerType::Peptide;
+        }
         auto importSession = std::make_shared<BiopolymerImportSession>(m_data, options);
         if (!m_format.isEmpty()) {
             ImportFormat fmt = ImportFormatRegistry::formatByName(m_format);
@@ -863,7 +928,16 @@ void ImportTask::execute() {
         if (QThread::currentThread() == ws.thread() || !QCoreApplication::instance()) {
             commitOnWorkspaceThread();
         } else {
-            QMetaObject::invokeMethod(&ws, commitOnWorkspaceThread, Qt::QueuedConnection);
+            deferWorkerDone();
+            auto deferredDone = std::shared_ptr<void>(nullptr, [taskPtr = QPointer<ImportTask>(this)](void*) {
+                if (taskPtr) {
+                    taskPtr->markWorkerDone();
+                }
+            });
+            QMetaObject::invokeMethod(&ws, [commitOnWorkspaceThread, deferredDone]() mutable {
+                commitOnWorkspaceThread();
+                deferredDone.reset();
+            }, Qt::QueuedConnection);
         }
         
     } catch (const std::exception& e) {

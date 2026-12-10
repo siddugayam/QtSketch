@@ -155,6 +155,7 @@ Rectangle {
     function _issueText(w) { return root._issueLabels[w] || w.replace(/_/g, " ") }
 
     color: Theme.surface
+    clip: true
 
     ColumnLayout {
         anchors {
@@ -200,7 +201,7 @@ Rectangle {
                 ToolTip.text: "Collapse"
                 ToolTip.visible: hovered
                 ToolTip.delay: 500
-                onClicked: uiSettings.panelState = "collapsed"
+                onClicked: if (root.win && root.win.uiSettings) root.win.uiSettings.panelState = "collapsed"
                 visible: !root.isFloating
             }
             // Float: detaches this panel's content into its own draggable
@@ -220,7 +221,7 @@ Rectangle {
                 ToolTip.text: root.isFloating ? "Dock" : "Float"
                 ToolTip.visible: hovered
                 ToolTip.delay: 500
-                onClicked: uiSettings.panelState = root.isFloating ? "docked" : "floating"
+                onClicked: if (root.win && root.win.uiSettings) root.win.uiSettings.panelState = root.isFloating ? "docked" : "floating"
             }
         }
 
@@ -230,8 +231,21 @@ Rectangle {
             color: Theme.outline
         }
 
+        ScrollView {
+            id: propScroll
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            clip: true
+            contentWidth: availableWidth
+            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+
+            ColumnLayout {
+                width: propScroll.availableWidth
+                spacing: Theme.spacingLarge
+
         // Document settings (shown whenever nothing specific is selected)
         ColumnLayout {
+            id: docSettingsSection
             Layout.fillWidth: true
             visible: !root.hasContextSelection
             spacing: Theme.spacingSmall
@@ -296,7 +310,13 @@ Rectangle {
                 Layout.preferredHeight: Theme.controlHeight
                 model: ["A4", "A3", "A5", "Letter"]
                 Accessible.name: "Page size"
-                onActivated: if (root.win && root.win.uiSettings) root.win.uiSettings.pageSize = currentText
+                onActivated: {
+                    if (root.win && root.win.uiSettings) {
+                        root.win.uiSettings.pageSize = currentText
+                        if (typeof root.win.syncActivePageSettings === "function")
+                            root.win.syncActivePageSettings()
+                    }
+                }
             }
             Binding {
                 target: pageSizeCombo
@@ -414,23 +434,23 @@ Rectangle {
                 Layout.alignment: Qt.AlignHCenter
             }
 
-            Grid {
+            GridLayout {
                 columns: 2
-                columnSpacing: 12
+                columnSpacing: 8
                 rowSpacing: 4
                 Layout.fillWidth: true
 
                 Text { textFormat: Text.PlainText; text: "MW";        color: Theme.textSecondary; font { pixelSize: Theme.fontSizeLabel; family: Theme.fontFamily } }
-                Text { textFormat: Text.PlainText; text: root._fmtNum(root.molMW, 3, " g/mol"); color: Theme.textPrimary; font { pixelSize: Theme.fontSizeLabel; family: Theme.fontMono } }
+                Text { textFormat: Text.PlainText; text: root._fmtNum(root.molMW, 3, " g/mol"); color: Theme.textPrimary; font { pixelSize: Theme.fontSizeLabel; family: Theme.fontMono } Layout.fillWidth: true; elide: Text.ElideRight }
                 Text { textFormat: Text.PlainText; text: "Exact";     color: Theme.textSecondary; font { pixelSize: Theme.fontSizeLabel; family: Theme.fontFamily } }
-                Text { textFormat: Text.PlainText; text: root._fmtNum(root.molMono, 4, " Da");   color: Theme.textPrimary; font { pixelSize: Theme.fontSizeLabel; family: Theme.fontMono } }
+                Text { textFormat: Text.PlainText; text: root._fmtNum(root.molMono, 4, " Da");   color: Theme.textPrimary; font { pixelSize: Theme.fontSizeLabel; family: Theme.fontMono } Layout.fillWidth: true; elide: Text.ElideRight }
                 Text { textFormat: Text.PlainText; text: "Atoms";     color: Theme.textSecondary; font { pixelSize: Theme.fontSizeLabel; family: Theme.fontFamily } }
-                Text { textFormat: Text.PlainText; text: root.molAtoms.toString();                 color: Theme.textPrimary; font { pixelSize: Theme.fontSizeLabel; family: Theme.fontMono } }
+                Text { textFormat: Text.PlainText; text: root.molAtoms.toString();                 color: Theme.textPrimary; font { pixelSize: Theme.fontSizeLabel; family: Theme.fontMono } Layout.fillWidth: true; elide: Text.ElideRight }
                 Text { textFormat: Text.PlainText; text: "Bonds";     color: Theme.textSecondary; font { pixelSize: Theme.fontSizeLabel; family: Theme.fontFamily } }
-                Text { textFormat: Text.PlainText; text: root.molBonds.toString();                 color: Theme.textPrimary; font { pixelSize: Theme.fontSizeLabel; family: Theme.fontMono } }
+                Text { textFormat: Text.PlainText; text: root.molBonds.toString();                 color: Theme.textPrimary; font { pixelSize: Theme.fontSizeLabel; family: Theme.fontMono } Layout.fillWidth: true; elide: Text.ElideRight }
             }
 
-            Rectangle { Layout.fillWidth: true; height: 1; color: Theme.outline; opacity: 0.5 }
+            Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.outline; opacity: 0.5 }
 
             // MouseArea kept outside the RowLayout: anchors don't apply to layout children.
             Item {
@@ -464,48 +484,48 @@ Rectangle {
                 }
             }
 
-            Grid {
+            GridLayout {
                 columns: 2
-                columnSpacing: 12
+                columnSpacing: 8
                 rowSpacing: 4
                 Layout.fillWidth: true
                 visible: root.drugPropertiesExpanded
 
                 Text { textFormat: Text.PlainText; text: "TPSA";   color: Theme.textSecondary; font { pixelSize: Theme.fontSizeLabel; family: Theme.fontFamily } }
-                Text { textFormat: Text.PlainText; text: root._fmtNum(root.molTPSA, 2, " Å²");  color: Theme.textPrimary; font { pixelSize: Theme.fontSizeLabel; family: Theme.fontMono } }
+                Text { textFormat: Text.PlainText; text: root._fmtNum(root.molTPSA, 2, " Å²");  color: Theme.textPrimary; font { pixelSize: Theme.fontSizeLabel; family: Theme.fontMono } Layout.fillWidth: true; elide: Text.ElideRight }
 
                 Text { textFormat: Text.PlainText; text: "LogP";   color: Theme.textSecondary; font { pixelSize: Theme.fontSizeLabel; family: Theme.fontFamily } }
-                Text { textFormat: Text.PlainText; text: root._fmtNum(root.molLogP, 2, "", true);  color: Theme.textPrimary; font { pixelSize: Theme.fontSizeLabel; family: Theme.fontMono } }
+                Text { textFormat: Text.PlainText; text: root._fmtNum(root.molLogP, 2, "", true);  color: Theme.textPrimary; font { pixelSize: Theme.fontSizeLabel; family: Theme.fontMono } Layout.fillWidth: true; elide: Text.ElideRight }
 
                 Text { textFormat: Text.PlainText; text: "HBA";    color: Theme.textSecondary; font { pixelSize: Theme.fontSizeLabel; family: Theme.fontFamily } }
-                Text { textFormat: Text.PlainText; text: root._fmtInt(root.molHBA);                color: Theme.textPrimary; font { pixelSize: Theme.fontSizeLabel; family: Theme.fontMono } }
+                Text { textFormat: Text.PlainText; text: root._fmtInt(root.molHBA);                color: Theme.textPrimary; font { pixelSize: Theme.fontSizeLabel; family: Theme.fontMono } Layout.fillWidth: true; elide: Text.ElideRight }
 
                 Text { textFormat: Text.PlainText; text: "HBD";    color: Theme.textSecondary; font { pixelSize: Theme.fontSizeLabel; family: Theme.fontFamily } }
-                Text { textFormat: Text.PlainText; text: root._fmtInt(root.molHBD);                color: Theme.textPrimary; font { pixelSize: Theme.fontSizeLabel; family: Theme.fontMono } }
+                Text { textFormat: Text.PlainText; text: root._fmtInt(root.molHBD);                color: Theme.textPrimary; font { pixelSize: Theme.fontSizeLabel; family: Theme.fontMono } Layout.fillWidth: true; elide: Text.ElideRight }
 
                 Text { textFormat: Text.PlainText; text: "RotB";   color: Theme.textSecondary; font { pixelSize: Theme.fontSizeLabel; family: Theme.fontFamily } }
-                Text { textFormat: Text.PlainText; text: root._fmtInt(root.molRotBonds);           color: Theme.textPrimary; font { pixelSize: Theme.fontSizeLabel; family: Theme.fontMono } }
+                Text { textFormat: Text.PlainText; text: root._fmtInt(root.molRotBonds);           color: Theme.textPrimary; font { pixelSize: Theme.fontSizeLabel; family: Theme.fontMono } Layout.fillWidth: true; elide: Text.ElideRight }
 
                 Text { textFormat: Text.PlainText; text: "MolRef";  color: Theme.textSecondary; font { pixelSize: Theme.fontSizeLabel; family: Theme.fontFamily } }
-                Text { textFormat: Text.PlainText; text: root._fmtNum(root.molMolarRefractivity, 2);  color: Theme.textPrimary; font { pixelSize: Theme.fontSizeLabel; family: Theme.fontMono } }
+                Text { textFormat: Text.PlainText; text: root._fmtNum(root.molMolarRefractivity, 2);  color: Theme.textPrimary; font { pixelSize: Theme.fontSizeLabel; family: Theme.fontMono } Layout.fillWidth: true; elide: Text.ElideRight }
 
                 Text { textFormat: Text.PlainText; text: "pKa";     color: Theme.textSecondary; font { pixelSize: Theme.fontSizeLabel; family: Theme.fontFamily } }
-                Text { textFormat: Text.PlainText; text: root._fmtNum(root.molPka, 2, "", true);  color: Theme.textPrimary; font { pixelSize: Theme.fontSizeLabel; family: Theme.fontMono } }
+                Text { textFormat: Text.PlainText; text: root._fmtNum(root.molPka, 2, "", true);  color: Theme.textPrimary; font { pixelSize: Theme.fontSizeLabel; family: Theme.fontMono } Layout.fillWidth: true; elide: Text.ElideRight }
 
                 Text { textFormat: Text.PlainText; text: "Heavy Atoms"; color: Theme.textSecondary; font { pixelSize: Theme.fontSizeLabel; family: Theme.fontFamily } }
-                Text { textFormat: Text.PlainText; text: root._fmtInt(root.molHeavyAtoms); color: Theme.textPrimary; font { pixelSize: Theme.fontSizeLabel; family: Theme.fontMono } }
+                Text { textFormat: Text.PlainText; text: root._fmtInt(root.molHeavyAtoms); color: Theme.textPrimary; font { pixelSize: Theme.fontSizeLabel; family: Theme.fontMono } Layout.fillWidth: true; elide: Text.ElideRight }
 
                 Text { textFormat: Text.PlainText; text: "Chiral"; color: Theme.textSecondary; font { pixelSize: Theme.fontSizeLabel; family: Theme.fontFamily } }
-                Text { textFormat: Text.PlainText; text: root.molIsChiral ? "Yes" : "No"; color: Theme.textPrimary; font { pixelSize: Theme.fontSizeLabel; family: Theme.fontMono } }
+                Text { textFormat: Text.PlainText; text: root.molIsChiral ? "Yes" : "No"; color: Theme.textPrimary; font { pixelSize: Theme.fontSizeLabel; family: Theme.fontMono } Layout.fillWidth: true; elide: Text.ElideRight }
 
                 Text { textFormat: Text.PlainText; text: "Abundant Mass"; color: Theme.textSecondary; font { pixelSize: Theme.fontSizeLabel; family: Theme.fontFamily } }
-                Text { textFormat: Text.PlainText; text: root._fmtNum(root.molMostAbundantMass, 3, " g/mol"); color: Theme.textPrimary; font { pixelSize: Theme.fontSizeLabel; family: Theme.fontMono } }
+                Text { textFormat: Text.PlainText; text: root._fmtNum(root.molMostAbundantMass, 3, " g/mol"); color: Theme.textPrimary; font { pixelSize: Theme.fontSizeLabel; family: Theme.fontMono } Layout.fillWidth: true; elide: Text.ElideRight }
 
                 Text { textFormat: Text.PlainText; text: "Fragments"; color: Theme.textSecondary; font { pixelSize: Theme.fontSizeLabel; family: Theme.fontFamily } }
-                Text { textFormat: Text.PlainText; text: root.molFragmentCount.toString(); color: Theme.textPrimary; font { pixelSize: Theme.fontSizeLabel; family: Theme.fontMono } }
+                Text { textFormat: Text.PlainText; text: root.molFragmentCount.toString(); color: Theme.textPrimary; font { pixelSize: Theme.fontSizeLabel; family: Theme.fontMono } Layout.fillWidth: true; elide: Text.ElideRight }
 
                 Text { textFormat: Text.PlainText; text: "Rings (SSSR)"; color: Theme.textSecondary; font { pixelSize: Theme.fontSizeLabel; family: Theme.fontFamily } }
-                Text { textFormat: Text.PlainText; text: root.molRingCount.toString(); color: Theme.textPrimary; font { pixelSize: Theme.fontSizeLabel; family: Theme.fontMono } }
+                Text { textFormat: Text.PlainText; text: root.molRingCount.toString(); color: Theme.textPrimary; font { pixelSize: Theme.fontSizeLabel; family: Theme.fontMono } Layout.fillWidth: true; elide: Text.ElideRight }
             }
         }
 
@@ -515,7 +535,7 @@ Rectangle {
             visible: Object.keys(root.sdfProps).length > 0
             spacing: 6
 
-            Rectangle { Layout.fillWidth: true; height: 1; color: Theme.outline; opacity: 0.5 }
+            Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.outline; opacity: 0.5 }
 
             Text {
                 textFormat: Text.PlainText
@@ -524,9 +544,9 @@ Rectangle {
                 font { pixelSize: Theme.fontSizeCaption; bold: true; letterSpacing: 1; family: Theme.fontFamily }
             }
 
-            Grid {
+            GridLayout {
                 columns: 2
-                columnSpacing: 12
+                columnSpacing: 8
                 rowSpacing: 4
                 Layout.fillWidth: true
 
@@ -544,6 +564,10 @@ Rectangle {
                         textFormat: Text.PlainText
                         text: modelData.val
                         color: modelData.isKey ? Theme.textSecondary : Theme.textPrimary
+                        Layout.fillWidth: !modelData.isKey
+                        Layout.maximumWidth: modelData.isKey ? Math.max(60, propScroll.availableWidth * 0.45) : -1
+                        elide: modelData.isKey ? Text.ElideRight : Text.ElideNone
+                        wrapMode: modelData.isKey ? Text.NoWrap : Text.WrapAnywhere
                         font {
                             pixelSize: Theme.fontSizeLabel
                             family: modelData.isKey ? Theme.fontDisplay : Theme.fontMono
@@ -646,7 +670,7 @@ Rectangle {
 
             visible: issuesList.length > 0
 
-            Rectangle { Layout.fillWidth: true; height: 1; color: Theme.outline; opacity: 0.5 }
+            Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.outline; opacity: 0.5 }
 
             RowLayout {
                 Layout.fillWidth: true
@@ -784,8 +808,13 @@ Rectangle {
                 id: atomChargeInput
                 Layout.fillWidth: true
                 font { pixelSize: Theme.fontSizeBody; family: Theme.fontMono }
+                validator: IntValidator { bottom: -3; top: 3 }
                 onEditingFinished: {
-                    if (root.selAtom && !root.selAtom.isSgroup) {
+                    // A partial entry such as "-" or "" can still reach here on focus loss;
+                    // applyPropertyChange would turn it into charge 0, so restore instead.
+                    if (!acceptableInput) {
+                        text = root.selAtom ? (root.selAtom.charge > 0 ? "+" + root.selAtom.charge : root.selAtom.charge.toString()) : "0"
+                    } else if (root.selAtom && !root.selAtom.isSgroup) {
                         canvas.applyPropertyChange("atomCharge", root.selAtom.id, text)
                     }
                     focus = false
@@ -863,14 +892,14 @@ Rectangle {
             ComboBox {
                 id: bondTypeCombo
                 Layout.fillWidth: true
-                model: ["Single", "Double", "Triple"]
+                model: ["Single", "Double", "Triple", "Aromatic"]
                 onActivated: {
                     if (root.selBond) {
-                        canvas.applyPropertyChange("bondType", root.selBond.id, currentIndex + 1)
+                        canvas.applyPropertyChange("bondType", root.selBond.id, currentIndex === 3 ? 4 : (currentIndex + 1))
                     }
                 }
                 Binding on currentIndex {
-                    value: root.selBond ? Math.max(0, Math.min(2, root.selBond.type - 1)) : 0
+                    value: root.selBond ? (root.selBond.type === 4 ? 3 : Math.max(0, Math.min(2, root.selBond.type - 1))) : 0
                     restoreMode: Binding.RestoreBinding
                 }
             }
@@ -971,9 +1000,12 @@ Rectangle {
         // of the panel (up to ~700px when no molecule is loaded) as dead blank
         // space rather than an intentional empty state.
         Item {
+            visible: !root.hasContextSelection && root.molAtoms === 0
             Layout.fillWidth: true
-            Layout.fillHeight: true
+            Layout.preferredHeight: Math.max(emptyPlaceholder.implicitHeight + 24,
+                                             propScroll.availableHeight - docSettingsSection.implicitHeight - Theme.spacingLarge)
             StatusPlaceholder {
+                id: emptyPlaceholder
                 anchors.centerIn: parent
                 visible: !root.hasContextSelection && root.molAtoms === 0
                 mode: "empty"
@@ -981,6 +1013,8 @@ Rectangle {
                 detail: "Click an atom, bond, or arrow\nto edit its properties"
             }
         }
+            } // end propScroll ColumnLayout
+        } // end propScroll ScrollView
 
         Text {
             textFormat: Text.PlainText

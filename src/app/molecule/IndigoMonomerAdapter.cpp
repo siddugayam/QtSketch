@@ -685,7 +685,8 @@ ConnectionResult IndigoMonomerAdapter::connectByAttachmentPoints(
     }
     
     // Validate attachment indices
-    if (fromAttachmentIndex >= fromTpl->attachmentPoints.size() ||
+    if (fromAttachmentIndex < 0 || toAttachmentIndex < 0 ||
+        fromAttachmentIndex >= fromTpl->attachmentPoints.size() ||
         toAttachmentIndex >= toTpl->attachmentPoints.size()) {
         return ConnectionResult{false, "Invalid attachment point index", -1, -1, -1};
     }
@@ -768,7 +769,7 @@ AtomId IndigoMonomerAdapter::getAttachmentPointAtom(
         return -1;
     }
     
-    if (attachmentIndex >= tpl->attachmentPoints.size()) {
+    if (attachmentIndex < 0 || attachmentIndex >= tpl->attachmentPoints.size()) {
         return -1;
     }
     
@@ -800,7 +801,7 @@ int IndigoMonomerAdapter::expectedHeavyAtomCount(const QString& symbol, PolymerT
 
 QString IndigoMonomerAdapter::atomLabelAtPosition(const QString& symbol, PolymerType type, int position) const {
     const MonomerTemplate* tpl = templateForSymbol(symbol, type);
-    if (!tpl || position >= tpl->atomLabels.size()) {
+    if (!tpl || position < 0 || position >= tpl->atomLabels.size()) {
         return "";
     }
     return tpl->atomLabels[position];
@@ -826,7 +827,7 @@ QString IndigoMonomerAdapter::normalizePolymerTypeString(const QString& type) {
 }
 
 QString IndigoMonomerAdapter::normalizeMonomerSymbol(const QString& symbol) {
-    return symbol.trimmed().toUpper().left(1);
+    return symbol.trimmed().toUpper();
 }
 
 bool IndigoMonomerAdapter::supportsModification(PolymerType type, const QString& modification) {
@@ -862,11 +863,20 @@ IndigoMonomerAdapter::buildFullTemplateMap(PolymerType type) {
     }
     
     for (const auto& tpl : *templates) {
-        map[tpl.symbol] = tpl;
+        map[tpl.symbol.toUpper()] = tpl;
+        if (!tpl.alias.isEmpty()) {
+            map[tpl.alias.toUpper()] = tpl;
+        }
+        if (type == PolymerType::RNA && tpl.symbol.size() == 1) {
+            map[QStringLiteral("R") + tpl.symbol.toUpper()] = tpl;
+        }
     }
     
     for (const auto& tpl : *ambiguous) {
-        map[tpl.symbol] = tpl;
+        map[tpl.symbol.toUpper()] = tpl;
+        if (!tpl.alias.isEmpty()) {
+            map[tpl.alias.toUpper()] = tpl;
+        }
     }
     
     return map;
@@ -904,8 +914,12 @@ QString IndigoMonomerAdapter::monomerAlias(const QString& symbol, PolymerType ty
     default: templates = &s_peptideTemplates; break;
     }
     
+    const QString norm = symbol.trimmed();
     for (const MonomerTemplate& tmpl : *templates) {
-        if (tmpl.symbol == symbol.toUpper() || tmpl.symbol == symbol) {
+        if (tmpl.symbol.compare(norm, Qt::CaseInsensitive) == 0 ||
+            tmpl.alias.compare(norm, Qt::CaseInsensitive) == 0 ||
+            (type == PolymerType::RNA && tmpl.symbol.size() == 1 &&
+             (QStringLiteral("r") + tmpl.symbol).compare(norm, Qt::CaseInsensitive) == 0)) {
             return tmpl.alias;
         }
     }

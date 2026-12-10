@@ -45,10 +45,13 @@ QList<double> PlacementPreviewManager::getExistingAngles(int atomId) const {
 
 void PlacementPreviewManager::updatePreview(const QPointF& currentMouse, double chemScale, double bondLength) {
     if (!m_active) return;
-    if (chemScale == 0.0) return; // guard against a divide-by-zero if ever called with a degenerate scale
+    if (!std::isfinite(chemScale) || chemScale <= 0.0 ||
+        !std::isfinite(bondLength) || bondLength <= 0.0 ||
+        !std::isfinite(currentMouse.x()) || !std::isfinite(currentMouse.y())) return;
 
     QPointF currentChem(m_startChemPos.x() + (currentMouse.x() - m_startPixelPos.x()) / chemScale,
                         m_startChemPos.y() + (currentMouse.y() - m_startPixelPos.y()) / chemScale);
+    if (!std::isfinite(currentChem.x()) || !std::isfinite(currentChem.y())) return;
     m_lastChemPos = currentChem;
 
     QList<double> angles = getExistingAngles(m_startAtomId);
@@ -68,7 +71,11 @@ void PlacementPreviewManager::updatePreview(const QPointF& currentMouse, double 
 
 void PlacementPreviewManager::publishToOverlay() {
     if (!m_v8) return;
-    
+    if (!m_lastResult.valid) {
+        clearOverlay();
+        return;
+    }
+
     QVariantMap overlay = m_v8->overlayState();
     
     QVariantList pAtoms;
@@ -96,6 +103,15 @@ void PlacementPreviewManager::publishToOverlay() {
     m_v8->setOverlayState(overlay);
 }
 
+void PlacementPreviewManager::clearOverlay() {
+    if (m_v8) {
+        QVariantMap overlay = m_v8->overlayState();
+        overlay.remove("previewAtoms");
+        overlay.remove("previewBonds");
+        m_v8->setOverlayState(overlay);
+    }
+}
+
 PlacementResult PlacementPreviewManager::commitPreview() {
     if (!m_active) {
         return PlacementResult();
@@ -103,19 +119,14 @@ PlacementResult PlacementPreviewManager::commitPreview() {
     PlacementResult res = m_lastResult;
     m_active = false;
     m_cachedAngles.clear();
-    m_lastResult.valid = false;
+    m_lastResult = PlacementResult{};
+    clearOverlay();
     return res;
 }
 
 void PlacementPreviewManager::cancelPreview() {
     m_active = false;
     m_cachedAngles.clear();
-    m_lastResult.valid = false;
-    
-    if (m_v8) {
-        QVariantMap overlay = m_v8->overlayState();
-        overlay.remove("previewAtoms");
-        overlay.remove("previewBonds");
-        m_v8->setOverlayState(overlay);
-    }
+    m_lastResult = PlacementResult{};
+    clearOverlay();
 }

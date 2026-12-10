@@ -15,7 +15,7 @@ Canvas {
     property int draftFontSize: 10
     property bool draftMonochrome: true
     
-    property real scale: 1.0
+    property real previewScale: 1.0
     property real offsetX: 0
     property real offsetY: 0
     
@@ -34,14 +34,14 @@ Canvas {
         
         // Normalize scale relative to the bond length already baked into `primitives`
         const baseBondLen = currentBondLength > 0 ? currentBondLength : 1.5
-        const effScale = scale * (draftBondLength > 0 ? (draftBondLength / baseBondLen) : 1.0)
+        const effScale = previewScale * (draftBondLength > 0 ? (draftBondLength / baseBondLen) : 1.0)
         const midX = (primitives.bbox && primitives.bbox.minX !== undefined)
             ? (primitives.bbox.minX + primitives.bbox.maxX) / 2
             : 0
         const midY = (primitives.bbox && primitives.bbox.minY !== undefined)
             ? (primitives.bbox.minY + primitives.bbox.maxY) / 2
             : 0
-        const safeFontFamily = '"' + String(draftFontFamily || "Arial").replace(/"/g, "") + '"'
+        const safeFontFamily = '"' + String(draftFontFamily || "Arial").replace(/"/g, "") + '", sans-serif'
 
         // Draw bonds
         for (let i = 0; i < primitives.bonds.length; i++) {
@@ -57,7 +57,7 @@ Canvas {
             const y2 = centerY + (a2.y - midY) * effScale * 40
             
             // Set line width based on draft settings
-            ctx.lineWidth = draftLineWidth * scale
+            ctx.lineWidth = draftLineWidth * previewScale
             ctx.strokeStyle = "#000000"
             
             ctx.beginPath()
@@ -96,4 +96,5 @@ Canvas {
     onDraftFontFamilyChanged: requestPaint()
     onDraftFontSizeChanged: requestPaint()
     onDraftMonochromeChanged: requestPaint()
+    onPreviewScaleChanged: requestPaint()
 }

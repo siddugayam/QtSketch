@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Window
 import QtQuick.Templates as T
 import Sketch.App
 
@@ -10,8 +11,10 @@ T.AbstractButton {
 
     signal triggered()
 
+    Layout.fillWidth: true
     implicitWidth: Math.max(220, contentRow.implicitWidth + 24)
     implicitHeight: 28
+    opacity: control.enabled ? 1.0 : Theme.disabledOpacity
 
     Accessible.role: Accessible.MenuItem
     Keys.onReturnPressed: clicked()
@@ -29,7 +32,7 @@ T.AbstractButton {
 
     background: Rectangle {
         radius: 3
-        color: control.down ? Theme.selected : (control.hovered ? Theme.hover : "transparent")
+        color: !control.enabled ? "transparent" : (control.down ? Theme.selected : (control.hovered ? Theme.hover : "transparent"))
     }
 
     contentItem: Item {
@@ -47,7 +50,8 @@ T.AbstractButton {
                 source: control.iconSource !== "" ? "../icons/" + control.iconSource : ""
                 Layout.preferredWidth: 16
                 Layout.preferredHeight: 16
-                sourceSize: Qt.size(16, 16)
+                sourceSize: Qt.size(Math.max(16, Math.round(16 * Screen.devicePixelRatio)),
+                                    Math.max(16, Math.round(16 * Screen.devicePixelRatio)))
             }
 
             Text {

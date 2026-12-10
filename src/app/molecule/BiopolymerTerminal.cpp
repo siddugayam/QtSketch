@@ -1,5 +1,6 @@
 // src/app/molecule/BiopolymerTerminal.cpp
 #include "BiopolymerTerminal.h"
+#include "BiopolymerState.h"
 
 // ========== Terminal Type Helpers ==========
 
@@ -14,9 +15,11 @@ QString terminalTypeToString(TerminalType type) {
         case TerminalType::Hydroxyl_3: return "3'_Hydroxyl";
         case TerminalType::Amine: return "Amine";
         case TerminalType::Acetyl: return "Acetyl";
+        case TerminalType::Formyl: return "Formyl";
         case TerminalType::Amide: return "Amide";
         case TerminalType::Carboxyl: return "Carboxyl";
         case TerminalType::Methyl: return "Methyl";
+        case TerminalType::MethylEster: return "MethylEster";
         case TerminalType::Hydroxyl: return "Hydroxyl";
         case TerminalType::Phosphonate: return "Phosphonate";
         case TerminalType::Biotin: return "Biotin";
@@ -47,10 +50,15 @@ TerminalType terminalTypeFromString(const QString& typeString) {
         {"amine", TerminalType::Amine},
         {"acetyl", TerminalType::Acetyl},
         {"ac", TerminalType::Acetyl},
+        {"formyl", TerminalType::Formyl},
+        {"for", TerminalType::Formyl},
         {"amide", TerminalType::Amide},
         {"carboxyl", TerminalType::Carboxyl},
         {"cooh", TerminalType::Carboxyl},
         {"methyl", TerminalType::Methyl},
+        {"methylester", TerminalType::MethylEster},
+        {"methyl_ester", TerminalType::MethylEster},
+        {"ome", TerminalType::MethylEster},
         {"hydroxyl", TerminalType::Hydroxyl},
         {"phosphonate", TerminalType::Phosphonate},
         {"biotin", TerminalType::Biotin},
@@ -78,9 +86,11 @@ QList<TerminalType> allTerminalTypes() {
         TerminalType::Hydroxyl_3,
         TerminalType::Amine,
         TerminalType::Acetyl,
+        TerminalType::Formyl,
         TerminalType::Amide,
         TerminalType::Carboxyl,
         TerminalType::Methyl,
+        TerminalType::MethylEster,
         TerminalType::Hydroxyl,
         TerminalType::Phosphonate,
         TerminalType::Biotin,
@@ -93,13 +103,16 @@ QList<TerminalType> allTerminalTypes() {
 bool isNTerminal(TerminalType type) {
     return type == TerminalType::N_Terminal ||
            type == TerminalType::Amine ||
-           type == TerminalType::Acetyl;
+           type == TerminalType::Acetyl ||
+           type == TerminalType::Formyl ||
+           type == TerminalType::Methyl;
 }
 
 bool isCTerminal(TerminalType type) {
     return type == TerminalType::C_Terminal ||
            type == TerminalType::Amide ||
-           type == TerminalType::Carboxyl;
+           type == TerminalType::Carboxyl ||
+           type == TerminalType::MethylEster;
 }
 
 bool is5PrimeTerminal(TerminalType type) {
@@ -187,6 +200,21 @@ BiopolymerTerminal::BiopolymerTerminal(int termId, int chId, TerminalType termTy
         chemicalFormula = "OH";
         molecularWeight = 17.01;
         description = "5' hydroxyl group";
+    } else if (termType == TerminalType::Formyl) {
+        shortName = "For";
+        chemicalFormula = "CHO";
+        molecularWeight = 29.02;
+        description = "Formyl group";
+    } else if (termType == TerminalType::Methyl) {
+        shortName = "Me";
+        chemicalFormula = "CH3";
+        molecularWeight = 15.04;
+        description = "Methyl group";
+    } else if (termType == TerminalType::MethylEster) {
+        shortName = "OMe";
+        chemicalFormula = "CO2CH3";
+        molecularWeight = 59.04;
+        description = "Methyl ester group";
     } else if (termType == TerminalType::Hydroxyl_3) {
         shortName = "3OH";
         chemicalFormula = "OH";
@@ -200,19 +228,27 @@ bool BiopolymerTerminal::isValid() const {
 }
 
 bool BiopolymerTerminal::isNTerminal() const {
-    return ::isNTerminal(type) || position == TerminalPosition::First;
+    if (position == TerminalPosition::First || position == TerminalPosition::Both) return true;
+    if (position == TerminalPosition::Last || position == TerminalPosition::Internal) return false;
+    return ::isNTerminal(type);
 }
 
 bool BiopolymerTerminal::isCTerminal() const {
-    return ::isCTerminal(type) || position == TerminalPosition::Last;
+    if (position == TerminalPosition::Last || position == TerminalPosition::Both) return true;
+    if (position == TerminalPosition::First || position == TerminalPosition::Internal) return false;
+    return ::isCTerminal(type);
 }
 
 bool BiopolymerTerminal::is5Prime() const {
-    return ::is5PrimeTerminal(type) || position == TerminalPosition::First;
+    if (position == TerminalPosition::First || position == TerminalPosition::Both) return true;
+    if (position == TerminalPosition::Last || position == TerminalPosition::Internal) return false;
+    return ::is5PrimeTerminal(type);
 }
 
 bool BiopolymerTerminal::is3Prime() const {
-    return ::is3PrimeTerminal(type) || position == TerminalPosition::Last;
+    if (position == TerminalPosition::Last || position == TerminalPosition::Both) return true;
+    if (position == TerminalPosition::First || position == TerminalPosition::Internal) return false;
+    return ::is3PrimeTerminal(type);
 }
 
 QString BiopolymerTerminal::fullName() const {
@@ -347,7 +383,7 @@ const TerminalDatabase::TerminalRecord TerminalDatabase::N_Terminal_Methyl = {
 };
 
 const TerminalDatabase::TerminalRecord TerminalDatabase::N_Terminal_Formyl = {
-    TerminalType::Acetyl,  // Formyl is similar to acetyl
+    TerminalType::Formyl,
     "N-Terminal Formyl",
     "For",
     "CHO",
@@ -384,7 +420,7 @@ const TerminalDatabase::TerminalRecord TerminalDatabase::C_Terminal_Amide = {
 };
 
 const TerminalDatabase::TerminalRecord TerminalDatabase::C_Terminal_MethylEster = {
-    TerminalType::Methyl,
+    TerminalType::MethylEster,
     "C-Terminal Methyl Ester",
     "OMe",
     "CO2CH3",
@@ -970,10 +1006,6 @@ QList<int> TerminalManager::chainsMissingCTerminals() const {
     return missing;
 }
 
-int TerminalManager::nextTerminalId() const {
-    int maxId = 0;
-    for (const BiopolymerTerminal& term : allTerminals()) {
-        maxId = std::max(maxId, term.terminalId);
-    }
-    return maxId + 1;
+int TerminalManager::nextTerminalId() {
+    return m_state.allocateTerminalId();
 }

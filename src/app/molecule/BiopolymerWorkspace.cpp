@@ -5,6 +5,30 @@
 #include <cmath>
 #include <algorithm>
 
+namespace {
+
+void translateResidueAtomsTo(EditableMolecule& mol, const QList<AtomId>& atomIds, double targetX, double targetY) {
+    if (atomIds.isEmpty()) return;
+    const AtomId centralAtom = atomIds.first();
+    double origX = 0.0;
+    double origY = 0.0;
+    const bool hadOrig = mol.atomPos(centralAtom, origX, origY);
+    const double dx = targetX - origX;
+    const double dy = targetY - origY;
+    mol.setAtomPos(centralAtom, targetX, targetY);
+    if (hadOrig) {
+        for (int i = 1; i < atomIds.size(); ++i) {
+            double rx = 0.0;
+            double ry = 0.0;
+            if (mol.atomPos(atomIds[i], rx, ry)) {
+                mol.setAtomPos(atomIds[i], rx + dx, ry + dy);
+            }
+        }
+    }
+}
+
+} // namespace
+
 // ========== BiopolymerSelectionEvent Implementation ==========
 
 bool BiopolymerSelectionEvent::isEmpty() const {
@@ -170,7 +194,24 @@ QMap<QString, QVariant> BiopolymerWorkspaceState::toJson() const {
     syncJson["showSyncIndicators"] = syncOptions.showSyncIndicators;
     
     json["syncOptions"] = syncJson;
-    
+
+    QMap<QString, QVariant> placementsJson;
+    for (auto it = residuePlacements.constBegin(); it != residuePlacements.constEnd(); ++it) {
+        QMap<QString, QVariant> pObj;
+        pObj["residueId"] = it.value().residueId;
+        pObj["x"] = it.value().position.x();
+        pObj["y"] = it.value().position.y();
+        pObj["x3d"] = it.value().position3D.x();
+        pObj["y3d"] = it.value().position3D.y();
+        pObj["qw"] = static_cast<double>(it.value().orientation.scalar());
+        pObj["qx"] = static_cast<double>(it.value().orientation.x());
+        pObj["qy"] = static_cast<double>(it.value().orientation.y());
+        pObj["qz"] = static_cast<double>(it.value().orientation.z());
+        pObj["hasCustomPlacement"] = it.value().hasCustomPlacement;
+        placementsJson[QString::number(it.key())] = pObj;
+    }
+    json["residuePlacements"] = placementsJson;
+
     return json;
 }
 
@@ -234,7 +275,26 @@ BiopolymerWorkspaceState BiopolymerWorkspaceState::fromJson(const QMap<QString, 
     state.syncOptions.autoCenter = syncJson.value("autoCenter").toBool();
     state.syncOptions.maintainSelectionOnLayout = syncJson.value("maintainSelectionOnLayout").toBool();
     state.syncOptions.showSyncIndicators = syncJson.value("showSyncIndicators").toBool();
-    
+
+    const QMap<QString, QVariant> placementsJson = json.value("residuePlacements").toMap();
+    for (auto it = placementsJson.constBegin(); it != placementsJson.constEnd(); ++it) {
+        bool ok = false;
+        const int resId = it.key().toInt(&ok);
+        if (!ok) continue;
+        const QMap<QString, QVariant> pObj = it.value().toMap();
+        ResiduePlacement rp;
+        rp.residueId = pObj.value("residueId", resId).toInt();
+        rp.position = QPointF(pObj.value("x").toDouble(), pObj.value("y").toDouble());
+        rp.position3D = QPointF(pObj.value("x3d").toDouble(), pObj.value("y3d").toDouble());
+        rp.orientation = QQuaternion(
+            static_cast<float>(pObj.value("qw", 1.0).toDouble()),
+            static_cast<float>(pObj.value("qx", 0.0).toDouble()),
+            static_cast<float>(pObj.value("qy", 0.0).toDouble()),
+            static_cast<float>(pObj.value("qz", 0.0).toDouble()));
+        rp.hasCustomPlacement = pObj.value("hasCustomPlacement").toBool();
+        state.residuePlacements.insert(resId, rp);
+    }
+
     return state;
 }
 
@@ -322,6 +382,7 @@ void BiopolymerWorkspace::setSelection(const BiopolymerSelectionEvent& selection
     }
     
     emit selectionChanged(m_selection);
+    emitSelectionChanged(m_selection);
     notifyEvent(WorkspaceEvent{WorkspaceEventType::SelectionChanged, m_selection, m_visibility, m_layoutParams, "BiopolymerWorkspace"});
 }
 
@@ -461,6 +522,7 @@ void BiopolymerWorkspace::syncSelectionFromChemistry() {
     if (event != m_selection) {
         m_selection = event;
         emit selectionChanged(m_selection);
+        emitSelectionChanged(m_selection);
     }
 }
 
@@ -482,6 +544,7 @@ void BiopolymerWorkspace::setVisibility(const BiopolymerVisibilityState& visibil
     }
     
     emit visibilityChanged(m_visibility);
+    emitVisibilityChanged(m_visibility);
     notifyEvent(WorkspaceEvent{WorkspaceEventType::VisibilityChanged, m_selection, m_visibility, m_layoutParams, "BiopolymerWorkspace"});
 }
 
@@ -497,6 +560,7 @@ void BiopolymerWorkspace::setChainVisible(int chainId, bool visible) {
     }
     
     emit visibilityChanged(m_visibility);
+    emitVisibilityChanged(m_visibility);
 }
 
 void BiopolymerWorkspace::setResidueVisible(int residueId, bool visible) {
@@ -507,6 +571,7 @@ void BiopolymerWorkspace::setResidueVisible(int residueId, bool visible) {
     }
     
     emit visibilityChanged(m_visibility);
+    emitVisibilityChanged(m_visibility);
 }
 
 void BiopolymerWorkspace::setAllChainsVisible(bool visible) {
@@ -519,6 +584,7 @@ void BiopolymerWorkspace::setAllChainsVisible(bool visible) {
     }
     
     emit visibilityChanged(m_visibility);
+    emitVisibilityChanged(m_visibility);
 }
 
 void BiopolymerWorkspace::setAllResiduesVisible(bool visible) {
@@ -531,21 +597,25 @@ void BiopolymerWorkspace::setAllResiduesVisible(bool visible) {
     }
     
     emit visibilityChanged(m_visibility);
+    emitVisibilityChanged(m_visibility);
 }
 
 void BiopolymerWorkspace::toggleSideChains() {
     m_visibility.showSideChains = !m_visibility.showSideChains;
     emit visibilityChanged(m_visibility);
+    emitVisibilityChanged(m_visibility);
 }
 
 void BiopolymerWorkspace::toggleBackbone() {
     m_visibility.showBackbone = !m_visibility.showBackbone;
     emit visibilityChanged(m_visibility);
+    emitVisibilityChanged(m_visibility);
 }
 
 void BiopolymerWorkspace::toggleLabels() {
     m_visibility.showLabels = !m_visibility.showLabels;
     emit visibilityChanged(m_visibility);
+    emitVisibilityChanged(m_visibility);
 }
 
 // ========== Visibility Synchronization ==========
@@ -641,19 +711,15 @@ void BiopolymerWorkspace::layoutResidue(int residueId) {
     const BiopolymerResidue* residue = m_document.biopolymerState().residue(residueId);
     if (!residue) return;
     
-    // If we have a custom placement, use it
     auto it = m_residuePlacements.find(residueId);
-    if (it != m_residuePlacements.end()) {
-        // Apply custom placement
+    if (it != m_residuePlacements.end() && it->hasCustomPlacement) {
         const ResiduePlacement& placement = it.value();
-        
-        // For now, we'll just update the atoms' positions
-        // In a full implementation, we'd need to move the residue's atoms
-        
+        const QList<AtomId> atomIds = m_document.biopolymerState().atomsOwnedByResidue(residueId);
+        translateResidueAtomsTo(m_document.molecule(), atomIds, placement.position.x(), placement.position.y());
+        emit layoutChanged();
         return;
     }
     
-    // Otherwise, layout as part of the chain
     applyLayoutToChain(residue->chainId);
 }
 
@@ -731,7 +797,9 @@ void BiopolymerWorkspace::restoreState(const BiopolymerWorkspaceState& state) {
     
     emit dataChanged();
     emit selectionChanged(m_selection);
+    emitSelectionChanged(m_selection);
     emit visibilityChanged(m_visibility);
+    emitVisibilityChanged(m_visibility);
     emit layoutChanged();
 }
 
@@ -989,51 +1057,22 @@ void BiopolymerWorkspace::applySnakeLayoutToChain(int chainId) {
     
     double x = 0.0;
     double y = 0.0;
-    double angle = 0.0;
-    
-    // Convert bond angle to radians
-    double bondAngleRad = m_layoutParams.bondAngle * M_PI / 180.0;
+    const double halfDeflection = ((180.0 - m_layoutParams.bondAngle) * 0.5) * M_PI / 180.0;
+    int stepIdx = 0;
     
     for (int residueId : chain->residueIds) {
         const BiopolymerResidue* residue = bioState.residue(residueId);
         if (!residue) continue;
         
-        // Get atoms for this residue
-        QList<AtomId> atomIds = bioState.atomsOwnedByResidue(residueId);
-        
-        if (atomIds.isEmpty()) {
-            // Residue has no atoms - use a placeholder position
-            x += m_layoutParams.bondLength * std::cos(angle);
-            y += m_layoutParams.bondLength * std::sin(angle);
-            continue;
+        const QList<AtomId> atomIds = bioState.atomsOwnedByResidue(residueId);
+        if (!atomIds.isEmpty()) {
+            translateResidueAtomsTo(mol, atomIds, x, y);
         }
         
-        AtomId centralAtom = atomIds.first();
-        double origX = 0.0;
-        double origY = 0.0;
-        const bool hadOrig = mol.atomPos(centralAtom, origX, origY);
-        const double dx = x - origX;
-        const double dy = y - origY;
-        mol.setAtomPos(centralAtom, x, y);
-        
-        // Translate all remaining atoms owned by this residue by the same displacement
-        if (hadOrig) {
-            for (int i = 1; i < atomIds.size(); ++i) {
-                AtomId atomId = atomIds[i];
-                double rx = 0.0;
-                double ry = 0.0;
-                if (mol.atomPos(atomId, rx, ry)) {
-                    mol.setAtomPos(atomId, rx + dx, ry + dy);
-                }
-            }
-        }
-        
-        // Move to next position
+        const double angle = (stepIdx % 2 == 0) ? halfDeflection : -halfDeflection;
         x += m_layoutParams.bondLength * std::cos(angle);
         y += m_layoutParams.bondLength * std::sin(angle);
-        
-        // Alternate angle for snake layout
-        angle = -angle;
+        ++stepIdx;
     }
 }
 
@@ -1049,38 +1088,22 @@ void BiopolymerWorkspace::applyHelixLayoutToChain(int chainId) {
     double centerX = 0.0;
     double centerY = 0.0;
     double currentAngle = m_layoutParams.helixStartAngle * M_PI / 180.0;
-    double currentZ = 0.0;
     
     int residueCount = chain->residueIds.size();
     double angleIncrement = 2.0 * M_PI / std::max(1, residueCount);
-    double zIncrement = m_layoutParams.helixPitch / std::max(1, residueCount);
     
     for (int residueId : chain->residueIds) {
         const BiopolymerResidue* residue = bioState.residue(residueId);
         if (!residue) continue;
         
-        QList<AtomId> atomIds = bioState.atomsOwnedByResidue(residueId);
-        
+        const QList<AtomId> atomIds = bioState.atomsOwnedByResidue(residueId);
         if (atomIds.isEmpty()) continue;
         
-        // Calculate position in 3D (projected to 2D for now)
-        double radius = m_layoutParams.helixRadius;
-        double x = centerX + radius * std::cos(currentAngle);
-        double y = centerY + radius * std::sin(currentAngle);
-        
-        // Move central atom
-        AtomId centralAtom = atomIds.first();
-        mol.setAtomPos(centralAtom, x, y);
-        
-        // Move other atoms relative to central atom
-        for (int i = 1; i < atomIds.size(); ++i) {
-            AtomId atomId = atomIds[i];
-            // Keep relative positions for now
-        }
-        
-        // Increment angle and Z
+        const double radius = m_layoutParams.helixRadius;
+        const double x = centerX + radius * std::cos(currentAngle);
+        const double y = centerY + radius * std::sin(currentAngle);
+        translateResidueAtomsTo(mol, atomIds, x, y);
         currentAngle += angleIncrement;
-        currentZ += zIncrement;
     }
 }
 
@@ -1100,17 +1123,11 @@ void BiopolymerWorkspace::applySheetLayoutToChain(int chainId) {
         const BiopolymerResidue* residue = bioState.residue(residueId);
         if (!residue) continue;
         
-        QList<AtomId> atomIds = bioState.atomsOwnedByResidue(residueId);
-        
+        const QList<AtomId> atomIds = bioState.atomsOwnedByResidue(residueId);
         if (atomIds.isEmpty()) continue;
         
-        // Zig-zag pattern for sheet
-        double offset = (residue->sequencePosition % 2 == 0) ? m_layoutParams.sheetSpacing : 0.0;
-        
-        // Move central atom
-        AtomId centralAtom = atomIds.first();
-        mol.setAtomPos(centralAtom, x, y + offset);
-        
+        const double offset = (residue->sequencePosition % 2 == 0) ? m_layoutParams.sheetSpacing : 0.0;
+        translateResidueAtomsTo(mol, atomIds, x, y + offset);
         x += m_layoutParams.bondLength;
     }
 }
@@ -1135,18 +1152,12 @@ void BiopolymerWorkspace::applyCircleLayoutToChain(int chainId) {
         const BiopolymerResidue* residue = bioState.residue(residueId);
         if (!residue) continue;
         
-        QList<AtomId> atomIds = bioState.atomsOwnedByResidue(residueId);
-        
+        const QList<AtomId> atomIds = bioState.atomsOwnedByResidue(residueId);
         if (atomIds.isEmpty()) continue;
         
-        // Calculate position on circle
-        double x = centerX + m_layoutParams.circleRadius * std::cos(currentAngle);
-        double y = centerY + m_layoutParams.circleRadius * std::sin(currentAngle);
-        
-        // Move central atom
-        AtomId centralAtom = atomIds.first();
-        mol.setAtomPos(centralAtom, x, y);
-        
+        const double x = centerX + m_layoutParams.circleRadius * std::cos(currentAngle);
+        const double y = centerY + m_layoutParams.circleRadius * std::sin(currentAngle);
+        translateResidueAtomsTo(mol, atomIds, x, y);
         currentAngle += angleIncrement;
     }
 }

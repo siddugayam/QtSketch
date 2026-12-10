@@ -403,38 +403,50 @@ ExportCapability BiopolymerExportSession::assessCapability(ExportFormat format) 
         }
         
         case ExportFormat::Idt: {
-            // IDT format (DNA/RNA)
+            if (capability.hasMultipleChains) {
+                capability.isSupported = false;
+                capability.blockedReasons.append("Multiple chains - IDT format only supports a single chain");
+            }
             if (capability.hasInvalidMappings) {
                 capability.isSupported = false;
                 capability.blockedReasons.append("Invalid residue-to-atom mappings");
             }
-            
-            // Check polymer type - IDT is for nucleotides
-            bool hasOnlyNucleotides = true;
+            bool hasOnlyNucleotides = !capability.polymerTypes.isEmpty();
             for (PolymerType type : capability.polymerTypes) {
                 if (type != PolymerType::DNA && type != PolymerType::RNA) {
                     hasOnlyNucleotides = false;
                     break;
                 }
             }
-            
             if (!hasOnlyNucleotides) {
                 capability.isSupported = false;
                 capability.blockedReasons.append("IDT format only supports DNA/RNA");
             }
-            
             capability.isSupported = capability.blockedReasons.isEmpty();
             capability.statusMessage = capability.isSupported ? "Success" : "Unsupported";
             break;
         }
         
         case ExportFormat::AxoLabs: {
-            // AxoLabs format
+            if (capability.hasMultipleChains) {
+                capability.isSupported = false;
+                capability.blockedReasons.append("Multiple chains - AxoLabs format only supports a single chain");
+            }
             if (capability.hasInvalidMappings) {
                 capability.isSupported = false;
                 capability.blockedReasons.append("Invalid residue-to-atom mappings");
             }
-            
+            bool hasOnlyNucleotides = !capability.polymerTypes.isEmpty();
+            for (PolymerType type : capability.polymerTypes) {
+                if (type != PolymerType::DNA && type != PolymerType::RNA) {
+                    hasOnlyNucleotides = false;
+                    break;
+                }
+            }
+            if (!hasOnlyNucleotides) {
+                capability.isSupported = false;
+                capability.blockedReasons.append("AxoLabs format only supports DNA/RNA");
+            }
             capability.isSupported = capability.blockedReasons.isEmpty();
             capability.statusMessage = capability.isSupported ? "Success" : "Unsupported";
             break;
@@ -491,13 +503,14 @@ ExportValidation BiopolymerExportSession::validateForExport(ExportFormat format)
         });
     }
     
-    // Check chain count for Sequence format
-    if (format == ExportFormat::Sequence && m_state.chainIds().size() > 1) {
+    // Check chain count for single-chain formats
+    if ((format == ExportFormat::Sequence || format == ExportFormat::Idt || format == ExportFormat::AxoLabs) &&
+        m_state.chainIds().size() > 1) {
         validation.isValid = false;
         validation.diagnostics.append({
             "Format", "Error",
-            QString("Sequence format only supports single chain, document has %1 chains")
-                .arg(m_state.chainIds().size()),
+            QString("%1 format only supports single chain, document has %2 chains")
+                .arg(formatDisplayName(format)).arg(m_state.chainIds().size()),
             -1, -1, "chainCount"
         });
     }
@@ -530,17 +543,18 @@ ExportValidation BiopolymerExportSession::validateForExport(ExportFormat format)
     }
     
     // Format-specific validation
-    if (format == ExportFormat::Idt) {
-        // IDT only supports nucleotides
+    if (format == ExportFormat::Idt || format == ExportFormat::AxoLabs) {
         for (int chainId : m_state.chainIds()) {
             const BiopolymerChain* chain = m_state.chain(chainId);
-            if (chain && chain->polymerType != PolymerType::DNA && 
+            if (chain && chain->polymerType != PolymerType::DNA &&
                 chain->polymerType != PolymerType::RNA) {
                 validation.isValid = false;
                 validation.diagnostics.append({
                     "Format", "Error",
-                    QString("IDT format only supports DNA/RNA, chain %1 is %2")
-                        .arg(chainId).arg(BiopolymerState::polymerTypeToString(chain->polymerType)),
+                    QString("%1 format only supports DNA/RNA, chain %2 is %3")
+                        .arg(formatDisplayName(format))
+                        .arg(chainId)
+                        .arg(BiopolymerState::polymerTypeToString(chain->polymerType)),
                     chainId, -1, "polymerType"
                 });
             }
@@ -559,7 +573,7 @@ bool BiopolymerExportSession::validateNoUnsupportedModifications() const {
 }
 
 bool BiopolymerExportSession::validateChainCount(ExportFormat format) const {
-    if (format == ExportFormat::Sequence) {
+    if (format == ExportFormat::Sequence || format == ExportFormat::Idt || format == ExportFormat::AxoLabs) {
         return m_state.chainIds().size() <= 1;
     }
     return true;
@@ -577,24 +591,29 @@ ExportResult BiopolymerExportSession::generateExport(ExportFormat format,
     result.residueCount = m_state.allResidueIds().size();
     result.mappingsValid = validateAllMappings();
     
-    // Generate export based on format
     switch (format) {
         case ExportFormat::Sequence:
-            return generateSequenceExport(options);
+            result = generateSequenceExport(options);
+            break;
         case ExportFormat::Fasta:
-            return generateFastaExport(options);
+            result = generateFastaExport(options);
+            break;
         case ExportFormat::Helm:
-            return generateHelmExport(options);
+            result = generateHelmExport(options);
+            break;
         case ExportFormat::Idt:
-            return generateIdtExport(options);
+            result = generateIdtExport(options);
+            break;
         case ExportFormat::AxoLabs:
-            return generateAxoLabsExport(options);
+            result = generateAxoLabsExport(options);
+            break;
         case ExportFormat::Unknown:
             result.success = false;
             result.errorMessage = "Unknown export format";
-            return result;
+            break;
     }
     
+    m_lastResult = result;
     return result;
 }
 
@@ -703,12 +722,18 @@ ExportResult BiopolymerExportSession::generateHelmExport(const ExportOptions& op
 }
 
 ExportResult BiopolymerExportSession::generateIdtExport(const ExportOptions& options) const {
+    Q_UNUSED(options);
     ExportResult result;
     result.format = ExportFormat::Idt;
     result.documentId = m_documentId;
     result.documentRevision = m_documentRevision;
     
-    // Validate polymer types
+    if (m_state.chainIds().size() > 1) {
+        result.success = false;
+        result.errorMessage = "IDT format only supports a single chain";
+        result.validationIssues.append("Multiple chains not supported");
+        return result;
+    }
     for (int chainId : m_state.chainIds()) {
         const BiopolymerChain* chain = m_state.chain(chainId);
         if (chain && chain->polymerType != PolymerType::DNA && 
@@ -727,7 +752,6 @@ ExportResult BiopolymerExportSession::generateIdtExport(const ExportOptions& opt
         return result;
     }
     
-    // Build IDT sequence
     result.outputText = buildIdtSequence();
     result.success = !result.outputText.isEmpty();
     result.residueCount = m_state.allResidueIds().size();
@@ -737,10 +761,28 @@ ExportResult BiopolymerExportSession::generateIdtExport(const ExportOptions& opt
 }
 
 ExportResult BiopolymerExportSession::generateAxoLabsExport(const ExportOptions& options) const {
+    Q_UNUSED(options);
     ExportResult result;
     result.format = ExportFormat::AxoLabs;
     result.documentId = m_documentId;
     result.documentRevision = m_documentRevision;
+
+    if (m_state.chainIds().size() > 1) {
+        result.success = false;
+        result.errorMessage = "AxoLabs format only supports a single chain";
+        result.validationIssues.append("Multiple chains not supported");
+        return result;
+    }
+    for (int chainId : m_state.chainIds()) {
+        const BiopolymerChain* chain = m_state.chain(chainId);
+        if (chain && chain->polymerType != PolymerType::DNA &&
+            chain->polymerType != PolymerType::RNA) {
+            result.success = false;
+            result.errorMessage = QString("AxoLabs format only supports DNA/RNA, chain %1 is %2")
+                .arg(chainId).arg(BiopolymerState::polymerTypeToString(chain->polymerType));
+            return result;
+        }
+    }
     
     if (!validateAllMappings()) {
         result.success = false;
@@ -749,7 +791,6 @@ ExportResult BiopolymerExportSession::generateAxoLabsExport(const ExportOptions&
         return result;
     }
     
-    // Build AxoLabs format
     result.outputText = buildAxoLabsFormat();
     result.success = !result.outputText.isEmpty();
     result.residueCount = m_state.allResidueIds().size();
@@ -798,9 +839,11 @@ QString BiopolymerExportSession::buildFastaRecord(int chainId, const QString& ti
     QString header = ">";
     if (!title.isEmpty()) {
         header += title;
-        if (!chainName.isEmpty()) {
+        if (!chainName.isEmpty() && title != chainName) {
             header += QString(" | Chain: %1").arg(chainName);
         }
+    } else if (!chainName.isEmpty()) {
+        header += chainName;
     } else {
         header += QString("Chain_%1").arg(chainId);
     }
@@ -820,107 +863,76 @@ QString BiopolymerExportSession::buildFastaRecord(int chainId, const QString& ti
 
 QString BiopolymerExportSession::buildFastaForAllChains(const QString& baseTitle, int lineWrap) const {
     QStringList records;
-    
     for (int chainId : m_state.chainIds()) {
-        const BiopolymerChain* chain = m_state.chain(chainId);
-        if (chain) {
-            QString title = baseTitle;
-            if (!baseTitle.isEmpty() && chain->name.isEmpty()) {
-                // Use base title for all chains
-                records.append(buildFastaRecord(chainId, title, lineWrap));
-            } else {
-                // Include chain name in title
-                QString chainTitle = baseTitle;
-                if (!chain->name.isEmpty()) {
-                    if (!chainTitle.isEmpty()) {
-                        chainTitle += QString(" | %1").arg(chain->name);
-                    } else {
-                        chainTitle = chain->name;
-                    }
-                }
-                records.append(buildFastaRecord(chainId, chainTitle, lineWrap));
-            }
+        if (m_state.chain(chainId)) {
+            records.append(buildFastaRecord(chainId, baseTitle, lineWrap));
         }
     }
-    
     return records.join("\n");
 }
 
 QString BiopolymerExportSession::buildHelmNotation() const {
-    // HELM notation format: POLYMER1, POLYMER2, ... | CONNECTIONS | ANNOTATIONS
-    
     QStringList polymerSections;
-    QHash<int, QString> chainNames;
+    QHash<int, QString> helmPolymerIds;
+    int peptideIdx = 1;
+    int rnaIdx = 1;
+    int chemIdx = 1;
 
-    // Build polymer sections
     for (int chainId : m_state.chainIds()) {
         const BiopolymerChain* chain = m_state.chain(chainId);
         if (!chain) continue;
 
-        QString chainName = chain->name;
-        if (chainName.isEmpty()) {
-            chainName = QString("CHAIN%1").arg(chainId);
+        QString helmId;
+        if (chain->polymerType == PolymerType::Peptide) {
+            helmId = QStringLiteral("PEPTIDE%1").arg(peptideIdx++);
+        } else if (chain->polymerType == PolymerType::DNA || chain->polymerType == PolymerType::RNA) {
+            helmId = QStringLiteral("RNA%1").arg(rnaIdx++);
+        } else {
+            helmId = QStringLiteral("CHEM%1").arg(chemIdx++);
         }
-        chainNames.insert(chainId, chainName);
-        
+        helmPolymerIds.insert(chainId, helmId);
+
         QStringList residueSymbols;
         for (int residueId : chain->residueIds) {
             const BiopolymerResidue* residue = m_state.residue(residueId);
-            if (residue) {
-                // Use symbol
-                QString helmSymbol = residue->identity.symbol;
-                if (helmSymbol.isEmpty()) {
-                    helmSymbol = residue->identity.alias;
-                }
-                residueSymbols.append(helmSymbol);
+            if (!residue) continue;
+            QString sym = residue->identity.symbol.isEmpty() ? residue->identity.alias : residue->identity.symbol;
+            if (sym.size() > 1 && !sym.startsWith('[')) {
+                sym = QStringLiteral("[%1]").arg(sym);
             }
+            residueSymbols.append(sym);
         }
-        
+
         if (!residueSymbols.isEmpty()) {
-            QString polymerSection = chainName + ":" + residueSymbols.join(",");
-            polymerSections.append(polymerSection);
+            polymerSections.append(QStringLiteral("%1{%2}").arg(helmId, residueSymbols.join('.')));
         }
     }
-    
+
     if (polymerSections.isEmpty()) {
-        return "";
+        return QString();
     }
-    
-    // Build connections (simplified for now)
+
     QStringList connectionSections;
     for (const BiopolymerConnection& conn : m_state.allConnections()) {
-        // Get residues for the connection
+        const QString connType = conn.type.trimmed().toLower();
+        if (connType == QLatin1String("peptide") || connType == QLatin1String("phosphodiester")) {
+            continue;
+        }
         const BiopolymerResidue* fromResidue = m_state.residue(conn.fromResidueId);
         const BiopolymerResidue* toResidue = m_state.residue(conn.toResidueId);
-        if (fromResidue && toResidue) {
-            // Get chain names for the residues
-            int fromChainId = fromResidue->chainId;
-            int toChainId = toResidue->chainId;
-            QString fromChainName = chainNames.value(fromChainId, "");
-            QString toChainName = chainNames.value(toChainId, "");
-            
-            // HELM connection format: chain1.residue1-atom1:chain2.residue2-atom2
-            // For now, use a simplified format without atom roles
-            QString connStr = QString("%1.%2-%3.%4")
-                .arg(fromChainName)
-                .arg(conn.fromResidueId)
-                .arg(toChainName)
-                .arg(conn.toResidueId);
-            connectionSections.append(connStr);
-        }
+        if (!fromResidue || !toResidue) continue;
+        const QString fromHelmId = helmPolymerIds.value(fromResidue->chainId);
+        const QString toHelmId = helmPolymerIds.value(toResidue->chainId);
+        if (fromHelmId.isEmpty() || toHelmId.isEmpty()) continue;
+
+        connectionSections.append(QStringLiteral("%1,%2,%3:R3-%4:R3")
+            .arg(fromHelmId, toHelmId)
+            .arg(fromResidue->sequencePosition)
+            .arg(toResidue->sequencePosition));
     }
-    
-    // Build the full HELM notation
-    QString helm;
-    helm += polymerSections.join(", ") + "$";
-    
-    if (!connectionSections.isEmpty()) {
-        helm += connectionSections.join(", ") + "$";
-    } else {
-        helm += "$V2.0$";
-    }
-    
-    return helm;
+
+    return QStringLiteral("%1$%2$$$V2.0")
+        .arg(polymerSections.join('|'), connectionSections.join('|'));
 }
 
 QString BiopolymerExportSession::buildIdtSequence() const {

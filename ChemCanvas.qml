@@ -40,7 +40,16 @@ Item {
     property alias mouseArea: mouse
     property var clipboardPreview: null
     onCurrentToolChanged: {
+        mouse.resetLocalGestureFlags()
+        if (sketch) sketch.cancelLiveDrag()
         selectedImageId = -1
+    }
+
+    onVisibleChanged: {
+        if (!visible) {
+            mouse.resetLocalGestureFlags()
+            if (sketch) sketch.cancelLiveDrag()
+        }
     }
 
     function _pastePosition() {
@@ -79,7 +88,9 @@ Item {
                 if (lw > maxW) maxW = lw
             }
             const th = lines.length * txFont * 1.25
-            if (cx >= tp.x && cx <= tp.x + maxW && cy >= tp.y && cy <= tp.y + th) return t
+            const pad = 4
+            if (cx >= tp.x - pad && cx <= tp.x + Math.max(12, maxW) + pad &&
+                cy >= tp.y - pad && cy <= tp.y + Math.max(12, th) + pad) return t
         }
         return null
     }
@@ -109,6 +120,19 @@ Item {
             if (cx >= tl.x && cx <= tl.x + pw && cy >= tl.y && cy <= tl.y + ph) return img
         }
         return null
+    }
+
+    onBondLengthChanged: {
+        _renderVersion++
+        _overlayVersion++
+    }
+
+    Connections {
+        target: StyleSheets
+        function onCurrentNameChanged() {
+            _renderVersion++
+            _overlayVersion++
+        }
     }
 
     onShowExplicitHChanged: {
@@ -158,13 +182,11 @@ Item {
     Keys.onPressed: (event) => {
         if (event.modifiers & Qt.ControlModifier) {
             if (event.key === Qt.Key_Z) {
-                sketch.undo()
-                refresh()
+                undo()
                 event.accepted = true
             }
             if (event.key === Qt.Key_Y) {
-                sketch.redo()
-                refresh()
+                redo()
                 event.accepted = true
             }
             if (event.key === Qt.Key_C) {
@@ -178,6 +200,8 @@ Item {
                 event.accepted = true
             }
             if (event.key === Qt.Key_X) {
+                mouse.resetLocalGestureFlags()
+                if (sketch) sketch.cancelLiveDrag()
                 sketch.cutSelection()
                 sketch.requestClipboardKet()
                 sketch.sendCommand("getClipboardPreview", [])
@@ -185,24 +209,12 @@ Item {
                 event.accepted = true
             }
             if (event.key === Qt.Key_V) {
-                const pos = _pastePosition()
-                const osText = sketch.getOsClipboardText()
-                if (osText && osText.length > 0) {
-                    // Prefer OS clipboard: try KET, then MOL/SDF
-                    if (osText.indexOf('"root"') >= 0 || osText.indexOf('"atoms"') >= 0) {
-                        sketch.importKetAtPosition(osText, pos.x, pos.y)
-                    } else {
-                        // Not KET — fall back to internal clipboard
-                        sketch.pasteSelection(pos.x, pos.y)
-                    }
-                } else {
-                    sketch.pasteSelection(pos.x, pos.y)
-                }
-                refresh()
+                pasteSelection()
                 event.accepted = true
             }
         }
         if (event.key === Qt.Key_A && (event.modifiers & Qt.ControlModifier)) {
+            selectedImageId = -1
             sketch.selectAll()
             event.accepted = true
         }
@@ -211,6 +223,8 @@ Item {
             event.accepted = true
         }
         if (event.key === Qt.Key_Delete || event.key === Qt.Key_Backspace) {
+            mouse.resetLocalGestureFlags()
+            if (sketch) sketch.cancelLiveDrag()
             if (selectedImageId >= 0) {
                 sketch.deleteImage(selectedImageId)
                 selectedImageId = -1
@@ -221,6 +235,8 @@ Item {
             event.accepted = true
         }
         if (event.key === Qt.Key_Escape) {
+            mouse.resetLocalGestureFlags()
+            if (sketch) sketch.cancelLiveDrag()
             currentTool = "SELECT"
             selectedImageId = -1
             clipboardPreview = null
@@ -228,7 +244,7 @@ Item {
             // is only a property WRITE accessor, not Q_INVOKABLE, so the qualified
             // call threw "not a function" every time Escape was pressed and the
             // overlay was never cleared. Every other call site here is unqualified.
-            setOverlayState({ hoverAtomId: null, hoverBondId: null, dragRect: null, bondPreview: null })
+            setOverlayState({ hoverAtomId: null, hoverBondId: null, dragRect: null, bondPreview: null, lassoPath: null })
             sketch.selectItem(null, null)
             event.accepted = true
         }
@@ -292,6 +308,21 @@ Item {
     Connections {
         target: sketch
         function onStateUpdated(state, selection, dirty, undoState, redoState, result) {
+            if (selectedImageId >= 0) {
+                const sel = sketch.selection
+                const hasChemSel = !!((sel.atom_ids && sel.atom_ids.length > 0) ||
+                                      (sel.bond_ids && sel.bond_ids.length > 0) ||
+                                      (sel.rxnArrow_ids && sel.rxnArrow_ids.length > 0) ||
+                                      (sel.rxnPlus_ids && sel.rxnPlus_ids.length > 0) ||
+                                      (sel.multitailArrow_ids && sel.multitailArrow_ids.length > 0))
+                let imgFound = false
+                if (!hasChemSel && sketch.primitives && sketch.primitives.images) {
+                    for (let ii = 0; ii < sketch.primitives.images.length; ++ii) {
+                        if (sketch.primitives.images[ii].id === selectedImageId) { imgFound = true; break }
+                    }
+                }
+                if (hasChemSel || !imgFound) selectedImageId = -1
+            }
             if (sketch.selection.atom_ids && sketch.selection.atom_ids.length === 1 && (!sketch.selection.bond_ids || sketch.selection.bond_ids.length === 0)) {
                 const atom = sketch.primitives.atomsById[sketch.selection.atom_ids[0].toString()]
                 if (atom) {
@@ -391,9 +422,12 @@ Item {
             if (val.elements && val.elements.trim().length > 0) sketch.setAtomQueryList(id, val.elements, !!val.notList)
             else sketch.clearAtomQueryList(id, "C")
         } else if (type === "atomProps") {
-            sketch.changeAtomIsotope(id, val.isotope || 0)
-            sketch.changeAtomRadical(id, val.radical || 0)
-            sketch.changeAtomValence(id, val.valence !== undefined ? val.valence : -1)
+            if (val.changeIsotope === undefined || val.changeIsotope)
+                sketch.changeAtomIsotope(id, val.isotope || 0)
+            if (val.changeRadical === undefined || val.changeRadical)
+                sketch.changeAtomRadical(id, val.radical || 0)
+            if (val.changeValence === undefined || val.changeValence)
+                sketch.changeAtomValence(id, val.valence !== undefined ? val.valence : -1)
         } else if (type === "rgroupDefine") {
             sketch.addRGroup(id)
         } else if (type === "rgroupDelete") {
@@ -411,6 +445,8 @@ Item {
     }
 
     function clearCanvas() {
+        mouse.resetLocalGestureFlags()
+        selectedImageId = -1
         sketch.clearCanvas()
         scale = 1.0
         offsetX = root.width  / 2
@@ -419,11 +455,13 @@ Item {
     }
 
     function undo() {
+        mouse.resetLocalGestureFlags()
         sketch.undo()
         refresh()
     }
 
     function redo() {
+        mouse.resetLocalGestureFlags()
         sketch.redo()
         refresh()
     }
@@ -637,7 +675,8 @@ Item {
             const sy = h > 0.01 ? (root.height * pad) / (h * bondLength) : 999
             // Ceiling 1.5: "fit" may shrink a large molecule to view, but must not
             // blow a small one up to fill the page (a lone ring is not a poster).
-            newScale = Math.max(0.1, Math.min(1.5, Math.min(sx, sy)))
+            // Floor 0.005: allow full ±5000 model-coordinate canvases to fit in view.
+            newScale = Math.max(0.005, Math.min(1.5, Math.min(sx, sy)))
         }
         scale = newScale
         const chemCenterX = (bb.minX + bb.maxX) / 2
@@ -681,7 +720,7 @@ Item {
 
     function zoomAt(cx, cy, factor) {
         const chem = canvasToChem(cx, cy)
-        scale = Math.max(0.1, Math.min(20.0, scale * factor))
+        scale = Math.max(0.01, Math.min(20.0, scale * factor))
         const fNew = root.chemScale
         offsetX = cx - chem.x * fNew
         offsetY = cy - chem.y * fNew
@@ -790,7 +829,7 @@ Item {
         id: mouse
         anchors.fill: parent
         hoverEnabled: true
-        acceptedButtons: Qt.AllButtons
+        acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
         cursorShape: {
             if (mouse.panning) return Qt.ClosedHandCursor
             if (rotatingSelection) return Qt.CrossCursor
@@ -855,10 +894,37 @@ Item {
         // Another item took the pointer grab mid-gesture (a popup or dialog opened, the
         // window lost focus, ...). No onReleased will follow, so end every gesture here:
         // otherwise its flags stay set and later hover moves keep panning, rotating,
-        // resizing or dragging a placement ghost. Live move/rotate/resize edits are
-        // already applied to the document, so they are committed (one undo step, same as
-        // a release); previews that were never applied are dropped.
+        // resizing or dragging a placement ghost. Move/rotate/resize edits the user can
+        // already see are committed (one undo step, same as a release), including image
+        // moves and resizes that only exist as a preview until release; other previews
+        // (placement ghosts, chain previews, rubber bands) are dropped.
+        property int activeButton: Qt.NoButton
+
+        function resetLocalGestureFlags() {
+            const neededRepaint = panning || rotatingSelection || resizingSelection || movingImage
+            activeButton = Qt.NoButton
+            panning = false
+            _panningActive = false
+            rotatingSelection = false
+            resizingSelection = false
+            currentResizeFactor = 1.0
+            movingImage = false
+            if (isAppControllerDragging) {
+                isAppControllerDragging = false
+                AppController.cancelDrag()
+            }
+            if (isDragging && currentTool === "CHAIN")
+                AppController.clearChainPreview()
+            isDragging = false
+            movingSelection = false
+            moveThresholdMet = false
+            setOverlayState({ hoverAtomId: null, hoverBondId: null, dragRect: null, bondPreview: null, lassoPath: null })
+            if (neededRepaint)
+                _renderVersion++
+        }
+
         onCanceled: {
+            activeButton = Qt.NoButton
             if (panning) {
                 panning = false
                 _panningActive = false
@@ -866,18 +932,29 @@ Item {
             }
             if (rotatingSelection) {
                 rotatingSelection = false
-                if (selectedImageId < 0 && rotateAppliedTotal !== 0)
+                if (selectedImageId < 0)
                     sketch.commitRotate()
             }
             if (resizingSelection) {
                 resizingSelection = false
-                if (selectedImageId < 0)
+                if (selectedImageId >= 0) {
+                    const factor = currentResizeFactor
+                    if (Math.abs(factor - 1.0) >= 1e-3)
+                        sketch.sendCommand("resizeImage", [selectedImageId, factor, resizeAnchorChemX, resizeAnchorChemY])
+                } else {
                     sketch.commitScale()
+                }
                 currentResizeFactor = 1.0
                 _renderVersion++
             }
             if (movingImage) {
-                movingImage = false   // image moves are only applied on release
+                movingImage = false
+                // Same displacement the preview shows (mouseX/Y - pressX/Y) and the same
+                // 2 px no-op threshold as onReleased.
+                const imgDx = mouseX - pressX
+                const imgDy = mouseY - pressY
+                if (selectedImageId >= 0 && imgDx * imgDx + imgDy * imgDy > 4)
+                    sketch.sendCommand("moveImage", [selectedImageId, imgDx / root.chemScale, imgDy / root.chemScale])
                 _renderVersion++
             }
             if (isAppControllerDragging) {
@@ -895,12 +972,19 @@ Item {
         }
 
         onWheel: (wheel) => {
+            if (wheel.angleDelta.y === 0) return
             const factor = wheel.angleDelta.y > 0 ? 1.15 : (1.0 / 1.15)
             zoomAt(wheel.x, wheel.y, factor)
         }
 
         onPressed: (m) => {
             root.forceActiveFocus()
+            const hasActiveGesture = panning || isDragging || isAppControllerDragging ||
+                                     movingSelection || rotatingSelection || resizingSelection || movingImage
+            if (hasActiveGesture) {
+                return
+            }
+            activeButton = m.button
             pressX = m.x
             pressY = m.y
             startPressX = m.x
@@ -1108,6 +1192,8 @@ Item {
                         }
                     }
                 } else if (currentTool === "ERASE") {
+                    const hitText = hitTestText(m.x, m.y)
+                    const hitImg = (hitText === null) ? hitTestImage(m.x, m.y) : null
                     if (hitAtom !== null) {
                         sketch.deleteAtomById(hitAtom)
                         refresh()
@@ -1122,6 +1208,13 @@ Item {
                         refresh()
                     } else if (hitMultitailArrow !== null) {
                         sketch.deleteMultitailArrow(hitMultitailArrow)
+                        refresh()
+                    } else if (hitText !== null) {
+                        sketch.deleteText(hitText.id)
+                        refresh()
+                    } else if (hitImg !== null) {
+                        if (selectedImageId === hitImg.id) selectedImageId = -1
+                        sketch.deleteImage(hitImg.id)
                         refresh()
                     }
                 } else if (currentTool.startsWith("BOND_")) {
@@ -1326,7 +1419,7 @@ Item {
                 const rdx = m.x - resizeAnchorCanvasX, rdy = m.y - resizeAnchorCanvasY
                 const dist = Math.sqrt(rdx * rdx + rdy * rdy)
                 if (resizeOrigDist > 0) {
-                    const factor = dist / resizeOrigDist
+                    const factor = Math.max(0.05, dist / resizeOrigDist)
                     if (selectedImageId >= 0) {
                         currentResizeFactor = factor
                         _renderVersion++
@@ -1355,8 +1448,8 @@ Item {
 
             if (isDragging) {
                 if (!(m.buttons & Qt.LeftButton)) {
-                    isDragging = false
-                    AppController.clearChainPreview()
+                    if (movingSelection && moveThresholdMet) sketch.commitMove()
+                    resetLocalGestureFlags()
                     setOverlayState({ hoverAtomId: hoverAtomId, hoverBondId: hoverBondId, dragRect: null, bondPreview: null })
                     return
                 }
@@ -1538,6 +1631,10 @@ Item {
         }
 
         onReleased: (m) => {
+            if (activeButton !== Qt.NoButton && m.button !== activeButton) {
+                return
+            }
+            activeButton = Qt.NoButton
             if (panning) {
                 panning = false
                 _panningActive = false
@@ -1548,7 +1645,7 @@ Item {
                 rotatingSelection = false
                 if (selectedImageId >= 0) {
                     // Images are not rotatable, ignore
-                } else if (rotateAppliedTotal !== 0) {
+                } else {
                     sketch.commitRotate()
                 }
                 return
@@ -1557,9 +1654,14 @@ Item {
                 resizingSelection = false
                 if (selectedImageId >= 0) {
                     const factor = currentResizeFactor
-                    sketch.sendCommand("resizeImage", [selectedImageId, factor])
+                    currentResizeFactor = 1.0
+                    // A factor of ~1 is a no-op that would only add an empty undo step
+                    if (Math.abs(factor - 1.0) >= 1e-3)
+                        sketch.sendCommand("resizeImage", [selectedImageId, factor, resizeAnchorChemX, resizeAnchorChemY])
+                    _renderVersion++
                     refresh()
                 } else {
+                    currentResizeFactor = 1.0
                     sketch.commitScale()
                 }
                 return
@@ -1573,6 +1675,8 @@ Item {
                 const chemDy = dy / root.chemScale
                 if (dx * dx + dy * dy > 4) {
                     sketch.sendCommand("moveImage", [selectedImageId, chemDx, chemDy])
+                } else {
+                    _renderVersion++
                 }
                 refresh()
                 return
@@ -1899,9 +2003,11 @@ Item {
             onTriggered: {
                 const pos = canvasToChem(contextMenu._clickX, contextMenu._clickY)
                 const osText = sketch.getOsClipboardText()
+                let inserted = false
                 if (osText && osText.length > 0 && (osText.indexOf('"root"') >= 0 || osText.indexOf('"atoms"') >= 0)) {
-                    sketch.importKetAtPosition(osText, pos.x, pos.y)
-                } else {
+                    inserted = sketch.importKetAtPosition(osText, pos.x, pos.y)
+                }
+                if (!inserted) {
                     sketch.pasteSelection(pos.x, pos.y)
                 }
                 refresh()
@@ -1970,7 +2076,7 @@ Item {
             return { minX: minX, minY: minY, maxX: maxX, maxY: maxY }
         }
         
-        property bool hasSelection: tbBBox !== null
+        property bool hasSelection: tbBBox !== null && root.currentTool.indexOf("SELECT") === 0
         visible: hasSelection
         
         x: tbBBox ? Math.max(4, Math.min(root.width - width - 4, (tbBBox.minX + tbBBox.maxX) / 2 - width / 2)) : 0
@@ -1994,6 +2100,7 @@ Item {
         // Add a MouseArea to prevent clicks on the toolbar from falling through to the canvas
         MouseArea {
             anchors.fill: parent
+            acceptedButtons: Qt.AllButtons
             // Do not propagate clicks
         }
         
@@ -2004,17 +2111,22 @@ Item {
             
             Button {
                 text: "Delete"
+                focusPolicy: Qt.NoFocus
                 font.pixelSize: Theme.fontSizeLabel
                 onClicked: { sketch.deleteSelection(); refresh() }
             }
             
             Button {
                 text: "Charge +"
+                focusPolicy: Qt.NoFocus
                 font.pixelSize: Theme.fontSizeLabel
                 visible: !!(sketch && sketch.selection && sketch.selection.atom_ids && sketch.selection.atom_ids.length > 0)
                 onClicked: {
+                    const seen = ({})
                     for (let i = 0; i < sketch.selection.atom_ids.length; i++) {
-                        let id = sketch.selection.atom_ids[i]
+                        let id = resolveHitAtom(sketch.selection.atom_ids[i])
+                        if (seen[id]) continue
+                        seen[id] = true
                         let a = sketch.primitives.atomsById[id.toString()]
                         let currentCharge = a ? (a.charge || 0) : 0
                         applyPropertyChange("atomCharge", id, (currentCharge + 1).toString())
@@ -2024,11 +2136,15 @@ Item {
             
             Button {
                 text: "Charge -"
+                focusPolicy: Qt.NoFocus
                 font.pixelSize: Theme.fontSizeLabel
                 visible: !!(sketch && sketch.selection && sketch.selection.atom_ids && sketch.selection.atom_ids.length > 0)
                 onClicked: {
+                    const seen = ({})
                     for (let i = 0; i < sketch.selection.atom_ids.length; i++) {
-                        let id = sketch.selection.atom_ids[i]
+                        let id = resolveHitAtom(sketch.selection.atom_ids[i])
+                        if (seen[id]) continue
+                        seen[id] = true
                         let a = sketch.primitives.atomsById[id.toString()]
                         let currentCharge = a ? (a.charge || 0) : 0
                         applyPropertyChange("atomCharge", id, (currentCharge - 1).toString())
@@ -2038,6 +2154,7 @@ Item {
             
             Button {
                 text: "Wedge"
+                focusPolicy: Qt.NoFocus
                 font.pixelSize: Theme.fontSizeLabel
                 visible: !!(sketch && sketch.selection && sketch.selection.bond_ids && sketch.selection.bond_ids.length === 1 && (!sketch.selection.atom_ids || sketch.selection.atom_ids.length === 0))
                 onClicked: {
@@ -2049,6 +2166,7 @@ Item {
             
             Button {
                 text: "Dash"
+                focusPolicy: Qt.NoFocus
                 font.pixelSize: Theme.fontSizeLabel
                 visible: !!(sketch && sketch.selection && sketch.selection.bond_ids && sketch.selection.bond_ids.length === 1 && (!sketch.selection.atom_ids || sketch.selection.atom_ids.length === 0))
                 onClicked: {
@@ -2060,7 +2178,9 @@ Item {
 
             Button {
                 text: "Bracket"
+                focusPolicy: Qt.NoFocus
                 font.pixelSize: Theme.fontSizeLabel
+                visible: !!(sketch && sketch.selection && sketch.selection.atom_ids && sketch.selection.atom_ids.length > 0)
                 onClicked: {
                     sketch.sendCommand("addBracketSelection", [])
                     refresh()

@@ -7,55 +7,68 @@
 #include <QString>
 #include <algorithm>
 
-// KET writes one molN node per component, with atom numbers local to it.
-// They are mapped back to mol's own indices below.
+// Compute E/Z CIP bond descriptors component-by-component so cross-component
+// S-groups (which cause indigoJson(mol) to merge disconnected components into
+// a single KET "molecule" node) never drop or shift bond atom indices.
 std::map<std::pair<int,int>, QChar> computeIndigoBondCIP(int mol) {
     std::map<std::pair<int,int>, QChar> result;
-    // Assumes this runs in a dedicated/throwaway Indigo session (matching
-    // IndigoService.cpp's identical pattern) -- this option is process/session-global
-    // and is never reset, so setting it on the shared main session would make every
-    // future indigoJson()/toKetJson() call on that session also emit "cip" fields.
-    indigoSetOptionBool("json-saving-add-stereo-desc", 1);
-    const char* ketStr = indigoJson(mol);
-    indigoSetOptionBool("json-saving-add-stereo-desc", 0);
-    if (!ketStr) return result;
-    QJsonDocument ketDoc = QJsonDocument::fromJson(QByteArray(ketStr));
-    QJsonObject ketRoot = ketDoc.object();
-    QHash<int, QList<int>> componentAtoms;   // component index -> its atoms' indices in `mol`, ascending
-    {
-        int iter = indigoIterateAtoms(mol);
+    if (mol < 0) return result;
+    const int nComp = indigoCountComponents(mol);
+    if (nComp <= 0) return result;
+
+    int prevOpt = 0;
+    if (indigoGetOptionBool("json-saving-add-stereo-desc", &prevOpt) < 0) prevOpt = 0;
+
+    for (int ci = 0; ci < nComp; ++ci) {
+        int comp = indigoComponent(mol, ci);
+        if (comp < 0) continue;
+        QList<int> compAtoms;
+        int iter = indigoIterateAtoms(comp);
         if (iter >= 0) {
-            int a;
-            while ((a = indigoNext(iter)) > 0) {
-                componentAtoms[indigoComponentIndex(a)].append(indigoIndex(a));
+            for (int a = indigoNext(iter); a > 0; a = indigoNext(iter)) {
+                compAtoms.append(indigoIndex(a));
                 indigoFree(a);
             }
             indigoFree(iter);
         }
-    }
-    QJsonArray nodes = ketRoot.value("root").toObject().value("nodes").toArray();
-    int moleculeOrdinal = 0;
-    for (const QJsonValue &nodeVal : nodes) {
-        QString ref = nodeVal.toObject().value("$ref").toString();
-        if (ref.isEmpty()) continue;
-        QJsonObject molObj = ketRoot.value(ref).toObject();
-        if (molObj.value("type").toString() != "molecule") continue;
-        const QList<int> atomsOfThisNode = componentAtoms.value(moleculeOrdinal++);
-        // skip a node that doesn't hold exactly this component's atoms
-        if (molObj.value("atoms").toArray().size() != atomsOfThisNode.size()) continue;
-        const QJsonArray bonds = molObj.value("bonds").toArray();
-        for (const QJsonValue &bondVal : bonds) {
-            QJsonObject bondObj = bondVal.toObject();
-            QString label = bondObj.value("cip").toString();
-            if (label != "E" && label != "Z") continue;
-            QJsonArray bondAtoms = bondObj.value("atoms").toArray();
-            if (bondAtoms.size() != 2) continue;
-            const int l1 = bondAtoms.at(0).toInt();
-            const int l2 = bondAtoms.at(1).toInt();
-            if (l1 < 0 || l2 < 0 || l1 >= atomsOfThisNode.size() || l2 >= atomsOfThisNode.size()) continue;
-            int a1 = atomsOfThisNode.at(l1);
-            int a2 = atomsOfThisNode.at(l2);
-            result[{std::min(a1, a2), std::max(a1, a2)}] = label == "Z" ? QChar('Z') : QChar('E');
+        if (compAtoms.size() < 2) {
+            indigoFree(comp);
+            continue;
+        }
+        int sub = indigoClone(comp);
+        indigoFree(comp);
+        if (sub < 0) continue;
+
+        indigoAddCIPStereoDescriptors(sub);
+        indigoSetOptionBool("json-saving-add-stereo-desc", 1);
+        const char* ketStr = indigoJson(sub);
+        const QByteArray ketBytes = ketStr ? QByteArray(ketStr) : QByteArray();
+        indigoSetOptionBool("json-saving-add-stereo-desc", prevOpt);
+        indigoFree(sub);
+        if (ketBytes.isEmpty()) continue;
+
+        const QJsonObject ketRoot = QJsonDocument::fromJson(ketBytes).object();
+        const QJsonArray nodes = ketRoot.value("root").toObject().value("nodes").toArray();
+        for (const QJsonValue &nodeVal : nodes) {
+            const QString ref = nodeVal.toObject().value("$ref").toString();
+            const QJsonObject molObj = ketRoot.value(ref).toObject();
+            if (molObj.value("type").toString() != QLatin1String("molecule")) continue;
+            if (molObj.value("atoms").toArray().size() != compAtoms.size()) continue;
+            const QJsonArray bonds = molObj.value("bonds").toArray();
+            for (const QJsonValue &bondVal : bonds) {
+                const QJsonObject bondObj = bondVal.toObject();
+                const QString label = bondObj.value("cip").toString();
+                if (label != QLatin1String("E") && label != QLatin1String("Z")) continue;
+                const QJsonArray bondAtoms = bondObj.value("atoms").toArray();
+                if (bondAtoms.size() != 2) continue;
+                const int l1 = bondAtoms.at(0).toInt(-1);
+                const int l2 = bondAtoms.at(1).toInt(-1);
+                if (l1 < 0 || l2 < 0 || l1 >= compAtoms.size() || l2 >= compAtoms.size()) continue;
+                const int a1 = compAtoms.at(l1);
+                const int a2 = compAtoms.at(l2);
+                result[{std::min(a1, a2), std::max(a1, a2)}] = (label == QLatin1String("Z")) ? QChar('Z') : QChar('E');
+            }
+            break;
         }
     }
     return result;

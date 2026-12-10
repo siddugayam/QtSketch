@@ -19,6 +19,7 @@ TemplateLibrary::~TemplateLibrary() {
     for (int h : m_fgStructs) indigoFree(h);
     for (int h : m_libraryStructs) indigoFree(h);
     for (int h : m_saltsStructs) indigoFree(h);
+    indigoFreeAllObjects();
     indigoReleaseSessionId(m_session);
 }
 
@@ -27,7 +28,7 @@ void TemplateLibrary::activateSession() const {
 }
 
 void TemplateLibrary::loadSdf(const QString& path, QHash<QString, int>& target, QList<QString>& order) {
-    static const QRegularExpression kGLine(QStringLiteral("^G\\s+\\d+\\s+\\d+\\s*$"),
+    static const QRegularExpression kGLine(QStringLiteral("^G[ \\t]+\\d+[ \\t]+\\d+[ \\t]*\\r?\\n?"),
                                             QRegularExpression::MultilineOption);
 
     activateSession();
@@ -50,7 +51,9 @@ void TemplateLibrary::loadSdf(const QString& path, QHash<QString, int>& target, 
     const QString content = QString::fromUtf8(file.readAll());
     file.close();
 
-    static const QRegularExpression kRecordDelim(QStringLiteral("\\$\\$\\$\\$"));
+    static const QRegularExpression kRecordDelim(
+        QStringLiteral("^\\$\\$\\$\\$[ \\t\\r]*(?:\\n|$)"),
+        QRegularExpression::MultilineOption);
     int pos = 0;
     QRegularExpressionMatchIterator recordIt = kRecordDelim.globalMatch(content);
     bool more = true;

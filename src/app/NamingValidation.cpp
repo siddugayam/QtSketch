@@ -41,82 +41,82 @@ bool validateRingCycle(const Graph &g, const std::vector<int> &cycle) {
     return true;
 }
 
+static bool validateFusionBridgeheads(const Graph &g,
+                                      const FusedRingSystemInput &input,
+                                      int ring1,
+                                      int ring2,
+                                      int bhA,
+                                      int bhB) {
+    if (input.ringAtoms.empty()) {
+        return true;
+    }
+    const int nAtomSets = static_cast<int>(input.ringAtoms.size());
+    if (ring1 >= nAtomSets || ring2 >= nAtomSets) {
+        return false;
+    }
+    const std::set<int> &r1 = input.ringAtoms[ring1];
+    const std::set<int> &r2 = input.ringAtoms[ring2];
+    if (!r1.count(bhA) || !r1.count(bhB) || !r2.count(bhA) || !r2.count(bhB)) {
+        return false;
+    }
+    return areConnected(g, bhA, bhB);
+}
+
+static bool validateSingleFusionEdge(const Graph &g, const FusedRingSystemInput &input, const FusedRingEdge &edge) {
+    const int ring1 = edge.ring1;
+    const int ring2 = edge.ring2;
+    const int numRings = static_cast<int>(input.ringSizes.size());
+    if (ring1 < 0 || ring1 >= numRings || ring2 < 0 || ring2 >= numRings || ring1 == ring2) {
+        return false;
+    }
+    const bool hasCycle = !input.ringDirectedCycles.empty() &&
+                          ring1 < static_cast<int>(input.ringDirectedCycles.size()) &&
+                          !input.ringDirectedCycles[ring1].empty();
+    if (!hasCycle) {
+        return edge.bondIndex.value >= 0 && edge.bondIndex.value < input.ringSizes[ring1];
+    }
+    const std::vector<int> &ring1Cycle = input.ringDirectedCycles[ring1];
+    const int ring1Size = static_cast<int>(ring1Cycle.size());
+    if (edge.bondIndex.value < 0 || edge.bondIndex.value >= ring1Size) {
+        return false;
+    }
+    const int idx = edge.bondIndex.value;
+    return validateFusionBridgeheads(g, input, ring1, ring2, ring1Cycle[idx], ring1Cycle[(idx + 1) % ring1Size]);
+}
+
 bool validateFusionInput(const Graph &g, const FusedRingSystemInput &input) {
     // Check that ringSizes is consistent
     if (input.ringSizes.empty()) {
-        return input.fusions.empty();  // Empty system is valid
+        return input.fusions.empty() && input.closingFusions.empty();
     }
-    
+
+    for (int sz : input.ringSizes) {
+        if (sz < 3) {
+            return false;
+        }
+    }
+
     // Check that ringAtoms has the right size if it's non-empty
     if (!input.ringAtoms.empty() && input.ringAtoms.size() != input.ringSizes.size()) {
         return false;
     }
-    
+
     // Check that ringDirectedCycles has the right size if it's non-empty
     if (!input.ringDirectedCycles.empty() && input.ringDirectedCycles.size() != input.ringSizes.size()) {
         return false;
     }
-    
+
     for (const auto &edge : input.fusions) {
-        int ring1 = edge.ring1;
-        int ring2 = edge.ring2;
-        
-        // Check ring indices are valid
-        if (ring1 < 0 || ring1 >= static_cast<int>(input.ringSizes.size()) ||
-            ring2 < 0 || ring2 >= static_cast<int>(input.ringSizes.size())) {
+        if (!validateSingleFusionEdge(g, input, edge)) {
             return false;
         }
-        
-        // If we have ringDirectedCycles, use it to validate bondIndex
-        if (!input.ringDirectedCycles.empty() && ring1 < static_cast<int>(input.ringDirectedCycles.size()) &&
-            !input.ringDirectedCycles[ring1].empty()) {
-            
-            const std::vector<int> &ring1Cycle = input.ringDirectedCycles[ring1];
-            int ring1Size = static_cast<int>(ring1Cycle.size());
-            
-            // Check bondIndex is within valid range for ring1's cycle
-            if (edge.bondIndex.value < 0 || edge.bondIndex.value >= ring1Size) {
-                return false;  // bondIndex out of range for the cycle
-            }
-            
-            // Find the two bridgehead atoms at bondIndex position in ring1's cycle
-            int idx = edge.bondIndex.value;
-            int bhA = ring1Cycle[idx];
-            int bhB = ring1Cycle[(idx + 1) % ring1Size];
-            
-            // Verify that both bridgehead atoms are members of both rings' atom sets
-            if (input.ringAtoms.empty()) {
-                // Can't validate atom membership without ringAtoms
-                continue;
-            }
-            
-            if (ring1 >= static_cast<int>(input.ringAtoms.size()) ||
-                ring2 >= static_cast<int>(input.ringAtoms.size())) {
-                return false;
-            }
-            
-            const std::set<int> &ring1Atoms = input.ringAtoms[ring1];
-            const std::set<int> &ring2Atoms = input.ringAtoms[ring2];
-            
-            if (!ring1Atoms.count(bhA) || !ring1Atoms.count(bhB)) {
-                return false;  // Bridgeheads not in ring1
-            }
-            if (!ring2Atoms.count(bhA) || !ring2Atoms.count(bhB)) {
-                return false;  // Bridgeheads not in ring2
-            }
-            
-            // Verify that there is a real bond between bhA and bhB in the graph
-            if (!areConnected(g, bhA, bhB)) {
-                return false;  // No bond between the supposed bridgeheads
-            }
-        } else {
-            // Without ringDirectedCycles, we can only check basic bounds
-            // bondIndex should be in range [0, ringSizes[ring1])
-            if (edge.bondIndex.value < 0 || edge.bondIndex.value >= input.ringSizes[ring1]) {
-                return false;
-            }
+    }
+
+    for (const auto &edge : input.closingFusions) {
+        if (!validateSingleFusionEdge(g, input, edge)) {
+            return false;
         }
     }
-    
+
     return true;
 }

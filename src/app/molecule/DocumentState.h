@@ -60,6 +60,7 @@ public:
     void clearHistory();
     bool canUndo() const;
     bool canRedo() const;
+    bool hasActiveLiveDrag() const;
 
     // Ports src/worker/90-dispatch.js:147's setShowExplicitH -- a bare module-level variable
     // assignment in the real JS, deliberately NOT wrapped in makeCmd/executeCommand: it's a
@@ -399,6 +400,7 @@ public:
     // protocol for images in the real code either.
     void moveImage(ImageId id, double dx, double dy);
     void resizeImage(ImageId id, double scaleFactor);
+    void resizeImage(ImageId id, double scaleFactor, double anchorX, double anchorY);
 
     // Image lifecycle (50-reactions.js: addImage/deleteImage). addImage no-ops (returns -1) on
     // empty image data, matching the real `if (!base64DataUri) return`.
@@ -715,6 +717,8 @@ private:
     static constexpr double kReactionLayoutMinX = -30.0, kReactionLayoutMaxX = 30.0;
 
     // Move-gesture drag state (mirrors the real _drag* module-level vars).
+    bool m_dirtyBeforeLiveDrag = false;
+    bool m_moveGestureActive = false;
     double m_dragDeltaX = 0.0, m_dragDeltaY = 0.0;
     QList<AtomId> m_dragAtomIds;
     QList<RxnArrowId> m_dragArrowIds;
@@ -733,7 +737,11 @@ private:
     // all in redo(): stale rotate/scale snapshot state surviving an undo lets a
     // later live call re-apply a transform computed from positions the undo has
     // already invalidated, corrupting coordinates. Called by undo() and redo().
+    void commitPendingLiveTransform();
     bool rollbackMove();
+    bool rollbackRotate();
+    bool rollbackScale();
+    bool rollbackLiveDrag();
     void resetAllDragState();
     void reconcileSelectionAfterCommand();
 

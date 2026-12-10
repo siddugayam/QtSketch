@@ -40,8 +40,6 @@ T.AbstractButton {
             anchors { left: parent.left; top: parent.top; margins: 2 }
             width: 101
             height: 24
-            renderStrategy: Canvas.Threaded
-            renderTarget: Canvas.FramebufferObject
             onPaint: ThumbnailPainter.paint(getContext("2d"), width, height, root.thumbData, Theme.textPrimary.toString())
             Component.onCompleted: requestPaint()
             Connections {

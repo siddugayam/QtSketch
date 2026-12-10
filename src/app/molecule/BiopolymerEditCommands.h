@@ -14,10 +14,12 @@
 // This is achieved by capturing the complete before/after state in the command.
 
 #include <functional>
+#include <memory>
 #include <QList>
 #include <QMap>
 #include <QSet>
 #include <QString>
+#include "MoleculeSnapshot.h"
 
 using AtomId = int;
 using BondId = int;
@@ -87,6 +89,10 @@ public:
     QString description() const override;
     bool isValid() const override;
     BiopolymerEditCommand* clone() const override { return new RemoveChainCommand(*this); }
+
+private:
+    std::shared_ptr<MoleculeSnapshot> m_prevMolSnap;
+    std::shared_ptr<BiopolymerState> m_prevBioSnap;
 };
 
 // Rename a chain
@@ -158,6 +164,10 @@ public:
     QString description() const override;
     bool isValid() const override;
     BiopolymerEditCommand* clone() const override { return new InsertResidueCommand(*this); }
+
+private:
+    std::shared_ptr<MoleculeSnapshot> m_prevMolSnap;
+    std::shared_ptr<BiopolymerState> m_prevBioSnap;
 };
 
 // Replace a residue
@@ -189,6 +199,10 @@ public:
     QString description() const override;
     bool isValid() const override;
     BiopolymerEditCommand* clone() const override { return new ReplaceResidueCommand(*this); }
+
+private:
+    std::shared_ptr<MoleculeSnapshot> m_prevMolSnap;
+    std::shared_ptr<BiopolymerState> m_prevBioSnap;
 };
 
 // Delete a residue
@@ -220,6 +234,10 @@ public:
     QString description() const override;
     bool isValid() const override;
     BiopolymerEditCommand* clone() const override { return new DeleteResidueCommand(*this); }
+
+private:
+    std::shared_ptr<MoleculeSnapshot> m_prevMolSnap;
+    std::shared_ptr<BiopolymerState> m_prevBioSnap;
 };
 
 // Delete a range of residues
@@ -251,6 +269,10 @@ public:
     QString description() const override;
     bool isValid() const override;
     BiopolymerEditCommand* clone() const override { return new DeleteResidueRangeCommand(*this); }
+
+private:
+    std::shared_ptr<MoleculeSnapshot> m_prevMolSnap;
+    std::shared_ptr<BiopolymerState> m_prevBioSnap;
 };
 
 // Connect two residues
@@ -273,6 +295,10 @@ public:
     QString description() const override;
     bool isValid() const override;
     BiopolymerEditCommand* clone() const override { return new ConnectResiduesCommand(*this); }
+
+private:
+    std::shared_ptr<MoleculeSnapshot> m_prevMolSnap;
+    std::shared_ptr<BiopolymerState> m_prevBioSnap;
 };
 
 // Set residue atoms (for mapping)

@@ -88,9 +88,24 @@ bool MzmlBinaryCodec::decodeRawBinaryPayload(const QString& base64Text,
         return false;
     }
 
+    const qint64 expectedByteCount64 = static_cast<qint64>(expectedCount) * elemSize;
+    if (expectedByteCount64 > 0x7FFFFFFFLL) {
+        errorOut = QStringLiteral("Spectrum binary payload exceeds maximum supported byte size");
+        return false;
+    }
+    const qsizetype expectedBytes = static_cast<qsizetype>(expectedByteCount64);
+
     const QByteArray cleanB64 = stripAsciiWhitespace(base64Text);
     if (expectedCount == 0 && cleanB64.isEmpty()) {
         return true;
+    }
+    const qsizetype maxDecodedBytes = (compression == MzmlCompressionMode::None)
+        ? (expectedBytes + 16)
+        : std::max<qsizetype>(65536, expectedBytes * 2 + 1024);
+    const qint64 maxBase64Chars = ((static_cast<qint64>(maxDecodedBytes) + 2) / 3) * 4 + 16;
+    if (cleanB64.size() > maxBase64Chars) {
+        errorOut = QStringLiteral("Base64 payload exceeds safety bound (%1 chars)").arg(cleanB64.size());
+        return false;
     }
 
     const auto decodedRes = QByteArray::fromBase64Encoding(
@@ -100,13 +115,6 @@ bool MzmlBinaryCodec::decodeRawBinaryPayload(const QString& base64Text,
         return false;
     }
     const QByteArray& rawOrCompressed = decodedRes.decoded;
-
-    const qint64 expectedByteCount64 = static_cast<qint64>(expectedCount) * elemSize;
-    if (expectedByteCount64 > 0x7FFFFFFFLL) {
-        errorOut = QStringLiteral("Spectrum binary payload exceeds maximum supported byte size");
-        return false;
-    }
-    const qsizetype expectedBytes = static_cast<qsizetype>(expectedByteCount64);
 
     if (compression == MzmlCompressionMode::None) {
         if (rawOrCompressed.size() != expectedBytes) {
@@ -175,6 +183,9 @@ bool MzmlBinaryCodec::decodeBase64Floats(const QString& base64Text,
 QByteArray MzmlBinaryCodec::encodeBase64Floats(const std::vector<double>& values,
                                                bool use64Bit,
                                                bool zlibCompress) {
+    if (values.size() > static_cast<size_t>(kMaxPointsPerSpectrum)) {
+        return {};
+    }
     if (values.empty() && !zlibCompress) {
         return {};
     }

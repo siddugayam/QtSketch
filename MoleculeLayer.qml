@@ -451,7 +451,7 @@ Item {
                         const perpX = Math.sin(angle)
                         const perpY = -Math.cos(angle)
                         const condFontSize = Math.max(9, 11 * root.scale)
-                        const condOffset = (headW + 6) * root.scale
+                        const condOffset = headW + 6 * root.scale
                         if (ar.conditionsText.above) {
                             drawCondText(ar.conditionsText.above, midX + perpX * condOffset, midY + perpY * condOffset, condFontSize)
                         }

@@ -589,6 +589,14 @@ Item {
         }
 
         Connections {
+            target: StyleSheets
+            function onCurrentNameChanged() {
+                root._measureCache = ({})
+                labelCanvas.requestPaint()
+            }
+        }
+
+        Connections {
             target: root
             function onRenderVersionChanged() { labelCanvas.requestPaint() }
             function onScaleChanged()         { labelCanvas.requestPaint() }

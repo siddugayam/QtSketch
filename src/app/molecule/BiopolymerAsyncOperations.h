@@ -271,9 +271,13 @@ public:
     // Check if cancelled
     bool isCancelled() const;
 
-    // Worker-thread lifecycle tracking (set only after execute() exits)
+    // Worker-thread lifecycle tracking (set only after execute() and any queued GUI commit exit)
     bool isWorkerDone() const;
     void markWorkerDone();
+    void deferWorkerDone() { m_deferredWorkerDone.store(true, std::memory_order_release); }
+    bool hasDeferredWorkerDone() const { return m_deferredWorkerDone.load(std::memory_order_acquire); }
+    bool isFinishNotified() const { return m_finishNotified; }
+    void setFinishNotified(bool notified) { m_finishNotified = notified; }
     
 public slots:
     // Cancel the task
@@ -318,6 +322,8 @@ private:
     ProgressInfo m_progress;
     CancellationToken m_cancellationToken;
     std::atomic<bool> m_workerDone{false};
+    std::atomic<bool> m_deferredWorkerDone{false};
+    bool m_finishNotified = false;
 };
 
 // ========== BiopolymerAsyncOperations ==========
@@ -458,6 +464,7 @@ private:
     int m_maxConcurrentOperations;
     QAtomicInt m_nextId;
     QMap<OperationId, AsyncTask*> m_operations;
+    QSet<OperationId> m_cleanedPendingFinish;
     mutable QMutex m_mutex;
     
     // ========== Private Helper Methods ==========

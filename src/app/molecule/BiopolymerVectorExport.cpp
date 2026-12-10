@@ -237,8 +237,10 @@ VectorExportResult BiopolymerVectorExport::generateSvg(const VectorExportOptions
         result.connectionCount = connections.size();
         result.chainCount = chainCount();
         result.chainIds = m_state.chainIds();
-        result.width = static_cast<int>(bounds.width() + options.margin * 2);
-        result.height = static_cast<int>(bounds.height() + options.margin * 2);
+        const int autoW = static_cast<int>(std::ceil(std::max(1.0, bounds.width()) + options.margin * 2));
+        const int autoH = static_cast<int>(std::ceil(std::max(1.0, bounds.height()) + options.margin * 2));
+        result.width = (!options.autoSize && options.width > 0) ? options.width : autoW;
+        result.height = (!options.autoSize && options.height > 0) ? options.height : autoH;
         result.contentBounds = bounds;
         
     } catch (const std::exception& e) {
@@ -504,14 +506,22 @@ QString BiopolymerVectorExport::generateSvgXml(
     
     // SVG header
     const QRectF bounds = calculateContentBounds(residues, connections, legends);
-    const int width = options.width > 0 ? options.width : static_cast<int>(bounds.width() + options.margin * 2);
-    const int height = options.height > 0 ? options.height : static_cast<int>(bounds.height() + options.margin * 2);
+    const int autoW = static_cast<int>(std::ceil(std::max(1.0, bounds.width()) + options.margin * 2));
+    const int autoH = static_cast<int>(std::ceil(std::max(1.0, bounds.height()) + options.margin * 2));
+    const int width = (!options.autoSize && options.width > 0) ? options.width : autoW;
+    const int height = (!options.autoSize && options.height > 0) ? options.height : autoH;
+    const double viewMinX = options.includeDirection ? std::min(0.0, bounds.left() - 35.0) : std::min(0.0, bounds.left() - options.margin);
+    const double viewMinY = std::min(0.0, bounds.top() - options.margin);
+    const int viewW = std::max(width, static_cast<int>(std::ceil(bounds.right() + options.margin - viewMinX)));
+    const int viewH = std::max(height, static_cast<int>(std::ceil(bounds.bottom() + options.margin - viewMinY)));
     
     svgParts << QString("<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
     svgParts << QString("<svg xmlns=\"http://www.w3.org/2000/svg\" "
                         "xmlns:xlink=\"http://www.w3.org/1999/xlink\" "
                         "width=\"%1\" height=\"%2\" "
-                        "viewBox=\"0 0 %1 %2\">").arg(width).arg(height);
+                        "viewBox=\"%3 %4 %5 %6\">")
+                    .arg(width).arg(height)
+                    .arg(viewMinX).arg(viewMinY).arg(viewW).arg(viewH);
     
     // Add defs
     svgParts << generateSvgDefs(options);
@@ -750,17 +760,14 @@ QString BiopolymerVectorExport::generateSvgLegend(const VectorLegend& legend,
 }
 
 QString BiopolymerVectorExport::generateSvgDefs(const VectorExportOptions& options) const {
+    const QString arrowColor = options.monochrome ? QStringLiteral("#000000") : QStringLiteral("#0066CC");
     QStringList defs;
-    
     defs << "<defs>";
-    
-    // Add filters or gradients if needed
-    if (options.monochrome) {
-        // Monochrome doesn't need special defs
-    }
-    
+    defs << QString("<marker id=\"arrowhead\" markerWidth=\"8\" markerHeight=\"6\" "
+                    "refX=\"7\" refY=\"3\" orient=\"auto\" markerUnits=\"strokeWidth\">"
+                    "<polygon points=\"0 0, 8 3, 0 6\" fill=\"%1\" />"
+                    "</marker>").arg(arrowColor);
     defs << "</defs>";
-    
     return defs.join("\n");
 }
 

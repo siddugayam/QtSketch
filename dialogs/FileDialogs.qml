@@ -136,10 +136,13 @@ Item {
         id: gridSaveDialog
         title: "Export Reaction Scheme"
         fileMode: FileDialog.SaveFile
+        defaultSuffix: "pdf"
         nameFilters: ["PDF document (*.pdf)"]
         onAccepted: {
-            win.pendingRenderUrl = selectedFile
-            if (win.activeSketch) win.activeSketch.requestStructure("mol", "render_grid")
+            let targetUrl = selectedFile.toString()
+            if (!targetUrl.toLowerCase().endsWith(".pdf")) targetUrl += ".pdf"
+            win.pendingRenderUrl = targetUrl
+            if (win.activeSketch) win.activeSketch.requestSerialize("render_grid")
         }
     }
 
@@ -222,6 +225,7 @@ Item {
         defaultSuffix: "mzML"
         nameFilters: ["Indexed mzML 1.1 (*.mzML *.mzml)"]
         onAccepted: {
+            win.msPanelVisible = true
             if (win.activeSketch && win.activeSketch.ms) {
                 win.activeSketch.ms.exportMzmlToUrl(selectedFile, true, true, true)
             }

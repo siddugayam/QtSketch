@@ -39,6 +39,7 @@ private:
 
     QList<double> getExistingAngles(int atomId) const;
     void publishToOverlay();
+    void clearOverlay();
 };
 
 

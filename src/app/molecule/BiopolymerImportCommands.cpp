@@ -31,13 +31,15 @@ void ImportAsNewDocumentCommand::perform(EditableMolecule& molecule, BiopolymerS
     molecule.loadFrom("");
     state = BiopolymerState();
     
-    // Import biopolymer
-    BiopolymerImportSession session(sourceText);
+    // Import biopolymer (auto-detect format unless caller specified one explicitly)
+    BiopolymerImportSession session;
     session.setOptions(ImportOptions());
-    
-    // Auto-detect format if not specified
-    if (format.isEmpty()) {
-        session.setFormat(ImportFormat::Sequence);
+    session.setSourceText(sourceText);
+    if (!format.trimmed().isEmpty()) {
+        const ImportFormat fmt = ImportFormatRegistry::formatByName(format);
+        if (fmt != ImportFormat::Unknown) {
+            session.setFormat(fmt);
+        }
     }
     
     // Parse and commit
@@ -96,9 +98,16 @@ void ReplaceDocumentCommand::perform(EditableMolecule& molecule, BiopolymerState
     molecule.loadFrom("");
     state = BiopolymerState();
     
-    // Import biopolymer
-    BiopolymerImportSession session(sourceText);
+    // Import biopolymer (auto-detect format unless caller specified one explicitly)
+    BiopolymerImportSession session;
     session.setOptions(ImportOptions());
+    session.setSourceText(sourceText);
+    if (!format.trimmed().isEmpty()) {
+        const ImportFormat fmt = ImportFormatRegistry::formatByName(format);
+        if (fmt != ImportFormat::Unknown) {
+            session.setFormat(fmt);
+        }
+    }
     
     // Parse and commit
     session.parse();
@@ -186,14 +195,17 @@ BiopolymerImportManager::ImportResult BiopolymerImportManager::importFromText(
     const QString& text, const ImportOptions& options,
     const QString& format, ImportMode mode) {
     
-    BiopolymerImportSession session(text, options);
+    BiopolymerImportSession session;
+    session.setOptions(options);
+    session.setSourceText(text);
     
-    if (!format.isEmpty()) {
+    if (!format.trimmed().isEmpty()) {
         ImportFormat fmt = ImportFormatRegistry::formatByName(format);
         if (fmt != ImportFormat::Unknown) {
             session.setFormat(fmt);
         }
     }
+    session.parse();
     
     return doImport(molecule, bioState, session, mode);
 }
@@ -203,6 +215,8 @@ BiopolymerImportCommand* BiopolymerImportManager::createImportCommand(
     
     switch (mode) {
         case ImportMode::OpenAsNew:
+            return new ImportAsNewDocumentCommand(sourceText, format,
+                                                  format.isEmpty() ? "text" : format);
         case ImportMode::Replace:
             return new ReplaceDocumentCommand(sourceText, format, 
                                               format.isEmpty() ? "text" : format);

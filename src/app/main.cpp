@@ -26,6 +26,7 @@
 
 static QFile* g_logFile = nullptr;
 static QTextStream* g_logStream = nullptr;
+static std::mutex g_logMutex;
 
 namespace {
 class QaGrabber final : public QObject {
@@ -51,8 +52,7 @@ void myMessageOutput(QtMsgType type, const QMessageLogContext &context, const QS
 {
     Q_UNUSED(type);
     Q_UNUSED(context);
-    static std::mutex s_logMutex;
-    std::lock_guard<std::mutex> lock(s_logMutex);
+    std::lock_guard<std::mutex> lock(g_logMutex);
     if (g_logStream) {
         *g_logStream << msg << "\n";
         g_logStream->flush();
@@ -135,7 +135,12 @@ int main(int argc, char *argv[])
     // evidence on the very next launch -- use a stable writable path and append.
     QString logDir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
     QDir().mkpath(logDir);
-    g_logFile = new QFile(logDir + "/qml_errors.log");
+    const QString logPath = logDir + QStringLiteral("/qml_errors.log");
+    if (QFileInfo(logPath).size() > 5 * 1024 * 1024) {
+        QFile::remove(logPath + QStringLiteral(".old"));
+        QFile::rename(logPath, logPath + QStringLiteral(".old"));
+    }
+    g_logFile = new QFile(logPath);
     if (g_logFile->open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text)) {
         g_logStream = new QTextStream(g_logFile);
     }
@@ -157,25 +162,40 @@ int main(int argc, char *argv[])
     const QString qaScriptPath = qEnvironmentVariable("QTSKETCH_QA_SCRIPT");
     if (!qaScriptPath.isEmpty()) {
         QFile qaFile(qaScriptPath);
-        if (qaFile.size() <= 1024 * 1024 && qaFile.open(QIODevice::ReadOnly | QIODevice::Text)) {
-            auto *grabber = new QaGrabber(&engine);
-            engine.rootContext()->setContextProperty(QStringLiteral("qaGrabber"), grabber);
-            const QString script = QString::fromUtf8(qaFile.readAll());
-            QObject *rootObj = engine.rootObjects().constFirst();
-            QTimer::singleShot(600, rootObj, [&engine, rootObj, script, qaScriptPath]() {
-                QQmlExpression expr(engine.rootContext(), rootObj, script);
-                expr.setSourceLocation(qaScriptPath, 1);
-                bool valueIsUndefined = false;
-                expr.evaluate(&valueIsUndefined);
-                if (expr.hasError()) {
-                    qWarning() << "QA script error:" << expr.error().toString();
-                    QCoreApplication::exit(2);
-                }
-            });
+        if (!QFileInfo(qaFile).isFile() || qaFile.size() > 1024 * 1024 ||
+            !qaFile.open(QIODevice::ReadOnly | QIODevice::Text)) {
+            qWarning() << "Failed to open QTSKETCH_QA_SCRIPT:" << qaScriptPath;
+            qInstallMessageHandler(nullptr);
+            std::lock_guard<std::mutex> lock(g_logMutex);
+            delete g_logStream; g_logStream = nullptr;
+            delete g_logFile; g_logFile = nullptr;
+            return 2;
         }
+        auto *grabber = new QaGrabber(&engine);
+        engine.rootContext()->setContextProperty(QStringLiteral("qaGrabber"), grabber);
+        const QString script = QString::fromUtf8(qaFile.readAll());
+        QObject *rootObj = engine.rootObjects().constFirst();
+        QTimer::singleShot(600, rootObj, [&engine, rootObj, script, qaScriptPath]() {
+            QQmlExpression expr(engine.rootContext(), rootObj, script);
+            expr.setSourceLocation(qaScriptPath, 1);
+            bool valueIsUndefined = false;
+            expr.evaluate(&valueIsUndefined);
+            if (expr.hasError()) {
+                qWarning() << "QA script error:" << expr.error().toString();
+                QCoreApplication::exit(2);
+            }
+        });
     }
 
-    return app.exec();
+    const int rc = app.exec();
+    qInstallMessageHandler(nullptr);
+    {
+        std::lock_guard<std::mutex> lock(g_logMutex);
+        if (g_logStream) g_logStream->flush();
+        delete g_logStream; g_logStream = nullptr;
+        delete g_logFile; g_logFile = nullptr;
+    }
+    return rc;
 }
 
 #include "main.moc"

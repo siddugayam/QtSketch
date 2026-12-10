@@ -9,6 +9,8 @@
 #include <QDebug>
 #include <QFileInfo>
 #include <QDir>
+#include <QBuffer>
+#include <QImageReader>
 #include <QStandardPaths>
 #include <QtQml/qqml.h>
 
@@ -16,17 +18,26 @@ class FileIO : public QObject {
     Q_OBJECT
     QML_ELEMENT
 public:
+    static QString resolvePath(const QString& fileUrl) {
+        const QUrl url(fileUrl);
+        return url.isLocalFile() ? url.toLocalFile() : fileUrl;
+    }
+
+    static QString resolveUrl(const QUrl& fileUrl) {
+        return fileUrl.isLocalFile() ? fileUrl.toLocalFile() : fileUrl.toString();
+    }
+
     Q_INVOKABLE bool write(const QString& fileUrl, const QString& data) {
-        QUrl url(fileUrl);
-        QSaveFile file(url.isLocalFile() ? url.toLocalFile() : fileUrl);
-        if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
+        const QString path = resolvePath(fileUrl);
+        if (path.isEmpty()) return false;
+        QSaveFile file(path);
+        if (!file.open(QIODevice::WriteOnly)) {
             qWarning() << "FileIO write failed:" << file.errorString();
             return false;
         }
-        QTextStream out(&file);
-        out << data;
-        out.flush();
-        bool ok = (out.status() == QTextStream::Ok) && (file.error() == QFile::NoError);
+        const QByteArray bytes = data.toUtf8();
+        const qint64 written = file.write(bytes);
+        bool ok = (written == bytes.size()) && (file.error() == QFile::NoError);
         if (ok) ok = file.commit();
         if (!ok) {
             qWarning() << "FileIO write failed:" << file.errorString();
@@ -35,74 +46,94 @@ public:
     }
 
     Q_INVOKABLE QString read(const QString& fileUrl) {
-        QUrl url(fileUrl);
-        QFile file(url.isLocalFile() ? url.toLocalFile() : fileUrl);
+        const QString path = resolvePath(fileUrl);
+        const QFileInfo info(path);
+        if (!info.exists() || !info.isFile()) return QString();
         constexpr qint64 kMaxFileSize = 50 * 1024 * 1024; // 50 MB bound (CWE-120)
-        if (file.size() > kMaxFileSize) {
-            qWarning() << "FileIO read failed: file exceeds maximum allowed size:" << file.size();
-            return "";
+        if (info.size() > kMaxFileSize) {
+            qWarning() << "FileIO read failed: file exceeds maximum allowed size:" << info.size();
+            return QString();
         }
-        if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        QFile file(path);
+        if (!file.open(QIODevice::ReadOnly)) {
             qWarning() << "FileIO read failed:" << file.errorString();
-            return "";
+            return QString();
         }
-        QTextStream in(&file);
-        return in.readAll();
+        const QByteArray raw = file.read(kMaxFileSize + 1);
+        if (raw.size() > kMaxFileSize) {
+            qWarning() << "FileIO read failed: stream exceeded maximum allowed size";
+            return QString();
+        }
+        QString text = QString::fromUtf8(raw);
+        text.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+        return text;
     }
 
     Q_INVOKABLE bool exists(const QString& fileUrl) {
-        QUrl url(fileUrl);
-        return QFile::exists(url.isLocalFile() ? url.toLocalFile() : fileUrl);
+        return QFile::exists(resolvePath(fileUrl));
     }
 
     Q_INVOKABLE bool remove(const QString& fileUrl) {
-        QUrl url(fileUrl);
-        QString path = url.isLocalFile() ? url.toLocalFile() : fileUrl;
+        const QString path = resolvePath(fileUrl);
+        const QString rawAppData = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+        if (rawAppData.isEmpty() || path.isEmpty()) return false;
 
         // Every existing call site (MainWindow.qml/MessageDialogs.qml) only ever
         // deletes recovery/autosave files under this app's own AppDataLocation
-        // tree. Guard against a compromised/buggy QML call passing an arbitrary
-        // path by refusing to remove anything outside that tree.
-        QString appData = QDir::cleanPath(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
-        QString cleanPath = QDir::cleanPath(path);
-        if (appData.isEmpty() || !cleanPath.startsWith(appData + "/")) {
+        // tree. Canonicalize parent directories to handle symlinks (/var vs
+        // /private/var on macOS) and prevent symlink escapes outside AppData.
+        const QString canonApp = QFileInfo(rawAppData).canonicalFilePath();
+        const QString appBase = QDir::cleanPath(canonApp.isEmpty() ? rawAppData : canonApp);
+        const QFileInfo targetInfo(path);
+        const QString canonDir = QFileInfo(targetInfo.dir().absolutePath()).canonicalFilePath();
+        const QString targetDir = QDir::cleanPath(canonDir.isEmpty() ? targetInfo.dir().absolutePath() : canonDir);
+        const QString cleanPath = QDir::cleanPath(targetDir + QLatin1Char('/') + targetInfo.fileName());
+#ifdef Q_OS_WIN
+        const Qt::CaseSensitivity cs = Qt::CaseInsensitive;
+#else
+        const Qt::CaseSensitivity cs = Qt::CaseSensitive;
+#endif
+        if (appBase.isEmpty() || !cleanPath.startsWith(appBase + QLatin1Char('/'), cs)) {
             qWarning() << "FileIO remove refused (outside app data directory):" << cleanPath;
             return false;
         }
-        return QFile::remove(cleanPath);
+        return QFile::remove(path);
     }
 
     Q_INVOKABLE bool mkpath(const QString& dirUrl) {
-        QUrl url(dirUrl);
-        QString path = url.isLocalFile() ? url.toLocalFile() : dirUrl;
-        QDir dir;
-        return dir.mkpath(path);
+        return QDir().mkpath(resolvePath(dirUrl));
     }
 
     Q_INVOKABLE QStringList listFiles(const QString& dirUrl, const QString& filter) {
-        QUrl url(dirUrl);
-        QString path = url.isLocalFile() ? url.toLocalFile() : dirUrl;
-        QDir dir(path);
+        QDir dir(resolvePath(dirUrl));
         return dir.entryList(QStringList() << filter, QDir::Files);
     }
 
     Q_INVOKABLE QString readImageAsDataUri(const QUrl &fileUrl) {
-        QFile file(fileUrl.toLocalFile());
-        if (file.size() > 5 * 1024 * 1024) {
-            return "";
+        const QString path = resolveUrl(fileUrl);
+        const QFileInfo info(path);
+        constexpr qint64 kMaxImageBytes = 5 * 1024 * 1024;
+        if (!info.exists() || !info.isFile() || info.size() <= 0 || info.size() > kMaxImageBytes) {
+            return QString();
         }
-        if (!file.open(QIODevice::ReadOnly)) {
-            return "";
-        }
-        QString suffix = QFileInfo(fileUrl.toLocalFile()).suffix().toLower();
+        const QString suffix = info.suffix().toLower();
         QString mimeType;
-        if (suffix == "png") mimeType = "image/png";
-        else if (suffix == "jpg" || suffix == "jpeg") mimeType = "image/jpeg";
-        else if (suffix == "gif") mimeType = "image/gif";
-        else if (suffix == "bmp") mimeType = "image/bmp";
-        else return "";
+        if (suffix == QLatin1String("png")) mimeType = QStringLiteral("image/png");
+        else if (suffix == QLatin1String("jpg") || suffix == QLatin1String("jpeg")) mimeType = QStringLiteral("image/jpeg");
+        else if (suffix == QLatin1String("gif")) mimeType = QStringLiteral("image/gif");
+        else if (suffix == QLatin1String("bmp")) mimeType = QStringLiteral("image/bmp");
+        else return QString();
 
-        return "data:" + mimeType + ";base64," + QString(file.readAll().toBase64());
+        QFile file(path);
+        if (!file.open(QIODevice::ReadOnly)) return QString();
+        QByteArray bytes = file.read(kMaxImageBytes + 1);
+        if (bytes.isEmpty() || bytes.size() > kMaxImageBytes) return QString();
+        QBuffer buf(&bytes);
+        buf.open(QIODevice::ReadOnly);
+        QImageReader reader(&buf);
+        if (!reader.canRead()) return QString();
+
+        return QStringLiteral("data:") + mimeType + QStringLiteral(";base64,") + QString::fromLatin1(bytes.toBase64());
     }
 };
 

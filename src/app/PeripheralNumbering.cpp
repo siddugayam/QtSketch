@@ -327,28 +327,55 @@ std::map<int, QString> computePeripheralNumberingGeneral(
         cand.candidateIndex = candidateIndex;
         cand.locantMap = locantMap;
 
+        auto encodeLocantKey = [](const QString &locStr, bool *outHasLetter = nullptr) -> int {
+            int numLoc = 0;
+            int letterOffset = 0;
+            bool hasLetter = false;
+            for (int ci = 0; ci < locStr.size(); ++ci) {
+                QChar ch = locStr[ci];
+                if (ch.isDigit()) {
+                    numLoc = numLoc * 10 + ch.digitValue();
+                } else if (ch >= QChar('a') && ch <= QChar('z')) {
+                    hasLetter = true;
+                    letterOffset = ch.toLatin1() - 'a' + 1;
+                    break;
+                } else {
+                    break;
+                }
+            }
+            if (outHasLetter) *outHasLetter = hasLetter;
+            return numLoc * 27 + letterOffset;
+        };
+
+        auto heteroSeniorityRank = [](int z) -> int {
+            switch (z) {
+                case 8: return 0;   // O
+                case 16: return 1;  // S
+                case 34: return 2;  // Se
+                case 52: return 3;  // Te
+                case 7: return 4;   // N
+                case 15: return 5;  // P
+                case 33: return 6;  // As
+                case 51: return 7;  // Sb
+                case 83: return 8;  // Bi
+                case 14: return 9;  // Si
+                case 32: return 10; // Ge
+                case 50: return 11; // Sn
+                case 82: return 12; // Pb
+                case 5: return 13;  // B
+                case 80: return 14; // Hg
+                default: return 50 + z;
+            }
+        };
+
         // Collect heteroatom locants
         for (int atom : allAtomsInSystem) {
             int z = g.nodes[atom].atomicNumber;
             if (z != 6) {
                 auto it = cand.locantMap.find(atom);
                 if (it != cand.locantMap.end()) {
-                    QString locStr = it->second;
-                    int numLoc = 0;
-                    std::string s = locStr.toStdString();
-                    for (char c : s) {
-                        if (std::isdigit(static_cast<unsigned char>(c))) {
-                            numLoc = numLoc * 10 + (c - '0');
-                        } else {
-                            break;
-                        }
-                    }
-                    int rank = 99;
-                    if (z == 8) rank = 0;      // O
-                    else if (z == 16) rank = 1; // S
-                    else if (z == 7) rank = 2;  // N
-                    else rank = z + 10;
-
+                    int numLoc = encodeLocantKey(it->second) / 27;
+                    int rank = heteroSeniorityRank(z);
                     cand.heteroatomLocants.push_back(numLoc);
                     cand.heteroatomSeniorityAtLocants.push_back({numLoc, rank});
                 }
@@ -360,20 +387,10 @@ std::map<int, QString> computePeripheralNumberingGeneral(
             if (atomRingCount[atom] >= 2) {
                 auto it = cand.locantMap.find(atom);
                 if (it != cand.locantMap.end()) {
-                    QString locStr = it->second;
-                    int numLoc = 0;
-                    std::string s = locStr.toStdString();
                     bool hasLetter = false;
-                    for (char c : s) {
-                        if (std::isdigit(static_cast<unsigned char>(c))) {
-                            numLoc = numLoc * 10 + (c - '0');
-                        } else {
-                            hasLetter = true;
-                            break;
-                        }
-                    }
+                    int locKey = encodeLocantKey(it->second, &hasLetter);
                     if (hasLetter) {
-                        cand.fusionCarbonLocants.push_back(numLoc);
+                        cand.fusionCarbonLocants.push_back(locKey);
                     }
                 }
             }
@@ -383,17 +400,7 @@ std::map<int, QString> computePeripheralNumberingGeneral(
         for (int node : substituentBearingNodes) {
             auto it = cand.locantMap.find(node);
             if (it != cand.locantMap.end()) {
-                QString locStr = it->second;
-                int numLoc = 0;
-                std::string s = locStr.toStdString();
-                for (char c : s) {
-                    if (std::isdigit(static_cast<unsigned char>(c))) {
-                        numLoc = numLoc * 10 + (c - '0');
-                    } else {
-                        break;
-                    }
-                }
-                cand.substituentLocants.push_back(numLoc);
+                cand.substituentLocants.push_back(encodeLocantKey(it->second));
             }
         }
 
@@ -679,19 +686,28 @@ std::vector<SystemLocant> numberInteriorAtoms(
         char letter{'\0'};
     };
 
+    auto degInSys = [&](int atom) -> int {
+        int d = 0;
+        if (atom >= 0 && atom < static_cast<int>(g.nodes.size())) {
+            for (int nei : g.nodes[atom].neighbors) {
+                if (systemAtoms.count(nei)) d++;
+            }
+        }
+        return d;
+    };
+
+    int totalNonBh = 0;
+    for (int atom : perimeterOrdering) {
+        if (degInSys(atom) <= 2) totalNonBh++;
+    }
+
     std::map<int, PeriphInfo> periphMap;
     int curNum = 1;
-    int lastNonBhNum = 0;
+    int lastNonBhNum = totalNonBh;
     int numBhSince = 0;
 
     for (int atom : perimeterOrdering) {
-        int degInSystem = 0;
-        if (atom >= 0 && atom < static_cast<int>(g.nodes.size())) {
-            for (int nei : g.nodes[atom].neighbors) {
-                if (systemAtoms.count(nei)) degInSystem++;
-            }
-        }
-        if (degInSystem <= 2) {
+        if (degInSys(atom) <= 2) {
             numBhSince = 0;
             periphMap[atom] = {curNum, '\0'};
             lastNonBhNum = curNum;
@@ -703,7 +719,7 @@ std::vector<SystemLocant> numberInteriorAtoms(
         }
     }
 
-    int maxPeriphNum = lastNonBhNum;
+    int maxPeriphNum = totalNonBh;
     char highestLetterAtMax = '\0';
     for (int atom : perimeterOrdering) {
         if (periphMap[atom].num == maxPeriphNum && periphMap[atom].letter != '\0') {

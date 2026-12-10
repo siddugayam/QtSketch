@@ -20,6 +20,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdio>
+#include <limits>
 
 static int g_pass = 0;
 static int g_fail = 0;
@@ -699,6 +700,173 @@ static void test_postMergeSweepRegressions() {
         painter.end();
         CHECK(plot.pointCount() == 2 && std::isfinite(plot.viewMinMz()) && std::isfinite(plot.viewMaxMz()),
               "SpectrumPlotItem clamps extreme 1e300 intensities and paints cleanly");
+    }
+
+    // 7. Float32 boundary 1e39 promotes to 64-bit, negative intensity is rejected,
+    // scientific-notation m/z filter works, and detectFormat handles mixed-case headers
+    {
+        ms::MSExperiment bigExp;
+        bigExp.id = QStringLiteral("big_peak");
+        ms::MSSpectrum s;
+        s.index = 0;
+        s.id = QStringLiteral("scan=1");
+        s.msLevel = 1;
+        s.peaks.push_back({0, 100.0, 1e39, {}});
+        bigExp.spectra.push_back(s);
+
+        ms::MSExportOptions opts;
+        opts.use64BitMz = false;
+        opts.use64BitIntensity = false;
+        opts.zlibCompress = false;
+        QByteArray outBytes;
+        const auto wRes = ms::MzmlWriter::writeBytes(bigExp, outBytes, opts);
+        const auto rRes = ms::MzmlReader::readBytes(outBytes);
+        CHECK(wRes.ok && rRes.ok && rRes.experiment.spectra.size() == 1 &&
+                  rRes.experiment.spectra[0].peaks.size() == 1 &&
+                  rRes.experiment.spectra[0].peaks[0].intensity == 1e39,
+              "intensity 1e39 is promoted to 64-bit instead of overflowing float32 to inf");
+
+        const double firstAboveFloatMax = std::nextafter(
+            static_cast<double>(std::numeric_limits<float>::max()),
+            std::numeric_limits<double>::infinity());
+        ms::MSExperiment boundaryExp;
+        boundaryExp.id = QStringLiteral("float_boundary_peak");
+        ms::MSSpectrum bs;
+        bs.index = 0;
+        bs.id = QStringLiteral("scan=1");
+        bs.msLevel = 1;
+        bs.peaks.push_back({0, 100.0, firstAboveFloatMax, {}});
+        boundaryExp.spectra.push_back(bs);
+        QByteArray bOutBytes;
+        const auto bwRes = ms::MzmlWriter::writeBytes(boundaryExp, bOutBytes, opts);
+        const auto brRes = ms::MzmlReader::readBytes(bOutBytes);
+        CHECK(bwRes.ok && brRes.ok && brRes.experiment.spectra.size() == 1 &&
+                  brRes.experiment.spectra[0].peaks.size() == 1 &&
+                  brRes.experiment.spectra[0].peaks[0].intensity == firstAboveFloatMax,
+              "first double above float32 max is promoted to 64-bit and round-trips exactly");
+
+        ms::MSExperiment negExp = bigExp;
+        negExp.spectra[0].peaks[0].intensity = -5.0;
+        QByteArray negBytes;
+        CHECK(!ms::MzmlWriter::writeBytes(negExp, negBytes).ok,
+              "MzmlWriter rejects negative peak intensities");
+
+        ms::MSExperiment sciExp;
+        ms::MSSpectrum sciSpec;
+        sciSpec.id = QStringLiteral("scan=1");
+        sciSpec.peaks = {{1, 0.015, 100.0, {}}, {2, 250.0, 500.0, {}}};
+        sciExp.spectra.push_back(sciSpec);
+        MSFacade sciFacade;
+        sciFacade.setExperimentDirect(sciExp);
+        sciFacade.setPeakFilter(0.0, false, QStringLiteral("1.5e-2"));
+        CHECK(sciFacade.peakModel()->rowCount() == 1,
+              "MSFacade peak search matches scientific-notation m/z queries ('1.5e-2')");
+
+        CHECK(ms::SpectrumIO::detectFormat(QString(), QByteArrayLiteral("begin ions\n100 50\nend ions\n")) == QStringLiteral("MGF"),
+              "SpectrumIO::detectFormat recognizes lowercase 'begin ions' MGF header");
+
+        // Round-2 MS regressions: UTF-8 BOM on MGF/DTA/MSP, Mascot '/' comment inside BEGIN IONS,
+        // and single-sided isolation window offset round-trip
+        const QByteArray bomMgf = QByteArrayLiteral("\xEF\xBB\xBF" "BEGIN IONS\nTITLE=bom_scan\n/ Mascot comment inside block\n120.5 900\nEND IONS\n");
+        CHECK(ms::SpectrumIO::detectFormat(QString(), bomMgf) == QStringLiteral("MGF"),
+              "detectFormat strips UTF-8 BOM before sniffing MGF");
+        const auto bomMgfRes = ms::MgfReader::readBytes(bomMgf);
+        CHECK(bomMgfRes.ok && bomMgfRes.experiment.spectra.size() == 1 &&
+                  bomMgfRes.experiment.spectra[0].peaks.size() == 1,
+              "MgfReader strips UTF-8 BOM and ignores Mascot '/' comments inside BEGIN IONS");
+
+        const QByteArray bomDta = QByteArrayLiteral("\xEF\xBB\xBF" "500.25 2\n150.1 400\n");
+        CHECK(ms::SpectrumIO::detectFormat(QString(), bomDta) == QStringLiteral("DTA") &&
+                  ms::DtaReader::readBytes(bomDta).ok,
+              "detectFormat and DtaReader handle UTF-8 BOM on DTA line 1");
+
+        const QByteArray bomMsp = QByteArrayLiteral("\xEF\xBB\xBF" "Name: Test\nNUM_PEAKS: 1\n100.0 250.0\n");
+        CHECK(ms::SpectrumIO::detectFormat(QString(), bomMsp) == QStringLiteral("MSP") &&
+                  ms::MspReader::readBytes(bomMsp).ok,
+              "detectFormat (NUM_PEAKS:) and MspReader handle UTF-8 BOM on MSP line 1");
+
+        ms::MSExperiment isoExp;
+        isoExp.id = QStringLiteral("iso_single_offset");
+        ms::MSSpectrum isoSpec;
+        isoSpec.index = 0;
+        isoSpec.id = QStringLiteral("scan=1");
+        isoSpec.msLevel = 2;
+        ms::MSPrecursorInfo prec;
+        prec.hasIsolationTargetMz = true;
+        prec.isolationTargetMz = 400.0;
+        prec.hasIsolationOffsets = true;
+        prec.hasIsolationLowerOffset = true;
+        prec.isolationLowerOffset = 1.25;
+        prec.hasSelectedIonMz = true;
+        prec.selectedIonMz = 400.0;
+        isoSpec.precursors.push_back(prec);
+        isoSpec.peaks.push_back({0, 200.0, 50.0, {}});
+        isoExp.spectra.push_back(isoSpec);
+        QByteArray isoXml;
+        const auto isoW = ms::MzmlWriter::writeBytes(isoExp, isoXml);
+        const auto isoR = ms::MzmlReader::readBytes(isoXml);
+        CHECK(isoW.ok && isoR.ok && isoR.experiment.spectra.size() == 1 &&
+                  isoR.experiment.spectra[0].precursors.size() == 1 &&
+                  isoR.experiment.spectra[0].precursors[0].hasIsolationLowerOffset &&
+                  !isoR.experiment.spectra[0].precursors[0].hasIsolationUpperOffset,
+              "single isolation window offset round-trips through mzML without fabricating a 0.0 sibling offset");
+
+        // Round-3 MS regressions: invalid m/z filter returns 0 rows, MS:1000786 value attribute + scanList param isolation,
+        // and oversized Base64 rejection before decode
+        sciFacade.setPeakFilter(0.0, false, QStringLiteral("not_a_number"));
+        CHECK(sciFacade.peakModel()->rowCount() == 0,
+              "invalid non-numeric m/z filter returns 0 peaks instead of matching all peaks");
+
+        const QString oversizedB64(static_cast<qsizetype>(ms::MzmlBinaryCodec::kMaxPointsPerSpectrum * 6), QLatin1Char('A'));
+        std::vector<double> dummyOut;
+        QString b64Err;
+        CHECK(!ms::MzmlBinaryCodec::decodeBase64Floats(
+                  oversizedB64, -1, ms::MzmlFloatPrecision::Float32, ms::MzmlCompressionMode::None, dummyOut, b64Err),
+              "MzmlBinaryCodec rejects oversized Base64 payload before decoding");
+
+        const QByteArray suppMzml = QByteArrayLiteral(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+            "<mzML xmlns=\"http://psi.hupo.org/ms/mzml\" version=\"1.1.0\">\n"
+            "  <run id=\"r1\">\n"
+            "    <spectrumList count=\"1\">\n"
+            "      <spectrum index=\"0\" id=\"scan=1\" defaultArrayLength=\"1\">\n"
+            "        <cvParam accession=\"MS:1000511\" name=\"ms level\" value=\"1\"/>\n"
+            "        <cvParam accession=\"MS:1000127\" name=\"centroid spectrum\" value=\"\"/>\n"
+            "        <scanList count=\"1\">\n"
+            "          <cvParam accession=\"MS:1000795\" name=\"no combination\" value=\"\"/>\n"
+            "          <userParam name=\"wrapper_only_leak\" value=\"1\"/>\n"
+            "          <scan/>\n"
+            "        </scanList>\n"
+            "        <binaryDataArrayList count=\"3\">\n"
+            "          <binaryDataArray>\n"
+            "            <cvParam accession=\"MS:1000514\" name=\"m/z array\" value=\"\"/>\n"
+            "            <cvParam accession=\"MS:1000523\" name=\"64-bit float\" value=\"\"/>\n"
+            "            <cvParam accession=\"MS:1000576\" name=\"no compression\" value=\"\"/>\n"
+            "            <binary>AAAAAAAAWUA=</binary>\n"
+            "          </binaryDataArray>\n"
+            "          <binaryDataArray>\n"
+            "            <cvParam accession=\"MS:1000515\" name=\"intensity array\" value=\"\"/>\n"
+            "            <cvParam accession=\"MS:1000523\" name=\"64-bit float\" value=\"\"/>\n"
+            "            <cvParam accession=\"MS:1000576\" name=\"no compression\" value=\"\"/>\n"
+            "            <binary>AAAAAAAA8D8=</binary>\n"
+            "          </binaryDataArray>\n"
+            "          <binaryDataArray>\n"
+            "            <cvParam accession=\"MS:1000786\" name=\"non-standard data array\" value=\"ion_mobility\"/>\n"
+            "            <cvParam accession=\"MS:1000523\" name=\"64-bit float\" value=\"\"/>\n"
+            "            <cvParam accession=\"MS:1000576\" name=\"no compression\" value=\"\"/>\n"
+            "            <binary>AAAAAAAACEA=</binary>\n"
+            "          </binaryDataArray>\n"
+            "        </binaryDataArrayList>\n"
+            "      </spectrum>\n"
+            "    </spectrumList>\n"
+            "  </run>\n"
+            "</mzML>\n");
+        const auto suppRes = ms::MzmlReader::readBytes(suppMzml);
+        CHECK(suppRes.ok && suppRes.experiment.spectra.size() == 1 &&
+                  !suppRes.experiment.spectra[0].extraMetadata.contains(QStringLiteral("wrapper_only_leak")) &&
+                  suppRes.experiment.spectra[0].extraMetadata.contains(
+                      QStringLiteral("supplementary_array:non-standard data array (ion_mobility)")),
+              "MzmlReader isolates scanList wrapper params and names MS:1000786 array from cvParam value");
     }
 }
 

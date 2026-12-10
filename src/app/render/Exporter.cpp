@@ -26,13 +26,21 @@ bool PdfExporter::exportToFile(const RenderScene& scene, const QString& filePath
     
     // Get scene bounds in millimeters
     QRectF sceneBoundsMm = scene.mmBounds();
-    
-    // Create PDF writer
-    QPdfWriter writer(filePath);
-    
+    if (!std::isfinite(sceneBoundsMm.left()) || !std::isfinite(sceneBoundsMm.top())
+        || !std::isfinite(sceneBoundsMm.width()) || !std::isfinite(sceneBoundsMm.height())
+        || sceneBoundsMm.width() <= 0.0 || sceneBoundsMm.height() <= 0.0) {
+        setError(QStringLiteral("Cannot export empty or invalid scene bounds to PDF"));
+        return false;
+    }
+    constexpr double kMaxSceneMm = 500000.0;
+    if (sceneBoundsMm.width() > kMaxSceneMm || sceneBoundsMm.height() > kMaxSceneMm) {
+        setError(QStringLiteral("PDF export dimensions exceed the supported limit"));
+        return false;
+    }
+
     // Set page size and per-side margins based on scene's PageSettings unless overridden
     const PageSettings& ps = scene.pageSettings();
-    const QMarginsF effMargins = m_hasMarginsOverride
+    QMarginsF effMargins = m_hasMarginsOverride
         ? QMarginsF(std::max(0.0, m_marginsMm.left()),
                     std::max(0.0, m_marginsMm.top()),
                     std::max(0.0, m_marginsMm.right()),
@@ -52,14 +60,36 @@ bool PdfExporter::exportToFile(const RenderScene& scene, const QString& filePath
         pageSizeMm.transpose();
     }
 
-    // If scene is larger than usable page box, expand the page preserving per-side margins
+    // Always enforce PDF 1.4's 14,400 pt (5,080 mm) MediaBox ceiling on pageSizeMm
+    // (including when PageSettings or export overrides specify >5,080 mm), and expand
+    // the page if the scene is larger than the usable page box.
+    constexpr double kMaxPdfPageMm = 5080.0;
+    pageSizeMm = QSizeF(
+        std::clamp(pageSizeMm.width(), 1.0, kMaxPdfPageMm),
+        std::clamp(pageSizeMm.height(), 1.0, kMaxPdfPageMm)
+    );
     if (sceneBoundsMm.width() > pageSizeMm.width() - totalMarginW ||
         sceneBoundsMm.height() > pageSizeMm.height() - totalMarginH) {
         pageSizeMm = QSizeF(
-            std::max(pageSizeMm.width(), sceneBoundsMm.width() + totalMarginW),
-            std::max(pageSizeMm.height(), sceneBoundsMm.height() + totalMarginH)
+            std::min(kMaxPdfPageMm, std::max(pageSizeMm.width(), sceneBoundsMm.width() + totalMarginW)),
+            std::min(kMaxPdfPageMm, std::max(pageSizeMm.height(), sceneBoundsMm.height() + totalMarginH))
         );
     }
+    if (totalMarginW >= pageSizeMm.width() - 1.0 && totalMarginW > 0.0) {
+        const double s = std::max(0.0, (pageSizeMm.width() - 1.0)) / totalMarginW;
+        effMargins.setLeft(effMargins.left() * s);
+        effMargins.setRight(effMargins.right() * s);
+    }
+    if (totalMarginH >= pageSizeMm.height() - 1.0 && totalMarginH > 0.0) {
+        const double s = std::max(0.0, (pageSizeMm.height() - 1.0)) / totalMarginH;
+        effMargins.setTop(effMargins.top() * s);
+        effMargins.setBottom(effMargins.bottom() * s);
+    }
+    const double clampedMarginW = effMargins.left() + effMargins.right();
+    const double clampedMarginH = effMargins.top() + effMargins.bottom();
+
+    // Create PDF writer only after bounds and page size are validated
+    QPdfWriter writer(filePath);
     
     // Set page size directly in mm
     writer.setPageSize(QPageSize(QSizeF(pageSizeMm.width(), pageSizeMm.height()), QPageSize::Millimeter));
@@ -102,14 +132,17 @@ bool PdfExporter::exportToFile(const RenderScene& scene, const QString& filePath
     // match the live canvas 1:1 instead of inverting (R) <-> (S).
     const double usableLeftPt = effMargins.left() * mmToPoints;
     const double usableTopPt = effMargins.top() * mmToPoints;
-    const double usableWidthPt = writer.width() - totalMarginW * mmToPoints;
-    const double usableHeightPt = writer.height() - totalMarginH * mmToPoints;
+    const double usableWidthPt = std::max(1.0, writer.width() - clampedMarginW * mmToPoints);
+    const double usableHeightPt = std::max(1.0, writer.height() - clampedMarginH * mmToPoints);
+    const double sceneWidthPt = sceneBoundsMm.width() * mmToPoints;
+    const double sceneHeightPt = sceneBoundsMm.height() * mmToPoints;
+    const double fitFactor = std::min({1.0, usableWidthPt / sceneWidthPt, usableHeightPt / sceneHeightPt});
     painter.translate(
-        usableLeftPt + (usableWidthPt - sceneBoundsMm.width() * mmToPoints) / 2.0 - sceneBoundsMm.left() * mmToPoints,
-        usableTopPt + (usableHeightPt - sceneBoundsMm.height() * mmToPoints) / 2.0 - sceneBoundsMm.top() * mmToPoints
+        usableLeftPt + (usableWidthPt - sceneWidthPt * fitFactor) / 2.0 - sceneBoundsMm.left() * mmToPoints * fitFactor,
+        usableTopPt + (usableHeightPt - sceneHeightPt * fitFactor) / 2.0 - sceneBoundsMm.top() * mmToPoints * fitFactor
     );
 
-    const double modelToPoints = scene.modelToMmScale() * mmToPoints;
+    const double modelToPoints = scene.modelToMmScale() * mmToPoints * fitFactor;
     painter.scale(modelToPoints, modelToPoints);
 
     // Paint the scene
@@ -312,15 +345,29 @@ bool PngExporter::exportToFile(const RenderScene& scene, const QString& filePath
         setError(QStringLiteral("Cannot export empty or invalid scene bounds to PNG"));
         return false;
     }
-    constexpr double kMaxSidePx = 16384.0;
-    constexpr double kMaxTotalPx = 67108864.0; // 64 MP (~256 MB ARGB32)
-    if (rawW > kMaxSidePx || rawH > kMaxSidePx || (rawW * rawH) > kMaxTotalPx) {
-        setError(QStringLiteral("Requested PNG dimensions (%1x%2 px) exceed safety limit").arg(rawW, 0, 'f', 0).arg(rawH, 0, 'f', 0));
+    const QRectF sceneBoundsMm = scene.mmBounds();
+    constexpr double kMaxSceneMm = 352777.0; // matches 1,000,000 pt SVG ceiling
+    if (sceneBoundsMm.width() > kMaxSceneMm || sceneBoundsMm.height() > kMaxSceneMm) {
+        setError(QStringLiteral("PNG export dimensions exceed the supported scene limit"));
         return false;
     }
-    
+    constexpr double kMaxSidePx = 16384.0;
+    constexpr double kMaxTotalPx = 67108864.0; // 64 MP (~256 MB ARGB32)
+    double rasterScale = 1.0;
+    if (rawW > kMaxSidePx || rawH > kMaxSidePx || (rawW * rawH) > kMaxTotalPx) {
+        rasterScale = std::min({
+            1.0,
+            kMaxSidePx / rawW,
+            kMaxSidePx / rawH,
+            std::sqrt(kMaxTotalPx / (rawW * rawH))
+        });
+    }
+
     // Round to integer dimensions
-    QSize imageSize(static_cast<int>(rawW), static_cast<int>(rawH));
+    QSize imageSize(
+        std::max(1, static_cast<int>(std::floor(rawW * rasterScale))),
+        std::max(1, static_cast<int>(std::floor(rawH * rasterScale)))
+    );
     
     // Create image
     QImage image(imageSize, QImage::Format_ARGB32);
@@ -330,8 +377,9 @@ bool PngExporter::exportToFile(const RenderScene& scene, const QString& filePath
     }
     image.fill(m_backgroundColor);
     // Point sizes (fonts, pen widths) scale by the image's DPI, which defaults to 96.
-    image.setDotsPerMeterX(qRound(m_dpi / 0.0254));
-    image.setDotsPerMeterY(qRound(m_dpi / 0.0254));
+    const double effectiveDpi = std::max(1.0, m_dpi * rasterScale);
+    image.setDotsPerMeterX(std::max(1, qRound(effectiveDpi / 0.0254)));
+    image.setDotsPerMeterY(std::max(1, qRound(effectiveDpi / 0.0254)));
     
     // Create painter
     QPainter painter(&image);
@@ -358,7 +406,7 @@ bool PngExporter::exportToFile(const RenderScene& scene, const QString& filePath
     // severe of the three exporters' unit bugs: every export came out at
     // 1 pixel per model unit regardless of the requested DPI.
     // Both ChemCanvas.qml and QImage use +Y downward -- preserve orientation without Y-inversion.
-    const double pxPerModelUnit = scene.modelToMmScale() * (m_dpi / 25.4);
+    const double pxPerModelUnit = scene.modelToMmScale() * (effectiveDpi / 25.4);
     painter.scale(pxPerModelUnit, pxPerModelUnit);
     painter.translate(-scene.modelBounds().left(), -scene.modelBounds().top());
 

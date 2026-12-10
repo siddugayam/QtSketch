@@ -295,7 +295,12 @@ void V8Process::sendCommand(const QString& cmd, const QVariantList& args) {
         } else if (cmd == "moveImage" && args.size() >= 3) {
             m_docState->moveImage(args[0].toInt(), args[1].toDouble(), args[2].toDouble());
         } else if (cmd == "resizeImage" && args.size() >= 2) {
-            m_docState->resizeImage(args[0].toInt(), args[1].toDouble());
+            if (args.size() >= 4) {
+                m_docState->resizeImage(args[0].toInt(), args[1].toDouble(),
+                                        args[2].toDouble(), args[3].toDouble());
+            } else {
+                m_docState->resizeImage(args[0].toInt(), args[1].toDouble());
+            }
         } else if (cmd == "toggleSgroupExpanded" && !args.isEmpty()) {
             m_docState->toggleSgroupExpanded(args[0].toInt());
         } else if (cmd == "renameSgroup" && args.size() >= 2) {
@@ -309,12 +314,15 @@ void V8Process::sendCommand(const QString& cmd, const QVariantList& args) {
         } else if (cmd == "bioBuildSequenceView" && args.size() >= 2) {
             m_docState->buildBioSequenceView(args[0].toString(), args[1].toString());
             emit structureReady(QStringLiteral("biopolymer_seq_view"), buildBioSequenceViewJson(*m_docState));
+            return;
         } else if (cmd == "bioAddMonomer" && args.size() >= 2) {
             m_docState->addBioMonomer(args[0].toString(), args[1].toString());
             emit structureReady(QStringLiteral("biopolymer_seq_view"), buildBioSequenceViewJson(*m_docState));
+            return;
         } else if (cmd == "bioDeleteMonomer" && !args.isEmpty()) {
             m_docState->deleteBioMonomer(args[0].toInt());
             emit structureReady(QStringLiteral("biopolymer_seq_view"), buildBioSequenceViewJson(*m_docState));
+            return;
         } else if (cmd == "selectRing") {
             m_docState->selectRing(
                 (!args.isEmpty() && args[0].isValid()) ? args[0].toInt() : -1,
@@ -447,6 +455,13 @@ void V8Process::redo() {
     m_docState->redo();
     applyLocalState();
 }
+
+bool V8Process::cancelLiveDrag() {
+    if (!m_docState->hasActiveLiveDrag()) return false;
+    m_docState->undo();
+    applyLocalState();
+    return true;
+}
 void V8Process::copySelection() {
     m_docClipboardMol = m_docState->copySelection();
     if (!m_docClipboardMol.isEmpty()) {
@@ -510,7 +525,11 @@ void V8Process::requestSerialize(const QString& reqId) {
     if ((reqId == QStringLiteral("automap") ||
          reqId == QStringLiteral("clear_mapping") ||
          reqId == QStringLiteral("correct_reacting_centers") ||
-         reqId == QStringLiteral("render_grid")) &&
+         reqId == QStringLiteral("render_grid") ||
+         reqId == QStringLiteral("smiles") ||
+         reqId == QStringLiteral("canonical_smiles") ||
+         reqId == QStringLiteral("hash") ||
+         reqId == QStringLiteral("check")) &&
         m_docState->molecule().rxnArrowCount() > 0) {
         requestStructure(QStringLiteral("rxn"), reqId);
         return;
@@ -548,6 +567,11 @@ QString V8Process::getMolfileForNaming() {
 }
 bool V8Process::importReaction(const QString& text) {
     if (!m_docState->importReaction(text)) return false;
+    applyLocalState();
+    return true;
+}
+bool V8Process::replaceWithReaction(const QString& text) {
+    if (!m_docState->replaceWithReaction(text)) return false;
     applyLocalState();
     return true;
 }
@@ -953,19 +977,26 @@ double V8Process::getLargestEmptyAngle(const QVariant& atomId, const QVariantMap
     }
     
     if (neighbors.isEmpty()) return 0;
-    if (neighbors.size() == 1) return neighbors.first() + 2.61799;
-    
-    std::sort(neighbors.begin(), neighbors.end());
-    double maxGap = 0;
-    double bestAngle = 0;
-    for (int i = 0; i < neighbors.size(); i++) {
-        double a1 = neighbors[i];
-        double a2 = neighbors[(i + 1) % neighbors.size()];
+    QList<double> validAngles;
+    validAngles.reserve(neighbors.size());
+    for (double ang : neighbors) {
+        if (std::isfinite(ang)) validAngles.append(ang);
+    }
+    if (validAngles.isEmpty()) return 0;
+    if (validAngles.size() == 1) return validAngles.first() + 2.61799;
+
+    std::sort(validAngles.begin(), validAngles.end());
+    double maxGap = -1.0;
+    double bestAngle = validAngles.first() + M_PI;
+    const int count = validAngles.size();
+    for (int i = 0; i < count; ++i) {
+        const double a1 = validAngles[i];
+        const double a2 = (i + 1 < count) ? validAngles[i + 1] : (validAngles[0] + 2.0 * M_PI);
         double gap = a2 - a1;
-        while (gap <= 0) gap += M_PI * 2;
+        if (gap < 1e-9) gap = 0.0;
         if (gap > maxGap) {
             maxGap = gap;
-            bestAngle = a1 + gap / 2;
+            bestAngle = a1 + gap * 0.5;
         }
     }
     return bestAngle;
@@ -1124,6 +1155,10 @@ void V8Process::requestProjectSerialization(const QString& reqId) {
         m_docState->drawingStyle(),
         m_docState->pageSettings(),
         m_docState->biopolymerState());
+    if (json.isEmpty()) {
+        emit structureReady(reqId, QString());
+        return;
+    }
     QJsonDocument doc(json);
     emit structureReady(reqId, doc.toJson(QJsonDocument::Compact));
 }
@@ -1240,5 +1275,16 @@ void V8Process::setPageSettings(const QJsonObject& settings) {
     if (settings.contains("marginBottomMm")) ps.marginBottomMm = settings["marginBottomMm"].toDouble();
     m_docState->setPageSettings(ps);
     applyLocalState();
+}
+
+void V8Process::syncPageSettingsDirect(const QJsonObject& settings) {
+    PageSettings ps = m_docState->pageSettings();
+    if (settings.contains("widthMm")) ps.widthMm = settings["widthMm"].toDouble();
+    if (settings.contains("heightMm")) ps.heightMm = settings["heightMm"].toDouble();
+    if (settings.contains("marginLeftMm")) ps.marginLeftMm = settings["marginLeftMm"].toDouble();
+    if (settings.contains("marginRightMm")) ps.marginRightMm = settings["marginRightMm"].toDouble();
+    if (settings.contains("marginTopMm")) ps.marginTopMm = settings["marginTopMm"].toDouble();
+    if (settings.contains("marginBottomMm")) ps.marginBottomMm = settings["marginBottomMm"].toDouble();
+    m_docState->setPageSettingsDirect(ps);
 }
 

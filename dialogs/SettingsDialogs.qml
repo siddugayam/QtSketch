@@ -26,6 +26,7 @@ Item {
         // instantiated. See AppController's identical usage elsewhere for
         // the established convention this project already uses.
         property int currentDocId: -1
+        readonly property var targetDoc: currentDocId >= 0 ? DocumentManager.documentFor(currentDocId) : win.activeSketch
 
         // Initialize when opened
         onOpened: {
@@ -65,6 +66,9 @@ Item {
                 const style = doc.getDrawingStyle()
                 const pageSettings = doc.getPageSettings()
                 SettingsService.initializeDraftFromJson(style, pageSettings)
+                if (win && typeof win.syncUiFromDocumentPageSettings === "function") {
+                    win.syncUiFromDocumentPageSettings(pageSettings)
+                }
             }
         }
 
@@ -216,14 +220,14 @@ Item {
                         PreviewCanvas {
                             Layout.fillWidth: true
                             Layout.fillHeight: true
-                            primitives: win.activeSketch ? win.activeSketch.primitives : null
-                            currentBondLength: win.activeSketch ? win.activeSketch.bondLength : 1.5
+                            primitives: settingsDialog.targetDoc ? settingsDialog.targetDoc.primitives : null
+                            currentBondLength: settingsDialog.targetDoc ? settingsDialog.targetDoc.bondLength : 1.5
                             draftBondLength: SettingsService.draftBondLength
                             draftLineWidth: SettingsService.draftLineWidth
                             draftFontFamily: SettingsService.draftFontFamily
                             draftFontSize: SettingsService.draftFontSize
                             draftMonochrome: SettingsService.draftMonochrome
-                            scale: 2.0
+                            previewScale: 2.0
                         }
                     }
                 }
@@ -292,7 +296,7 @@ Item {
                                 Label { text: "Left:" }
                                 TextField {
                                     id: tfMarginLeft
-                                    width: 100
+                                    Layout.preferredWidth: 100
                                     validator: DoubleValidator { bottom: 0; top: 100; decimals: 1 }
                                     onEditingFinished: {
                                         if (acceptableInput) {
@@ -310,7 +314,7 @@ Item {
                                 Label { text: "Right:" }
                                 TextField {
                                     id: tfMarginRight
-                                    width: 100
+                                    Layout.preferredWidth: 100
                                     validator: DoubleValidator { bottom: 0; top: 100; decimals: 1 }
                                     onEditingFinished: {
                                         if (acceptableInput) {
@@ -330,7 +334,7 @@ Item {
                                 Label { text: "Top:" }
                                 TextField {
                                     id: tfMarginTop
-                                    width: 100
+                                    Layout.preferredWidth: 100
                                     validator: DoubleValidator { bottom: 0; top: 100; decimals: 1 }
                                     onEditingFinished: {
                                         if (acceptableInput) {
@@ -348,7 +352,7 @@ Item {
                                 Label { text: "Bottom:" }
                                 TextField {
                                     id: tfMarginBottom
-                                    width: 100
+                                    Layout.preferredWidth: 100
                                     validator: DoubleValidator { bottom: 0; top: 100; decimals: 1 }
                                     onEditingFinished: {
                                         if (acceptableInput) {
@@ -382,11 +386,13 @@ Item {
                             ListView {
                                 id: presetList
                                 Layout.fillWidth: true
-                                height: 200
+                                Layout.preferredHeight: 200
                                 clip: true
                                 model: SettingsService.getPresets()
                                 delegate: ItemDelegate {
-                                    width: ListView.view.width
+                                    required property int index
+                                    required property var modelData
+                                    width: presetList.width
                                     contentItem: RowLayout {
                                         Label {
                                             text: modelData.name + (modelData.isBuiltIn ? " (Built-in)" : "")

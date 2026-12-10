@@ -48,21 +48,30 @@ static const int kImagoTargetLongSide = 1600;
 
 static QByteArray preprocessImageForRecognition(const QString &path) {
     QImageReader reader(path);
-    QSize sz = reader.size();
-    if (!sz.isValid() || sz.width() <= 0 || sz.height() <= 0) return QByteArray();
-    int longSide = qMax(sz.width(), sz.height());
-    if (longSide != kImagoTargetLongSide) {
-        // Scale toward ~1600px on the longest side in both directions:
-        // - Small inputs (< 1600px) upscale up to 3.2x so ~500px multi-ring figures
-        //   reach ~1600px for heteroatom glyph recognition without bloating tiny single-ring crops.
-        // - Oversized inputs (> 1600px, e.g. high-megapixel scans) downscale during decode
-        //   so we never allocate multi-hundred-MB temporary canvases before Imago's own 1280px pass.
-        const double rawScale = static_cast<double>(kImagoTargetLongSide) / longSide;
-        const double scale = (longSide < kImagoTargetLongSide) ? qMin(3.2, rawScale) : rawScale;
-        reader.setScaledSize(QSize(qMax(1, qRound(sz.width() * scale)),
-                                   qMax(1, qRound(sz.height() * scale))));
+    const QSize sz = reader.size();
+    QImage srcImg;
+    if (sz.isValid() && sz.width() > 0 && sz.height() > 0) {
+        const int longSide = qMax(sz.width(), sz.height());
+        if (longSide != kImagoTargetLongSide) {
+            const double rawScale = static_cast<double>(kImagoTargetLongSide) / longSide;
+            const double scale = (longSide < kImagoTargetLongSide) ? qMin(3.2, rawScale) : rawScale;
+            reader.setScaledSize(QSize(qMax(1, qRound(sz.width() * scale)),
+                                       qMax(1, qRound(sz.height() * scale))));
+        }
+        srcImg = reader.read();
+    } else {
+        srcImg = reader.read();
+        if (!srcImg.isNull()) {
+            const int longSide = qMax(srcImg.width(), srcImg.height());
+            if (longSide > 0 && longSide != kImagoTargetLongSide) {
+                const double rawScale = static_cast<double>(kImagoTargetLongSide) / longSide;
+                const double scale = (longSide < kImagoTargetLongSide) ? qMin(3.2, rawScale) : rawScale;
+                srcImg = srcImg.scaled(qMax(1, qRound(srcImg.width() * scale)),
+                                       qMax(1, qRound(srcImg.height() * scale)),
+                                       Qt::KeepAspectRatio, Qt::SmoothTransformation);
+            }
+        }
     }
-    QImage srcImg = reader.read();
     if (srcImg.isNull()) return QByteArray();
     // Composite onto an opaque white RGB32 canvas (>= 1280px longest side, >= 64px margin)
     // so transparent PNGs have a clean white background and Imago's internal 1280px
@@ -102,12 +111,12 @@ static QByteArray preprocessImageForRecognition(const QString &path) {
 // failure mode at its source, rather than only reacting to it downstream.
 static QString stripBondStereoFlags(const QString &molfile) {
     QStringList lines = molfile.split(QRegularExpression("\r\n|\n|\r"));
-    if (lines.size() < 4) return molfile;
+    if (lines.size() < 4 || lines.at(3).contains(QLatin1StringView("V3000"))) return molfile;
     bool ok = false;
     int atomCount = lines.at(3).left(3).trimmed().toInt(&ok);
-    if (!ok) return molfile;
+    if (!ok || atomCount < 0) return molfile;
     int bondCount = lines.at(3).mid(3, 3).trimmed().toInt(&ok);
-    if (!ok) return molfile;
+    if (!ok || bondCount < 0) return molfile;
     int bondBlockStart = 4 + atomCount;
     for (int i = bondBlockStart; i < bondBlockStart + bondCount && i < lines.size(); i++) {
         QString &line = lines[i];
@@ -130,10 +139,9 @@ void ImagoService::recognizeImage(const QUrl &fileUrl) {
         imagoSetSessionId(sid);
         try {
             QByteArray upscaled = preprocessImageForRecognition(path);
-            bool loaded = !upscaled.isEmpty()
-                ? imagoLoadImageFromBuffer(upscaled.constData(), upscaled.size())
-                : imagoLoadImageFromFile(path.toUtf8().constData());
-            if (loaded) {
+            if (upscaled.isEmpty()) {
+                error = QStringLiteral("Failed to decode image.");
+            } else if (imagoLoadImageFromBuffer(upscaled.constData(), upscaled.size())) {
                 if (imagoFilterImage()) {
                     if (imagoRecognize(&warnings)) {
                         const char* mol = imagoGetMol();

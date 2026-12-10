@@ -109,20 +109,30 @@ void MSPeakListModel::rebuildView() {
         double minMz = 0.0;
         double maxMz = 1e18;
         if (!m_mzFilterText.isEmpty()) {
-            const qsizetype dashPos = m_mzFilterText.indexOf('-');
+            qsizetype dashPos = -1;
+            for (qsizetype ci = 1; ci < m_mzFilterText.size(); ++ci) {
+                if (m_mzFilterText[ci] == QLatin1Char('-')) {
+                    const QChar prev = m_mzFilterText[ci - 1];
+                    if (prev != QLatin1Char('e') && prev != QLatin1Char('E')) {
+                        dashPos = ci;
+                        break;
+                    }
+                }
+            }
             if (dashPos > 0) {
                 bool ok1 = false, ok2 = false;
                 const double a = m_mzFilterText.left(dashPos).trimmed().toDouble(&ok1);
                 const double b = m_mzFilterText.mid(dashPos + 1).trimmed().toDouble(&ok2);
-                if (ok1 && ok2) {
+                if (ok1 && ok2 && std::isfinite(a) && std::isfinite(b)) {
                     minMz = std::min(a, b);
                     maxMz = std::max(a, b);
                     hasRange = true;
                 }
-            } else {
+            }
+            if (!hasRange) {
                 bool ok = false;
-                const double target = m_mzFilterText.toDouble(&ok);
-                if (ok) {
+                const double target = m_mzFilterText.trimmed().toDouble(&ok);
+                if (ok && std::isfinite(target)) {
                     minMz = target - 0.5;
                     maxMz = target + 0.5;
                     hasRange = true;
@@ -130,11 +140,18 @@ void MSPeakListModel::rebuildView() {
             }
         }
 
+        if (!m_mzFilterText.isEmpty() && !hasRange) {
+            endResetModel();
+            emit modelUpdated();
+            return;
+        }
+
         const double minAbsInt = (m_minRelIntensityPct / 100.0) * m_maxIntensity;
+        const double intTol = (m_minRelIntensityPct > 0.0) ? std::max(1e-300, minAbsInt * 1e-9) : 0.0;
         m_filteredIndices.reserve(m_spectrum->peaks.size());
         for (size_t i = 0; i < m_spectrum->peaks.size(); ++i) {
             const ms::MSPeak& pk = m_spectrum->peaks[i];
-            if (pk.intensity + 1e-12 < minAbsInt) continue;
+            if (m_minRelIntensityPct > 0.0 && (pk.intensity + intTol < minAbsInt)) continue;
             if (hasRange && (pk.mz < minMz || pk.mz > maxMz)) continue;
             m_filteredIndices.push_back(i);
         }
@@ -367,6 +384,7 @@ void MSFacade::exportMzmlToUrl(const QUrl& fileUrl,
 
     m_busy = true;
     m_lastError.clear();
+    m_warnings.clear();
     m_statusMessage = QStringLiteral("Exporting mzML…");
     emit busyChanged();
     emit statusChanged();

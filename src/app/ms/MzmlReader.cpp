@@ -98,7 +98,12 @@ bool parseBinaryDataArrayElement(QXmlStreamReader& xml,
                  cv.accession == QLatin1String("MS:1002816") || cv.accession == QLatin1String("MS:1002893") ||
                  cv.accession == QLatin1String("MS:1003006")) {
             role = ArrayRole::Supplementary;
-            suppArrayName = cv.name.isEmpty() ? cv.accession : cv.name;
+            if (cv.accession == QLatin1String("MS:1000786") && !cv.value.trimmed().isEmpty()) {
+                const QString base = cv.name.isEmpty() ? cv.accession : cv.name;
+                suppArrayName = QStringLiteral("%1 (%2)").arg(base, cv.value.trimmed());
+            } else {
+                suppArrayName = cv.name.isEmpty() ? cv.accession : cv.name;
+            }
         } else if (cv.accession == QLatin1String("MS:1000523")) precision = MzmlFloatPrecision::Float64;
         else if (cv.accession == QLatin1String("MS:1000521")) precision = MzmlFloatPrecision::Float32;
         else if (cv.accession == QLatin1String("MS:1000519")) precision = MzmlFloatPrecision::Int32;
@@ -123,7 +128,12 @@ bool parseBinaryDataArrayElement(QXmlStreamReader& xml,
         if (!decodeSupplementaryBinaryArray(base64Payload, arrayLen, precision, compression, specId, errorOut)) {
             return false;
         }
-        spec.extraMetadata.insert(QStringLiteral("supplementary_array:") + suppArrayName, QString::number(arrayLen));
+        QString key = QStringLiteral("supplementary_array:") + suppArrayName;
+        int dupIndex = 2;
+        while (spec.extraMetadata.contains(key)) {
+            key = QStringLiteral("supplementary_array:%1#%2").arg(suppArrayName).arg(dupIndex++);
+        }
+        spec.extraMetadata.insert(key, QString::number(arrayLen));
         return true;
     }
     if (precision != MzmlFloatPrecision::Float32 && precision != MzmlFloatPrecision::Float64) {
@@ -187,20 +197,36 @@ bool parseSpectrumElement(QXmlStreamReader& xml,
     std::vector<MzmlCvParam> specCvs;
     std::vector<MzmlUserParam> specUsers;
     SpectrumArraySink sink;
+    int wrapperDepth = 0;
 
     while (!(xml.isEndElement() && xml.name() == QLatin1String("spectrum")) && !xml.atEnd()) {
         if (cancelFlag && cancelFlag->load(std::memory_order_relaxed)) {
             errorOut = QStringLiteral("Import cancelled");
             return false;
         }
-        if (xml.readNext() != QXmlStreamReader::StartElement) continue;
+        const auto token = xml.readNext();
+        if (token == QXmlStreamReader::EndElement) {
+            const QStringView eTag = xml.name();
+            if (eTag == QLatin1String("scanList") || eTag == QLatin1String("precursorList") ||
+                eTag == QLatin1String("productList") || eTag == QLatin1String("binaryDataArrayList")) {
+                wrapperDepth = std::max(0, wrapperDepth - 1);
+            }
+            continue;
+        }
+        if (token != QXmlStreamReader::StartElement) continue;
         const QStringView sTag = xml.name();
 
-        if (sTag == QLatin1String("cvParam")) {
+        if (sTag == QLatin1String("scanList") || sTag == QLatin1String("precursorList") ||
+            sTag == QLatin1String("productList") || sTag == QLatin1String("binaryDataArrayList")) {
+            ++wrapperDepth;
+            continue;
+        }
+
+        if (wrapperDepth == 0 && sTag == QLatin1String("cvParam")) {
             specCvs.push_back(readMzmlCvParamAttributes(xml.attributes()));
-        } else if (sTag == QLatin1String("userParam")) {
+        } else if (wrapperDepth == 0 && sTag == QLatin1String("userParam")) {
             specUsers.push_back(readMzmlUserParamAttributes(xml.attributes()));
-        } else if (sTag == QLatin1String("referenceableParamGroupRef")) {
+        } else if (wrapperDepth == 0 && sTag == QLatin1String("referenceableParamGroupRef")) {
             const QString refId = xml.attributes().value(QLatin1String("ref")).toString();
             if (!appendMzmlReferencedGroup(refId, refGroups, specCvs, specUsers, errorOut)) return false;
         } else if (sTag == QLatin1String("scan")) {
@@ -218,6 +244,10 @@ bool parseSpectrumElement(QXmlStreamReader& xml,
                         cv.unitName.contains(QLatin1String("minute"), Qt::CaseInsensitive)) rt *= 60.0;
                     else if (cv.unitAccession == QLatin1String("UO:0000028") ||
                              cv.unitName.contains(QLatin1String("millisecond"), Qt::CaseInsensitive)) rt *= 0.001;
+                    if (!std::isfinite(rt)) {
+                        errorOut = QStringLiteral("Invalid scan start time in spectrum '%1'").arg(spec.id);
+                        return false;
+                    }
                     spec.hasRetentionTime = true;
                     spec.retentionTimeSeconds = rt;
                 }

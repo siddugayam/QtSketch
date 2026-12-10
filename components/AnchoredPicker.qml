@@ -17,8 +17,8 @@ import Sketch.App
 Popup {
     id: root
     parent: Overlay.overlay
-    x: (parent.width - width) / 2
-    y: (parent.height - height) / 2
+    x: parent ? (parent.width - width) / 2 : 0
+    y: parent ? (parent.height - height) / 2 : 0
     padding: Theme.marginSmall
 
     enter: Transition {

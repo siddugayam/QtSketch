@@ -68,6 +68,7 @@ public:
     Q_INVOKABLE void deleteSelection();
     Q_INVOKABLE void undo();
     Q_INVOKABLE void redo();
+    Q_INVOKABLE bool cancelLiveDrag();
     Q_INVOKABLE void copySelection();
     Q_INVOKABLE void cutSelection();
     Q_INVOKABLE void pasteSelection(double cx, double cy);
@@ -89,6 +90,7 @@ public:
     Q_INVOKABLE QString getMolfileForNaming();
     Q_INVOKABLE bool loadStructure(const QString& format, const QString& data, bool centerOnPage = false, bool preserveExtensions = false);
     Q_INVOKABLE bool importReaction(const QString& text);
+    Q_INVOKABLE bool replaceWithReaction(const QString& text);
     Q_INVOKABLE void insertFunctionalGroup(const QString& fgName, double cx, double cy, int targetAtomId = -1, bool fullStructure = true);
     Q_INVOKABLE void insertLibraryTemplateFused(const QString& fgName, double cx, double cy, int targetBondId);
     Q_INVOKABLE void requestSaltsAndSolventsList();
@@ -181,6 +183,7 @@ public:
     // Get current page settings as JSON
     Q_INVOKABLE QJsonObject getPageSettings() const;
     Q_INVOKABLE void setPageSettings(const QJsonObject& settings);
+    Q_INVOKABLE void syncPageSettingsDirect(const QJsonObject& settings);
 
 signals:
     void stateUpdated(const QVariantMap& state, const QVariantMap& selection, bool isDirty, bool canUndo, bool canRedo, const QVariant& result);

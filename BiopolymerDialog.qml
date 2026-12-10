@@ -20,7 +20,7 @@ TaskDialog {
     function showExportResult(label, text) {
         if (text && text.trim().length > 0) {
             bioText.text = text
-            bioText.readOnly = true
+            bioText.readOnly = false
             statusLabel.text = label + " ready — edit above or Copy All."
             statusLabel.color = Theme.textSecondary
         } else {
@@ -216,8 +216,6 @@ TaskDialog {
                     required property int index
                     text: modelData
                     implicitWidth: Math.max(68, implicitContentWidth + leftPadding + rightPadding)
-                    opacity: (index >= 3 && seqTypeCombo.currentIndex === 2) ? 0.35 : 1.0
-                    enabled: opacity > 0.5
                     onClicked: {
                         bioText.readOnly = false
                         bioText.text = ""

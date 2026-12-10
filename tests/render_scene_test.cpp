@@ -585,6 +585,64 @@ int main(int argc, char** argv) {
         const QString path = dir.filePath("oversize.svg");
         CHECK(dir.isValid() && !svg.exportToFile(s, path) && !svg.lastError().isEmpty()
                   && !QFile::exists(path), "oversize SVG fails without creating a clipped file");
+
+        PdfExporter pdf;
+        PageSettings hugePage = page;
+        hugePage.widthMm = 8000.0;
+        hugePage.heightMm = 4000.0;
+        RenderPrimitives smallPrims;
+        AtomPrim c0; c0.id = 0; c0.x = 0.0; c0.y = 0.0; c0.element = "C"; c0.label = "C";
+        AtomPrim c1; c1.id = 1; c1.x = 1.5; c1.y = 0.0; c1.element = "O"; c1.label = "O";
+        BondPrim b01; b01.id = 0; b01.begin = 0; b01.end = 1; b01.type = 1;
+        smallPrims.atoms.append(c0);
+        smallPrims.atoms.append(c1);
+        smallPrims.bonds.append(b01);
+        RxnArrowPrim arr;
+        arr.id = 0; arr.p1x = 0.0; arr.p1y = 0.0; arr.p2x = 3.0; arr.p2y = 0.0;
+        arr.mode = QStringLiteral("filled-triangle");
+        smallPrims.rxnArrows.append(arr);
+        RenderScene arrowScene;
+        CHECK(arrowScene.build(smallPrims, style, hugePage), "scene with horizontal reaction arrow builds");
+        CHECK(arrowScene.modelBounds().height() > 0.25,
+              "horizontal reaction arrow bounds include filled-triangle arrowhead wings");
+        const QString pdfPath = dir.filePath("capped_mediabox.pdf");
+        CHECK(pdf.exportToFile(arrowScene, pdfPath) && QFileInfo(pdfPath).size() > 100,
+              "PdfExporter caps >5080 mm pages within PDF 1.4 MediaBox limit and exports cleanly");
+
+        // R-group range label bounds scale pt->model units rather than inflating bounds ~10x
+        RenderPrimitives rgRangePrims;
+        AtomPrim rgA0; rgA0.id = 10; rgA0.x = 0.0; rgA0.y = 0.0; rgA0.element = "C"; rgA0.label = "C";
+        AtomPrim rgA1; rgA1.id = 11; rgA1.x = 1.5; rgA1.y = 0.0; rgA1.element = "O"; rgA1.label = "O";
+        BondPrim rgB; rgB.id = 1; rgB.begin = 10; rgB.end = 11; rgB.type = 1;
+        rgRangePrims.atoms.append(rgA0);
+        rgRangePrims.atoms.append(rgA1);
+        rgRangePrims.bonds.append(rgB);
+        RGroupPrim rgDef;
+        rgDef.number = 1;
+        rgDef.range = QStringLiteral("1-3");
+        rgDef.members.append(RGroupMemberPrim{0, {10, 11}});
+        rgRangePrims.rgroups.append(rgDef);
+        RenderScene rgRangeScene;
+        CHECK(rgRangeScene.build(rgRangePrims, style, page) && rgRangeScene.modelBounds().width() < 8.0,
+              "R-group range label bounds convert text points to model units without 10x inflation");
+
+        // PngExporter downscales raster DPI cleanly on wide ±5000 canvas scenes within 16384 px
+        RenderPrimitives widePrims;
+        AtomPrim w0; w0.id = 0; w0.x = -900.0; w0.y = 0.0; w0.element = "C"; w0.label = "C";
+        AtomPrim w1; w1.id = 1; w1.x = 900.0; w1.y = 10.0; w1.element = "O"; w1.label = "O";
+        BondPrim wb; wb.id = 0; wb.begin = 0; wb.end = 1; wb.type = 1;
+        widePrims.atoms.append(w0);
+        widePrims.atoms.append(w1);
+        widePrims.bonds.append(wb);
+        RenderScene wideScene;
+        PngExporter widePng;
+        widePng.setResolution(300);
+        const QString widePngPath = dir.filePath("wide_canvas.png");
+        CHECK(wideScene.build(widePrims, style, page) && widePng.exportToFile(wideScene, widePngPath),
+              "PngExporter automatically downscales wide canvas scenes instead of failing >16384 px");
+        QImage wideImg(widePngPath);
+        CHECK(!wideImg.isNull() && wideImg.width() <= 16384 && wideImg.height() <= 16384,
+              "downscaled wide PNG stays within 16384 px raster dimension cap");
     }
 
     std::printf("\nSummary: %d passed, %d failed.\n", g_pass, g_fail);

@@ -12,7 +12,19 @@ AddTerminalCommand::~AddTerminalCommand() = default;
 void AddTerminalCommand::execute(EditableMolecule& molecule, BiopolymerState& bioState) {
     Q_UNUSED(molecule);
     TerminalManager manager(bioState);
+    if (m_hasSavedTerminal) {
+        if (!manager.addTerminal(m_savedTerminal)) {
+            m_terminalId = -1;
+        }
+        return;
+    }
     m_terminalId = manager.addTerminal(m_chainId, m_type, m_position);
+    if (m_terminalId >= 0) {
+        if (const BiopolymerTerminal* added = manager.getTerminal(m_terminalId)) {
+            m_savedTerminal = *added;
+            m_hasSavedTerminal = true;
+        }
+    }
 }
 
 void AddTerminalCommand::invert(EditableMolecule& molecule, BiopolymerState& bioState) {
@@ -155,13 +167,19 @@ AddModificationCommand::~AddModificationCommand() = default;
 void AddModificationCommand::execute(EditableMolecule& molecule, BiopolymerState& bioState) {
     Q_UNUSED(molecule);
     ModificationManager manager(bioState);
-    BiopolymerModification mod;
-    mod.residueId = m_residueId;
-    mod.type = m_type;
-    mod.name = m_name.isEmpty() ? modificationTypeToString(m_type) : m_name;
-    mod.isSupported = true;
-    
-    m_modificationId = manager.addModification(mod);
+    if (m_hasSavedModification) {
+        if (!manager.addModification(m_savedModification)) {
+            m_modificationId = -1;
+        }
+        return;
+    }
+    m_modificationId = manager.addModification(m_residueId, m_type, m_name);
+    if (m_modificationId >= 0) {
+        if (const BiopolymerModification* added = manager.getModification(m_modificationId)) {
+            m_savedModification = *added;
+            m_hasSavedModification = true;
+        }
+    }
 }
 
 void AddModificationCommand::invert(EditableMolecule& molecule, BiopolymerState& bioState) {

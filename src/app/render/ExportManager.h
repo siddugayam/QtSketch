@@ -62,7 +62,8 @@ private:
     static QString detectFormatFromPath(const QString& filePath);
     static bool buildSceneFromMolfile(const QString& molfile, RenderScene& scene,
                                       const QVariantMap& options = QVariantMap());
-    static bool buildSceneFromProjectJson(const QString& projectJson, RenderScene& scene);
+    static bool buildSceneFromProjectJson(const QString& projectJson, RenderScene& scene,
+                                          const QVariantMap& options = QVariantMap());
 };
 
 #endif // EXPORTMANAGER_H

@@ -44,7 +44,7 @@ void SpectrumPlotItem::wheelEvent(QWheelEvent* event) {
 void SpectrumPlotItem::mousePressEvent(QMouseEvent* event) {
     if (!event) return;
     forceActiveFocus(Qt::MouseFocusReason);
-    if (m_sortedPeaks.empty()) return;
+    if (m_sortedPeaks.empty() || m_dragMode != DragMode::None) return;
     const QRectF plotRect = plotAreaRect();
     if (!plotRect.contains(event->position())) {
         event->ignore();
@@ -53,12 +53,17 @@ void SpectrumPlotItem::mousePressEvent(QMouseEvent* event) {
     m_dragStartPos = event->position();
     m_dragCurrentPos = event->position();
     if (event->button() == Qt::RightButton || event->button() == Qt::MiddleButton ||
-        (event->modifiers() & Qt::ShiftModifier)) {
+        (event->button() == Qt::LeftButton && (event->modifiers() & Qt::ShiftModifier))) {
         m_dragMode = DragMode::Pan;
+        m_dragButton = event->button();
         m_panStartMinMz = m_viewMinMz;
         m_panStartMaxMz = m_viewMaxMz;
     } else if (event->button() == Qt::LeftButton) {
         m_dragMode = DragMode::RubberBandZoom;
+        m_dragButton = event->button();
+    } else {
+        event->ignore();
+        return;
     }
     event->accept();
 }
@@ -89,15 +94,18 @@ void SpectrumPlotItem::mouseMoveEvent(QMouseEvent* event) {
 }
 
 void SpectrumPlotItem::mouseReleaseEvent(QMouseEvent* event) {
-    if (!event || m_dragMode == DragMode::None) return;
+    if (!event || m_dragMode == DragMode::None || event->button() != m_dragButton) return;
     const QRectF plotRect = plotAreaRect();
-    const double dx = std::abs(event->position().x() - m_dragStartPos.x());
+    const double clampedStartX = std::clamp(m_dragStartPos.x(), plotRect.left(), plotRect.right());
+    const double clampedEndX = std::clamp(event->position().x(), plotRect.left(), plotRect.right());
+    const double dx = std::abs(clampedEndX - clampedStartX);
 
     if (m_dragMode == DragMode::RubberBandZoom) {
         m_dragMode = DragMode::None;
+        m_dragButton = Qt::NoButton;
         if (dx >= 6.0) {
-            const double mz0 = xToMz(std::clamp(m_dragStartPos.x(), plotRect.left(), plotRect.right()), plotRect);
-            const double mz1 = xToMz(std::clamp(event->position().x(), plotRect.left(), plotRect.right()), plotRect);
+            const double mz0 = xToMz(clampedStartX, plotRect);
+            const double mz1 = xToMz(clampedEndX, plotRect);
             zoomToMzRange(mz0, mz1);
         } else {
             const qint64 hitId = hitTestPeak(event->position(), plotRect);
@@ -114,12 +122,16 @@ void SpectrumPlotItem::mouseReleaseEvent(QMouseEvent* event) {
         }
     } else {
         m_dragMode = DragMode::None;
+        m_dragButton = Qt::NoButton;
     }
     event->accept();
 }
 
 void SpectrumPlotItem::mouseDoubleClickEvent(QMouseEvent* event) {
-    if (!event) return;
+    if (!event || event->button() != Qt::LeftButton || m_sortedPeaks.empty() ||
+        !plotAreaRect().contains(event->position())) {
+        return;
+    }
     resetZoom();
     event->accept();
 }
@@ -151,16 +163,24 @@ void SpectrumPlotItem::hoverMoveEvent(QHoverEvent* event) {
             }
         }
     } else {
-        const double safeMax = visibleMaxIntensity() / 0.90;
+        const double safeMax = std::min(visibleMaxIntensity(), 1e300) / 0.90;
         const double frac = std::clamp((plotRect.bottom() - event->position().y()) / plotRect.height(), 0.0, 1.0);
         m_hoverIntensity = frac * safeMax;
-        m_hoverRelIntensity = (m_hoverIntensity / m_globalMaxIntensity) * 100.0;
+        m_hoverRelIntensity = (m_globalMaxIntensity > 0.0) ? ((m_hoverIntensity / m_globalMaxIntensity) * 100.0) : 0.0;
     }
 
     const bool peakChanged = (m_hoveredPeakId != hitId);
     m_hoveredPeakId = hitId;
     emit hoverChanged();
     if (peakChanged) update();
+}
+
+void SpectrumPlotItem::mouseUngrabEvent() {
+    if (m_dragMode != DragMode::None) {
+        m_dragMode = DragMode::None;
+        m_dragButton = Qt::NoButton;
+        update();
+    }
 }
 
 void SpectrumPlotItem::hoverLeaveEvent(QHoverEvent* event) {

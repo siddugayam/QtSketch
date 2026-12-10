@@ -71,6 +71,7 @@ protected:
     void mousePressEvent(QMouseEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
+    void mouseUngrabEvent() override;
     void mouseDoubleClickEvent(QMouseEvent* event) override;
     void hoverMoveEvent(QHoverEvent* event) override;
     void hoverLeaveEvent(QHoverEvent* event) override;
@@ -102,6 +103,7 @@ private:
 
     enum class DragMode { None, RubberBandZoom, Pan };
     DragMode m_dragMode = DragMode::None;
+    Qt::MouseButton m_dragButton = Qt::NoButton;
     QPointF m_dragStartPos;
     QPointF m_dragCurrentPos;
     double m_panStartMinMz = 0.0;

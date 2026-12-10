@@ -78,7 +78,7 @@ Prebuilt macOS `.dmg` and Linux `x86_64` / `aarch64` `.AppImage` installers are 
 - **Qt 6.6+** with `Core`, `Gui`, `Qml`, `Quick`, `QuickControls2`, `Concurrent`, `Svg`, `SvgWidgets`, and `Test`
 - **CMake 3.24+** and **Ninja** (or MinGW Makefiles on Windows)
 - **C++20 compiler** matching your Qt kit (Apple Clang on macOS, GCC/Clang on Linux, MinGW GCC or MSVC on Windows)
-- **zlib** development headers/libraries (e.g. `zlib1g-dev` on Ubuntu/Debian; resolved automatically via Qt's `WrapZLIB` fallback on Windows)
+- **zlib** development headers/libraries (e.g. `zlib1g-dev` on Ubuntu/Debian or the macOS SDK `libz`; on Windows without a system `ZLIB`, build upstream `zlib` into `zlib/build_mingw` for MinGW or `zlib/build_msvc` for MSVC)
 - **Indigo 1.43+** C API headers and shared libraries in `indigo/` (fetched automatically on macOS/Linux)
 - **Imago** *(optional, enabled automatically when `imago/lib/` is present)* — built from source on macOS/Linux via `packaging/{macos,linux}/build_imago.sh`
 

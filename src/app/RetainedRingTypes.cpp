@@ -10,8 +10,11 @@ QString validateRetainedRingSystem(int /*mol*/, const RetainedRingSystem &sys) {
     }
     int atomCount = 0;
     int iter = indigoIterateAtoms(ref);
-    while (int atom = indigoNext(iter)) { ++atomCount; indigoFree(atom); }
-    indigoFree(iter);
+    if (iter > 0) {
+        int atom = 0;
+        while ((atom = indigoNext(iter)) > 0) { ++atomCount; indigoFree(atom); }
+        indigoFree(iter);
+    }
     indigoFree(ref);
 
     if (atomCount != static_cast<int>(sys.peripheralLocants.size())) {

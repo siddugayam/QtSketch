@@ -398,6 +398,97 @@ static void test_emptyMolfileClearsPreexistingMoleculeAndRoundTripsMetadata() {
     clampBio.resetIdCounters(1, 1, 1, 1, 1);
     CHECK(clampBio.allocateChainId() > secondChainId,
           "BiopolymerState::resetIdCounters clamps counters above existing live chain IDs");
+
+    // KET JSON recovery file detection and default style/page reset on partial JSON
+    {
+        QTemporaryDir dir;
+        const QString ketPath = dir.filePath("autosave_1.ket");
+        {
+            QFile kf(ketPath);
+            if (kf.open(QIODevice::WriteOnly)) {
+                kf.write("{\"root\":{\"nodes\":[{\"$ref\":\"mol0\"}]},\"mol0\":{\"type\":\"molecule\",\"atoms\":[]}}");
+                kf.close();
+            }
+        }
+        CHECK(ProjectFile::isLegacyRecoveryFile(ketPath),
+              "isLegacyRecoveryFile recognizes real KET JSON autosave files with 'root'");
+        CHECK(!ProjectFile::isValidProjectFile(ketPath),
+              "isValidProjectFile does not misclassify KET JSON as .qtsketch");
+
+        DrawingStyle dirtyStyle = DrawingStyle::defaults();
+        dirtyStyle.bondLength = 9.0;
+        dirtyStyle.fontSize = 42;
+        PageSettings dirtyPage = PageSettings::defaults();
+        dirtyPage.widthMm = 999.0;
+        QJsonObject minimalJson;
+        minimalJson["formatVersion"] = 1;
+        QJsonObject chem;
+        chem["molfile"] = QString();
+        minimalJson["chemistry"] = chem;
+        EditableMolecule emptyLoaded;
+        CHECK(ProjectFile::fromJson(minimalJson, emptyLoaded, dirtyStyle, dirtyPage),
+              "minimal valid project JSON without drawingStyle/pageSettings loads");
+        CHECK(std::abs(dirtyStyle.bondLength - 1.5) < 1e-6 && dirtyStyle.fontSize == 10 &&
+                  std::abs(dirtyPage.widthMm - 210.0) < 1e-6,
+              "fromJson resets missing drawingStyle/pageSettings fields to defaults instead of leaking previous doc values");
+    }
+
+    // Round-2: Biopolymer terminals, modifications, chain terminal groups, and provenance round-trip
+    {
+        EditableMolecule bioMol;
+        AtomId ba1 = bioMol.addAtom(QStringLiteral("N"), 0.0, 0.0);
+        AtomId ba2 = bioMol.addAtom(QStringLiteral("C"), 1.5, 0.0);
+        bioMol.addBond(ba1, ba2, 1);
+
+        BiopolymerState srcBio;
+        const int cid = srcBio.addChain(QStringLiteral("Pep1"), PolymerType::Peptide);
+        MonomerIdentity alaId;
+        alaId.symbol = QStringLiteral("A");
+        alaId.alias = QStringLiteral("Ala");
+        alaId.monomerClass = QStringLiteral("AminoAcid");
+        const int rid = srcBio.addResidue(cid, alaId);
+        srcBio.setResidueAtoms(rid, {ba1, ba2});
+
+        TerminalGroup nTermGrp;
+        nTermGrp.position = TerminalGroup::Position::NTerminus;
+        nTermGrp.name = QStringLiteral("Ac");
+        nTermGrp.ownerAtomId = ba1;
+        srcBio.setNTerminus(cid, nTermGrp);
+
+        BiopolymerTerminal term(srcBio.allocateTerminalId(), cid, TerminalType::Acetyl,
+                                TerminalPosition::First, QStringLiteral("Acetyl"));
+        term.shortName = QStringLiteral("Ac");
+        term.residueId = rid;
+        srcBio.addTerminal(term);
+
+        BiopolymerModification mod;
+        mod.modificationId = srcBio.allocateModificationId();
+        mod.residueId = rid;
+        mod.type = ModificationType::Phosphorylation;
+        mod.position = ModificationPosition::SideChain;
+        mod.name = QStringLiteral("Phosphorylation");
+        mod.shortName = QStringLiteral("p");
+        mod.molecularWeight = 79.966;
+        mod.target.atomId = ba2;
+        srcBio.addModification(mod);
+
+        ImportProvenance prov;
+        prov.sourceFormat = QStringLiteral("HELM");
+        prov.sourceText = QStringLiteral("PEPTIDE1{[Ac].A}$$$$");
+        prov.fullyMapped = true;
+        srcBio.setImportProvenance(prov);
+
+        const QJsonObject fullBioJson = ProjectFile::toJsonWithBiopolymer(bioMol, style, page, srcBio);
+        EditableMolecule dstMol;
+        BiopolymerState dstBio;
+        CHECK(ProjectFile::fromJsonWithBiopolymer(fullBioJson, dstMol, loadedStyle, loadedPage, dstBio),
+              "project with biopolymer terminals, modifications, and provenance loads");
+        CHECK(dstBio.getNTerminus(cid).name == QStringLiteral("Ac") &&
+                  dstBio.terminals().size() == 1 && dstBio.modifications().size() == 1 &&
+                  dstBio.getImportProvenance().sourceFormat == QStringLiteral("HELM") &&
+                  dstBio.getImportProvenance().fullyMapped,
+              "biopolymer terminals, modifications, chain terminal groups, and provenance round-trip");
+    }
 }
 
 int main() {

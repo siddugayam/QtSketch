@@ -14,8 +14,20 @@ function bondCount(sketch) {
     return (sketch && sketch.selection && sketch.selection.bond_ids && sketch.selection.bond_ids.length) || 0
 }
 
+function rxnArrowCount(sketch) {
+    return (sketch && sketch.selection && sketch.selection.rxnArrow_ids && sketch.selection.rxnArrow_ids.length) || 0
+}
+
+function rxnPlusCount(sketch) {
+    return (sketch && sketch.selection && sketch.selection.rxnPlus_ids && sketch.selection.rxnPlus_ids.length) || 0
+}
+
+function multitailArrowCount(sketch) {
+    return (sketch && sketch.selection && sketch.selection.multitailArrow_ids && sketch.selection.multitailArrow_ids.length) || 0
+}
+
 function totalCount(sketch) {
-    return atomCount(sketch) + bondCount(sketch)
+    return atomCount(sketch) + bondCount(sketch) + rxnArrowCount(sketch) + rxnPlusCount(sketch) + multitailArrowCount(sketch)
 }
 
 function hasAtoms(sketch, n) {

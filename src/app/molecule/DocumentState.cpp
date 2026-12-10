@@ -159,8 +159,8 @@ const EditableMolecule& DocumentState::molecule() const {
 
 void DocumentState::executeCommand(EditCommand cmd) {
     if (m_inCommand || !cmd.execute || !cmd.invert) return;
-    // Record live movement before the next edit can change the moved objects.
-    if (m_dragDeltaX != 0.0 || m_dragDeltaY != 0.0) commitMove();
+    // Record any active live move, rotate, or scale before the next edit mutates objects.
+    commitPendingLiveTransform();
     // Remove any future redo states -- matches executeCommand's
     // `_history.splice(_historyPointer + 1)` exactly.
     if (m_historyPointer + 1 < static_cast<int>(m_history.size())) {
@@ -203,8 +203,16 @@ void DocumentState::executeCommand(EditCommand cmd) {
 
 void DocumentState::undo() {
     if (m_inCommand) return;
+    // An uncommitted live move/rotate/scale is not in history: undo cancels the gesture and stops there.
+    if (rollbackLiveDrag()) {
+        resetAllDragState();
+        m_selection.clear();
+        ++m_editRevision;
+        ++m_chemistryRevision;
+        return;
+    }
     if (m_historyPointer < 0) return;
-    const bool affectsChem = rollbackMove() || m_history[m_historyPointer].affectsChemistry;
+    const bool affectsChem = m_history[m_historyPointer].affectsChemistry;
     {
         InCommandGuard guard(m_inCommand);
         m_history[m_historyPointer].invert();
@@ -219,10 +227,16 @@ void DocumentState::undo() {
 
 void DocumentState::redo() {
     if (m_inCommand) return;
+    if (rollbackLiveDrag()) {
+        resetAllDragState();
+        m_selection.clear();
+        ++m_editRevision;
+        ++m_chemistryRevision;
+        return;
+    }
     if (m_historyPointer >= static_cast<int>(m_history.size()) - 1) return;
-    const bool rolledBackMove = rollbackMove();
     ++m_historyPointer;
-    const bool affectsChem = rolledBackMove || m_history[m_historyPointer].affectsChemistry;
+    const bool affectsChem = m_history[m_historyPointer].affectsChemistry;
     {
         InCommandGuard guard(m_inCommand);
         m_history[m_historyPointer].execute();
@@ -419,6 +433,18 @@ void DocumentState::setPageSettingsDirect(const PageSettings& settings) {
     m_pageSettings = settings;
 }
 
+bool DocumentState::hasActiveLiveDrag() const {
+    return m_moveGestureActive || m_dragDeltaX != 0.0 || m_dragDeltaY != 0.0
+        || !m_rotateOrigPos.isEmpty()
+        || !m_scaleOrigPos.isEmpty();
+}
+
+void DocumentState::commitPendingLiveTransform() {
+    if (m_moveGestureActive || m_dragDeltaX != 0.0 || m_dragDeltaY != 0.0) commitMove();
+    if (!m_rotateOrigPos.isEmpty()) commitRotate();
+    if (!m_scaleOrigPos.isEmpty()) commitScale();
+}
+
 bool DocumentState::canUndo() const {
     return m_historyPointer >= 0;
 }
@@ -436,49 +462,49 @@ bool DocumentState::showExplicitH() const {
 }
 
 void DocumentState::selectAtom(AtomId id) {
-    commitMove();
+    commitPendingLiveTransform();
     m_selection.clear();
     m_selection.atoms.insert(id);
 }
 void DocumentState::selectBond(BondId id) {
-    commitMove();
+    commitPendingLiveTransform();
     m_selection.clear();
     m_selection.bonds.insert(id);
 }
 void DocumentState::selectRxnArrow(RxnArrowId id) {
-    commitMove();
+    commitPendingLiveTransform();
     m_selection.clear();
     m_selection.rxnArrows.insert(id);
 }
 void DocumentState::selectRxnPlus(RxnPlusId id) {
-    commitMove();
+    commitPendingLiveTransform();
     m_selection.clear();
     m_selection.rxnPluses.insert(id);
 }
 void DocumentState::selectMultitailArrow(MultitailArrowId id) {
-    commitMove();
+    commitPendingLiveTransform();
     m_selection.clear();
     m_selection.multitailArrows.insert(id);
 }
 void DocumentState::clearSelection() {
-    commitMove();
+    commitPendingLiveTransform();
     m_selection.clear();
 }
 
-void DocumentState::addAtomToSelection(AtomId id) { commitMove(); m_selection.atoms.insert(id); }
-void DocumentState::addBondToSelection(BondId id) { commitMove(); m_selection.bonds.insert(id); }
-void DocumentState::addRxnArrowToSelection(RxnArrowId id) { commitMove(); m_selection.rxnArrows.insert(id); }
-void DocumentState::addRxnPlusToSelection(RxnPlusId id) { commitMove(); m_selection.rxnPluses.insert(id); }
-void DocumentState::addMultitailArrowToSelection(MultitailArrowId id) { commitMove(); m_selection.multitailArrows.insert(id); }
+void DocumentState::addAtomToSelection(AtomId id) { commitPendingLiveTransform(); m_selection.atoms.insert(id); }
+void DocumentState::addBondToSelection(BondId id) { commitPendingLiveTransform(); m_selection.bonds.insert(id); }
+void DocumentState::addRxnArrowToSelection(RxnArrowId id) { commitPendingLiveTransform(); m_selection.rxnArrows.insert(id); }
+void DocumentState::addRxnPlusToSelection(RxnPlusId id) { commitPendingLiveTransform(); m_selection.rxnPluses.insert(id); }
+void DocumentState::addMultitailArrowToSelection(MultitailArrowId id) { commitPendingLiveTransform(); m_selection.multitailArrows.insert(id); }
 
-void DocumentState::removeAtomFromSelection(AtomId id) { commitMove(); m_selection.atoms.remove(id); }
-void DocumentState::removeBondFromSelection(BondId id) { commitMove(); m_selection.bonds.remove(id); }
-void DocumentState::removeRxnArrowFromSelection(RxnArrowId id) { commitMove(); m_selection.rxnArrows.remove(id); }
-void DocumentState::removeRxnPlusFromSelection(RxnPlusId id) { commitMove(); m_selection.rxnPluses.remove(id); }
-void DocumentState::removeMultitailArrowFromSelection(MultitailArrowId id) { commitMove(); m_selection.multitailArrows.remove(id); }
+void DocumentState::removeAtomFromSelection(AtomId id) { commitPendingLiveTransform(); m_selection.atoms.remove(id); }
+void DocumentState::removeBondFromSelection(BondId id) { commitPendingLiveTransform(); m_selection.bonds.remove(id); }
+void DocumentState::removeRxnArrowFromSelection(RxnArrowId id) { commitPendingLiveTransform(); m_selection.rxnArrows.remove(id); }
+void DocumentState::removeRxnPlusFromSelection(RxnPlusId id) { commitPendingLiveTransform(); m_selection.rxnPluses.remove(id); }
+void DocumentState::removeMultitailArrowFromSelection(MultitailArrowId id) { commitPendingLiveTransform(); m_selection.multitailArrows.remove(id); }
 
 void DocumentState::selectAll() {
-    commitMove();
+    commitPendingLiveTransform();
     m_selection.clear();
     for (AtomId id : m_molecule.atomIds()) m_selection.atoms.insert(id);
     for (BondId id : m_molecule.bondIds()) m_selection.bonds.insert(id);
@@ -494,7 +520,7 @@ SelectionState& DocumentState::selection() {
 void DocumentState::selectByRect(double x1, double y1, double x2, double y2) {
     double minX = std::min(x1, x2), maxX = std::max(x1, x2);
     double minY = std::min(y1, y2), maxY = std::max(y1, y2);
-    commitMove();
+    commitPendingLiveTransform();
     m_selection.clear();
 
     for (AtomId id : m_molecule.atomIds()) {
@@ -532,6 +558,7 @@ void DocumentState::selectByRect(double x1, double y1, double x2, double y2) {
 }
 
 void DocumentState::addSelectionByRect(double x1, double y1, double x2, double y2) {
+    commitPendingLiveTransform();
     double minX = std::min(x1, x2), maxX = std::max(x1, x2);
     double minY = std::min(y1, y2), maxY = std::max(y1, y2);
 
@@ -555,7 +582,7 @@ void DocumentState::addSelectionByRect(double x1, double y1, double x2, double y
 }
 
 void DocumentState::selectByLasso(const QList<QPointF>& points) {
-    commitMove();
+    commitPendingLiveTransform();
     m_selection.clear();
     if (points.size() < 3) return;
 
@@ -587,6 +614,8 @@ void DocumentState::selectByLasso(const QList<QPointF>& points) {
 }
 
 void DocumentState::selectFragment(AtomId atomId, BondId bondId) {
+    if (m_inCommand) return;
+    commitPendingLiveTransform();
     // If bondId doesn't resolve to a real bond, atomId stays -1 and falls straight into
     // the clear-branch below -- same outcome as both args being null, matching the real
     // code's `if (atomId === null) { clear; return }` running AFTER this resolution
@@ -620,6 +649,8 @@ void DocumentState::selectFragment(AtomId atomId, BondId bondId) {
 }
 
 void DocumentState::selectRing(AtomId atomId, BondId bondId) {
+    if (m_inCommand) return;
+    commitPendingLiveTransform();
     if (atomId == -1 && bondId == -1) {
         clearSelection();
         return;
@@ -660,6 +691,8 @@ void DocumentState::selectRing(AtomId atomId, BondId bondId) {
 }
 
 void DocumentState::selectChain(AtomId atomId, BondId bondId) {
+    if (m_inCommand) return;
+    commitPendingLiveTransform();
     if (atomId == -1 && bondId == -1) {
         clearSelection();
         return;
@@ -747,10 +780,13 @@ QString DocumentState::copySelection(bool forNaming) const {
 }
 
 AtomId DocumentState::addAtom(const QString& symbol, double x, double y) {
+    if (!std::isfinite(x) || !std::isfinite(y)) return -1;
+    const double cx = std::clamp(x, kPlaceMinX, kPlaceMaxX);
+    const double cy = std::clamp(y, kPlaceMinY, kPlaceMaxY);
     auto idBox = std::make_shared<AtomId>(-1);
     EditableMolecule& mol = m_molecule;
     EditCommand cmd;
-    cmd.execute = [&mol, idBox, symbol, x, y]() { *idBox = mol.addAtom(symbol, x, y); };
+    cmd.execute = [&mol, idBox, symbol, cx, cy]() { *idBox = mol.addAtom(symbol, cx, cy); };
     cmd.invert = [&mol, idBox]() { mol.removeAtom(*idBox); };
     executeCommand(std::move(cmd));
     return *idBox;
@@ -1314,52 +1350,74 @@ void DocumentState::flipSelectionHorizontal()  { applyDiscreteTransform(Discrete
 void DocumentState::flipSelectionVertical()    { applyDiscreteTransform(DiscreteTransform::FlipV); }
 
 void DocumentState::moveImage(ImageId id, double dx, double dy) {
+    if (!std::isfinite(dx) || !std::isfinite(dy)) return;
     EditableMolecule& mol = m_molecule;
     double x = 0, y = 0, w = 0, h = 0;
     if (!mol.imageRect(id, x, y, w, h)) return;   // matches the real `if (!img) return`
 
+    double nx = x + dx;
+    double ny = y + dy;
+    if (w <= kPlaceMaxX - kPlaceMinX) nx = std::clamp(nx, kPlaceMinX, kPlaceMaxX - w);
+    if (h <= kPlaceMaxY - kPlaceMinY) ny = std::clamp(ny, kPlaceMinY, kPlaceMaxY - h);
+    if (!std::isfinite(nx) || !std::isfinite(ny) || (nx == x && ny == y)) return;
+
     EditCommand cmd;
-    cmd.execute = [&mol, id, dx, dy]() {
-        double cx = 0, cy = 0, cw = 0, ch = 0;
-        if (mol.imageRect(id, cx, cy, cw, ch)) mol.setImageRect(id, cx + dx, cy + dy, cw, ch);
+    cmd.execute = [&mol, id, nx, ny, w, h]() {
+        mol.setImageRect(id, nx, ny, w, h);
     };
-    cmd.invert = [&mol, id, dx, dy]() {
-        double cx = 0, cy = 0, cw = 0, ch = 0;
-        if (mol.imageRect(id, cx, cy, cw, ch)) mol.setImageRect(id, cx - dx, cy - dy, cw, ch);
+    cmd.invert = [&mol, id, x, y, w, h]() {
+        mol.setImageRect(id, x, y, w, h);
     };
     executeCommand(std::move(cmd));
 }
 
 void DocumentState::resizeImage(ImageId id, double scaleFactor) {
-    // DELIBERATE ADDITION, not in the real JS: a zero factor would make
-    // invert's 1/scaleFactor non-finite and permanently corrupt the image's
-    // stored size. ImageRef holds plain doubles with no validation of its own.
-    if (scaleFactor == 0.0) return;
+    double x = 0, y = 0, w = 0, h = 0;
+    if (!m_molecule.imageRect(id, x, y, w, h)) return;
+    resizeImage(id, scaleFactor, x + w * 0.5, y + h * 0.5);
+}
+
+void DocumentState::resizeImage(ImageId id, double scaleFactor, double anchorX, double anchorY) {
+    // DELIBERATE ADDITION, not in the real JS: a zero or non-finite factor would
+    // permanently corrupt the image's stored size. ImageRef holds plain doubles
+    // with no validation of its own.
+    if (!std::isfinite(scaleFactor) || scaleFactor <= 0.0 ||
+        !std::isfinite(anchorX) || !std::isfinite(anchorY) ||
+        std::abs(scaleFactor - 1.0) < 1e-9) return;
 
     EditableMolecule& mol = m_molecule;
     double x = 0, y = 0, w = 0, h = 0;
     if (!mol.imageRect(id, x, y, w, h)) return;
 
+    const double nx = anchorX + (x - anchorX) * scaleFactor;
+    const double ny = anchorY + (y - anchorY) * scaleFactor;
+    const double nw = w * scaleFactor;
+    const double nh = h * scaleFactor;
+    if (!std::isfinite(nx) || !std::isfinite(ny) || !std::isfinite(nw) || !std::isfinite(nh)) return;
+    if (nw < 0.05 || nh < 0.05) return;
+    if (nx < kPlaceMinX || nx + nw > kPlaceMaxX || ny < kPlaceMinY || ny + nh > kPlaceMaxY) return;
+
     EditCommand cmd;
-    cmd.execute = [&mol, id, scaleFactor]() {
-        double cx = 0, cy = 0, cw = 0, ch = 0;
-        if (mol.imageRect(id, cx, cy, cw, ch)) mol.setImageRect(id, cx, cy, cw * scaleFactor, ch * scaleFactor);
+    cmd.execute = [&mol, id, nx, ny, nw, nh]() {
+        mol.setImageRect(id, nx, ny, nw, nh);
     };
-    cmd.invert = [&mol, id, scaleFactor]() {
-        double cx = 0, cy = 0, cw = 0, ch = 0;
-        if (mol.imageRect(id, cx, cy, cw, ch)) mol.setImageRect(id, cx, cy, cw / scaleFactor, ch / scaleFactor);
+    cmd.invert = [&mol, id, x, y, w, h]() {
+        mol.setImageRect(id, x, y, w, h);
     };
     executeCommand(std::move(cmd));
 }
 
 ImageId DocumentState::addImage(const QByteArray& pngData, double cx, double cy, double halfW, double halfH) {
-    if (pngData.isEmpty()) return -1;
+    if (pngData.isEmpty() || !std::isfinite(cx) || !std::isfinite(cy) ||
+        !std::isfinite(halfW) || !std::isfinite(halfH) || halfW <= 0.0 || halfH <= 0.0) return -1;
+    const double clampedCx = std::clamp(cx, kPlaceMinX, kPlaceMaxX);
+    const double clampedCy = std::clamp(cy, kPlaceMinY, kPlaceMaxY);
 
     auto idBox = std::make_shared<ImageId>(-1);
     EditableMolecule& mol = m_molecule;
     EditCommand cmd;
-    cmd.execute = [&mol, idBox, pngData, cx, cy, halfW, halfH]() {
-        *idBox = mol.addImage(cx, cy, halfW, halfH, pngData);
+    cmd.execute = [&mol, idBox, pngData, clampedCx, clampedCy, halfW, halfH]() {
+        *idBox = mol.addImage(clampedCx, clampedCy, halfW, halfH, pngData);
     };
     cmd.invert = [&mol, idBox]() { mol.removeImage(*idBox); };
     executeCommand(std::move(cmd));
@@ -1379,14 +1437,17 @@ void DocumentState::deleteImage(ImageId id) {
 }
 
 RxnArrowId DocumentState::addRxnArrow(double cx, double cy, const QString& mode) {
+    if (!std::isfinite(cx) || !std::isfinite(cy)) return -1;
+    const double x1 = std::clamp(cx, kPlaceMinX, kPlaceMaxX);
+    const double y1 = std::clamp(cy, kPlaceMinY, kPlaceMaxY);
     auto idBox = std::make_shared<RxnArrowId>(-1);
     EditableMolecule& mol = m_molecule;
-    double x2 = cx + m_drawingStyle.bondLength * 2.5;
-    double y2 = cy;
+    const double x2 = std::clamp(x1 + m_drawingStyle.bondLength * 2.5, kPlaceMinX, kPlaceMaxX);
+    const double y2 = y1;
 
     EditCommand cmd;
-    cmd.execute = [&mol, idBox, cx, cy, x2, y2, mode]() {
-        *idBox = mol.addRxnArrow(cx, cy, x2, y2);
+    cmd.execute = [&mol, idBox, x1, y1, x2, y2, mode]() {
+        *idBox = mol.addRxnArrow(x1, y1, x2, y2);
         if (mode != QStringLiteral("filled-triangle")) mol.setRxnArrowMode(*idBox, mode);
     };
     cmd.invert = [&mol, idBox]() { mol.removeRxnArrow(*idBox); };
@@ -1395,14 +1456,22 @@ RxnArrowId DocumentState::addRxnArrow(double cx, double cy, const QString& mode)
 }
 
 RxnArrowId DocumentState::addCurvedArrow(double x1, double y1, double ctrlX, double ctrlY, double x2, double y2) {
+    if (!std::isfinite(x1) || !std::isfinite(y1) || !std::isfinite(ctrlX) ||
+        !std::isfinite(ctrlY) || !std::isfinite(x2) || !std::isfinite(y2)) return -1;
+    const double cx1 = std::clamp(x1, kPlaceMinX, kPlaceMaxX);
+    const double cy1 = std::clamp(y1, kPlaceMinY, kPlaceMaxY);
+    const double cctrlX = std::clamp(ctrlX, kPlaceMinX, kPlaceMaxX);
+    const double cctrlY = std::clamp(ctrlY, kPlaceMinY, kPlaceMaxY);
+    const double cx2 = std::clamp(x2, kPlaceMinX, kPlaceMaxX);
+    const double cy2 = std::clamp(y2, kPlaceMinY, kPlaceMaxY);
     auto idBox = std::make_shared<RxnArrowId>(-1);
     EditableMolecule& mol = m_molecule;
 
     EditCommand cmd;
-    cmd.execute = [&mol, idBox, x1, y1, ctrlX, ctrlY, x2, y2]() {
-        *idBox = mol.addRxnArrow(x1, y1, x2, y2);
+    cmd.execute = [&mol, idBox, cx1, cy1, cctrlX, cctrlY, cx2, cy2]() {
+        *idBox = mol.addRxnArrow(cx1, cy1, cx2, cy2);
         mol.setRxnArrowMode(*idBox, QStringLiteral("curved-mechanism"));
-        mol.setRxnArrowCurvature(*idBox, ctrlX, ctrlY);
+        mol.setRxnArrowCurvature(*idBox, cctrlX, cctrlY);
     };
     cmd.invert = [&mol, idBox]() { mol.removeRxnArrow(*idBox); };
     executeCommand(std::move(cmd));
@@ -1446,10 +1515,13 @@ void DocumentState::deleteRxnArrow(RxnArrowId id) {
 }
 
 RxnPlusId DocumentState::addRxnPlus(double cx, double cy) {
+    if (!std::isfinite(cx) || !std::isfinite(cy)) return -1;
+    const double clampedX = std::clamp(cx, kPlaceMinX, kPlaceMaxX);
+    const double clampedY = std::clamp(cy, kPlaceMinY, kPlaceMaxY);
     auto idBox = std::make_shared<RxnPlusId>(-1);
     EditableMolecule& mol = m_molecule;
     EditCommand cmd;
-    cmd.execute = [&mol, idBox, cx, cy]() { *idBox = mol.addRxnPlus(cx, cy); };
+    cmd.execute = [&mol, idBox, clampedX, clampedY]() { *idBox = mol.addRxnPlus(clampedX, clampedY); };
     cmd.invert = [&mol, idBox]() { mol.removeRxnPlus(*idBox); };
     executeCommand(std::move(cmd));
     return *idBox;
@@ -1468,8 +1540,9 @@ void DocumentState::deleteRxnPlus(RxnPlusId id) {
 }
 
 MultitailArrowId DocumentState::addMultitailArrow(double cx, double cy) {
-    double headX = cx + getMultitailHeadOffsetX();
-    double headY = cy;
+    if (!std::isfinite(cx) || !std::isfinite(cy)) return -1;
+    const double headX = std::clamp(cx + getMultitailHeadOffsetX(), kPlaceMinX, kPlaceMaxX);
+    const double headY = std::clamp(cy, kPlaceMinY, kPlaceMaxY);
 
     auto idBox = std::make_shared<MultitailArrowId>(-1);
     EditableMolecule& mol = m_molecule;
@@ -1615,13 +1688,15 @@ void DocumentState::removeRGroupMember(int rgroupNumber, int fragId) {
 }
 
 TextId DocumentState::addText(const QString& plainStr, double x, double y, bool bold, bool italic) {
-    if (plainStr.trimmed().isEmpty()) return -1;
+    if (plainStr.trimmed().isEmpty() || !std::isfinite(x) || !std::isfinite(y)) return -1;
+    const double cx = std::clamp(x, kPlaceMinX, kPlaceMaxX);
+    const double cy = std::clamp(y, kPlaceMinY, kPlaceMaxY);
 
     auto idBox = std::make_shared<TextId>(-1);
     EditableMolecule& mol = m_molecule;
     EditCommand cmd;
-    cmd.execute = [&mol, idBox, plainStr, x, y, bold, italic]() {
-        *idBox = mol.addTextAnnotation(x, y, plainStr);
+    cmd.execute = [&mol, idBox, plainStr, cx, cy, bold, italic]() {
+        *idBox = mol.addTextAnnotation(cx, cy, plainStr);
         mol.setTextAnnotation(*idBox, plainStr, bold, italic);
     };
     cmd.invert = [&mol, idBox]() { mol.removeTextAnnotation(*idBox); };
@@ -1720,6 +1795,7 @@ void DocumentState::applyMoveDelta(const QList<AtomId>& atomIds, const QList<Rxn
 }
 
 void DocumentState::resetMoveDragState() {
+    m_moveGestureActive = false;
     m_dragDeltaX = 0.0;
     m_dragDeltaY = 0.0;
     m_dragAtomIds.clear();
@@ -1730,11 +1806,16 @@ void DocumentState::resetMoveDragState() {
 }
 
 void DocumentState::moveSelectionLive(double dx, double dy) {
+    if (!std::isfinite(dx) || !std::isfinite(dy)) return;
     if (m_selection.atoms.isEmpty() && m_selection.rxnArrows.isEmpty()
         && m_selection.rxnPluses.isEmpty() && m_selection.multitailArrows.isEmpty()) return;
+    if (!m_rotateOrigPos.isEmpty()) commitRotate();
+    if (!m_scaleOrigPos.isEmpty()) commitScale();
 
-    // First call of the gesture: snapshot the id lists and the ATOM-ONLY bbox.
-    if (m_dragDeltaX == 0.0 && m_dragDeltaY == 0.0) {
+    // First call of the gesture: snapshot the id lists and full entity bbox.
+    if (!m_moveGestureActive) {
+        m_dirtyBeforeLiveDrag = m_dirty;
+        m_moveGestureActive = true;
         m_dragAtomIds.clear();
         for (AtomId id : m_selection.atoms) m_dragAtomIds.append(id);
         m_dragArrowIds.clear();
@@ -1747,16 +1828,33 @@ void DocumentState::moveSelectionLive(double dx, double dy) {
         m_dragHasOrigBBox = false;
         double minX = 0, minY = 0, maxX = 0, maxY = 0;
         bool any = false;
+        auto includePt = [&](double px, double py) {
+            if (!any) { minX = maxX = px; minY = maxY = py; any = true; }
+            else {
+                if (px < minX) minX = px;
+                if (px > maxX) maxX = px;
+                if (py < minY) minY = py;
+                if (py > maxY) maxY = py;
+            }
+        };
         for (AtomId id : m_dragAtomIds) {
             double x = 0, y = 0;
-            if (!m_molecule.atomPos(id, x, y)) continue;
-            if (!any) { minX = maxX = x; minY = maxY = y; any = true; }
-            else {
-                if (x < minX) minX = x;
-                if (x > maxX) maxX = x;
-                if (y < minY) minY = y;
-                if (y > maxY) maxY = y;
+            if (m_molecule.atomPos(id, x, y)) includePt(x, y);
+        }
+        for (RxnArrowId id : m_dragArrowIds) {
+            double x1 = 0, y1 = 0, x2 = 0, y2 = 0;
+            if (m_molecule.rxnArrowEndpoints(id, x1, y1, x2, y2)) {
+                includePt(x1, y1);
+                includePt(x2, y2);
             }
+        }
+        for (RxnPlusId id : m_dragPlusIds) {
+            double x = 0, y = 0;
+            if (m_molecule.rxnPlusPos(id, x, y)) includePt(x, y);
+        }
+        for (MultitailArrowId id : m_dragMultitailIds) {
+            const QList<double> pts = m_molecule.multitailArrowPoints(id);
+            for (int i = 0; i + 1 < pts.size(); i += 2) includePt(pts[i], pts[i + 1]);
         }
         if (any) {
             m_dragHasOrigBBox = true;
@@ -1784,7 +1882,7 @@ void DocumentState::moveSelectionLive(double dx, double dy) {
     m_dragDeltaY = newDeltaY;
 
     applyMoveDelta(m_dragAtomIds, m_dragArrowIds, m_dragPlusIds, m_dragMultitailIds, appliedDx, appliedDy);
-    m_dirty = true;
+    m_dirty = (m_dragDeltaX != 0.0 || m_dragDeltaY != 0.0) ? true : m_dirtyBeforeLiveDrag;
     ++m_editRevision;
     ++m_chemistryRevision;
 }
@@ -1814,18 +1912,57 @@ void DocumentState::commitMove() {
         resetMoveDragState();
         executeCommand(std::move(cmd));
     } else {
+        if (m_moveGestureActive) m_dirty = m_dirtyBeforeLiveDrag;
         resetMoveDragState();
     }
 }
 
 bool DocumentState::rollbackMove() {
-    const bool moved = m_dragDeltaX != 0.0 || m_dragDeltaY != 0.0;
-    if (moved) {
+    const bool active = m_moveGestureActive || m_dragDeltaX != 0.0 || m_dragDeltaY != 0.0;
+    if (m_dragDeltaX != 0.0 || m_dragDeltaY != 0.0) {
         applyMoveDelta(m_dragAtomIds, m_dragArrowIds, m_dragPlusIds, m_dragMultitailIds,
                        -m_dragDeltaX, -m_dragDeltaY);
     }
     resetMoveDragState();
-    return moved;
+    return active;
+}
+
+bool DocumentState::rollbackRotate() {
+    const bool active = !m_rotateOrigPos.isEmpty();
+    if (active && m_rotateTotalAngle != 0.0) {
+        for (const TransformPoint& p : m_rotateOrigPos) {
+            writeTransformPoint(m_molecule, p, p.x, p.y);
+        }
+    }
+    m_rotateOrigPos.clear();
+    m_rotateTotalAngle = 0.0;
+    m_rotateCenterX = 0.0;
+    m_rotateCenterY = 0.0;
+    return active;
+}
+
+bool DocumentState::rollbackScale() {
+    const bool active = !m_scaleOrigPos.isEmpty();
+    if (active && m_scaleTotalFactor != 1.0) {
+        for (const TransformPoint& p : m_scaleOrigPos) {
+            writeTransformPoint(m_molecule, p, p.x, p.y);
+        }
+    }
+    m_scaleOrigPos.clear();
+    m_scaleAnchorX = 0.0;
+    m_scaleAnchorY = 0.0;
+    m_scaleTotalFactor = 1.0;
+    return active;
+}
+
+bool DocumentState::rollbackLiveDrag() {
+    const bool mv = rollbackMove();
+    const bool rt = rollbackRotate();
+    const bool sc = rollbackScale();
+    if (mv || rt || sc) {
+        m_dirty = m_dirtyBeforeLiveDrag;
+    }
+    return mv || rt || sc;
 }
 
 QList<DocumentState::TransformPoint> DocumentState::snapshotSelectionPoints() const {
@@ -1877,6 +2014,9 @@ void DocumentState::writeTransformPoint(EditableMolecule& mol, const TransformPo
 }
 
 void DocumentState::rotateSelectionLive(double angleDelta) {
+    if (!std::isfinite(angleDelta)) return;
+    if (m_moveGestureActive || m_dragDeltaX != 0.0 || m_dragDeltaY != 0.0) commitMove();
+    if (!m_scaleOrigPos.isEmpty()) commitScale();
     if (m_rotateOrigPos.isEmpty()) {
         QList<TransformPoint> pts = snapshotSelectionPoints();
         int pivotCount = 0;
@@ -1888,6 +2028,7 @@ void DocumentState::rotateSelectionLive(double angleDelta) {
             ++pivotCount;
         }
         if (pivotCount < 2) return;   // matches QML's endpoint/atom pivot guard
+        m_dirtyBeforeLiveDrag = m_dirty;
         m_rotateOrigPos = pts;
         m_rotateCenterX = cx / pivotCount;
         m_rotateCenterY = cy / pivotCount;
@@ -1897,15 +2038,14 @@ void DocumentState::rotateSelectionLive(double angleDelta) {
     const double candidateTotal = m_rotateTotalAngle + angleDelta;
     const double cosA = std::cos(candidateTotal), sinA = std::sin(candidateTotal);
 
-    // Page-boundary hard clamp: a rotation's effect on the bbox is not a simple
-    // linear delta, so rather than solving for an exact boundary angle, refuse
-    // to advance past the point where any point would leave the page. The drag
-    // freezes there; the user can still rotate back the other way.
+    // Page-boundary hard clamp: freeze before any point moves outward past ±5000,
+    // while still permitting inward rotation if a point already sat slightly past the edge.
     for (const TransformPoint& op : m_rotateOrigPos) {
         const double odx = op.x - cx, ody = op.y - cy;
         const double nx = cx + odx * cosA - ody * sinA;
         const double ny = cy + odx * sinA + ody * cosA;
-        if (nx < kPlaceMinX || nx > kPlaceMaxX || ny < kPlaceMinY || ny > kPlaceMaxY) return;
+        if ((nx < kPlaceMinX && nx < op.x) || (nx > kPlaceMaxX && nx > op.x) ||
+            (ny < kPlaceMinY && ny < op.y) || (ny > kPlaceMaxY && ny > op.y)) return;
     }
 
     m_rotateTotalAngle = candidateTotal;
@@ -1913,7 +2053,7 @@ void DocumentState::rotateSelectionLive(double angleDelta) {
         const double dx = p.x - cx, dy = p.y - cy;
         writeTransformPoint(m_molecule, p, cx + dx * cosA - dy * sinA, cy + dx * sinA + dy * cosA);
     }
-    m_dirty = true;
+    m_dirty = (m_rotateTotalAngle != 0.0) ? true : m_dirtyBeforeLiveDrag;
     ++m_editRevision;
     ++m_chemistryRevision;
 }
@@ -1946,8 +2086,14 @@ void DocumentState::commitRotate() {
             *isFirst = false;
             applyAngle(0.0);
         };
+        m_rotateOrigPos.clear();
+        m_rotateTotalAngle = 0.0;
+        m_rotateCenterX = 0.0;
+        m_rotateCenterY = 0.0;
         executeCommand(std::move(cmd));
+        return;
     }
+    if (!m_rotateOrigPos.isEmpty()) m_dirty = m_dirtyBeforeLiveDrag;
     m_rotateOrigPos.clear();
     m_rotateTotalAngle = 0.0;
     m_rotateCenterX = 0.0;
@@ -1955,9 +2101,13 @@ void DocumentState::commitRotate() {
 }
 
 void DocumentState::scaleSelectionLive(double factor, double anchorX, double anchorY) {
+    if (!std::isfinite(factor) || !std::isfinite(anchorX) || !std::isfinite(anchorY)) return;
+    if (m_moveGestureActive || m_dragDeltaX != 0.0 || m_dragDeltaY != 0.0) commitMove();
+    if (!m_rotateOrigPos.isEmpty()) commitRotate();
     if (m_scaleOrigPos.isEmpty()) {
         QList<TransformPoint> pts = snapshotSelectionPoints();
         if (pts.size() < 2) return;   // matches the real pts.length < 2 guard
+        m_dirtyBeforeLiveDrag = m_dirty;
         m_scaleOrigPos = pts;
         m_scaleAnchorX = anchorX;
         m_scaleAnchorY = anchorY;
@@ -1967,19 +2117,19 @@ void DocumentState::scaleSelectionLive(double factor, double anchorX, double anc
     const double candidateFactor = std::max(0.05, factor);
     const double ax = m_scaleAnchorX, ay = m_scaleAnchorY;
 
-    // Page-boundary hard clamp: freeze before any point would leave the page,
-    // the same "check the candidate, refuse if out of bounds" approach rotate
-    // uses.
+    // Page-boundary hard clamp: freeze before any point moves outward past ±5000,
+    // while permitting inward shrink if a point already sat slightly past the edge.
     for (const TransformPoint& op : m_scaleOrigPos) {
         const double nx = ax + (op.x - ax) * candidateFactor;
         const double ny = ay + (op.y - ay) * candidateFactor;
-        if (nx < kPlaceMinX || nx > kPlaceMaxX || ny < kPlaceMinY || ny > kPlaceMaxY) return;
+        if ((nx < kPlaceMinX && nx < op.x) || (nx > kPlaceMaxX && nx > op.x) ||
+            (ny < kPlaceMinY && ny < op.y) || (ny > kPlaceMaxY && ny > op.y)) return;
     }
 
     m_scaleTotalFactor = candidateFactor;
     for (const TransformPoint& p : m_scaleOrigPos)
         writeTransformPoint(m_molecule, p, ax + (p.x - ax) * candidateFactor, ay + (p.y - ay) * candidateFactor);
-    m_dirty = true;
+    m_dirty = (m_scaleTotalFactor != 1.0) ? true : m_dirtyBeforeLiveDrag;
     ++m_editRevision;
     ++m_chemistryRevision;
 }
@@ -2008,8 +2158,14 @@ void DocumentState::commitScale() {
             *isFirst = false;
             applyFactor(1.0);
         };
+        m_scaleOrigPos.clear();
+        m_scaleAnchorX = 0.0;
+        m_scaleAnchorY = 0.0;
+        m_scaleTotalFactor = 1.0;
         executeCommand(std::move(cmd));
+        return;
     }
+    if (!m_scaleOrigPos.isEmpty()) m_dirty = m_dirtyBeforeLiveDrag;
     m_scaleOrigPos.clear();
     m_scaleAnchorX = 0.0;
     m_scaleAnchorY = 0.0;
@@ -2376,6 +2532,7 @@ void DocumentState::addRing(const QList<double>& coords, bool aromatic) {
 }
 
 void DocumentState::addChain(double x1, double y1, double x2, double y2) {
+    if (!std::isfinite(x1) || !std::isfinite(y1) || !std::isfinite(x2) || !std::isfinite(y2)) return;
     // Page-boundary clamp of the two INPUT endpoints, before any geometry is
     // derived -- matches the real addChain's _clampToPage(x1,y1)/_clampToPage(x2,y2).
     x1 = std::max(kPlaceMinX, std::min(kPlaceMaxX, x1));
@@ -2386,8 +2543,12 @@ void DocumentState::addChain(double x1, double y1, double x2, double y2) {
     const double kPi = 3.14159265358979323846;
     double dx = x2 - x1, dy = y2 - y1;
     double dist = std::sqrt(dx * dx + dy * dy);
+    const double effBondLen = (std::isfinite(m_drawingStyle.bondLength) && m_drawingStyle.bondLength > 0.0)
+                                  ? m_drawingStyle.bondLength
+                                  : 1.5;
+    const double rawBonds = std::isfinite(dist) ? std::round(dist / effBondLen) : 1.0;
     const int kMaxChainBonds = 200;
-    int nBonds = std::min(kMaxChainBonds, std::max(1, static_cast<int>(std::round(dist / m_drawingStyle.bondLength))));
+    int nBonds = static_cast<int>(std::clamp(rawBonds, 1.0, static_cast<double>(kMaxChainBonds)));
     double theta = std::atan2(dy, dx);
     double half = kPi / 6.0;
 
@@ -2395,7 +2556,7 @@ void DocumentState::addChain(double x1, double y1, double x2, double y2) {
     auto createdAtoms = std::make_shared<QList<AtomId>>();
     auto createdBonds = std::make_shared<QList<BondId>>();
 
-    double bondLength = m_drawingStyle.bondLength;
+    double bondLength = effBondLen;
     EditCommand cmd;
     cmd.execute = [&mol, x1, y1, nBonds, theta, half, bondLength, createdAtoms, createdBonds]() {
         createdAtoms->clear();
@@ -2796,6 +2957,7 @@ PlacementResult DocumentState::getFunctionalGroupPreview(
 }
 
 void DocumentState::insertStructureAt(const QString& sourceMolfile, double cx, double cy) {
+    if (!std::isfinite(cx) || !std::isfinite(cy)) return;
     cx = std::max(kPlaceMinX, std::min(kPlaceMaxX, cx));
     cy = std::max(kPlaceMinY, std::min(kPlaceMaxY, cy));
 
@@ -2817,6 +2979,14 @@ void DocumentState::insertStructureAt(const QString& sourceMolfile, double cx, d
     }
     double dx = cx - (minX + maxX) / 2.0;
     double dy = cy - (minY + maxY) / 2.0;
+    if (any && (maxX - minX) <= (kPlaceMaxX - kPlaceMinX)) {
+        if (minX + dx < kPlaceMinX) dx = kPlaceMinX - minX;
+        else if (maxX + dx > kPlaceMaxX) dx = kPlaceMaxX - maxX;
+    }
+    if (any && (maxY - minY) <= (kPlaceMaxY - kPlaceMinY)) {
+        if (minY + dy < kPlaceMinY) dy = kPlaceMinY - minY;
+        else if (maxY + dy > kPlaceMaxY) dy = kPlaceMaxY - maxY;
+    }
 
     EditableMolecule& mol = m_molecule;
     auto createdAtoms = std::make_shared<QList<AtomId>>();
@@ -2851,10 +3021,17 @@ struct FragmentBondRC {
     int rc = 0;
 };
 
+struct FragmentBondEz {
+    int atomOrdA = -1;
+    int atomOrdB = -1;
+    int stereo = 0;
+};
+
 struct Fragment {
     QString molfile;
     QList<int> atomAAMs;
     QList<FragmentBondRC> bondReactingCenters;
+    QList<FragmentBondEz> doubleBondEz;
     double width = 0;
     double height = 0;
     double minX = 0;
@@ -2890,11 +3067,51 @@ ReactionLayoutPlan buildReactionLayoutPlan(EditableMolecule& mol,
     auto collect = [&](int iterHandle, QList<Fragment>& out) {
         int comp;
         while ((comp = indigoNext(iterHandle)) > 0) {
+            // Snapshot double-bond E/Z specification BEFORE indigoLayout assigns arbitrary 2D coordinates.
+            QHash<int, int> preIdxToOrd;
+            int preOrd = 0;
+            {
+                int preAIter = indigoIterateAtoms(comp);
+                if (preAIter >= 0) {
+                    int pa;
+                    while ((pa = indigoNext(preAIter)) > 0) {
+                        preIdxToOrd.insert(indigoIndex(pa), preOrd++);
+                        indigoFree(pa);
+                    }
+                    indigoFree(preAIter);
+                }
+            }
+            if (preOrd == 0) {
+                indigoFree(comp);
+                continue;
+            }
+            QList<FragmentBondEz> origDoubleBondEz;
+            {
+                int preBIter = indigoIterateBonds(comp);
+                if (preBIter >= 0) {
+                    int pb;
+                    while ((pb = indigoNext(preBIter)) > 0) {
+                        if (indigoBondOrder(pb) == 2) {
+                            int src = indigoSource(pb), dst = indigoDestination(pb);
+                            const int oa = (src >= 0) ? preIdxToOrd.value(indigoIndex(src), -1) : -1;
+                            const int ob = (dst >= 0) ? preIdxToOrd.value(indigoIndex(dst), -1) : -1;
+                            if (src >= 0) indigoFree(src);
+                            if (dst >= 0) indigoFree(dst);
+                            if (oa >= 0 && ob >= 0) {
+                                origDoubleBondEz.append({ oa, ob, indigoBondStereo(pb) });
+                            }
+                        }
+                        indigoFree(pb);
+                    }
+                    indigoFree(preBIter);
+                }
+            }
             indigoLayout(comp);
             const char* mf = indigoMolfile(comp);
             if (!mf) { indigoFree(comp); continue; }
             Fragment f;
             f.molfile = QString::fromUtf8(mf);
+            f.doubleBondEz = origDoubleBondEz;
             double minX = 0, maxX = 0, minY = 0, maxY = 0;
             bool any = false;
             QHash<int, int> compIdxToOrd;
@@ -3053,6 +3270,13 @@ void placeReactionPlan(EditableMolecule& mol,
                 if (bid >= 0) mol.setBondReactingCenter(bid, brc.rc);
             }
         }
+        for (const FragmentBondEz& bez : f.doubleBondEz) {
+            if (bez.atomOrdA >= 0 && bez.atomOrdA < r.createdAtoms.size() &&
+                bez.atomOrdB >= 0 && bez.atomOrdB < r.createdAtoms.size()) {
+                const BondId bid = mol.findBond(r.createdAtoms[bez.atomOrdA], r.createdAtoms[bez.atomOrdB]);
+                if (bid >= 0) mol.setBondEzSpecified(bid, bez.stereo);
+            }
+        }
         if (createdAtoms) *createdAtoms += r.createdAtoms;
         if (createdBonds) *createdBonds += r.createdBonds;
         if (createdSGroups) *createdSGroups += r.createdSGroups;
@@ -3114,38 +3338,51 @@ bool DocumentState::replaceWithReaction(const QString& rxnfile) {
     if (!plan.valid) return false;
 
     auto before = std::make_shared<MoleculeSnapshot>(mol.snapshot());
+    auto beforeBio = std::make_shared<BiopolymerState>(m_biopolymerState);
+    const BiopolymerSequenceView beforeView = m_bioView;
     EditCommand cmd;
     cmd.execute = [this, &mol, plan]() {
         mol.loadFrom(QString(), false, false);
+        m_biopolymerState = BiopolymerState();
+        m_bioView = BiopolymerSequenceView();
         m_selection.clear();
         placeReactionPlan(mol, plan, nullptr, nullptr, nullptr, nullptr, nullptr);
     };
-    cmd.invert = [&mol, before]() {
+    cmd.invert = [this, &mol, before, beforeBio, beforeView]() {
         mol.restore(*before);
+        m_biopolymerState = *beforeBio;
+        m_bioView = beforeView;
     };
     executeCommand(std::move(cmd));
     return true;
 }
 
 void DocumentState::addBondAndAtom(AtomId startId, const QString& label, double x, double y, int type, int stereo) {
+    if (!std::isfinite(x) || !std::isfinite(y)) return;
     EditableMolecule& mol = m_molecule;
     if (!mol.atomIds().contains(startId)) return;
+
+    double cx = std::max(kPlaceMinX, std::min(kPlaceMaxX, x));
+    double cy = std::max(kPlaceMinY, std::min(kPlaceMaxY, y));
+
+    double sx = 0, sy = 0;
+    if (mol.atomPos(startId, sx, sy)) {
+        const double sd = std::sqrt((cx - sx) * (cx - sx) + (cy - sy) * (cy - sy));
+        if (sd < 1e-6) return;
+    }
 
     AtomId collisionId = -1;
     for (AtomId otherId : mol.atomIds()) {
         if (otherId == startId) continue;
         double ox = 0, oy = 0;
         mol.atomPos(otherId, ox, oy);
-        double d = std::sqrt((x - ox) * (x - ox) + (y - oy) * (y - oy));
+        double d = std::sqrt((cx - ox) * (cx - ox) + (cy - oy) * (cy - oy));
         if (d < 0.3) { collisionId = otherId; break; }
     }
     if (collisionId != -1) {
         addBond(startId, collisionId, type, stereo);
         return;
     }
-
-    double cx = std::max(kPlaceMinX, std::min(kPlaceMaxX, x));
-    double cy = std::max(kPlaceMinY, std::min(kPlaceMaxY, y));
 
     EditableMolecule::Direction dir;
     switch (stereo) {
@@ -3483,13 +3720,25 @@ bool DocumentState::deserializeMol(const QString& data, bool centerOnPage, bool 
     }
 
     auto before = std::make_shared<MoleculeSnapshot>(mol.snapshot());
+    auto beforeBio = std::make_shared<BiopolymerState>(m_biopolymerState);
+    const BiopolymerSequenceView beforeView = m_bioView;
     EditCommand cmd;
     cmd.execute = [this, &mol, data, centerOnPage, preserveExtensions]() {
         mol.loadFrom(data, preserveExtensions, preserveExtensions);
+        if (!preserveExtensions) {
+            m_biopolymerState = BiopolymerState();
+            m_bioView = BiopolymerSequenceView();
+        }
         m_selection.clear();
         if (centerOnPage) centerMoleculeOnOrigin();
     };
-    cmd.invert = [&mol, before]() { mol.restore(*before); };
+    cmd.invert = [this, &mol, before, beforeBio, beforeView, preserveExtensions]() {
+        mol.restore(*before);
+        if (!preserveExtensions) {
+            m_biopolymerState = *beforeBio;
+            m_bioView = beforeView;
+        }
+    };
     executeCommand(std::move(cmd));
     return true;
 }
@@ -3722,39 +3971,49 @@ bool DocumentState::importBiopolymerFromSession(BiopolymerImportSession& session
         return false;
     }
     
-    // Save current state for undo (molecule content as molfile string)
-    BiopolymerState* previousBiopolymerState = new BiopolymerState(m_biopolymerState);
-    QString previousMolfile = m_molecule.toMolfile().value;
-    
-    // Clear current document if replacing or opening as new
-    if (mode == BiopolymerImportMode::OpenAsNew ||
-        mode == BiopolymerImportMode::Replace) {
-        
-        m_molecule.loadFrom("");
-        m_biopolymerState = BiopolymerState();
-        m_selection.clear();
+    // Snapshot full document state (including all extension data) for rollback / undo
+    auto beforeSnap = std::make_shared<MoleculeSnapshot>(m_molecule.snapshot());
+    auto beforeBio = std::make_shared<BiopolymerState>(m_biopolymerState);
+    const BiopolymerSequenceView beforeView = m_bioView;
+
+    EditableMolecule nextMol;
+    auto nextBio = std::make_shared<BiopolymerState>();
+    if (mode != BiopolymerImportMode::OpenAsNew && mode != BiopolymerImportMode::Replace) {
+        nextMol.restore(*beforeSnap);
+        *nextBio = *beforeBio;
     }
-    
-    // Commit the import
-    bool success = session.commitToState(m_biopolymerState, m_molecule);
-    
-    if (!success) {
-        // Restore previous state on failure
-        m_molecule.loadFrom(previousMolfile);
-        m_biopolymerState = *previousBiopolymerState;
-        
-        delete previousBiopolymerState;
+    if (!session.commitToState(*nextBio, nextMol)) {
         return false;
     }
-    
-    // Mark as dirty and update revision
-    m_dirty = true;
-    m_editRevision++;
-    m_chemistryRevision++;
-    
-    // Delete previous state (no longer needed)
-    delete previousBiopolymerState;
-    
+
+    auto afterSnap = std::make_shared<MoleculeSnapshot>(nextMol.snapshot());
+    if (mode == BiopolymerImportMode::OpenAsNew) {
+        m_molecule.restore(*afterSnap);
+        m_biopolymerState = *nextBio;
+        m_bioView = BiopolymerSequenceView();
+        m_selection.clear();
+        m_history.clear();
+        m_historyPointer = -1;
+        resetAllDragState();
+        m_dirty = true;
+        ++m_editRevision;
+        ++m_chemistryRevision;
+        return true;
+    }
+
+    EditCommand cmd;
+    cmd.execute = [this, afterSnap, nextBio]() {
+        m_molecule.restore(*afterSnap);
+        m_biopolymerState = *nextBio;
+        m_bioView = BiopolymerSequenceView();
+        m_selection.clear();
+    };
+    cmd.invert = [this, beforeSnap, beforeBio, beforeView]() {
+        m_molecule.restore(*beforeSnap);
+        m_biopolymerState = *beforeBio;
+        m_bioView = beforeView;
+    };
+    executeCommand(std::move(cmd));
     return true;
 }
 
