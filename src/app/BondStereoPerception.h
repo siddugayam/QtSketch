@@ -19,4 +19,11 @@
 // duplicate-symbol link errors for sketch.exe (which links both).
 std::map<std::pair<int,int>, QChar> computeIndigoBondCIP(int mol);
 
+// Pure-C++ IUPAC 2013 CIP fallback helpers used only when
+// indigoAddCIPStereoDescriptors fails (e.g. Indigo internal array-bounds error
+// on bridged tropanes, 17-ethynyl steroids, and secosteroids). Keys are
+// Indigo atom indices (or sorted atom-index pairs for double bonds).
+std::map<int, QChar> computeFallbackAtomCIP(int mol);
+std::map<std::pair<int,int>, QChar> computeFallbackBondCIP(int mol);
+
 #endif // BONDSTEREOPERCEPTION_H

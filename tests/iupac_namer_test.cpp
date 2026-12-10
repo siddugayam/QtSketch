@@ -1,4 +1,5 @@
 #include "IupacNamer.h"
+#include "BondStereoPerception.h"
 #include "NamingTypes.h"
 #include "FusedRingOrientation.h"
 #include "FusedRingDirectionDetector.h"
@@ -8821,6 +8822,7 @@ int main() {
             {"stereo confined to parent", "[C@@H]1(CCCC1)C(=C)C", "(1R)-prop-1-en-2-ylcyclopentane"},
             {"acyclic acid with unspecified sec-butenyl", "CCCCCCC(C(C)C=C)CCCCCC(=O)O", "7-but-3-en-2-yltridecanoic acid"},
             {"but-1-en-2-ylbenzene", "c1ccccc1C(=C)CC", "but-1-en-2-ylbenzene"},
+            {"branch E/Z bond named [(2E)-2-methylbut-2-en-1-yl]benzene", "c1ccccc1C/C(C)=C/C", "[(2E)-2-methylbut-2-en-1-yl]benzene"},
         };
         for (const auto &c : cases) {
             int m = indigoLoadMoleculeFromString(c.smiles);
@@ -8860,7 +8862,6 @@ int main() {
             {"branch stereocenter rejection acyclic acid enantiomer 2", "CCCCCCC([C@H](C)C=C)CCCCCC(=O)O", "Unrecognized or unsupported substituent."},
             {"branch stereocenter rejection off-path", "c1ccccc1CC(=C)[C@@H](C)CC", "Unrecognized or unsupported substituent on ring."},
             {"branch stereocenter rejection off-path enantiomer 2", "c1ccccc1CC(=C)[C@H](C)CC", "Unrecognized or unsupported substituent on ring."},
-            {"branch E/Z bond rejection specified E/Z control", "c1ccccc1C/C(C)=C/C", "E/Z descriptors on substituent branches are not supported in this phase."},
             {"branch stereocenter atom-order variant enantiomer 1", "C=C[C@@H](C)c1ccccc1", "Unrecognized or unsupported substituent on ring."},
             {"branch stereocenter atom-order variant enantiomer 2", "C=C[C@H](C)c1ccccc1", "Unrecognized or unsupported substituent on ring."},
         };
@@ -9218,7 +9219,7 @@ int main() {
             {"Task 9 Boc-amino acid (carbamoyl/alkoxycarbonylamino)", "CC(C)(C)OC(=O)NC(C)C(=O)O", "2-[(1,1-dimethylethoxycarbonyl)amino]propanoic acid", false, ""},
             {"Task 9 cyclic alkyl guanidine (GUANETHIDINE)", "N=C(N)NCCN1CCCCCCC1", "N'-(2-(azocan-1-yl)ethyl)guanidine", false, ""},
             {"Task 9 guanidine + carboxylic acid (P-66.4.1.2.2)", "N=C(N)Nc1ccc(C(=O)O)cc1", "4-carbamimidamidobenzenecarboxylic acid", false, ""},
-            {"Task 9 cyanoguanidine + imidazole (CIMETIDINE)", "CN/C(/NC#N)=N\\CCSCc1c(C)[nH]cn1", "", true, "Stereochemistry in this structure is not supported for naming yet."},
+            {"Task 9 cyanoguanidine + imidazole (CIMETIDINE)", "CN/C(/NC#N)=N\\CCSCc1c(C)[nH]cn1", "(E)-N''-(2-[((5-methylimidazol-4-yl)methyl)sulfanyl]ethyl)-N-cyano-N'-methylguanidine", false, ""},
             {"Task 9 sulfonylguanidine (SULFAGUANIDINE)", "N=C(NS(c1ccc(N)cc1)(=O)=O)N", "N'-[(4-aminophenyl)sulfonyl]guanidine", false, ""},
             // Task 10: multi-ester selection & phosphorus/sulfur oxy-acid groups
             {"Task 10 symmetric diester (dimethyl butanedioate)", "COC(=O)CCC(=O)OC", "dimethyl butanedioate", false, ""},
@@ -9500,10 +9501,10 @@ int main() {
              "6-(1-oxoethyl)-1,2,3,4-tetrahydronaphthalene-1,4-dione"},
             {"SERTRALINE",
              "CN[C@@H]1c2c(cccc2)[C@H](c2cc(Cl)c(Cl)cc2)CC1",
-             nullptr},  // stereo the name cannot show yet: refused
+             "(1S,4S)-N-methyl-4-(3,4-dichlorophenyl)-1,2,3,4-tetrahydronaphthalen-1-amine"},
             {"RASAGILINE",
              "C#CCN[C@H]1c2c(cccc2)CC1",
-             nullptr},  // stereo the name cannot show yet: refused
+             "(3R)-N-prop-2-yn-1-yl-1,2-dihydroinden-3-amine"},
             {"TAMIBAROTENE",
              "CC1(c2c(cc(cc2)NC(c2ccc(C(O)=O)cc2)=O)C(C)(C)CC1)C",
              "6-(4-carboxybenzamido)-1,1,4,4-tetramethyl-1,2,3,4-tetrahydronaphthalene"},
@@ -9518,10 +9519,10 @@ int main() {
              "1H-dibenzo[1,2-b:1,2-f]azepine-1-carboxamide"},
             {"ROTIGOTINE",
              "CCCN([C@@H]1Cc2c(c(ccc2)O)CC1)CCc1sccc1",
-             nullptr},  // stereo the name cannot show yet: refused
+             "(2S)-2-[(2-(thiophen-2-yl)ethyl)(propyl)amino]-1,2,3,4-tetrahydronaphthalen-5-ol"},
             {"LASOFOXIFENE",
              "Oc1cc2CC[C@@H]([C@H](c3ccc(OCCN4CCCC4)cc3)c2cc1)c1ccccc1",
-             nullptr},  // stereo the name cannot show yet: refused
+             "(1R,2R)-2-phenyl-1-{4-[(2-(pyrrolidin-1-yl)ethyl)oxy]phenyl}-1,2,3,4-tetrahydronaphthalen-6-ol"},
             {"ROW_466_PIN",
              "C1CCc2cc(-c3ccccc3)ccc2C1",
              nullptr},
@@ -10125,14 +10126,11 @@ int main() {
         for (const char *rejSmi : {
                  "C1CC2CCC1C2CC(O)OC",
                  "C1C2CC3CC1CC(C2)(C3)CC(O)OC",
-                 "O=C(O)c1ccc(C(CCC)/C=C/C)cc1",
                  // a second dimethylamino group must not be renamed as a second cation
                  "C[N+](C)(C)CC(O)CN(C)C",
                  "C[N+](C)(C)CCOC(=O)CCN(C)C",
                  "C[N+](C)(C)CCOC(=O)c1ccc(N(C)C)cc1",
                  "C[N+](C)(C)CCOC(=O)OCCN(C)C",
-                 // [35S] isotope tag must not spoof CIP stereo descriptor when ring stereocenters are unnamed
-                 "[35SH]c1ccc([C@H]2CCc3ccccc3[C@@H]2NC)cc1",
                  "CC(O[C@@H]1[C@@H](N2CCCCC2)C[C@@]2(C)[C@@H](CC[C@H]3[C@@H]4C[C@@H]([C@H](OC(=O)C)[C@@]4(C)CC[C@@H]32)[N+]2(CCCCC2)C)C1)=O",
                  "C=CC[N+]1(CCCCC1)[C@@H]1[C@H](OC(CC)=O)[C@]2(C)[C@H]([C@H]3[C@H](CC2)[C@]2(C)[C@H](C[C@@H]([C@H](C2)N2CCCCC2)OC(=O)C)CC3)C1"}) {
             int m = indigoLoadMoleculeFromString(rejSmi);
@@ -10152,37 +10150,7 @@ int main() {
             }
         }
 
-        // These used to get a wrong name: chiral structures whose name lost the
-        // stereodescriptor. They must be refused for now; update these if
-        // correct naming is added later.
-        // ETHINYL_ESTRADIOL and DOLASETRON were pinned in the WS4 and WS6D1 lists
-        // with names that had lost their stereodescriptors.
-        struct RefuseCase {
-            const char *label;
-            const char *smiles;
-        };
-        const std::vector<RefuseCase> refuseCases = {
-            {"ETHINYL_ESTRADIOL", "C#C[C@]1([C@]2(C)[C@H]([C@H]3[C@H](CC2)c2c(cc(cc2)O)CC3)CC1)O"},
-            {"DOLASETRON", "O=C(c1c2c(cccc2)[nH]c1)O[C@H]1C[C@@H]2N3CC(=O)[C@H](C2)C[C@H]3C1"},
-        };
-        for (const auto &c : refuseCases) {
-            int m = indigoLoadMoleculeFromString(c.smiles);
-            if (m > 0) {
-                auto res = IupacNamer::generateName(m);
-                if (!res.success) {
-                    std::cout << "[PASS] SWEEP " << c.label << " refused: " << res.error.toStdString() << "\n";
-                    passed++;
-                } else {
-                    std::cout << "[FAIL] SWEEP " << c.label << " expected refusal, got '"
-                              << res.name.toStdString() << "'\n";
-                    failed++;
-                }
-                indigoFree(m);
-            } else {
-                std::cout << "[FAIL] SWEEP " << c.label << " failed to load SMILES\n";
-                failed++;
-            }
-        }
+        // ETHINYL_ESTRADIOL and DOLASETRON now name with full stereochemistry (tested in Phase 8 WS1 suite below).
 
         // Dodecahedrane (R=11) von Baeyer guard: must reject in < 500 ms
         {
@@ -10744,6 +10712,251 @@ int main() {
                 }
             } else {
                 failed++;
+            }
+        }
+    }
+
+    // === Phase 8 WS1: CIP Fallback Equivalence Suite (against Indigo rc == 0) ===
+    {
+        struct CipEquivCase {
+            const char *label;
+            const char *smiles;
+        };
+        const std::vector<CipEquivCase> cipCases = {
+            {"L-ALA", "N[C@@H](C)C(=O)O"},
+            {"D-ALA", "N[C@H](C)C(=O)O"},
+            {"L-CYS", "N[C@@H](CS)C(=O)O"},
+            {"EXEMESTANE", "C=C1C2[C@@](C=CC(C=2)=O)(C)[C@H]2CC[C@]3([C@H]([C@@H]2C1)CCC3=O)C"},
+            {"SERTRALINE", "CN[C@@H]1c2c(cccc2)[C@H](c2cc(Cl)c(Cl)cc2)CC1"},
+            {"BELZUTIFAN", "CS(c1c2[C@@H]([C@@H]([C@H](F)c2c(Oc2cc(C#N)cc(F)c2)cc1)F)O)(=O)=O"},
+            {"CIANIDANOL", "Oc1cc2O[C@@H]([C@H](Cc2c(O)c1)O)c1cc(O)c(O)cc1"},
+            {"PHYSOSTIGMINE", "CNC(Oc1cc2[C@]3([C@@H](N(C)c2cc1)N(C)CC3)C)=O"},
+            {"SULFASALAZINE", "O=C(c1c(O)ccc(/N=N/c2ccc(S(Nc3ncccc3)(=O)=O)cc2)c1)O"},
+            {"CIMETIDINE", "CN/C(/NC#N)=N\\CCSCc1c(C)[nH]cn1"},
+            {"DORZOLAMIDE", "CCN[C@@H]1c2c(sc(c2)S(=O)(=O)N)S(=O)(=O)[C@@H](C)C1"},
+            {"ESCITALOPRAM", "CN(CCC[C@@]1(c2c(cc(cc2)C#N)CO1)c1ccc(F)cc1)C"},
+            {"ZIMELDINE", "CN(C/C=C(\\c1cnccc1)/c1ccc(Br)cc1)C"},
+            {"ARMODAFINIL", "NC(C[S@+](C(c1ccccc1)c1ccccc1)[O-])=O"},
+        };
+        for (const auto &c : cipCases) {
+            int m = indigoLoadMoleculeFromString(c.smiles);
+            if (m <= 0) {
+                std::cout << "[FAIL] CIP equiv load failed: " << c.label << "\n";
+                failed++;
+                continue;
+            }
+            const int rc = indigoAddCIPStereoDescriptors(m);
+            if (rc < 0) {
+                std::cout << "[FAIL] CIP equiv Indigo rc=" << rc << " on " << c.label << "\n";
+                indigoFree(m);
+                failed++;
+                continue;
+            }
+            std::map<int, QChar> indigoAtoms;
+            int stIter = indigoIterateStereocenters(m);
+            if (stIter >= 0) {
+                for (int a = indigoNext(stIter); a > 0; a = indigoNext(stIter)) {
+                    int idx = indigoIndex(a);
+                    int cip = indigoStereocenterCIPDescriptor(a);
+                    if (cip == 2) indigoAtoms[idx] = 's';
+                    else if (cip == 3) indigoAtoms[idx] = 'r';
+                    else if (cip == 4) indigoAtoms[idx] = 'S';
+                    else if (cip == 5) indigoAtoms[idx] = 'R';
+                    indigoFree(a);
+                }
+                indigoFree(stIter);
+            }
+            const auto indigoBonds = computeIndigoBondCIP(m);
+            const auto fbAtoms = computeFallbackAtomCIP(m);
+            const auto fbBonds = computeFallbackBondCIP(m);
+            indigoFree(m);
+
+            if (fbAtoms == indigoAtoms && fbBonds == indigoBonds) {
+                std::cout << "[PASS] CIP equiv " << c.label << " (atoms=" << fbAtoms.size()
+                          << ", bonds=" << fbBonds.size() << ")\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] CIP equiv " << c.label << " mismatch! indigoAtoms=" << indigoAtoms.size()
+                          << " fbAtoms=" << fbAtoms.size() << " indigoBonds=" << indigoBonds.size()
+                          << " fbBonds=" << fbBonds.size() << "\n";
+                failed++;
+            }
+        }
+
+        // IUPAC 2013 P-92.1.4.2 reference checks (cross-checked against RDKit AssignCIPLabels)
+        // on cases where Indigo's older CIP calculator diverges.
+        {
+            int mDola = indigoLoadMoleculeFromString("O=C(c1c2c(cccc2)[nH]c1)O[C@H]1C[C@@H]2N3CC(=O)[C@H](C2)C[C@H]3C1");
+            const auto dolaAtoms = (mDola > 0) ? computeFallbackAtomCIP(mDola) : std::map<int, QChar>{};
+            if (mDola > 0) indigoFree(mDola);
+            const std::map<int, QChar> expDola{{12, 'r'}, {14, 'R'}, {19, 's'}, {22, 'S'}};
+            if (dolaAtoms == expDola) {
+                std::cout << "[PASS] CIP IUPAC 2013 reference DOLASETRON (mirror-plane pseudoasymmetry 12r,14R,19s,22S)\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] CIP IUPAC 2013 reference DOLASETRON mismatch\n";
+                failed++;
+            }
+
+            int mPina = indigoLoadMoleculeFromString("CC(C(C)(C)C)N/C(/Nc1ccncc1)=N\\C#N");
+            const auto pinaBonds = (mPina > 0) ? computeFallbackBondCIP(mPina) : std::map<std::pair<int, int>, QChar>{};
+            if (mPina > 0) indigoFree(mPina);
+            const std::map<std::pair<int, int>, QChar> expPina{{{7, 15}, 'E'}};
+            if (pinaBonds == expPina) {
+                std::cout << "[PASS] CIP IUPAC 2013 reference PINACIDIL ((7,15)=E)\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] CIP IUPAC 2013 reference PINACIDIL mismatch\n";
+                failed++;
+            }
+        }
+    }
+
+    // === Phase 8 WS1: Full Stereochemistry Propagation & CIP Fallback Named Suite ===
+    {
+        struct Ws1NamedCase {
+            const char *label;
+            const char *smiles;
+            const char *expected;
+        };
+        const std::vector<Ws1NamedCase> ws1Cases = {
+            {"WS1 ETHINYL_ESTRADIOL", "C#C[C@]1([C@]2(C)[C@H]([C@H]3[C@H](CC2)c2c(cc(cc2)O)CC3)CC1)O",
+             "(1S,10R,11S,14R,15S)-14-ethynyl-15-methyltetracyclo[8.7.0.0^{2,7}.0^{11,15}]heptadeca-2,4,6-triene-5,14-diol"},
+            {"WS1 NORETHINDRONE", "C#C[C@]1([C@]2(C)[C@H]([C@H]3[C@H](CC2)[C@@H]2C(=CC(CC2)=O)CC3)CC1)O",
+             "(1S,2R,10R,11S,14R,15S)-14-ethynyl-14-hydroxy-15-methyltetracyclo[8.7.0.0^{2,7}.0^{11,15}]heptadec-6-en-5-one"},
+            {"WS1 LEVONORGESTREL", "C#C[C@]1([C@]2(CC)[C@H]([C@H]3[C@H](CC2)[C@@H]2C(=CC(CC2)=O)CC3)CC1)O",
+             "(1S,2R,10R,11S,14R,15S)-15-ethyl-14-ethynyl-14-hydroxytetracyclo[8.7.0.0^{2,7}.0^{11,15}]heptadec-6-en-5-one"},
+            {"WS1 ATROPINE", "CN1[C@@H]2C[C@H](C[C@H]1CC2)OC(C(c1ccccc1)CO)=O",
+             "((1S,3r,5R)-8-methyl-8-azabicyclo[3.2.1]octan-3-yl) 3-hydroxy-2-phenylpropanoate"},
+            {"WS1 TROPISETRON", "CN1[C@@H]2C[C@H](C[C@H]1CC2)OC(c1c2c(cccc2)[nH]c1)=O",
+             "((1S,3r,5R)-8-methyl-8-azabicyclo[3.2.1]octan-3-yl) indole-3-carboxylate"},
+            {"WS1 TIOTROPIUM", "C[N+]1([C@@H]2[C@H]3[C@@H]([C@H]1C[C@H](C2)OC(C(c1sccc1)(c1sccc1)O)=O)O3)C",
+             "((1S,2S,4R,5R,7s)-9,9-dimethyl-3-oxa-9-azatricyclo[3.3.1.0^{2,4}]nonan-9-ium-7-yl) 2-hydroxy-2,2-di(thiophen-2-yl)ethanoate"},
+            {"WS1 DOLASETRON", "O=C(c1c2c(cccc2)[nH]c1)O[C@H]1C[C@@H]2N3CC(=O)[C@H](C2)C[C@H]3C1",
+             "((1R,3S,5R,7R)-10-oxo-8-azatricyclo[5.3.1.0^{3,8}]undecan-5-yl) indole-3-carboxylate"},
+            {"WS1 CALCITRIOL", "C=C1[C@@H](O)C[C@H](O)C/C/1=C/C=C1/[C@H]2[C@]([C@H](CC2)[C@@H](CCCC(O)(C)C)C)(C)CCC/1",
+             "(6R)-2-methyl-6-((1S,6R,7R)-6-methyl-2-{(E)-2-[(Z)-(3S,5R)-3,5-dihydroxy-2-methylidenecyclohexylidene]ethylidene}bicyclo[4.3.0]nonan-7-yl)heptan-2-ol"},
+            {"WS1 ROLAPITANT", "C[C@H](c1cc(C(F)(F)F)cc(C(F)(F)F)c1)OC[C@@]1(NC[C@]2(NC(=O)CC2)CC1)c1ccccc1",
+             "(5S,8S)-8-phenyl-8-[{[(1R)-1-[3,5-di(trifluoromethyl)phenyl]ethyl]oxy}methyl]-1,7-diazaspiro[4.5]decan-2-one"},
+            {"WS1 PARITAPREVIR", "Cc1ncc(C(N[C@@H]2C(=O)N3[C@@H](C[C@H](C3)Oc3c4c(cccc4)c4c(cccc4)n3)C(=O)N[C@@]3(C(NS(C4CC4)(=O)=O)=O)[C@@H](C3)C=CCCCCC2)=O)nc1 |c:51|",
+             "2-[((1S,4R,6S,7Z,14S,18R)-14-[(5-methylpyrazin-2-yl)amido]-4-(cyclopropylsulfonylcarbamoyl)-2,15-dioxo-3,16-diazatricyclo[14.3.0.0^{4,6}]nonadec-7-en-18-yl)oxy]dibenzo[1,2-b:1,2-d]pyridine"},
+            {"WS1 ZIMELDINE", "CN(C/C=C(\\c1cnccc1)/c1ccc(Br)cc1)C",
+             "(2Z)-N,N-dimethyl-3-(4-bromophenyl)-3-(pyridin-3-yl)prop-2-en-1-amine"},
+            {"WS1 METHAMPHETAMINE", "CN[C@H](Cc1ccccc1)C",
+             "(2S)-N-methyl-1-phenylpropan-2-amine"},
+            {"WS1 PHYSOSTIGMINE", "CNC(Oc1cc2[C@]3([C@@H](N(C)c2cc1)N(C)CC3)C)=O",
+             "(1aR,4aS)-1,2,4a-trimethyl-6-methylaminocarbonyloxybenzo[1,2-b]pyrrolidino[3,2-d]pyrrolidine"},
+            {"WS1 SULFASALAZINE", "O=C(c1c(O)ccc(/N=N/c2ccc(S(Nc3ncccc3)(=O)=O)cc2)c1)O",
+             "5-[(E)-4-((pyridin-2-yl)sulfamoyl)phenyldiazenyl]-2-hydroxybenzenecarboxylic acid"},
+            {"WS1 PINACIDIL", "CC(C(C)(C)C)N/C(/Nc1ccncc1)=N\\C#N",
+             "(Z)-N''-cyano-N-(pyridin-4-yl)-N'-(1,2,2-trimethylpropyl)guanidine"},
+            {"WS1 ARMODAFINIL", "NC(C[S@+](C(c1ccccc1)c1ccccc1)[O-])=O",
+             "2-[(R)-(diphenylmethyl)sulfinyl]ethanamide"},
+            {"WS1 CHLORPROTHIXENE", "CN(CC/C=C1\\c2c(ccc(c2)Cl)Sc2c\\1cccc2)C",
+             "(3E)-N,N-dimethyl-3-(8-chloro-5a,6-dihydro-1aH-dibenzo[1,2-b:1,2-e]thiopyran-6-ylidene)propan-1-amine"},
+            {"WS1 VINBARBITAL", "CC/C=C(/C1(C(=O)NC(=O)NC1=O)CC)\\C",
+             "5-ethyl-5-[(2E)-pent-2-en-2-yl]hexahydropyrimidine-2,4,6-trione"},
+            {"WS1 CENOBAMATE", "NC(O[C@H](c1c(Cl)cccc1)C[n]1nncn1)=O",
+             "(1R)-2-(1,2,3,5-tetrazol-1-yl)-1-(2-chlorophenyl)ethyl carbamate"},
+            {"WS1 SOLRIAMFETOL", "NC(OC[C@@H](Cc1ccccc1)N)=O",
+             "(2R)-2-amino-3-phenylpropyl carbamate"},
+            {"WS1 DRONABINOL", "CCCCCc1cc2OC([C@H]3[C@H](c2c(O)c1)C=C(C)CC3)(C)C",
+             "(2aR,6aR)-2,2,5-trimethyl-9-pentyl-2a,3,4,6a-tetrahydro-2H-dibenzo[1,2-b:1,2-d]pyran-7-ol"},
+            {"WS1 TOPOTECAN", "CC[C@@]1(c2cc3-c4c(cc5c(n4)ccc(O)c5CN(C)C)C[n]3c(=O)c2COC1=O)O",
+             "(4S)-11-dimethylaminomethyl-4-ethyl-4,12-dihydroxy-4,5-dihydro-7H-pyrano[4,3-d]benzo[3'',2'':5',6']pyrido[2',3':3,4]pyrrolidino[1,2-a]pyridine-5,8-dione"},
+            {"WS1 ESLICARBAZEPINE", "NC(N1c2c(cccc2)[C@@H](O)Cc2c1cccc2)=O",
+             "(7S)-7-hydroxy-1a,5a,6,7-tetrahydro-1H-dibenzo[1,2-b:1,2-f]azepine-1-carboxamide"},
+            {"WS1 DORZOLAMIDE", "CCN[C@@H]1c2c(sc(c2)S(=O)(=O)N)S(=O)(=O)[C@@H](C)C1",
+             "(2S,4S)-4-ethylamino-2-methyl-1,1-dioxo-6-sulfamoyl-1,2,3,4-tetrahydrothieno[2,3-b]thiopyran"},
+            {"WS1 ESCITALOPRAM", "CN(CCC[C@@]1(c2c(cc(cc2)C#N)CO1)c1ccc(F)cc1)C",
+             "(1S)-1-(3-dimethylaminopropyl)-1-(4-fluorophenyl)-1,3-dihydro-2-benzofuran-5-carbonitrile"},
+            {"WS1 FINERENONE", "CCOc1c2[C@@H](C(=C(Nc2c(C)cn1)C)C(=O)N)c1c(OC)cc(C#N)cc1",
+             "(4S)-4-(4-cyano-2-methoxyphenyl)-5-ethoxy-2,8-dimethyl-1,4-dihydro1,6-naphthyridine-3-carboxamide"},
+            {"WS1 SAQUINAVIR", "CC(NC([C@H]1N(C[C@H]([C@@H](NC([C@@H](NC(c2nc3c(cccc3)cc2)=O)CC(=O)N)=O)Cc2ccccc2)O)C[C@@H]2[C@@H](CCCC2)C1)=O)(C)C",
+             "(3S,4aS,8aS)-2-[(2R,3S)-3-[((1S)-1-[(quinolin-2-yl)amido]-3-amino-3-oxopropyl)amido]-2-hydroxy-4-phenylbutyl]-N-(1,1-dimethylethyl)-1,2,3,4,4a,5,6,7,8,8a-decahydroisoquinoline-3-carboxamide"},
+            {"WS1 TROVAFLOXACIN", "N[C@H]1[C@H]2[C@@H]1CN(C2)c1c(F)cc2c(c(c[n](-c3c(F)cc(F)cc3)c2n1)C(O)=O)=O",
+             "7-((1S,5R,6s)-6-amino-3-azabicyclo[3.1.0]hexan-3-yl)-1-(2,4-difluorophenyl)-6-fluoro-4-oxo-1,8-naphthyridine-3-carboxylic acid"},
+            {"WS1 HEPTENYL_BENZOIC", "O=C(O)c1ccc(C(CCC)/C=C/C)cc1",
+             "4-[(2E)-hept-2-en-4-yl]benzenecarboxylic acid"},
+            {"WS1 ISOTOPE_TETRALIN", "[35SH]c1ccc([C@H]2CCc3ccccc3[C@@H]2NC)cc1",
+             "[35S](1S,2R)-1-methylamino-2-(4-sulfanylphenyl)-1,2,3,4-tetrahydronaphthalene"},
+        };
+        for (const auto &c : ws1Cases) {
+            int m = indigoLoadMoleculeFromString(c.smiles);
+            if (m <= 0) {
+                std::cout << "[FAIL] " << c.label << " failed to load SMILES\n";
+                failed++;
+                continue;
+            }
+            auto res = IupacNamer::generateName(m);
+            indigoFree(m);
+            if (res.success && res.name == QString::fromUtf8(c.expected)) {
+                std::cout << "[PASS] " << c.label << " -> " << res.name.toStdString() << "\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] " << c.label << " expected '" << c.expected
+                          << "', got success=" << res.success << " name='" << res.name.toStdString()
+                          << "' err='" << res.error.toStdString() << "'\n";
+                failed++;
+            }
+        }
+
+        // Canonical SMILES & molfile atom-order round-trip determinism on plain-SMILES WS1 representatives
+        for (const auto &c : {
+                 ws1Cases[0],  // ETHINYL_ESTRADIOL
+                 ws1Cases[4],  // TROPISETRON
+                 ws1Cases[8],  // ROLAPITANT
+                 ws1Cases[13], // SULFASALAZINE
+                 ws1Cases[15], // ARMODAFINIL
+             }) {
+            int mOrig = indigoLoadMoleculeFromString(c.smiles);
+            if (mOrig <= 0) { failed++; continue; }
+            indigoLayout(mOrig);
+            const char *canSmiRaw = indigoCanonicalSmiles(mOrig);
+            const std::string canSmi = canSmiRaw ? canSmiRaw : "";
+            const char *molStrRaw = indigoMolfile(mOrig);
+            const std::string molStr = molStrRaw ? molStrRaw : "";
+            indigoFree(mOrig);
+
+            int mCan = indigoLoadMoleculeFromString(canSmi.c_str());
+            auto resCan = (mCan > 0) ? IupacNamer::generateName(mCan) : IupacResult{};
+            if (mCan > 0) indigoFree(mCan);
+
+            int mMol = indigoLoadMoleculeFromString(molStr.c_str());
+            auto resMol = (mMol > 0) ? IupacNamer::generateName(mMol) : IupacResult{};
+            if (mMol > 0) indigoFree(mMol);
+
+            const QString expQ = QString::fromUtf8(c.expected);
+            if (resCan.success && resCan.name == expQ && resMol.success && resMol.name == expQ) {
+                std::cout << "[PASS] WS1 determinism " << c.label << "\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] WS1 determinism " << c.label << " can='" << resCan.name.toStdString()
+                          << "' mol='" << resMol.name.toStdString() << "'\n";
+                failed++;
+            }
+        }
+        // CXSMILES determinism check for PARITAPREVIR via molfile (indigoCanonicalSmiles strips |c:51|)
+        {
+            const auto &c = ws1Cases[9]; // PARITAPREVIR
+            int mOrig = indigoLoadMoleculeFromString(c.smiles);
+            if (mOrig <= 0) {
+                failed++;
+            } else {
+                indigoLayout(mOrig);
+                const char *molStrRaw = indigoMolfile(mOrig);
+                const std::string molStr = molStrRaw ? molStrRaw : "";
+                indigoFree(mOrig);
+                int mMol = indigoLoadMoleculeFromString(molStr.c_str());
+                auto resMol = (mMol > 0) ? IupacNamer::generateName(mMol) : IupacResult{};
+                if (mMol > 0) indigoFree(mMol);
+                if (resMol.success && resMol.name == QString::fromUtf8(c.expected)) {
+                    std::cout << "[PASS] WS1 determinism " << c.label << " (molfile CXSMILES)\n";
+                    passed++;
+                } else {
+                    std::cout << "[FAIL] WS1 determinism " << c.label << " mol='" << resMol.name.toStdString() << "'\n";
+                    failed++;
+                }
             }
         }
     }
