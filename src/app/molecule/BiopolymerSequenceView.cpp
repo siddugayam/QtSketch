@@ -85,33 +85,42 @@ void BiopolymerSequenceView::buildSequenceView(const QString& sequenceText, cons
     m_seqType = type;
     const QHash<QString, MonomerTemplate>& table = tableFor(type);
 
-    QStringList lines = sequenceText.split(QLatin1Char('\n'));
-    QString cleaned;
-    for (const QString& line : lines) {
-        if (line.trimmed().startsWith(QLatin1Char('>'))) continue;
-        cleaned += line;
-    }
-    cleaned.remove(QRegularExpression(QStringLiteral("[^A-Za-z]")));
-    cleaned = cleaned.toUpper();
+    // Unknown letters stay visible as an ambiguous "?" placeholder in the type's class, so
+    // neighbours are never silently joined. Digits, '*', '-' and whitespace are still dropped.
+    const QString placeholderClass = (type == QStringLiteral("RNA") || type == QStringLiteral("DNA"))
+        ? QStringLiteral("Base") : QStringLiteral("AminoAcid");
 
     int prevId = -1;
-    for (int i = 0; i < cleaned.size(); ++i) {
-        QString ch(cleaned[i]);
-        if (!table.contains(ch)) continue;
-        const MonomerTemplate& tpl = table.value(ch);
-        int idx = m_monomers.size();
-        int id = m_nextId++;
-        BioMonomer m;
-        m.id = id;
-        m.label = ch;
-        m.alias = tpl.alias;
-        m.x = (idx % kRowLen) * kCellWidth;
-        m.y = (idx / kRowLen) * kCellWidth * 2;
-        m.monomerClass = tpl.monomerClass;
-        m.ambiguous = tpl.ambiguous;
-        m_monomers.append(m);
-        if (prevId != -1) m_bonds.append({prevId, id});
-        prevId = id;
+    const QStringList lines = sequenceText.split(QLatin1Char('\n'));
+    for (const QString& line : lines) {
+        // Each FASTA header starts a new record: no bond across the boundary.
+        if (line.trimmed().startsWith(QLatin1Char('>'))) { prevId = -1; continue; }
+        QString cleaned = line;
+        cleaned.remove(QRegularExpression(QStringLiteral("[^A-Za-z]")));
+        cleaned = cleaned.toUpper();
+        for (int i = 0; i < cleaned.size(); ++i) {
+            QString ch(cleaned[i]);
+            MonomerTemplate tpl;
+            if (table.contains(ch)) {
+                tpl = table.value(ch);
+            } else {
+                ch = QStringLiteral("?");
+                tpl = { QStringLiteral("Unknown"), placeholderClass, true };
+            }
+            int idx = m_monomers.size();
+            int id = m_nextId++;
+            BioMonomer m;
+            m.id = id;
+            m.label = ch;
+            m.alias = tpl.alias;
+            m.x = (idx % kRowLen) * kCellWidth;
+            m.y = (idx / kRowLen) * kCellWidth * 2;
+            m.monomerClass = tpl.monomerClass;
+            m.ambiguous = tpl.ambiguous;
+            m_monomers.append(m);
+            if (prevId != -1) m_bonds.append({prevId, id});
+            prevId = id;
+        }
     }
 }
 

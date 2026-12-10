@@ -256,10 +256,10 @@ bool SettingsService::savePreset(const QString& name, bool allowOverwrite) {
             // Update existing preset
             m_presets[i].drawingStyle = m_draftDrawingStyle;
             m_presets[i].pageSettings = m_draftPageSettings;
-            m_presetsDirty = false;
-            savePresetsToStorage();
+            m_presetsDirty = !savePresetsToStorage();
+            if (m_presetsDirty) emit presetError(QStringLiteral("Could not save preset '%1' to disk").arg(trimmed));
             emit presetsChanged();
-            return true;
+            return !m_presetsDirty;
         }
     }
     
@@ -270,10 +270,12 @@ bool SettingsService::savePreset(const QString& name, bool allowOverwrite) {
     preset.drawingStyle = m_draftDrawingStyle;
     preset.pageSettings = m_draftPageSettings;
     m_presets.append(preset);
-    m_presetsDirty = false;
-    savePresetsToStorage();
+    // On a failed write the preset stays in memory and m_presetsDirty stays true, so the
+    // destructor retries; the caller is told it was not saved.
+    m_presetsDirty = !savePresetsToStorage();
+    if (m_presetsDirty) emit presetError(QStringLiteral("Could not save preset '%1' to disk").arg(trimmed));
     emit presetsChanged();
-    return true;
+    return !m_presetsDirty;
 }
 
 bool SettingsService::deletePreset(int index) {
@@ -286,10 +288,10 @@ bool SettingsService::deletePreset(int index) {
     }
     
     m_presets.removeAt(index);
-    m_presetsDirty = false;
-    savePresetsToStorage();
+    m_presetsDirty = !savePresetsToStorage();
+    if (m_presetsDirty) emit presetError(QStringLiteral("Could not save the preset list to disk"));
     emit presetsChanged();
-    return true;
+    return !m_presetsDirty;
 }
 
 bool SettingsService::hasPreset(const QString& name) const {
@@ -454,8 +456,8 @@ void SettingsService::loadPresetsFromStorage() {
     m_presetsLoaded = true;
 }
 
-void SettingsService::savePresetsToStorage() {
-    if (!m_presetsLoaded) return;
+bool SettingsService::savePresetsToStorage() {
+    if (!m_presetsLoaded) return true;
     
     QString path = getPresetsPath();
     QDir().mkpath(QFileInfo(path).dir().path());
@@ -489,7 +491,10 @@ void SettingsService::savePresetsToStorage() {
     
     QJsonDocument doc(array);
     QSaveFile file(path);
-    if (!(file.open(QIODevice::WriteOnly) && file.write(doc.toJson()) >= 0 && file.commit())) {
+    const QByteArray bytes = doc.toJson();
+    if (!(file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size() && file.commit())) {
         qWarning() << "SettingsService: Failed to save presets to" << path;
+        return false;
     }
+    return true;
 }

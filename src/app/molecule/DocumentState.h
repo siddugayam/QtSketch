@@ -164,9 +164,9 @@ public:
     QString copySelection(bool forNaming = false) const;
 
     // 10-state.js's deleteSelection (862-961) / this migration's own sgroup-aware-deletion
-    // gap, deferred since sub-project 3a and explicitly assigned here. Deliberately has NO
-    // "empty selection = no-op" guard -- matches the real function's own actual behavior
-    // (an empty selection is a harmless no-op command, not skipped entirely). See
+    // gap, deferred since sub-project 3a and explicitly assigned here. When nothing real is
+    // selected (empty or only stale ids) it clears the selection and pushes no history step
+    // and does not mark the document dirty. See
     // docs/superpowers/specs/2026-08-03-delete-selection-cpp-design.md for the full design.
     void deleteSelectionEntities();
 

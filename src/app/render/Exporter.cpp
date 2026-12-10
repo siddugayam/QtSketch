@@ -1,10 +1,12 @@
 // src/app/render/Exporter.cpp
 #include "Exporter.h"
 #include <QPdfWriter>
+#include <QPageLayout>
 #include <QSvgGenerator>
 #include <QImage>
 #include <QPainter>
 #include <QFile>
+#include <QFileInfo>
 #include <QDebug>
 
 // ============================================================================
@@ -88,8 +90,22 @@ bool PdfExporter::exportToFile(const RenderScene& scene, const QString& filePath
     const double clampedMarginW = effMargins.left() + effMargins.right();
     const double clampedMarginH = effMargins.top() + effMargins.bottom();
 
+    // QPdfWriter/QSvgGenerator report no open or write errors. Truncate the target up front so an
+    // unwritable path fails here and a non-empty file afterwards proves something was written.
+    {
+        QFile probe(filePath);
+        if (!probe.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+            setError(QStringLiteral("Cannot write PDF file: %1").arg(probe.errorString()));
+            return false;
+        }
+    }
+
     // Create PDF writer only after bounds and page size are validated
     QPdfWriter writer(filePath);
+
+    // The fit and centring maths below assume the painter origin is the page corner and
+    // writer.width()/height() are the full page, so drop Qt's default page margins.
+    writer.setPageMargins(QMarginsF(0, 0, 0, 0), QPageLayout::Millimeter);
     
     // Set page size directly in mm
     writer.setPageSize(QPageSize(QSizeF(pageSizeMm.width(), pageSizeMm.height()), QPageSize::Millimeter));
@@ -150,6 +166,11 @@ bool PdfExporter::exportToFile(const RenderScene& scene, const QString& filePath
 
     painter.restore();
     painter.end();
+
+    if (QFileInfo(filePath).size() <= 0) {
+        setError(QStringLiteral("Failed to write PDF file"));
+        return false;
+    }
 
     return true;
 }
@@ -263,6 +284,15 @@ bool SvgExporter::exportToFile(const RenderScene& scene, const QString& filePath
         }
     }
     
+    // See PdfExporter: fail early on an unwritable path, then verify output after painting.
+    {
+        QFile probe(filePath);
+        if (!probe.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+            setError(QStringLiteral("Cannot write SVG file: %1").arg(probe.errorString()));
+            return false;
+        }
+    }
+
     // Create painter
     QPainter painter;
     if (!painter.begin(&generator)) {
@@ -288,6 +318,11 @@ bool SvgExporter::exportToFile(const RenderScene& scene, const QString& filePath
     
     painter.restore();
     painter.end();
+
+    if (QFileInfo(filePath).size() <= 0) {
+        setError(QStringLiteral("Failed to write SVG file"));
+        return false;
+    }
     
     return true;
 }
@@ -375,7 +410,8 @@ bool PngExporter::exportToFile(const RenderScene& scene, const QString& filePath
         setError(QStringLiteral("Failed to allocate PNG image buffer"));
         return false;
     }
-    image.fill(m_backgroundColor);
+    // An invalid colour (e.g. an unparseable option string) would fill black; use white instead.
+    image.fill(m_backgroundColor.isValid() ? m_backgroundColor : QColor(Qt::white));
     // Point sizes (fonts, pen widths) scale by the image's DPI, which defaults to 96.
     const double effectiveDpi = std::max(1.0, m_dpi * rasterScale);
     image.setDotsPerMeterX(std::max(1, qRound(effectiveDpi / 0.0254)));

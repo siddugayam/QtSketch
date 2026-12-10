@@ -662,7 +662,9 @@ int EditableMolecule::namingClone() const {
     }
 
     const QList<BondId> orderedBonds = bondIdsInIndigoOrder();
-    indigoSetOption("molfile-saving-mode", "2000");
+    // V2000 cannot hold more than 999 atoms or bonds; let Indigo pick the format for larger structures.
+    const bool fitsV2000 = indigoCountAtoms(clone) <= 999 && indigoCountBonds(clone) <= 999;
+    indigoSetOption("molfile-saving-mode", fitsV2000 ? "2000" : "auto");
     const char* rawMf = indigoMolfile(clone);
     const QByteArray mfBytes = rawMf ? QByteArray(rawMf) : QByteArray();
     indigoSetOption("molfile-saving-mode", "auto");
@@ -2247,6 +2249,8 @@ QHash<AtomId, int> EditableMolecule::allAtomCipDescriptors() const {
     activateSession();
     int clone = indigoClone(m_mol);
     if (clone < 0) return result;
+    // Indigo's CIP ranking needs Kekule bonds (aromatic bonds get no duplicate atoms).
+    indigoDearomatize(clone);
     if (indigoAddCIPStereoDescriptors(clone) < 0) { indigoFree(clone); return result; }
     // The clone has no index gaps, so walk both molecules in step.
     int liveIter = indigoIterateAtoms(m_mol);

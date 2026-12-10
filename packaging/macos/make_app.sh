@@ -73,10 +73,15 @@ for l in LGPL-3.0-only GPL-3.0-only LGPL-2.1-only; do
     [ -s "$LIC/$l.txt" ] || { echo "Missing required license file: $l.txt"; exit 1; }
 done
 
-# macdeployqt can return non-zero on harmless warnings; verify bundled frameworks explicitly.
+# A non-zero macdeployqt exit is fatal; the framework check below is kept as a second guard.
 QML_DIR="$BUILD/Sketch/App"
 [ -d "$QML_DIR" ] || QML_DIR="$ROOT"
-"$MACDEPLOYQT" "$APP" -qmldir="$QML_DIR" -no-strip >/dev/null 2>&1 || true
+DEPLOY_LOG="$ROOT/dist/macdeployqt.log"
+if ! "$MACDEPLOYQT" "$APP" -qmldir="$QML_DIR" -no-strip >"$DEPLOY_LOG" 2>&1; then
+    echo "macdeployqt failed (full log: $DEPLOY_LOG); last 20 lines:"
+    tail -n 20 "$DEPLOY_LOG"
+    exit 1
+fi
 for fw in QtCore QtGui QtQml QtQuick; do
     [ -d "$APP/Contents/Frameworks/$fw.framework" ] || { echo "macdeployqt did not bundle $fw"; exit 1; }
 done
@@ -115,7 +120,7 @@ for _pass in 1 2 3 4 5 6 7 8; do
             [ -n "$dep" ] || continue
             case "$dep" in
                 /opt/homebrew/*.framework/*|/usr/local/*.framework/*)
-                    prefix="${dep%%/*.framework/*}"
+                    prefix="${dep%/*.framework/*}"
                     rel="${dep#"$prefix/"}"
                     install_name_tool -change "$dep" "@executable_path/../Frameworks/$rel" "$f" 2>/dev/null || true
                     ;;

@@ -53,6 +53,7 @@ bool parseBinaryDataArrayElement(QXmlStreamReader& xml,
                                  const QHash<QString, MzmlParamBlock>& refGroups,
                                  MSSpectrum& spec,
                                  SpectrumArraySink& sink,
+                                 QStringList& warnings,
                                  QString& errorOut) {
     const QString& specId = spec.id;
     int arrayLen = defaultArrayLength;
@@ -121,12 +122,25 @@ bool parseBinaryDataArrayElement(QXmlStreamReader& xml,
         }
     }
 
+    // Only the m/z and intensity arrays are essential; other arrays are skipped with a warning.
+    if (role == ArrayRole::Unknown) {
+        warnings.append(QStringLiteral("mzML: spectrum '%1' has a binaryDataArray without a recognized array-type CV; the array was skipped.").arg(specId));
+        return true;
+    }
+    if (role == ArrayRole::Supplementary &&
+        (!sawBinaryTag || compression == MzmlCompressionMode::Unsupported)) {
+        warnings.append(QStringLiteral("mzML: spectrum '%1' supplementary array '%2' has no <binary> element or an unsupported compression; the array was skipped.")
+                            .arg(specId, suppArrayName));
+        return true;
+    }
     if (!sawBinaryTag) { errorOut = QStringLiteral("Missing <binary> element in spectrum '%1'").arg(specId); return false; }
     if (compression == MzmlCompressionMode::Unsupported) { errorOut = QStringLiteral("Unsupported binary compression in spectrum '%1'").arg(specId); return false; }
-    if (role == ArrayRole::Unknown) { errorOut = QStringLiteral("binaryDataArray in spectrum '%1' lacks a recognized array-type CV").arg(specId); return false; }
     if (role == ArrayRole::Supplementary) {
-        if (!decodeSupplementaryBinaryArray(base64Payload, arrayLen, precision, compression, specId, errorOut)) {
-            return false;
+        QString suppErr;
+        if (!decodeSupplementaryBinaryArray(base64Payload, arrayLen, precision, compression, specId, suppErr)) {
+            warnings.append(QStringLiteral("mzML: spectrum '%1' supplementary array '%2' could not be decoded and was skipped (%3).")
+                                .arg(specId, suppArrayName, suppErr));
+            return true;
         }
         QString key = QStringLiteral("supplementary_array:") + suppArrayName;
         int dupIndex = 2;
@@ -171,6 +185,7 @@ bool parseSpectrumElement(QXmlStreamReader& xml,
                           qint64& nextPeakId,
                           MSSpectrum& spec,
                           MzmlIgnoredCvs& ignored,
+                          QStringList& warnings,
                           QString& errorOut) {
     const QXmlStreamAttributes sAttrs = xml.attributes();
     spec.id = sAttrs.value(QLatin1String("id")).toString();
@@ -243,6 +258,8 @@ bool parseSpectrumElement(QXmlStreamReader& xml,
                     }
                     if (cv.unitAccession == QLatin1String("UO:0000031") ||
                         cv.unitName.contains(QLatin1String("minute"), Qt::CaseInsensitive)) rt *= 60.0;
+                    else if (cv.unitAccession == QLatin1String("UO:0000032") ||
+                             cv.unitName.contains(QLatin1String("hour"), Qt::CaseInsensitive)) rt *= 3600.0;
                     else if (cv.unitAccession == QLatin1String("UO:0000028") ||
                              cv.unitName.contains(QLatin1String("millisecond"), Qt::CaseInsensitive)) rt *= 0.001;
                     if (!std::isfinite(rt)) {
@@ -261,7 +278,7 @@ bool parseSpectrumElement(QXmlStreamReader& xml,
             if (!parseMzmlPrecursorElement(xml, spec.id, refGroups, prec, errorOut, &ignored)) return false;
             spec.precursors.push_back(std::move(prec));
         } else if (sTag == QLatin1String("binaryDataArray")) {
-            if (!parseBinaryDataArrayElement(xml, defaultArrayLength, refGroups, spec, sink, errorOut)) {
+            if (!parseBinaryDataArrayElement(xml, defaultArrayLength, refGroups, spec, sink, warnings, errorOut)) {
                 return false;
             }
         }
@@ -385,7 +402,7 @@ MSIOResult MzmlReader::parseDevice(QIODevice* device,
             }
         } else if (tag == QLatin1String("spectrum")) {
             MSSpectrum spec;
-            if (!parseSpectrumElement(xml, refGroups, cancelFlag, static_cast<int>(exp.spectra.size()), nextPeakId, spec, ignoredCvs, res.error)) {
+            if (!parseSpectrumElement(xml, refGroups, cancelFlag, static_cast<int>(exp.spectra.size()), nextPeakId, spec, ignoredCvs, res.warnings, res.error)) {
                 return res;
             }
             int suppInSpectrum = 0;
@@ -450,6 +467,9 @@ MSIOResult MzmlReader::parseDevice(QIODevice* device,
                                 .arg(suppArrayCount)
                                 .arg(suppArrayNames.join(QStringLiteral(", ")))
                                 .arg(suppSpectrumCount));
+    }
+    if (exp.spectra.empty()) {
+        res.warnings.append(QStringLiteral("mzML: file contains no spectra."));
     }
     res.ok = true;
     res.experiment = std::move(exp);

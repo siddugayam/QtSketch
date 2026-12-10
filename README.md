@@ -51,7 +51,7 @@
 
 ## ⚡ Quick Setup and Build (macOS and Linux)
 
-[`install_and_build.sh`](install_and_build.sh) installs missing OS packages, fetches Indigo (with SHA-256 verification), compiles Imago from source, builds QtSketch, runs all 29 CTest suites, and packages a self-contained `.dmg` (macOS) or `.AppImage` (Linux):
+[`install_and_build.sh`](install_and_build.sh) installs missing OS packages, fetches Indigo (with SHA-256 verification), compiles Imago from source, builds QtSketch, runs all 30 registered CTest tests, and packages a self-contained `.dmg` (macOS) or `.AppImage` (Linux):
 
 ```bash
 ./install_and_build.sh
@@ -172,7 +172,7 @@ If you switch generators or toolchains, delete `build\CMakeCache.txt` and `build
 
 ## 🧪 Tests
 
-**29 automated CTest suites** are registered with CMake and built alongside the app:
+**30 automated CTest tests** (29 C++ test executables plus a Python UI static check, registered when Python 3 is found) are registered with CMake and built alongside the app:
 
 ```bash
 QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure

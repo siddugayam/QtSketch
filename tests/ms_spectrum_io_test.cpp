@@ -35,6 +35,13 @@ static int g_fail = 0;
     } \
 } while (0)
 
+static bool anyContainsWarning(const QStringList& list, const QString& needle) {
+    for (const QString& s : list) {
+        if (s.contains(needle)) return true;
+    }
+    return false;
+}
+
 static QByteArray makeRawFloatBytes(const std::vector<double>& vals, bool f64, bool zlib) {
     return ms::MzmlBinaryCodec::encodeBase64Floats(vals, f64, zlib);
 }
@@ -288,8 +295,32 @@ static void test_mzmlStrictRejections() {
         "<binaryDataArray><cvParam accession=\"MS:1000523\"/><cvParam accession=\"MS:1000576\"/>"
         "<cvParam accession=\"MS:1000517\" name=\"signal to noise array\"/><binary>@@@CORRUPT@@@</binary></binaryDataArray>"
         "</binaryDataArrayList></spectrum></spectrumList></run></mzML>");
-    CHECK(!ms::MzmlReader::readBytes(badSuppXml).ok,
-          "corrupt supplementary binaryDataArray is strictly rejected");
+    {
+        const auto badSuppRes = ms::MzmlReader::readBytes(badSuppXml);
+        CHECK(badSuppRes.ok && badSuppRes.experiment.spectra.size() == 1 &&
+                  badSuppRes.experiment.spectra[0].peaks.size() == 1 &&
+                  anyContainsWarning(badSuppRes.warnings, QStringLiteral("signal to noise array")),
+              "corrupt supplementary binaryDataArray is skipped with a warning; m/z and intensity still import");
+    }
+    // Corrupt primary array stays strict (see badB64Xml above); unknown-role array is skipped.
+    const QByteArray unknownRoleXml = QByteArrayLiteral(
+        "<?xml version=\"1.0\"?><mzML><run><spectrumList count=\"1\">"
+        "<spectrum index=\"0\" id=\"scan=1\" defaultArrayLength=\"1\">"
+        "<cvParam accession=\"MS:1000511\" value=\"1\"/>"
+        "<binaryDataArrayList count=\"3\">"
+        "<binaryDataArray><cvParam accession=\"MS:1000523\"/><cvParam accession=\"MS:1000576\"/>"
+        "<cvParam accession=\"MS:1000514\"/><binary>") + makeRawFloatBytes({100.0}, true, false) + QByteArrayLiteral("</binary></binaryDataArray>"
+        "<binaryDataArray><cvParam accession=\"MS:1000523\"/><cvParam accession=\"MS:1000576\"/>"
+        "<cvParam accession=\"MS:1000515\"/><binary>") + makeRawFloatBytes({500.0}, true, false) + QByteArrayLiteral("</binary></binaryDataArray>"
+        "<binaryDataArray><cvParam accession=\"MS:1000523\"/><cvParam accession=\"MS:1000576\"/>"
+        "<binary>AAAA</binary></binaryDataArray>"
+        "</binaryDataArrayList></spectrum></spectrumList></run></mzML>");
+    {
+        const auto unkRes = ms::MzmlReader::readBytes(unknownRoleXml);
+        CHECK(unkRes.ok && unkRes.experiment.spectra.size() == 1 && unkRes.experiment.spectra[0].peaks.size() == 1 &&
+                  anyContainsWarning(unkRes.warnings, QStringLiteral("array-type")),
+              "binaryDataArray without an array-type CV is skipped with a warning");
+    }
 
     // 6) Intensities exceeding float32 max round-trip losslessly via automatic 64-bit promotion
     ms::MSExperiment hugeIntExp;
@@ -484,8 +515,9 @@ static void test_mgfPrecursorsAndMzmlExport() {
         exp.spectra[1].precursors[0].spectrumRef = unresolvedRef;
         QByteArray bytes;
         const auto result = ms::MzmlWriter::writeBytes(exp, bytes);
-        CHECK(!result.ok && bytes.isEmpty() && result.error.contains(unresolvedRef),
-              "ambiguous and missing precursor references fail export before publishing bytes");
+        CHECK(result.ok && !bytes.isEmpty() && !bytes.contains("spectrumRef=") &&
+                  anyContainsWarning(result.metadataLossWarnings, unresolvedRef),
+              "ambiguous and missing precursor references are omitted with a loss warning instead of failing export");
     }
 }
 
@@ -660,8 +692,9 @@ static void test_postMergeSweepRegressions() {
 
         QByteArray bytes;
         const auto wRes = ms::MzmlWriter::writeBytes(exp, bytes);
-        CHECK(!wRes.ok && bytes.isEmpty(),
-              "precursor spectrumRef='scan=1' is rejected when source spectrum[0].id was empty");
+        CHECK(wRes.ok && !bytes.contains("spectrumRef=") &&
+                  anyContainsWarning(wRes.metadataLossWarnings, QStringLiteral("scan=1")),
+              "precursor spectrumRef='scan=1' is omitted with a warning when source spectrum[0].id was empty");
     }
 
     // 5. MSFacade::attachPlotItem preserves selectedPeakId across shared plot switches
@@ -814,8 +847,16 @@ static void test_postMergeSweepRegressions() {
         // Round-3 MS regressions: invalid m/z filter returns 0 rows, MS:1000786 value attribute + scanList param isolation,
         // and oversized Base64 rejection before decode
         sciFacade.setPeakFilter(0.0, false, QStringLiteral("not_a_number"));
-        CHECK(sciFacade.peakModel()->rowCount() == 0,
-              "invalid non-numeric m/z filter returns 0 peaks instead of matching all peaks");
+        CHECK(sciFacade.peakModel()->rowCount() == 2,
+              "invalid non-numeric m/z filter applies no filter (all peaks shown)");
+        for (const QString& bad : {QStringLiteral("abc"), QStringLiteral("100-")}) {
+            sciFacade.setPeakFilter(0.0, false, bad);
+            CHECK(sciFacade.peakModel()->rowCount() == 2, "invalid m/z filter text applies no filter");
+        }
+        sciFacade.setPeakFilter(0.0, false, QStringLiteral("0,015"));
+        CHECK(sciFacade.peakModel()->rowCount() == 1, "comma decimal separator is accepted in the m/z filter");
+        sciFacade.setPeakFilter(0.0, false, QStringLiteral("0.01-0.02"));
+        CHECK(sciFacade.peakModel()->rowCount() == 1, "valid m/z range filter still filters");
 
         const QString oversizedB64(static_cast<qsizetype>(ms::MzmlBinaryCodec::kMaxPointsPerSpectrum * 6), QLatin1Char('A'));
         std::vector<double> dummyOut;
@@ -1191,6 +1232,48 @@ static void test_cancellationAndStaleImports() {
           "only the second of two back-to-back imports is applied and reported");
 }
 
+static void test_importExportRobustness() {
+    std::printf("--- Test 9: tolerant CHARGE, RTINSECONDS exponent, hour unit, 32-bit promotion, empty mzML ---\n");
+    // CHARGE=0 / empty are unknown, not fatal
+    const auto mgf = ms::MgfReader::readBytes(QByteArrayLiteral(
+        "BEGIN IONS\nPEPMASS=500\nCHARGE=0\n100 10\nEND IONS\n"
+        "BEGIN IONS\nPEPMASS=500\nCHARGE=\n100 10\nEND IONS\n"
+        "BEGIN IONS\nPEPMASS=500\nCHARGE=2+\nRTINSECONDS=1.5e-3\n100 10\nEND IONS\n"));
+    CHECK(mgf.ok && mgf.experiment.spectra.size() == 3, "MGF with CHARGE=0 and empty CHARGE imports");
+    if (mgf.ok && mgf.experiment.spectra.size() == 3) {
+        const auto& sp = mgf.experiment.spectra;
+        CHECK(!sp[0].precursors[0].hasChargeState && !sp[1].precursors[0].hasChargeState &&
+                  sp[2].precursors[0].hasChargeState && sp[2].precursors[0].chargeState == 2,
+              "CHARGE=0 and empty CHARGE leave the charge unknown; real charges are kept");
+        CHECK(anyContainsWarning(mgf.warnings, QStringLiteral("2 CHARGE")), "unknown CHARGE values are reported once");
+        CHECK(sp[2].hasRetentionTime && std::abs(sp[2].retentionTimeSeconds - 0.0015) < 1e-12,
+              "RTINSECONDS=1.5e-3 parses as an exponent, not a range");
+    }
+    const auto mgfRange = ms::MgfReader::readBytes(QByteArrayLiteral(
+        "BEGIN IONS\nPEPMASS=500\nRTINSECONDS=10-20\n100 10\nEND IONS\n"));
+    CHECK(mgfRange.ok && mgfRange.experiment.spectra[0].retentionTimeSeconds == 10.0,
+          "RTINSECONDS range still uses the first value");
+
+    // Scan start time in hours
+    const QByteArray hourXml = QByteArrayLiteral(
+        "<?xml version=\"1.0\"?><mzML><run><spectrumList count=\"1\">"
+        "<spectrum index=\"0\" id=\"scan=1\" defaultArrayLength=\"0\">"
+        "<cvParam accession=\"MS:1000511\" value=\"1\"/>"
+        "<scanList count=\"1\"><scan><cvParam accession=\"MS:1000016\" name=\"scan start time\" value=\"0.5\""
+        " unitCvRef=\"UO\" unitAccession=\"UO:0000032\" unitName=\"hour\"/></scan></scanList>"
+        "</spectrum></spectrumList></run></mzML>");
+    const auto hourRes = ms::MzmlReader::readBytes(hourXml);
+    CHECK(hourRes.ok && hourRes.experiment.spectra.size() == 1 &&
+              std::abs(hourRes.experiment.spectra[0].retentionTimeSeconds - 1800.0) < 1e-9,
+          "scan start time in hours is converted to seconds");
+
+    // mzML with zero spectra warns but stays ok
+    const auto empty = ms::MzmlReader::readBytes(QByteArrayLiteral(
+        "<?xml version=\"1.0\"?><mzML><run><spectrumList count=\"0\"></spectrumList></run></mzML>"));
+    CHECK(empty.ok && empty.experiment.spectra.empty() && anyContainsWarning(empty.warnings, QStringLiteral("no spectra")),
+          "mzML with zero spectra imports with a 'no spectra' warning");
+}
+
 int main(int argc, char** argv) {
     QGuiApplication app(argc, argv);
     test_mzmlEncodingsAndRefParamGroups();
@@ -1206,6 +1289,7 @@ int main(int argc, char** argv) {
     test_exportProvenanceAndIdWarnings();
     test_indexedOffsetsAndChecksum();
     test_cancellationAndStaleImports();
+    test_importExportRobustness();
 
     std::printf("\nSummary: %d passed, %d failed.\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

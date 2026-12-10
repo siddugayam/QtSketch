@@ -1175,6 +1175,15 @@ static void test_stereoCipAccessors() {
         CHECK(m.bondStereoDirection(9999) == 0, "invalid id: bondStereoDirection returns 0");
         CHECK(m.atomCipDescriptor(9999) == 0, "invalid id: atomCipDescriptor returns 0");
     }
+    {
+        // Aromatic bond notation must not change the ranking: phenyl outranks cyclohexyl.
+        for (const char* smi : { "C[C@H](C1CCCCC1)c1ccccc1", "C[C@H](C1CCCCC1)C1=CC=CC=C1" }) {
+            EditableMolecule ar(QString::fromLatin1(smi));
+            const QList<AtomId> ids = ar.atomIdsInIndigoOrder();
+            CHECK(ids.size() == 14 && ar.atomCipDescriptor(ids[1]) == 5,
+                  "1-cyclohexyl-1-phenylethane centre is R for aromatic and Kekule input");
+        }
+    }
 }
 
 static void test_sgroupIntrospectionAccessors() {
@@ -2492,11 +2501,21 @@ static void test_loadFromHydrogenOpsKeepMetadata() {
     CHECK(m.atomAAM(findAtomBySymbol(m, "I")) == 0, "different heavy-atom count: AAM is not restored");
 }
 
+static void test_namingMolfileOfLargeStructure() {
+    std::printf("--- Test: molfileForNaming works above the 999-atom V2000 limit ---\n");
+    EditableMolecule small(QStringLiteral("CCO"));
+    CHECK(!small.molfileForNaming().isEmpty(), "small structure still gives a naming molfile");
+    EditableMolecule big(QString(1000, QLatin1Char('C')));
+    CHECK(big.isValid() && big.atomCount() == 1000, "setup: 1000-atom chain loads");
+    CHECK(!big.molfileForNaming().isEmpty(), "a 1000-atom structure still gives a naming molfile");
+}
+
 int main() {
     unsigned long long session = indigoAllocSessionId();
     indigoSetSessionId(session);
 
     spike_idBehavior();
+    test_namingMolfileOfLargeStructure();
     test_constructionAndMolfile();
     test_toKetJson();
     test_atomBondCrud();

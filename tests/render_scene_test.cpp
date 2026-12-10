@@ -14,6 +14,7 @@
 #include "app/molecule/PageSettings.h"
 #include <QTemporaryDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QSvgRenderer>
 
 static int g_pass = 0, g_fail = 0;
@@ -388,6 +389,12 @@ int main(int argc, char** argv) {
         { QPainter sp(&svgImg); renderer.render(&sp); }
         inkBox(svgImg, minX, maxX, minY, maxY);
         CHECK(renderer.isValid() && maxX >= minX, "SVG: the O label is drawn");
+
+        const QString pdfPath = dir.filePath("label.pdf");
+        PdfExporter pdf;
+        CHECK(pdf.exportToFile(s, pdfPath), "PDF export succeeds");
+        QFile pf(pdfPath);
+        CHECK(pf.open(QIODevice::ReadOnly) && pf.read(5) == "%PDF-", "PDF: the file has a PDF header");
     }
 
     // Test 12: outer double/triple bond offset lines on unlabelled carbons stay unclipped.
@@ -643,6 +650,61 @@ int main(int argc, char** argv) {
         QImage wideImg(widePngPath);
         CHECK(!wideImg.isNull() && wideImg.width() <= 16384 && wideImg.height() <= 16384,
               "downscaled wide PNG stays within 16384 px raster dimension cap");
+    }
+
+    // Test 15: text annotation bounds, arrow-kind bounds, background fallback, write failures
+    std::printf("--- Test 15: text/arrow export fixes and exporter error paths ---\n");
+    {
+        QTemporaryDir dir;
+        CHECK(dir.isValid(), "temp dir for Test 15");
+
+        auto textScene = [&](const QString& content, RenderScene& out) {
+            RenderPrimitives p;
+            TextPrim t; t.id = 0; t.x = 10.0; t.y = 10.0; t.content = content; t.bold = false; t.italic = false;
+            p.texts.append(t);
+            return out.build(p, style, page);
+        };
+        RenderScene oneLine, threeLines;
+        CHECK(textScene(QStringLiteral("Hello"), oneLine) && textScene(QStringLiteral("Hello\nHello\nHello"), threeLines),
+              "text-only scenes build");
+        CHECK(oneLine.modelBounds().left() > 9.0 && oneLine.modelBounds().left() <= 10.0,
+              "text annotation bounds are left-anchored at x, not centred");
+        CHECK(threeLines.modelBounds().height() > oneLine.modelBounds().height() * 2.0,
+              "multi-line text bounds cover every line");
+
+        auto arrowScene = [&](const QString& mode, RenderScene& out) {
+            RenderPrimitives p;
+            RxnArrowPrim a; a.id = 0; a.p1x = 0.0; a.p1y = 0.0; a.p2x = 3.0; a.p2y = 0.0; a.mode = mode;
+            p.rxnArrows.append(a);
+            return out.build(p, style, page);
+        };
+        RenderScene filled, equilibrium, openAngle;
+        CHECK(arrowScene(QStringLiteral("filled-triangle"), filled)
+                  && arrowScene(QStringLiteral("equilibrium-FF"), equilibrium)
+                  && arrowScene(QStringLiteral("open-angle"), openAngle),
+              "arrow-kind scenes build");
+        CHECK(equilibrium.modelBounds().left() < filled.modelBounds().left() - 0.3,
+              "equilibrium arrow bounds include the head at the tail end");
+        CHECK(openAngle.modelBounds().right() > 3.0, "open-angle arrow bounds include its head");
+
+        PngExporter bgPng;
+        QVariantMap opts;
+        opts["backgroundColor"] = QStringLiteral("not-a-colour");
+        bgPng.setExportOptions(opts);
+        const QString bgPath = dir.filePath("bad_bg.png");
+        CHECK(bgPng.exportToFile(filled, bgPath), "PNG export with an invalid background colour succeeds");
+        QImage bgImg(bgPath);
+        CHECK(!bgImg.isNull() && bgImg.pixelColor(0, 0) == QColor(Qt::white),
+              "invalid PNG background colour falls back to white, not black");
+
+        const QString badSvg = dir.filePath("no_such_dir/out.svg");
+        const QString badPdf = dir.filePath("no_such_dir/out.pdf");
+        SvgExporter svgBad;
+        PdfExporter pdfBad;
+        CHECK(!svgBad.exportToFile(filled, badSvg) && !svgBad.lastError().isEmpty(),
+              "SVG export to an unwritable path returns false with an error");
+        CHECK(!pdfBad.exportToFile(filled, badPdf) && !pdfBad.lastError().isEmpty(),
+              "PDF export to an unwritable path returns false with an error");
     }
 
     std::printf("\nSummary: %d passed, %d failed.\n", g_pass, g_fail);

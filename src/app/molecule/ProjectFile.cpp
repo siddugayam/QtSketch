@@ -1350,7 +1350,12 @@ bool ProjectFile::fromJsonWithBiopolymer(const QJsonObject& json,
                     if (residueObj.contains("atomOrds")) {
                         for (const QJsonValue& ordVal : residueObj["atomOrds"].toArray()) {
                             const int ord = ordVal.toInt(-1);
-                            if (ord >= 0 && ord < loadedAtoms.size()) atomIds.append(loadedAtoms[ord]);
+                            if (ord < 0 || ord >= loadedAtoms.size()) {
+                                rollbackBase();
+                                qWarning() << "ProjectFile::fromJsonWithBiopolymer: residue atomOrds entry" << ord << "is out of range";
+                                return false;
+                            }
+                            atomIds.append(loadedAtoms[ord]);
                         }
                     } else if (residueObj.contains(kAtomIds)) {
                         for (const QJsonValue& atomIdVal : residueObj[kAtomIds].toArray()) {
@@ -1382,7 +1387,12 @@ bool ProjectFile::fromJsonWithBiopolymer(const QJsonObject& json,
             BondId bondId = -1;
             if (connObj.contains("bondOrd")) {
                 const int ord = connObj["bondOrd"].toInt(-1);
-                if (ord >= 0 && ord < loadedBonds.size()) bondId = loadedBonds[ord];
+                if (ord < 0 || ord >= loadedBonds.size()) {
+                    rollbackBase();
+                    qWarning() << "ProjectFile::fromJsonWithBiopolymer: connection bondOrd" << ord << "is out of range";
+                    return false;
+                }
+                bondId = loadedBonds[ord];
             } else if (connObj.contains(kBondId)) {
                 const int savedBond = connObj[kBondId].toInt(-1);
                 if (allLegacyBondsLive) bondId = savedBond;

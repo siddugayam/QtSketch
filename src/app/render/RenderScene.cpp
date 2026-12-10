@@ -2,6 +2,8 @@
 #include "RenderScene.h"
 #include <QPainter>
 #include <QPolygonF>
+#include <QPainterPath>
+#include <QStringList>
 #include <QFontDatabase>
 #include <QDebug>
 #include <QFile>
@@ -36,6 +38,31 @@ namespace {
         dir /= length;
         const QPointF wing = QPointF(-dir.y(), dir.x()) * (size * 0.6);
         return QPolygonF() << tip + dir * size << tip + wing << tip - wing;
+    }
+
+    // Arrow kinds offered on the canvas; an empty mode means filled-triangle there too.
+    bool isEquilibriumMode(const QString& mode) {
+        return mode == QStringLiteral("equilibrium-FF") || mode == QStringLiteral("equilibrium-FH");
+    }
+
+    // Short crossbar of a retrosynthetic arrow, 25% along the shaft, perpendicular to it.
+    QLineF retroCrossbar(const QPointF& p1, const QPointF& p2, double halfLen) {
+        const QPointF d = p2 - p1;
+        const double len = std::hypot(d.x(), d.y());
+        if (len < 0.001) return QLineF();
+        const QPointF perp(-d.y() / len, d.x() / len);
+        const QPointF c = p1 + d * 0.25;
+        return QLineF(c + perp * halfLen, c - perp * halfLen);
+    }
+
+    // Open V head with the same wing vertices as the filled triangle (stroked, not filled).
+    void drawOpenArrowhead(QPainter* painter, const QPointF& tip, const QPointF& from, double size) {
+        const QPolygonF tri = arrowheadPolygon(tip, from, size);
+        if (tri.size() != 3) return;
+        painter->save();
+        painter->setBrush(Qt::NoBrush);
+        painter->drawPolyline(QPolygonF() << tri[1] << tri[0] << tri[2]);
+        painter->restore();
     }
     
     // Bracket rendering
@@ -230,7 +257,18 @@ bool RenderScene::build(const RenderPrimitives& prims,
         includeRect(sg.x - halfW, sg.y - halfH, sg.x + halfW, sg.y + halfH);
     }
     for (const TextPrim& text : m_prims.texts) {
-        includeBox(text.x, text.y, measureText(text.content, text.bold) * 2.0);
+        // Left/top anchored, one line per '\n' at 1.25x the font size (matches LabelLayer.qml).
+        const QStringList lines = text.content.split(QLatin1Char('\n'));
+        double maxWidthPt = 0.0;
+        for (const QString& line : lines) {
+            maxWidthPt = std::max(maxWidthPt, measureText(line, text.bold).width());
+        }
+        const double lineStepPt = m_regularFont.pointSizeF() * 1.25;
+        const double heightPt = (lines.size() - 1) * lineStepPt + m_regularFontMetrics.height();
+        // Extra 2 pt of width covers italic overhang.
+        includeRect(text.x, text.y,
+                    text.x + (maxWidthPt + 2.0) * ptToModelUnits,
+                    text.y + heightPt * ptToModelUnits);
     }
     for (const ImagePrim& img : m_prims.images) {
         includeRect(img.x, img.y, img.x + img.w, img.y + img.h);
@@ -249,14 +287,25 @@ bool RenderScene::build(const RenderPrimitives& prims,
         const double halfStroke = kArrowLineWidth * ptToModelUnits / 2.0;
         if (len > 1e-9) {
             includePoint(arrow.p2x + d.x() / len * tip, arrow.p2y + d.y() / len * tip);
-            if (arrow.mode == QStringLiteral("filled-triangle") || arrow.mode.isEmpty()) {
-                const QPolygonF head = arrowheadPolygon(QPointF(arrow.p2x, arrow.p2y),
-                                                        QPointF(arrow.p1x, arrow.p1y),
-                                                        kArrowheadSize);
-                for (const QPointF& vertex : head) {
+            // Every kind draws a head at p2 (equilibrium kinds also at p1); curved-mechanism
+            // aims its head from the control point.
+            const bool curved = arrow.mode == QStringLiteral("curved-mechanism") && arrow.hasCurvature;
+            const QPointF p1(arrow.p1x, arrow.p1y);
+            const QPointF p2(arrow.p2x, arrow.p2y);
+            const QPointF ctrl(arrow.curvatureX, arrow.curvatureY);
+            auto includeHead = [&](const QPointF& tipPt, const QPointF& fromPt) {
+                for (const QPointF& vertex : arrowheadPolygon(tipPt, fromPt, kArrowheadSize)) {
                     includeRect(vertex.x() - halfStroke, vertex.y() - halfStroke,
                                 vertex.x() + halfStroke, vertex.y() + halfStroke);
                 }
+            };
+            includeHead(p2, curved ? ctrl : p1);
+            if (curved) includePoint(ctrl.x(), ctrl.y());
+            if (isEquilibriumMode(arrow.mode)) includeHead(p1, p2);
+            if (arrow.mode == QStringLiteral("retrosynthetic")) {
+                const QLineF bar = retroCrossbar(p1, p2, kArrowheadSize * 0.625);
+                includePoint(bar.x1(), bar.y1());
+                includePoint(bar.x2(), bar.y2());
             }
         }
         // Conditions text above and below the midpoint (2 pt gap each side).
@@ -364,8 +413,9 @@ bool RenderScene::build(const RenderPrimitives& prims,
     }
 
     // Pad slightly for stroke cap width so edge-aligned bonds/rings are not shaved by 1px.
+    // QPen defaults to square caps, whose corners reach width * sqrt(2)/2 from the line end.
     if (haveBounds && ptToModelUnits > 0.0) {
-        const double strokePad = (m_drawingStyle.lineWidth * 0.5 + 0.25) * ptToModelUnits;
+        const double strokePad = (m_drawingStyle.lineWidth * 0.7071 + 0.25) * ptToModelUnits;
         m_modelBounds = m_modelBounds.marginsAdded(QMarginsF(strokePad, strokePad, strokePad, strokePad));
     }
 
@@ -786,8 +836,13 @@ void RenderScene::paintTexts(QPainter* painter) const {
             font.setItalic(true);
         }
         painter->setPen(Qt::black);
-        drawLabel(painter, font, QPointF(text.x, text.y), text.content,
-                  Qt::AlignHCenter | Qt::AlignBaseline);
+        // Left/top anchored like the canvas; lines are 1.25x the font size apart.
+        const QStringList lines = text.content.split(QLatin1Char('\n'));
+        const double lineStepPt = font.pointSizeF() * 1.25;
+        for (int i = 0; i < lines.size(); ++i) {
+            drawLabel(painter, font, QPointF(text.x, text.y), lines[i],
+                      Qt::AlignLeft | Qt::AlignTop, QPointF(0, i * lineStepPt));
+        }
         
         painter->restore();
     }
@@ -833,12 +888,36 @@ void RenderScene::paintRxnArrows(QPainter* painter, double ptToModel) const {
         painter->setPen(QPen(Qt::black, lineWidth));
         painter->setBrush(Qt::black);
         
+        // Same kinds as the canvas; an empty or unknown mode gets the default filled triangle.
+        const QString& mode = arrow.mode;
+        const bool curved = mode == QStringLiteral("curved-mechanism") && arrow.hasCurvature;
+        const QPointF ctrl(arrow.curvatureX, arrow.curvatureY);
+
         // Draw line
-        painter->drawLine(p1, p2);
-        
-        // Draw arrowhead
-        if (arrow.mode == QStringLiteral("filled-triangle")) {
+        if (curved) {
+            QPainterPath shaft(p1);
+            shaft.quadTo(ctrl, p2);
+            painter->setBrush(Qt::NoBrush);
+            painter->drawPath(shaft);
+            painter->setBrush(Qt::black);
+        } else {
+            painter->drawLine(p1, p2);
+        }
+
+        // Draw arrowhead(s)
+        if (mode == QStringLiteral("curved-mechanism") || mode == QStringLiteral("open-angle")) {
+            drawOpenArrowhead(painter, p2, curved ? ctrl : p1, arrowheadSize);
+        } else if (mode == QStringLiteral("equilibrium-FF")) {
             drawArrowhead(painter, p2, p1, arrowheadSize);
+            drawArrowhead(painter, p1, p2, arrowheadSize);
+        } else if (mode == QStringLiteral("equilibrium-FH")) {
+            drawArrowhead(painter, p2, p1, arrowheadSize);
+            drawOpenArrowhead(painter, p1, p2, arrowheadSize);
+        } else {
+            drawArrowhead(painter, p2, p1, arrowheadSize);
+            if (mode == QStringLiteral("retrosynthetic")) {
+                painter->drawLine(retroCrossbar(p1, p2, arrowheadSize * 0.625));
+            }
         }
         
         // Conditions sit above and below the middle of the arrow.

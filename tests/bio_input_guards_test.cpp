@@ -22,6 +22,10 @@ static void test_idt() {
     CHECK(bad == "R,Y");
     CHECK(!BioInputGuards::idtIsSafe("mN", bad));
     CHECK(!BioInputGuards::idtIsSafe("AC(N)T", bad));
+    // unmatched '/' would hide the rest of the text from the check
+    CHECK(!BioInputGuards::idtIsSafe("AC/NT", bad));
+    CHECK(bad == "/");
+    CHECK(!BioInputGuards::idtIsSafe("/5Phos/ACGT/", bad));
 }
 
 static void test_helm() {
@@ -35,6 +39,10 @@ static void test_helm() {
     CHECK(!BioInputGuards::helmIsSafe("RNA1{R(A,C)P}$$$$V2.0"));
     CHECK(!BioInputGuards::helmIsSafe("RNA1{R(A+C)P}$$$$V2.0"));
     CHECK(!BioInputGuards::helmIsSafe("PEPTIDE1{(A,G).C}$$$$V2.0"));
+    // unterminated quote would hide the rest of the text from the check
+    CHECK(!BioInputGuards::helmIsSafe("PEPTIDE1{A.C}$$$\"note$V2.0"));
+    CHECK(!BioInputGuards::helmIsSafe("RNA1{R(A,C)P}$$$\"unclosed"));
+    CHECK(BioInputGuards::helmIsSafe("PEPTIDE1{A.C}$$$\"closed note\"$V2.0"));
 }
 
 int main() {

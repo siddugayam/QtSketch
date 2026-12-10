@@ -39,7 +39,20 @@ Item {
     property int selectedImageId: -1
     property alias mouseArea: mouse
     property var clipboardPreview: null
+    // True while an arrow-key nudge is moved but not yet committed (one undo step per
+    // key hold). Must be committed before anything that calls cancelLiveDrag.
+    property bool _nudgePending: false
+    function _commitNudge() {
+        if (!_nudgePending) return
+        _nudgePending = false
+        if (sketch) sketch.commitMove()
+    }
+    onActiveFocusChanged: if (!activeFocus) _commitNudge()
+    Keys.onReleased: (event) => {
+        if (!event.isAutoRepeat) _commitNudge()
+    }
     onCurrentToolChanged: {
+        _commitNudge()
         mouse.resetLocalGestureFlags()
         if (sketch) sketch.cancelLiveDrag()
         selectedImageId = -1
@@ -47,6 +60,7 @@ Item {
 
     onVisibleChanged: {
         if (!visible) {
+            _commitNudge()
             mouse.resetLocalGestureFlags()
             if (sketch) sketch.cancelLiveDrag()
         }
@@ -180,6 +194,9 @@ Item {
     }
 
     Keys.onPressed: (event) => {
+        const isArrowKey = event.key === Qt.Key_Left || event.key === Qt.Key_Right ||
+                           event.key === Qt.Key_Up || event.key === Qt.Key_Down
+        if (!isArrowKey) _commitNudge()
         if (event.modifiers & Qt.ControlModifier) {
             if (event.key === Qt.Key_Z) {
                 undo()
@@ -298,7 +315,7 @@ Item {
                 if (event.key === Qt.Key_Up)    cdy = -nudgePx / f
                 if (event.key === Qt.Key_Down)  cdy =  nudgePx / f
                 sketch.moveSelection(cdx, cdy)
-                sketch.commitMove()
+                _nudgePending = true  // committed on key release
                 refresh()
                 event.accepted = true
             }
@@ -624,15 +641,9 @@ Item {
                 if (plusIds.indexOf(pl.id) >= 0) feed(pl.x, pl.y)
             }
         }
+        // C++ rotate/scale skip multitail arrows, so no handles for a selection that has one.
         const mtaIds = sketch.selection.multitailArrow_ids || []
-        if (mtaIds.length > 0 && sketch.primitives.multitailArrows) {
-            for (let i = 0; i < sketch.primitives.multitailArrows.length; ++i) {
-                const mta = sketch.primitives.multitailArrows[i]
-                if (mtaIds.indexOf(mta.id) < 0) continue
-                feed(mta.spineTopX, mta.spineTopY)
-                feed(mta.spineTopX, mta.spineTopY + mta.height)
-            }
-        }
+        if (mtaIds.length > 0) return null
         if (count < 2) return null
         return { minX: minX, minY: minY, maxX: maxX, maxY: maxY }
     }
@@ -694,16 +705,21 @@ Item {
         toolOverlayItem.visible = false
         floatingToolbar.opacity = 0
         exportBg.visible = true
-        root.grabToImage(function(result) {
-            result.saveToFile(fileUrl)
-            if (afterSave) afterSave(fileUrl)
+        function restoreLayers() {
             gridCanvas.visible = true
             selectionLayer.visible = true
             toolOverlayItem.visible = true
             floatingToolbar.opacity = 1
             void wasToolbarVisible
             exportBg.visible = false
+        }
+        const started = root.grabToImage(function(result) {
+            // On a failed save, skip the follow-up (copy/PDF); no error UI exists in this file.
+            const saved = result.saveToFile(fileUrl)
+            if (saved && afterSave) afterSave(fileUrl)
+            restoreLayers()
         })
+        if (!started) restoreLayers()
     }
 
     function exportPNG(fileUrl) { _grabClean(fileUrl, null) }
@@ -720,7 +736,7 @@ Item {
 
     function zoomAt(cx, cy, factor) {
         const chem = canvasToChem(cx, cy)
-        scale = Math.max(0.01, Math.min(20.0, scale * factor))
+        scale = Math.max(0.005, Math.min(20.0, scale * factor))
         const fNew = root.chemScale
         offsetX = cx - chem.x * fNew
         offsetY = cy - chem.y * fNew
@@ -973,11 +989,14 @@ Item {
 
         onWheel: (wheel) => {
             if (wheel.angleDelta.y === 0) return
-            const factor = wheel.angleDelta.y > 0 ? 1.15 : (1.0 / 1.15)
+            if (rotatingSelection || resizingSelection || movingImage) return
+            const steps = Math.max(-3, Math.min(3, wheel.angleDelta.y / 120))
+            const factor = Math.pow(1.15, steps)
             zoomAt(wheel.x, wheel.y, factor)
         }
 
         onPressed: (m) => {
+            root._commitNudge()
             root.forceActiveFocus()
             const hasActiveGesture = panning || isDragging || isAppControllerDragging ||
                                      movingSelection || rotatingSelection || resizingSelection || movingImage

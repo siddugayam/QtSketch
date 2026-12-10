@@ -87,8 +87,14 @@ PY
 RAW="https://raw.githubusercontent.com/epam/Indigo/indigo-$VER/api/c"
 for h in indigo/indigo.h indigo-inchi/indigo-inchi.h indigo-renderer/indigo-renderer.h; do
     mkdir -p "$DEST/api/c/$(dirname "$h")"
-    curl -fsSL "$RAW/$h" -o "$DEST/api/c/$h"
+    rm -f "$DEST/api/c/$h.part"
+    curl -fsSL "$RAW/$h" -o "$DEST/api/c/$h.part"
+    mv "$DEST/api/c/$h.part" "$DEST/api/c/$h"
 done
-curl -fsSL "https://raw.githubusercontent.com/epam/Indigo/indigo-$VER/LICENSE" -o "$DEST/LICENSE"
-curl -fsSL "https://raw.githubusercontent.com/epam/Indigo/indigo-$VER/third_party/inchi/LICENCE" -o "$DEST/LICENCE-InChI"
+rm -f "$DEST/LICENSE.part"
+curl -fsSL "https://raw.githubusercontent.com/epam/Indigo/indigo-$VER/LICENSE" -o "$DEST/LICENSE.part"
+mv "$DEST/LICENSE.part" "$DEST/LICENSE"
+rm -f "$DEST/LICENCE-InChI.part"
+curl -fsSL "https://raw.githubusercontent.com/epam/Indigo/indigo-$VER/third_party/inchi/LICENCE" -o "$DEST/LICENCE-InChI.part"
+mv "$DEST/LICENCE-InChI.part" "$DEST/LICENCE-InChI"
 ls "$DEST/lib"

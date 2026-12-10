@@ -252,7 +252,8 @@ Item {
 
         onOpened: { ionizePhInput.text = "7.4"; ionizePhInput.forceActiveFocus() }
         onAccepted: {
-            const pH = parseFloat(ionizePhInput.text)
+            // Accept a comma decimal separator ("7,4").
+            const pH = parseFloat(ionizePhInput.text.replace(",", "."))
             if (!isNaN(pH) && win.activeSketch && win.beginJob()) {
                 win.pendingIonizePh = pH
                 win.activeSketch.requestSerialize("ionize")
@@ -396,6 +397,21 @@ Item {
         width: Theme.dialogWidthLarge
         height: 380
 
+        // Load a result into the active tab, but only if it is still the tab that ran the job.
+        function loadResult(molfile) {
+            if (win.activeCanvas && molfile) {
+                if (DocumentManager.activeDocId !== win._rgroupResultsDocId) {
+                    win.messageDialogsGroup.workerErrorDialog.errorText =
+                        "Result not loaded: another tab is now active. Switch back to the tab that ran the job."
+                    win.messageDialogsGroup.workerErrorDialog.severe = false
+                    win.messageDialogsGroup.workerErrorDialog.open()
+                    return
+                }
+                win.activeCanvas.loadMolfile(molfile)
+                win.centerViewOnPage()
+            }
+        }
+
         ListView {
             id: rgroupResultsList
             width: parent.width
@@ -419,10 +435,7 @@ Item {
                     anchors.fill: parent
                     hoverEnabled: true
                     onClicked: {
-                        if (win.activeCanvas && modelData.molfile) {
-                            win.activeCanvas.loadMolfile(modelData.molfile)
-                            win.centerViewOnPage()
-                        }
+                        rgroupPerMoleculeResultsDialog.loadResult(modelData.molfile)
                         rgroupPerMoleculeResultsDialog.close()
                     }
                 }
@@ -443,10 +456,7 @@ Item {
                     Button {
                         text: "Load"
                         onClicked: {
-                            if (win.activeCanvas && modelData.molfile) {
-                                win.activeCanvas.loadMolfile(modelData.molfile)
-                                win.centerViewOnPage()
-                            }
+                            rgroupPerMoleculeResultsDialog.loadResult(modelData.molfile)
                             rgroupPerMoleculeResultsDialog.close()
                         }
                     }

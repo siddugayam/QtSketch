@@ -875,9 +875,10 @@ void DocumentState::deleteSelectionEntities() {
     // Step 2 covered by wholePillSgroups above.
 
     // Step 4: cascading incident-bond deletion.
-    QSet<BondId> resolvedBonds = m_selection.bonds;
+    // Selected bond ids that no longer exist are dropped (stale).
+    QSet<BondId> resolvedBonds;
     for (BondId bid : mol.bondIds()) {
-        if (resolvedBonds.contains(bid)) continue;
+        if (m_selection.bonds.contains(bid)) { resolvedBonds.insert(bid); continue; }
         AtomId ea = -1, eb = -1;
         if (!mol.bondEndpoints(bid, ea, eb)) continue;
         if (resolvedAtoms.contains(ea) || resolvedAtoms.contains(eb)) resolvedBonds.insert(bid);
@@ -889,6 +890,13 @@ void DocumentState::deleteSelectionEntities() {
     const QList<RxnArrowId> arrowsToRemove(m_selection.rxnArrows.begin(), m_selection.rxnArrows.end());
     const QList<RxnPlusId> plusesToRemove(m_selection.rxnPluses.begin(), m_selection.rxnPluses.end());
     const QList<MultitailArrowId> mtasToRemove(m_selection.multitailArrows.begin(), m_selection.multitailArrows.end());
+
+    // Nothing to delete: do not push an empty undo step or mark the document dirty.
+    if (bondsToRemove.isEmpty() && atomsToRemove.isEmpty() && pillsToRemove.isEmpty()
+        && arrowsToRemove.isEmpty() && plusesToRemove.isEmpty() && mtasToRemove.isEmpty()) {
+        clearSelection();
+        return;
+    }
 
     // Undo restores a snapshot, as in deleteAtom.
     auto before = std::make_shared<MoleculeSnapshot>(mol.snapshot());
@@ -3064,6 +3072,9 @@ ReactionLayoutPlan buildReactionLayoutPlan(EditableMolecule& mol,
     int rxn = indigoLoadReactionFromString(text.toUtf8().constData());
     if (rxn < 0) return plan;
 
+    // Set when a component cannot be exported; the plan then stays invalid so a species is
+    // never silently missing from the imported reaction.
+    bool componentFailed = false;
     auto collect = [&](int iterHandle, QList<Fragment>& out) {
         int comp;
         while ((comp = indigoNext(iterHandle)) > 0) {
@@ -3108,7 +3119,7 @@ ReactionLayoutPlan buildReactionLayoutPlan(EditableMolecule& mol,
             }
             indigoLayout(comp);
             const char* mf = indigoMolfile(comp);
-            if (!mf) { indigoFree(comp); continue; }
+            if (!mf) { indigoFree(comp); componentFailed = true; break; }
             Fragment f;
             f.molfile = QString::fromUtf8(mf);
             f.doubleBondEz = origDoubleBondEz;
@@ -3173,10 +3184,17 @@ ReactionLayoutPlan buildReactionLayoutPlan(EditableMolecule& mol,
     int reactantsIter = indigoIterateReactants(rxn);
     if (reactantsIter >= 0) { collect(reactantsIter, plan.reactants); indigoFree(reactantsIter); }
     int productsIter = indigoIterateProducts(rxn);
-    if (productsIter >= 0) { collect(productsIter, plan.products); indigoFree(productsIter); }
+    if (productsIter >= 0) {
+        if (!componentFailed) collect(productsIter, plan.products);
+        indigoFree(productsIter);
+    }
     int catalystsIter = indigoIterateCatalysts(rxn);
-    if (catalystsIter >= 0) { collect(catalystsIter, plan.catalysts); indigoFree(catalystsIter); }
+    if (catalystsIter >= 0) {
+        if (!componentFailed) collect(catalystsIter, plan.catalysts);
+        indigoFree(catalystsIter);
+    }
     indigoFree(rxn);
+    if (componentFailed) return ReactionLayoutPlan{};
 
     if (plan.reactants.isEmpty() && plan.products.isEmpty()) return plan;
 
@@ -3987,19 +4005,18 @@ bool DocumentState::importBiopolymerFromSession(BiopolymerImportSession& session
     auto beforeBio = std::make_shared<BiopolymerState>(m_biopolymerState);
     const BiopolymerSequenceView beforeView = m_bioView;
 
-    EditableMolecule nextMol;
+    // Build the new content inside m_molecule itself: a scratch EditableMolecule has its own
+    // Indigo session, so its snapshots cannot be restored into the document. Both modes start
+    // from an empty molecule.
     auto nextBio = std::make_shared<BiopolymerState>();
-    if (mode != BiopolymerImportMode::OpenAsNew && mode != BiopolymerImportMode::Replace) {
-        nextMol.restore(*beforeSnap);
-        *nextBio = *beforeBio;
-    }
-    if (!session.commitToState(*nextBio, nextMol)) {
+    m_molecule.loadFrom(QString(), false, false);
+    if (!session.commitToState(*nextBio, m_molecule)) {
+        m_molecule.restore(*beforeSnap);
         return false;
     }
 
-    auto afterSnap = std::make_shared<MoleculeSnapshot>(nextMol.snapshot());
+    auto afterSnap = std::make_shared<MoleculeSnapshot>(m_molecule.snapshot());
     if (mode == BiopolymerImportMode::OpenAsNew) {
-        m_molecule.restore(*afterSnap);
         m_biopolymerState = *nextBio;
         m_bioView = BiopolymerSequenceView();
         m_selection.clear();
@@ -4011,6 +4028,9 @@ bool DocumentState::importBiopolymerFromSession(BiopolymerImportSession& session
         ++m_chemistryRevision;
         return true;
     }
+
+    // Go back to the pre-import state; the command below re-applies afterSnap.
+    m_molecule.restore(*beforeSnap);
 
     EditCommand cmd;
     cmd.execute = [this, afterSnap, nextBio]() {

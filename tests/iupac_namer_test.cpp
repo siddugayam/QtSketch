@@ -1009,7 +1009,23 @@ int main() {
         {"CC(=O)OCC", "ethyl ethanoate"},
         {"CC(=O)OC(C)C", "(1-methylethyl) ethanoate"},
         {"COC=O", "methyl methanoate"},
-        {"COC(=O)CC(=O)O", "3-methoxycarbonylpropanoic acid"},
+        {"COC(=O)CC(=O)O", "3-methoxy-3-oxopropanoic acid"},
+        // Sweep 5: a subordinate ester/acyl halide carbon inside the chain is alkoxy/halo + oxo.
+        {"COC(=O)CCC(O)=O", "4-methoxy-4-oxobutanoic acid"},
+        {"ClC(=O)CCC(O)=O", "4-chloro-4-oxobutanoic acid"},
+        {"COC(=O)C(C)CC(O)=O", "3-methoxycarbonylbutanoic acid"},
+        // Sweep 5: a chain ketone under an aldehyde suffix is cited as oxo, not dropped.
+        {"CC(=O)CCC=O", "4-oxopentanal"},
+        {"CC(=O)C=O", "2-oxopropanal"},
+        {"O=CCCC=O", "butanedial"},
+        // Sweep 5: a cation with a halide anion is a chloride, not a hydrochloride.
+        {"C[N+](C)(C)C.[Cl-]", "N,N,N-trimethylmethanaminium chloride"},
+        {"C[n+]1ccccc1.[I-]", "1-methylpyridin-1-ium iodide"},
+        {"CN.Cl", "methanamine hydrochloride"},
+        // Sweep 5: phenyl outranks cyclohexyl, isopropyl and tert-butyl (aromatic and Kekule input agree).
+        {"C[C@H](C1CCCCC1)c1ccccc1", "(1R)-1-cyclohexyl-1-phenylethane"},
+        {"C[C@H](C1CCCCC1)C1=CC=CC=C1", "(1R)-1-cyclohexyl-1-phenylethane"},
+        {"C[C@H](C(C)(C)C)c1ccccc1", "[(1R)-1,2,2-trimethylpropyl]benzene"},
         {"COC(=O)C(=O)OC", "", true, "Multiple ester groups are not supported in this phase."},
         // Stereo prefix belongs on the acyl portion, not prepended in front
         // of the alkyl-ester prefix -- "ethyl (2S)-2-chloropropanoate", not
@@ -1984,7 +2000,7 @@ int main() {
         {"COc1c(OC)c(C[S+](c2[nH]c3c(cccc3)n2)[O-])ncc1", "2-[((3,4-dimethoxypyridin-2-yl)methyl)sulfinyl]benzimidazole", false, ""},
         {"CN1C(CCN2c3c(ccc(c3)[S+]([O-])C)Sc3c2cccc3)CCCC1", "10-(2-(1-methylpiperidin-2-yl)ethyl)-2-methanesulfinylphenothiazine", false, ""},
         {"O=C1N(c2ccccc2)N(c2ccccc2)C(=O)C1CC[S+](c1ccccc1)[O-]", "", true, "Fused, bridged, spiro, or multiple ring systems are not supported"}, // SULFINPYRAZONE - pyrazolone ring
-        {"CC1/C(=C/c2ccc([S+]([O-])C)cc2)/c2c(cc(cc2)F)C=1CC(O)=O", "2-(1-[(E)-(4-methanesulfinylphenyl)methylidene]-5-fluoro-2-methylinden-3-yl)ethanoic acid", false, ""}, // SULINDAC (WS5 unlocked)
+        {"CC1/C(=C/c2ccc([S+]([O-])C)cc2)/c2c(cc(cc2)F)C=1CC(O)=O", "2-(1-[(Z)-(4-methanesulfinylphenyl)methylidene]-5-fluoro-2-methylinden-3-yl)ethanoic acid", false, ""}, // SULINDAC (WS5 unlocked)
         {"CCC(C(OCOC(C1N2[C@@H]([C@H](C2=O)[C@H](O)C)SC=1S[C@@H]1C[S+]([O-])CC1)=O)=O)CC", "[(1-ethylpropyl)carbonyloxymethyl] (5R,6S)-6-[(1R)-1-hydroxyethyl]-7-oxo-3-[((3S)-1-oxotetrahydrothiophen-3-yl)sulfanyl]-4-thia-1-azabicyclo[3.2.0]hept-2-ene-2-carboxylate", false, ""}, // SULOPENEM ETZADROXIL
         {"O=[As][As+]([O-])=O", "arsenic trioxide"}, // net-neutral charge-separated resonance form
         // Group 2 metal carboxylate salts
@@ -9590,16 +9606,16 @@ int main() {
              "(2S,5R,6R)-6-(2,6-dimethoxybenzamido)-3,3-dimethyl-7-oxo-4-thia-1-azabicyclo[3.2.0]heptane-2-carboxylic acid"},
             {"ESTRADIOL",
              "C[C@@]12[C@@H](O)CC[C@H]1[C@H]1[C@@H](c3c(CC1)cc(O)cc3)CC2",
-             "(1R,10R,11S,14S,15S)-15-methyltetracyclo[8.7.0.0^{2,7}.0^{11,15}]heptadeca-2,4,6-triene-5,14-diol"},
+             "(1S,10R,11S,14S,15S)-15-methyltetracyclo[8.7.0.0^{2,7}.0^{11,15}]heptadeca-2,4,6-triene-5,14-diol"},
             {"ESTRIOL",
              "C[C@@]12[C@@H](O)[C@H](O)C[C@H]1[C@H]1[C@@H](c3c(CC1)cc(O)cc3)CC2",
-             "(1R,10R,11S,13R,14R,15S)-15-methyltetracyclo[8.7.0.0^{2,7}.0^{11,15}]heptadeca-2,4,6-triene-5,13,14-triol"},
+             "(1S,10R,11S,13R,14R,15S)-15-methyltetracyclo[8.7.0.0^{2,7}.0^{11,15}]heptadeca-2,4,6-triene-5,13,14-triol"},
             {"LEVORPHANOL",
              "CN1[C@@H]2Cc3c([C@@]4([C@H]2CCCC4)CC1)cc(O)cc3",
-             "(1S,9R,10R)-17-methyl-17-azatetracyclo[7.5.3.0^{1,10}.0^{2,7}]heptadeca-2,4,6-trien-4-ol"},
+             "(1R,9R,10R)-17-methyl-17-azatetracyclo[7.5.3.0^{1,10}.0^{2,7}]heptadeca-2,4,6-trien-4-ol"},
             {"DEXTROMETHORPHAN",
              "COc1cc2[C@@]34CCN(C)[C@@H](Cc2cc1)[C@H]3CCCC4",
-             "(1R,9S,10S)-4-methoxy-17-methyl-17-azatetracyclo[7.5.3.0^{1,10}.0^{2,7}]heptadeca-2,4,6-triene"},
+             "(1S,9S,10S)-4-methoxy-17-methyl-17-azatetracyclo[7.5.3.0^{1,10}.0^{2,7}]heptadeca-2,4,6-triene"},
             {"PENTAZOCINE",
              "CC(=CCN1C2C(C)C(c3c(C2)ccc(O)c3)(C)CC1)C",
              "1,13-dimethyl-10-(3-methylbut-2-en-1-yl)-10-azatricyclo[7.3.1.0^{2,7}]trideca-2,4,6-trien-4-ol"},
@@ -9608,7 +9624,7 @@ int main() {
              "(1R,9S,15S)-15-amino-1-methyltricyclo[7.5.1.0^{2,7}]pentadeca-2,4,6-trien-4-ol"},
             {"PODOFILOX",
              "COc1c(OC)c(OC)cc([C@H]2[C@@H]3[C@H](COC3=O)[C@@H](O)c3c2cc2OCOc2c3)c1",
-             "(10R,11R,15R,16S)-16-hydroxy-10-(3,4,5-trimethoxyphenyl)-4,6,13-trioxatetracyclo[7.7.0.0^{3,7}.0^{11,15}]hexadeca-1(9),2,7-trien-12-one"},
+             "(10R,11R,15R,16R)-16-hydroxy-10-(3,4,5-trimethoxyphenyl)-4,6,13-trioxatetracyclo[7.7.0.0^{3,7}.0^{11,15}]hexadeca-1(9),2,7-trien-12-one"},
             {"ABIRATERONE",
              "C[C@@]12[C@H]3CC[C@]4([C@H]([C@@H]3CC=C1C[C@@H](O)CC2)CC=C4c1cnccc1)C",
              "(1S,2R,5S,10R,11S,15S)-2,15-dimethyl-14-pyridin-3-yltetracyclo[8.7.0.0^{2,7}.0^{11,15}]heptadeca-7,13-dien-5-ol"},
@@ -9694,13 +9710,13 @@ int main() {
              "((1S,2S,4R,5R,7s)-9-methyl-3-oxa-9-azatricyclo[3.3.1.0^{2,4}]nonan-7-yl) (2S)-3-hydroxy-2-phenylpropanoate"},
             {"ESTRADIOL_ACETATE",
              "CC(Oc1cc2CC[C@H]3[C@H]4[C@]([C@H](CC4)O)(C)CC[C@@H]3c2cc1)=O",
-             "((1R,10R,11S,14S,15S)-14-hydroxy-15-methyltetracyclo[8.7.0.0^{2,7}.0^{11,15}]heptadeca-2,4,6-trien-5-yl) ethanoate"},
+             "((1S,10R,11S,14S,15S)-14-hydroxy-15-methyltetracyclo[8.7.0.0^{2,7}.0^{11,15}]heptadeca-2,4,6-trien-5-yl) ethanoate"},
             {"ESTRADIOL_VALERATE",
              "CCCCC(O[C@@H]1[C@]2(C)[C@H]([C@H]3[C@H](CC2)c2c(cc(cc2)O)CC3)CC1)=O",
-             "((1R,10R,11S,14S,15S)-5-hydroxy-15-methyltetracyclo[8.7.0.0^{2,7}.0^{11,15}]heptadeca-2,4,6-trien-14-yl) pentanoate"},
+             "((1S,10R,11S,14S,15S)-5-hydroxy-15-methyltetracyclo[8.7.0.0^{2,7}.0^{11,15}]heptadeca-2,4,6-trien-14-yl) pentanoate"},
             {"ESTRADIOL_CYPIONATE",
              "C[C@@]12[C@@H](OC(CCC3CCCC3)=O)CC[C@H]1[C@H]1[C@@H](c3c(CC1)cc(O)cc3)CC2",
-             "((1R,10R,11S,14S,15S)-5-hydroxy-15-methyltetracyclo[8.7.0.0^{2,7}.0^{11,15}]heptadeca-2,4,6-trien-14-yl) 3-cyclopentylpropanoate"},
+             "((1S,10R,11S,14S,15S)-5-hydroxy-15-methyltetracyclo[8.7.0.0^{2,7}.0^{11,15}]heptadeca-2,4,6-trien-14-yl) 3-cyclopentylpropanoate"},
         };
         for (const auto &c : cases) {
             int m = indigoLoadMoleculeFromString(c.smiles);
@@ -9853,7 +9869,7 @@ int main() {
              "3-[(1-methyl-2-phenylethyl)amino]propanenitrile"},
             {"SACUBITRIL",
              "CCOC([C@@H](C[C@H](NC(CCC(O)=O)=O)Cc1ccc(-c2ccccc2)cc1)C)=O",
-             "4-[((1R,3R)-1-[(4-phenylphenyl)methyl]-4-ethoxy-3-methyl-4-oxobutyl)amino]-4-oxobutanoic acid"},
+             "4-[((1S,3R)-1-[(4-phenylphenyl)methyl]-4-ethoxy-3-methyl-4-oxobutyl)amino]-4-oxobutanoic acid"},
             {"VORASIDENIB",
              "C[C@H](C(F)(F)F)Nc1nc(-c2nc(Cl)ccc2)nc(N[C@@H](C(F)(F)F)C)n1",
              "6-(6-chloropyridin-2-yl)-N,N'-bis[(1R)-2,2,2-trifluoro-1-methylethyl]-1,3,5-triazine-2,4-diamine"},
@@ -10051,7 +10067,7 @@ int main() {
              "((1S,2S,4R,5R,7s)-9,9-dimethyl-3-oxa-9-azatricyclo[3.3.1.0^{2,4}]nonan-9-ium-7-yl) 2-hydroxy-2,2-di(thiophen-2-yl)ethanoate"},
             {"WS6D4_SOFPIRONIUM",
              "CCOC(C[N+]1(C[C@H](OC([C@@](C2CCCC2)(c2ccccc2)O)=O)CC1)C)=O",
-             "[(3R)-1-(2-ethoxy-2-oxoethyl)-1-methylpyrrolidin-1-ium-3-yl] (2S)-2-cyclopentyl-2-hydroxy-2-phenylethanoate"},
+             "[(3R)-1-(2-ethoxy-2-oxoethyl)-1-methylpyrrolidin-1-ium-3-yl] (2R)-2-cyclopentyl-2-hydroxy-2-phenylethanoate"},
             {"WS6D4_ROCURONIUM",
              "C=CC[N+]1(CCCC1)[C@@H]1[C@H](OC(=O)C)[C@]2(C)[C@H]([C@H]3[C@H](CC2)[C@]2(C)[C@H](C[C@@H]([C@H](C2)N2CCOCC2)O)CC3)C1",
              "((1S,2S,4S,5S,7S,10R,11S,13S,14R,15S)-5-hydroxy-2,15-dimethyl-4-(morpholin-4-yl)-13-[1-(prop-2-en-1-yl)pyrrolidin-1-ium-1-yl]tetracyclo[8.7.0.0^{2,7}.0^{11,15}]heptadecan-14-yl) ethanoate"},
@@ -10087,7 +10103,7 @@ int main() {
              "3-[(1R)-1-phenylethyl]indole"},
             {"STEREO_1_CYCLOHEXYLETHYL_QUINOLINE",
              "C[C@H](C1CCCCC1)c1ccnc2ccccc12",
-             "4-[(1S)-1-cyclohexylethyl]quinoline"},
+             "4-[(1R)-1-cyclohexylethyl]quinoline"},
             {"STEREO_ADENOSINE",
              "Nc1ncnc2c1ncn2[C@@H]1O[C@H](CO)[C@@H](O)[C@H]1O",
              "9-[(2R,3R,4S,5R)-3,4-dihydroxy-5-(hydroxymethyl)tetrahydrofuran-2-yl]purin-6-amine"},
@@ -10320,11 +10336,11 @@ int main() {
             {"CCOc1ccc(Cc2c(Cl)ccc([C@@]34[C@H](O)[C@@H](O)[C@H](O)[C@](O3)(CO)CO4)c2)cc1",
              "(1S,2S,3S,4R,5S)-1-(hydroxymethyl)-5-{3-[(4-ethoxyphenyl)methyl]-4-chlorophenyl}-6,8-dioxabicyclo[3.2.1]octan-2,3,4-triol"},
             {"Cc1c(C(F)(F)F)cc(NC([C@@H]2[C@H](c3ccc(NC4CCCC4)cc3)N(C(c3c(F)cccc3C)=O)CCC2)=O)cc1",
-             "(2S,3S)-1-[(2-fluoro-6-methylphenyl)oxomethyl]-2-(4-cyclopentylaminophenyl)-N-[4-methyl-3-(trifluoromethyl)phenyl]piperidine-3-carboxamide"},
+             "(2R,3S)-1-[(2-fluoro-6-methylphenyl)oxomethyl]-2-(4-cyclopentylaminophenyl)-N-[4-methyl-3-(trifluoromethyl)phenyl]piperidine-3-carboxamide"},
             {"O[C@@H]1[C@@H](O)C2CCC1C2",
              "(2S,3S)-bicyclo[2.2.1]heptane-2,3-diol"},
             {"COc1c(O)c(OC)cc([C@H]2[C@@H]3[C@H](COC3=O)[C@H](O[C@H]3[C@H](O)[C@@H](O)[C@H]4[C@@H](CO[C@H](O4)C)O3)c3c2cc2OCOc2c3)c1",
-             "(10R,11R,15R,16R)-16-((1S,3R,6R,8R,9R,10R)-9,10-dihydroxy-3-methyl-2,4,7-trioxabicyclo[4.4.0]decan-8-yl)oxy-10-(4-hydroxy-3,5-dimethoxyphenyl)-4,6,13-trioxatetracyclo[7.7.0.0^{3,7}.0^{11,15}]hexadeca-1(9),2,7-trien-12-one"},
+             "(10R,11R,15R,16S)-16-((1S,3R,6R,8R,9R,10R)-9,10-dihydroxy-3-methyl-2,4,7-trioxabicyclo[4.4.0]decan-8-yl)oxy-10-(4-hydroxy-3,5-dimethoxyphenyl)-4,6,13-trioxatetracyclo[7.7.0.0^{3,7}.0^{11,15}]hexadeca-1(9),2,7-trien-12-one"},
         };
         for (const auto &wc : ws2Cases) {
             int m = indigoLoadMoleculeFromString(wc.smi);
@@ -10478,9 +10494,9 @@ int main() {
             {"WS4_LORCASERIN", "C[C@@H]1c2c(ccc(c2)Cl)CCNC1",
              "(2R)-10-chloro-2-methyl-4-azabicyclo[5.4.0]undeca-1(11),7,9-triene"},
             {"WS4_TETRACYCLINE", "CN(C)[C@@H]1C(O)=C(C(N)=O)C(=O)[C@@]2(O)C(O)=C3C(=O)c4c(O)cccc4[C@@](C)(O)[C@H]3C[C@@H]12",
-             "(4S,4aS,5aS,6R,12aS)-4-dimethylamino-3,6,10,12,12a-pentahydroxy-6-methyl-1,11-dioxo-1,4,4a,5,5a,6,11,12a-octahydrotetracene-2-carboxamide"},
+             "(4S,4aS,5aS,6S,12aS)-4-dimethylamino-3,6,10,12,12a-pentahydroxy-6-methyl-1,11-dioxo-1,4,4a,5,5a,6,11,12a-octahydrotetracene-2-carboxamide"},
             {"WS4_DOXYCYCLINE", "C[C@@H]1[C@@H]2C(=C([C@]3([C@@H]([C@H]2O)[C@H](N(C)C)C(O)=C(C(=O)N)C3=O)O)O)C(=O)c2c1cccc2O",
-             "(4S,4aR,5S,5aR,6S,12aS)-4-dimethylamino-3,5,10,12,12a-pentahydroxy-6-methyl-1,11-dioxo-1,4,4a,5,5a,6,11,12a-octahydrotetracene-2-carboxamide"},
+             "(4S,4aR,5S,5aR,6R,12aS)-4-dimethylamino-3,5,10,12,12a-pentahydroxy-6-methyl-1,11-dioxo-1,4,4a,5,5a,6,11,12a-octahydrotetracene-2-carboxamide"},
             {"WS4_IRBESARTAN", "CCCCC1=NC2(CCCC2)C(=O)N1Cc1ccc(-c2ccccc2-c2nnnn2)cc1",
              "7-butyl-8-[{4-[2-(1,3,4,5-tetrazol-2-yl)phenyl]phenyl}methyl]-6,8-diazaspiro[4.4]non-6-ene-9-one"},
             {"WS4_TESTOLACTONE", "C[C@]12CC[C@H]3[C@@H](CCC4=CC(=O)C=C[C@]34C)[C@@H]1CCC(=O)O2",
@@ -10492,11 +10508,11 @@ int main() {
             {"WS4_ERGOTAMINE", "CN1C[C@H](C(=O)N[C@]2(C)O[C@@]3(O)[C@@H]4CCCN4C(=O)[C@H](Cc4ccccc4)N3C2=O)C=C2c3cccc4[nH]cc(c34)C[C@H]21",
              "(4R,7R)-N-((1S,2S,4R,7S)-2-hydroxy-4-methyl-5,8-dioxo-7-(phenylmethyl)-3-oxa-6,9-diazatricyclo[7.3.0.0^{2,6}]dodecan-4-yl)-6-methyl-6,11-diazatetracyclo[7.6.1.0^{2,7}.0^{12,16}]hexadeca-1(16),2,9,12,14-pentaene-4-carboxamide"},
             {"WS4_CODEINE", "COc1c2O[C@@H]3[C@]45[C@H]([C@H](N(CC4)C)Cc(c25)cc1)C=C[C@@H]3O",
-             "(1R,5R,13R,14S,17R)-10-methoxy-4-methyl-12-oxa-4-azapentacyclo[9.6.1.0^{1,13}.0^{5,17}.0^{7,18}]octadeca-7(18),8,10,15-tetraen-14-ol"},
+             "(1S,5R,13R,14S,17R)-10-methoxy-4-methyl-12-oxa-4-azapentacyclo[9.6.1.0^{1,13}.0^{5,17}.0^{7,18}]octadeca-7(18),8,10,15-tetraen-14-ol"},
             {"WS4_NALOXONE", "C=CCN1CC[C@]23c4c5ccc(O)c4O[C@H]2C(=O)CC[C@@]3(O)[C@H]1C5",
              "(1S,5R,13R,17S)-10,17-dihydroxy-4-prop-2-en-1-yl-12-oxa-4-azapentacyclo[9.6.1.0^{1,13}.0^{5,17}.0^{7,18}]octadeca-7(18),8,10-trien-14-one"},
             {"WS4_BUPRENORPHINE", "CO[C@@]12CC[C@@]3(C[C@@H]1[C@](C)(O)C(C)(C)C)[C@H]1Cc4ccc(O)c5c4[C@@]3(CCN1CC1CC1)[C@H]2O5",
-             "(1S,2R,6R,14R,15S,16R)-3-cyclopropylmethyl-16-[(1S)-1-hydroxy-1,2,2-trimethylpropyl]-15-methoxy-13-oxa-3-azahexacyclo[13.2.2.1^{2,8}.0^{1,6}.0^{6,14}.0^{7,12}]icosa-7,9,11-trien-11-ol"},
+             "(1S,2R,6S,14R,15S,16R)-3-cyclopropylmethyl-16-[(1S)-1-hydroxy-1,2,2-trimethylpropyl]-15-methoxy-13-oxa-3-azahexacyclo[13.2.2.1^{2,8}.0^{1,6}.0^{6,14}.0^{7,12}]icosa-7,9,11-trien-11-ol"},
             {"WS4_PARALDEHYDE", "CC1OC(C)OC(C)O1",
              "2,4,6-trimethyl-1,3,5-trioxane"},
             {"WS4_AZITHROMYCIN", "CC[C@H]1OC(=O)[C@H](C)[C@@H](O[C@H]2C[C@@](C)(OC)[C@@H](O)[C@H](C)O2)[C@H](C)[C@@H](O[C@@H]2O[C@H](C)C[C@H](N(C)C)[C@H]2O)[C@](C)(O)C[C@@H](C)CN(C)[C@H](C)[C@@H](O)[C@]1(C)O",
@@ -10560,7 +10576,7 @@ int main() {
             // WS5.2: Generalized ester O-alkyl & ring-as-substituent lactam/acridine/hemisuccinate
             {"WS5_CHLORAMPHENICOL_SUCCINIC_ACID",
              "O=C(CCC(OC[C@H]([C@@H](c1ccc([N+]([O-])=O)cc1)O)NC(C(Cl)Cl)=O)=O)O",
-             "4-[((2R,3R)-3-(4-nitrophenyl)-2-[(dichloromethyl)amido]-3-hydroxypropyl)oxycarbonyl]butanoic acid",
+             "4-([(2R,3R)-3-(4-nitrophenyl)-2-[(dichloromethyl)amido]-3-hydroxypropyl])oxy-4-oxobutanoic acid",
              false},
             {"WS5_PEMETREXED",
              "Nc1[nH]c(=O)c2c([nH]cc2CCc2ccc(C(N[C@H](C(O)=O)CCC(O)=O)=O)cc2)n1",
@@ -10576,7 +10592,7 @@ int main() {
              false},
             {"WS5_MIBEFRADIL",
              "COCC(O[C@]1([C@@H](C(C)C)c2c(cc(cc2)F)CC1)CCN(CCCc1[nH]c2c(cccc2)n1)C)=O",
-             "((1R,2S)-2-(2-[(3-(benzimidazol-2-yl)propyl)(methyl)amino]ethyl)-6-fluoro-1-(1-methylethyl)-1,2,3,4-tetrahydronaphthalen-2-yl) 2-methoxyethanoate",
+             "((1S,2S)-2-(2-[(3-(benzimidazol-2-yl)propyl)(methyl)amino]ethyl)-6-fluoro-1-(1-methylethyl)-1,2,3,4-tetrahydronaphthalen-2-yl) 2-methoxyethanoate",
              false},
             // WS5.3: N-sulfonyl heterocycles, N-substituted diamines, and ring-N AMINE seniority
             {"WS5_BARICITINIB",

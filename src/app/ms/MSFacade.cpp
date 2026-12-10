@@ -108,11 +108,14 @@ void MSPeakListModel::rebuildView() {
         bool hasRange = false;
         double minMz = 0.0;
         double maxMz = 1e18;
-        if (!m_mzFilterText.isEmpty()) {
+        // Comma is accepted as decimal separator; unparseable text applies no filter.
+        QString filterText = m_mzFilterText;
+        filterText.replace(QLatin1Char(','), QLatin1Char('.'));
+        if (!filterText.isEmpty()) {
             qsizetype dashPos = -1;
-            for (qsizetype ci = 1; ci < m_mzFilterText.size(); ++ci) {
-                if (m_mzFilterText[ci] == QLatin1Char('-')) {
-                    const QChar prev = m_mzFilterText[ci - 1];
+            for (qsizetype ci = 1; ci < filterText.size(); ++ci) {
+                if (filterText[ci] == QLatin1Char('-')) {
+                    const QChar prev = filterText[ci - 1];
                     if (prev != QLatin1Char('e') && prev != QLatin1Char('E')) {
                         dashPos = ci;
                         break;
@@ -121,8 +124,8 @@ void MSPeakListModel::rebuildView() {
             }
             if (dashPos > 0) {
                 bool ok1 = false, ok2 = false;
-                const double a = m_mzFilterText.left(dashPos).trimmed().toDouble(&ok1);
-                const double b = m_mzFilterText.mid(dashPos + 1).trimmed().toDouble(&ok2);
+                const double a = filterText.left(dashPos).trimmed().toDouble(&ok1);
+                const double b = filterText.mid(dashPos + 1).trimmed().toDouble(&ok2);
                 if (ok1 && ok2 && std::isfinite(a) && std::isfinite(b)) {
                     minMz = std::min(a, b);
                     maxMz = std::max(a, b);
@@ -131,19 +134,13 @@ void MSPeakListModel::rebuildView() {
             }
             if (!hasRange) {
                 bool ok = false;
-                const double target = m_mzFilterText.trimmed().toDouble(&ok);
+                const double target = filterText.trimmed().toDouble(&ok);
                 if (ok && std::isfinite(target)) {
                     minMz = target - 0.5;
                     maxMz = target + 0.5;
                     hasRange = true;
                 }
             }
-        }
-
-        if (!m_mzFilterText.isEmpty() && !hasRange) {
-            endResetModel();
-            emit modelUpdated();
-            return;
         }
 
         const double minAbsInt = (m_minRelIntensityPct / 100.0) * m_maxIntensity;

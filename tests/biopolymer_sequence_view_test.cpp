@@ -44,17 +44,39 @@ static void test_buildSequenceViewStripsFastaHeaderAndNonLetters() {
     CHECK(labels == QStringLiteral("ACDE"), "labels are A,C,D,E in order");
 }
 
-static void test_buildSequenceViewSkipsUnknownWithoutLayoutGap() {
-    std::printf("--- Test: buildSequenceView skips unknown symbols without a layout gap ---\n");
+static void test_buildSequenceViewKeepsUnknownAsPlaceholder() {
+    std::printf("--- Test: buildSequenceView keeps unknown letters as a '?' placeholder ---\n");
     BiopolymerSequenceView rnaView;
     rnaView.buildSequenceView(QStringLiteral("ACXG"), QStringLiteral("RNA"));
     QList<BioMonomer> mons = rnaView.monomers();
-    CHECK(mons.size() == 3, "3 monomers: X skipped (not an RNA code)");
+    CHECK(mons.size() == 4, "4 monomers: X (not an RNA code) stays as a placeholder");
     QString labels;
     for (const BioMonomer& m : mons) labels += m.label;
-    CHECK(labels == QStringLiteral("ACG"), "labels are A,C,G -- X silently skipped");
-    CHECK(mons[2].label == QStringLiteral("G") && mons[2].x == 120.0,
-          "G takes layout slot 2 (accepted-count-based), not slot 3 (raw-char-index-based)");
+    CHECK(labels == QStringLiteral("AC?G"), "labels are A,C,?,G -- unknown letter is visible");
+    CHECK(mons[2].ambiguous && mons[2].alias == QStringLiteral("Unknown") && mons[2].monomerClass == QStringLiteral("Base"),
+          "placeholder is ambiguous, named Unknown, and in the nucleic class");
+    CHECK(mons[3].label == QStringLiteral("G") && mons[3].x == 180.0,
+          "G takes layout slot 3 after the placeholder");
+    CHECK(rnaView.bonds().size() == 3, "placeholder stays bonded to both neighbours");
+
+    BiopolymerSequenceView pepView;
+    pepView.buildSequenceView(QStringLiteral("AO"), QStringLiteral("PEPTIDE"));
+    CHECK(pepView.monomers().size() == 2 && pepView.monomers()[1].label == QStringLiteral("?")
+          && pepView.monomers()[1].monomerClass == QStringLiteral("AminoAcid"),
+          "unknown peptide letter becomes an amino-acid-class placeholder");
+}
+
+static void test_buildSequenceViewFastaRecordsAreNotJoined() {
+    std::printf("--- Test: each FASTA header starts a new chain (no bond across records) ---\n");
+    BiopolymerSequenceView view;
+    view.buildSequenceView(QStringLiteral(">one\nAC\nDE\n>two\nGH\n"), QStringLiteral("PEPTIDE"));
+    QList<BioMonomer> mons = view.monomers();
+    CHECK(mons.size() == 6, "6 monomers across two records");
+    QList<BioBond> bonds = view.bonds();
+    CHECK(bonds.size() == 4, "4 bonds: 3 in record one, 1 in record two, none between them");
+    bool joined = false;
+    for (const BioBond& b : bonds) if (b.fromId == mons[3].id && b.toId == mons[4].id) joined = true;
+    CHECK(!joined, "last monomer of record one is not bonded to first of record two");
 }
 
 static void test_buildSequenceViewReplacesNotAppends() {
@@ -310,7 +332,8 @@ static void test_exhaustiveMonomerTemplateTable() {
 int main() {
     test_buildSequenceViewPeptide();
     test_buildSequenceViewStripsFastaHeaderAndNonLetters();
-    test_buildSequenceViewSkipsUnknownWithoutLayoutGap();
+    test_buildSequenceViewKeepsUnknownAsPlaceholder();
+    test_buildSequenceViewFastaRecordsAreNotJoined();
     test_buildSequenceViewReplacesNotAppends();
     test_buildSequenceViewProteinSynonym();
     test_buildSequenceViewRnaAndDna();

@@ -160,12 +160,13 @@ MSExportResult MzmlWriter::writeBytes(const MSExperiment& experiment,
         }
         for (const MSPrecursorInfo& prec : spec.precursors) {
             if (!prec.spectrumRef.isEmpty() && sourceIdCounts.value(prec.spectrumRef) != 1) {
-                res.error = QStringLiteral("Cannot export spectrum '%1': %2 precursor spectrum reference '%3'")
-                                .arg(specLabel,
-                                     sourceIdCounts.contains(prec.spectrumRef) ? QStringLiteral("ambiguous")
-                                                                               : QStringLiteral("unresolved"),
-                                     prec.spectrumRef);
-                return res;
+                // The reference cannot be resolved in this file; it is omitted when writing.
+                res.metadataLossWarnings.append(
+                    QStringLiteral("Spectrum '%1': %2 precursor spectrum reference '%3' was omitted from the export.")
+                        .arg(specLabel,
+                             sourceIdCounts.contains(prec.spectrumRef) ? QStringLiteral("ambiguous")
+                                                                       : QStringLiteral("unresolved"),
+                             prec.spectrumRef));
             }
             const bool writeLower = prec.hasIsolationLowerOffset ||
                                     (prec.hasIsolationOffsets && !prec.hasIsolationUpperOffset);
@@ -382,7 +383,7 @@ MSExportResult MzmlWriter::writeBytes(const MSExperiment& experiment,
             w.writeAttribute(QStringLiteral("count"), QString::number(spec.precursors.size()));
             for (const MSPrecursorInfo& prec : spec.precursors) {
                 w.writeStartElement(QStringLiteral("precursor"));
-                if (!prec.spectrumRef.isEmpty()) {
+                if (!prec.spectrumRef.isEmpty() && sourceIdCounts.value(prec.spectrumRef) == 1) {
                     w.writeAttribute(QStringLiteral("spectrumRef"), prec.spectrumRef);
                 }
 

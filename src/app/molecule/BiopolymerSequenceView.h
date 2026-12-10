@@ -35,9 +35,9 @@ public:
     // just-cleared empty state) if sequenceText is empty. seqType() is set to the normalized
     // value (empty->"PEPTIDE", uppercased, "PROTEIN"->"PEPTIDE") UNCONDITIONALLY, even if that
     // value isn't a recognized table -- the character-lookup table independently falls back to
-    // PEPTIDE in that case, but the STORED seqType is never coerced. Unknown residue symbols are
-    // silently skipped (no logging infrastructure equivalent needed for a to-be-wired-later read
-    // model).
+    // PEPTIDE in that case, but the STORED seqType is never coerced. Unknown residue letters are
+    // kept as an ambiguous "?" placeholder monomer (alias "Unknown"). Each FASTA '>' header line
+    // starts a new record: its first monomer is not bonded to the previous record's last.
     void buildSequenceView(const QString& sequenceText, const QString& seqType);
 
     // bioAddMonomer: appends one monomer to the end of the CURRENT list. symbol's FIRST character

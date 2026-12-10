@@ -39,6 +39,8 @@ std::map<std::pair<int,int>, QChar> computeIndigoBondCIP(int mol) {
         indigoFree(comp);
         if (sub < 0) continue;
 
+        // Indigo's CIP ranking needs Kekule bonds (aromatic bonds get no duplicate atoms).
+        indigoDearomatize(sub);
         indigoAddCIPStereoDescriptors(sub);
         indigoSetOptionBool("json-saving-add-stereo-desc", 1);
         const char* ketStr = indigoJson(sub);

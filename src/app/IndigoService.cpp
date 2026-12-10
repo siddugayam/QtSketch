@@ -897,7 +897,7 @@ void IndigoService::parseRdfBatch(const QUrl &fileUrl) {
         try {
             int reader = indigoIterateRDFile(path.toUtf8().constData());
             if (reader >= 0) {
-                int item;
+                int item = 0;
                 int count = 0;
                 const int limit = 500;  // same cap the SDF batch path already uses
                 while (count < limit && (item = indigoNext(reader)) > 0) {
@@ -915,6 +915,11 @@ void IndigoService::parseRdfBatch(const QUrl &fileUrl) {
                     }
                     indigoFree(item);
                     count++;
+                }
+                // A negative handle is a read error, not the end of the file.
+                if (item < 0) {
+                    error = QString("Read error in RDF file after %1 record(s): %2")
+                                .arg(count).arg(QString::fromUtf8(indigoGetLastError()));
                 }
                 indigoFree(reader);
             } else {
@@ -947,7 +952,7 @@ void IndigoService::parseIndigoBatchFile(const QUrl &fileUrl, const QString &for
             else if (format == "cml") reader = indigoIterateCMLFile(path.toUtf8().constData());
             else if (format == "cdx") reader = indigoIterateCDXFile(path.toUtf8().constData());
             if (reader >= 0) {
-                int item;
+                int item = 0;
                 int count = 0;
                 const int limit = 500;
                 while (count < limit && (item = indigoNext(reader)) > 0) {
@@ -966,6 +971,11 @@ void IndigoService::parseIndigoBatchFile(const QUrl &fileUrl, const QString &for
                     }
                     indigoFree(item);
                     count++;
+                }
+                // A negative handle is a read error, not the end of the file.
+                if (item < 0) {
+                    error = QString("Read error in %1 file after %2 record(s): %3")
+                                .arg(format).arg(count).arg(QString::fromUtf8(indigoGetLastError()));
                 }
                 indigoFree(reader);
             } else {
@@ -1327,6 +1337,8 @@ void IndigoService::calcStereoDescriptors(const QString &molfile, int requestId)
         try {
             int mol = indigoLoadMoleculeFromString(sanitizeMolfileForAnalysis(molfile).toUtf8().constData());
             if (mol >= 0) {
+                // Indigo's CIP ranking needs Kekule bonds (aromatic bonds get no duplicate atoms).
+                indigoDearomatize(mol);
                 indigoAddCIPStereoDescriptors(mol);
                 QJsonObject atomMap;
                 // R/S (and rare r/s pseudo-asymmetric) atom descriptors: these are
@@ -1721,7 +1733,7 @@ void IndigoService::loadBioHelm(const QString &text) {
     // The caller has already marked the app busy, so always answer.
     if (text.isEmpty()) { emit biopolymerLoadError("HELM loader: the input is empty."); return; }
     if (!BioInputGuards::helmIsSafe(text)) {
-        emit biopolymerLoadError("HELM loader: mixtures and alternatives such as (A,G) or (A+C) are not supported.");
+        emit biopolymerLoadError("HELM loader: mixtures and alternatives such as (A,G) or (A+C) are not supported, and quoted text must be closed.");
         return;
     }
     QPointer<IndigoService> self = this;
@@ -1752,6 +1764,10 @@ void IndigoService::loadBioIdt(const QString &text) {
     if (text.isEmpty()) { emit biopolymerLoadError("IDT loader: the input is empty."); return; }
     QString badChars;
     if (!BioInputGuards::idtIsSafe(text, badChars)) {
+        if (badChars == QLatin1String("/")) {
+            emit biopolymerLoadError("IDT loader: a '/' modification marker is not closed.");
+            return;
+        }
         emit biopolymerLoadError(QString("IDT loader: Invalid symbols in the sequence: %1 (ambiguity codes are not supported)").arg(badChars));
         return;
     }

@@ -873,6 +873,7 @@ ApplicationWindow {
                 window.isProcessing = false
                 if (resultsJson) {
                     window._rgroupPerMoleculeResults = JSON.parse(resultsJson)
+                    window._rgroupResultsDocId = DocumentManager.activeDocId
                     taskDialogsGroup.rgroupPerMoleculeResultsDialog.open()
                 } else {
                     messageDialogsGroup.workerErrorDialog.errorText = "Decompose to R-Groups (per-molecule): " + (error || "unknown error")
@@ -1079,9 +1080,10 @@ ApplicationWindow {
                 // Inline check warnings (badges, red bonds) are driven by checkIssuesReady,
                 // which fires silently on every calc_props cycle. The modal dialog is
                 // explicit-only: opened solely when the user clicks the Validate button.
-                if (window.explicitCheckPending) {
+                const wasExplicit = window.explicitCheckPending
+                window.explicitCheckPending = false  // also clear when the reply is discarded below
+                if (wasExplicit) {
                     if (window.asyncTarget("check", "") !== activeCanvas) return
-                    window.explicitCheckPending = false
                     taskDialogsGroup.checkResultDialog.reportText = report
                     taskDialogsGroup.checkResultDialog.open()
                 }
@@ -1106,8 +1108,8 @@ ApplicationWindow {
                     if (pendingUrl.toString() !== "" && tTag && tTag.docId !== undefined) {
                         window.setImportedDocTitle(tTag.docId, pendingUrl)
                     }
+                    biopolymerDialog.onLoadSuccess()
                 }
-                biopolymerDialog.onLoadSuccess()
             }
             function onBiopolymerLoadError(error) {
                 window.isProcessing = false
@@ -2471,6 +2473,7 @@ ApplicationWindow {
     property var _pendingBatchGridMolfiles: []
     property string pendingSimilarityRefMolfile: ""
     property var _rgroupPerMoleculeResults: []
+    property var _rgroupResultsDocId: -1
 
     FileIO {
         id: fileIO
@@ -2611,9 +2614,10 @@ ApplicationWindow {
     Connections {
         target: ExportManager
         function onExportFinished(success, error) {
-            if (!success) {
+            // A successful export can still carry a note (e.g. some structures were skipped).
+            if (!success || error) {
                 messageDialogsGroup.workerErrorDialog.errorText =
-                    "Export failed: " + error
+                    success ? error : "Export failed: " + error
                 messageDialogsGroup.workerErrorDialog.severe = false
                 messageDialogsGroup.workerErrorDialog.open()
             }

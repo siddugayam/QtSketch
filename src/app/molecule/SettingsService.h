@@ -116,7 +116,7 @@ private:
     void loadPresetsFromStorage();
 
     // Save presets to storage
-    void savePresetsToStorage();
+    bool savePresetsToStorage();
 
     // Get presets storage path
     QString getPresetsPath() const;

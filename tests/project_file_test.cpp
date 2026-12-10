@@ -549,6 +549,67 @@ static void test_ezIntentLegacyAndCurrent() {
     CHECK(!anyFive, "legacy BondId-keyed intent is dropped, not guessed onto a bond");
 }
 
+static QJsonObject bioProjectJson(const QJsonArray& atomOrds, const QJsonValue& bondOrd) {
+    EditableMolecule src("CCO");
+    DrawingStyle style;
+    PageSettings page;
+    QJsonObject json = ProjectFile::toJson(src, style, page);
+    QJsonObject res;
+    res["id"] = 1;
+    res["symbol"] = "A";
+    res["alias"] = "Ala";
+    res["monomerClass"] = "AA";
+    res["ambiguous"] = false;
+    res["sequencePosition"] = 0;
+    res["atomOrds"] = atomOrds;
+    QJsonObject chain;
+    chain["id"] = 1;
+    chain["name"] = "Chain1";
+    chain["polymerType"] = "PEPTIDE";
+    chain["residues"] = QJsonArray{res};
+    QJsonObject bio;
+    bio["chains"] = QJsonArray{chain};
+    if (!bondOrd.isUndefined()) {
+        QJsonObject conn;
+        conn["fromResidueId"] = 1;
+        conn["toResidueId"] = 1;
+        conn["bondOrd"] = bondOrd;
+        conn["type"] = "peptide";
+        bio["connections"] = QJsonArray{conn};
+    }
+    json["biopolymer"] = bio;
+    return json;
+}
+
+static void test_loadRejectsOutOfRangeBiopolymerOrdinals() {
+    std::printf("--- Test: biopolymer atomOrds / bondOrd out of range fail the load ---\n");
+    DrawingStyle style;
+    PageSettings page;
+    {
+        EditableMolecule live("CCCC");
+        BiopolymerState bio;
+        CHECK(ProjectFile::fromJsonWithBiopolymer(bioProjectJson(QJsonArray{0, 1}, QJsonValue(QJsonValue::Undefined)),
+                                                  live, style, page, bio),
+              "in-range atomOrds load");
+        CHECK(bio.atomsOwnedByResidue(1).size() == 2, "in-range atomOrds give the residue both atoms");
+    }
+    {
+        EditableMolecule live("CCCC");
+        BiopolymerState bio;
+        CHECK(!ProjectFile::fromJsonWithBiopolymer(bioProjectJson(QJsonArray{0, 99}, QJsonValue(QJsonValue::Undefined)),
+                                                   live, style, page, bio),
+              "an out-of-range atomOrds entry fails the load instead of truncating the residue");
+        CHECK(live.atomCount() == 4, "failed load keeps the previous molecule");
+    }
+    {
+        EditableMolecule live("CCCC");
+        BiopolymerState bio;
+        CHECK(!ProjectFile::fromJsonWithBiopolymer(bioProjectJson(QJsonArray{0, 1}, 99), live, style, page, bio),
+              "an out-of-range bondOrd fails the load instead of dropping the connection");
+        CHECK(live.atomCount() == 4, "failed connection load keeps the previous molecule");
+    }
+}
+
 int main() {
     std::printf("Running ProjectFile tests...\n");
     test_rgroupsRoundTrip();
@@ -563,6 +624,7 @@ int main() {
     test_loadRejectsCorruptMolfile();
     test_loadRejectsNonStringMolfile();
     test_ezIntentLegacyAndCurrent();
+    test_loadRejectsOutOfRangeBiopolymerOrdinals();
     test_loadRejectsUnsupportedVersion();
     test_loadIgnoresNonPositiveScaleValues();
     test_emptyMolfileClearsPreexistingMoleculeAndRoundTripsMetadata();

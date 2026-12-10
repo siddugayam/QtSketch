@@ -415,13 +415,18 @@ void ExportManager::exportBatchGridToFile(const QStringList& molfiles, const QUr
         try {
             int arr = indigoCreateArray();
             QList<int> loadedMols;
+            int totalStructures = 0;
+            int renderedStructures = 0;
 
             for (const QString& molfile : molfiles) {
                 if (molfile.trimmed().isEmpty()) continue;
+                ++totalStructures;
                 if (isReactionPayload(molfile)) {
                     int rx = indigoLoadReactionFromString(molfile.toUtf8().constData());
                     if (rx >= 0) {
+                        const int before = loadedMols.size();
                         appendReactionComponentsToArray(rx, arr, loadedMols);
+                        if (loadedMols.size() > before) ++renderedStructures;
                         indigoFree(rx);
                     }
                 } else {
@@ -430,6 +435,7 @@ void ExportManager::exportBatchGridToFile(const QStringList& molfiles, const QUr
                         if (indigoHasCoord(mol) <= 0) indigoLayout(mol);
                         indigoArrayAdd(arr, mol);
                         loadedMols.append(mol);
+                        ++renderedStructures;
                     }
                 }
             }
@@ -443,6 +449,11 @@ void ExportManager::exportBatchGridToFile(const QStringList& molfiles, const QUr
                 success = (res >= 0);
                 if (!success) {
                     error = QString::fromUtf8(indigoGetLastError());
+                } else if (renderedStructures < totalStructures) {
+                    // Success with a note: the caller shows `error` only when success is false.
+                    error = QStringLiteral("Exported %1 of %2 structures; %3 could not be rendered")
+                                .arg(renderedStructures).arg(totalStructures)
+                                .arg(totalStructures - renderedStructures);
                 }
             } else {
                 error = "Failed to load any molecules";
