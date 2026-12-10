@@ -6,7 +6,8 @@
 namespace ms {
 namespace {
 
-void applyActivationCv(const MzmlCvParam& cv, MSPrecursorInfo& prec) {
+// Returns false when the cvParam was not mapped.
+bool applyActivationCv(const MzmlCvParam& cv, MSPrecursorInfo& prec) {
     if (cv.accession == QLatin1String("MS:1000133")) {
         prec.activationMethod = QStringLiteral("CID");
         prec.activationCvAccession = cv.accession;
@@ -31,12 +32,16 @@ void applyActivationCv(const MzmlCvParam& cv, MSPrecursorInfo& prec) {
     } else if (cv.accession == QLatin1String("MS:1001880")) {
         prec.activationMethod = QStringLiteral("In-source CID");
         prec.activationCvAccession = cv.accession;
-    } else if (cv.accession == QLatin1String("MS:1000045") || cv.accession == QLatin1String("MS:1000509")) {
+    } else if (cv.accession == QLatin1String("MS:1000045") || cv.accession == QLatin1String("MS:1000509") ||
+               cv.accession == QLatin1String("MS:1000138")) {
         double ce = 0.0;
-        if (parseMzmlStrictDouble(cv.value, ce)) {
+        if (!parseMzmlStrictDouble(cv.value, ce)) return false;
+        {
             prec.hasCollisionEnergy = true;
             prec.collisionEnergy = ce;
-            if (cv.unitAccession == QLatin1String("UO:0000266") ||
+            if (cv.accession == QLatin1String("MS:1000138")) {
+                prec.collisionEnergyUnit = QStringLiteral("%");
+            } else if (cv.unitAccession == QLatin1String("UO:0000266") ||
                 cv.unitName.compare(QLatin1String("electronvolt"), Qt::CaseInsensitive) == 0) {
                 prec.collisionEnergyUnit = QStringLiteral("eV");
             } else if (cv.unitAccession == QLatin1String("UO:0000187") ||
@@ -46,7 +51,10 @@ void applyActivationCv(const MzmlCvParam& cv, MSPrecursorInfo& prec) {
                 prec.collisionEnergyUnit = cv.unitName;
             }
         }
+    } else {
+        return false;
     }
+    return true;
 }
 
 } // namespace
@@ -139,7 +147,8 @@ bool parseMzmlPrecursorElement(QXmlStreamReader& xml,
                                const QString& specId,
                                const QHash<QString, MzmlParamBlock>& refGroups,
                                MSPrecursorInfo& prec,
-                               QString& errorOut) {
+                               QString& errorOut,
+                               MzmlIgnoredCvs* ignored) {
     bool sawSelectedIon = false;
     prec.spectrumRef = xml.attributes().value(QLatin1String("spectrumRef")).toString();
     while (!(xml.isEndElement() && xml.name() == QLatin1String("precursor")) && !xml.atEnd()) {
@@ -162,6 +171,8 @@ bool parseMzmlPrecursorElement(QXmlStreamReader& xml,
                     prec.hasIsolationOffsets = true;
                     prec.hasIsolationUpperOffset = true;
                     prec.isolationUpperOffset = val;
+                } else if (ignored) {
+                    ignored->add(cv);
                 }
             }
         } else if (pTag == QLatin1String("selectedIon")) {
@@ -187,13 +198,19 @@ bool parseMzmlPrecursorElement(QXmlStreamReader& xml,
                     if (parseMzmlStrictInt(cv.value, z) && z != 0) {
                         prec.hasChargeState = true;
                         prec.chargeState = z;
+                    } else if (ignored) {
+                        ignored->add(cv);
                     }
                 } else if (cv.accession == QLatin1String("MS:1000042")) {
                     double pint = 0.0;
                     if (parseMzmlStrictDouble(cv.value, pint)) {
                         prec.hasPeakIntensity = true;
                         prec.peakIntensity = pint;
+                    } else if (ignored) {
+                        ignored->add(cv);
                     }
+                } else if (ignored) {
+                    ignored->add(cv);
                 }
             }
         } else if (pTag == QLatin1String("activation")) {
@@ -201,7 +218,16 @@ bool parseMzmlPrecursorElement(QXmlStreamReader& xml,
             std::vector<MzmlUserParam> actUsers;
             if (!readMzmlElementParams(xml, QLatin1String("activation"), refGroups, actCvs, actUsers, errorOut)) return false;
             for (const MzmlCvParam& cv : actCvs) {
-                applyActivationCv(cv, prec);
+                if (!applyActivationCv(cv, prec) && ignored) ignored->add(cv);
+            }
+            // A collision energy written without a unit comes back as a plain userParam.
+            for (const MzmlUserParam& u : actUsers) {
+                double ce = 0.0;
+                if (!prec.hasCollisionEnergy && u.name == QLatin1String("collision energy") &&
+                    parseMzmlStrictDouble(u.value, ce)) {
+                    prec.hasCollisionEnergy = true;
+                    prec.collisionEnergy = ce;
+                }
             }
         }
     }
@@ -211,7 +237,8 @@ bool parseMzmlPrecursorElement(QXmlStreamReader& xml,
 bool applyMzmlSpectrumCvs(const std::vector<MzmlCvParam>& specCvs,
                           const std::vector<MzmlUserParam>& specUsers,
                           MSSpectrum& spec,
-                          QString& errorOut) {
+                          QString& errorOut,
+                          MzmlIgnoredCvs* ignored) {
     for (const MzmlCvParam& cv : specCvs) {
         if (cv.accession == QLatin1String("MS:1000511")) {
             int lvl = 1;
@@ -239,6 +266,11 @@ bool applyMzmlSpectrumCvs(const std::vector<MzmlCvParam>& specCvs,
         } else if (cv.accession == QLatin1String("MS:1000505")) {
             double v = 0.0;
             if (parseMzmlStrictDouble(cv.value, v)) { spec.hasBasePeakIntensity = true; spec.basePeakIntensity = v; }
+        } else if (ignored &&
+                   cv.accession != QLatin1String("MS:1000579") && cv.accession != QLatin1String("MS:1000580") &&
+                   cv.accession != QLatin1String("MS:1000795")) {
+            // MS1/MSn spectrum type and "no combination" are implied by the data model.
+            ignored->add(cv);
         }
     }
     for (const MzmlUserParam& u : specUsers) {

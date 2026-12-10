@@ -1331,6 +1331,25 @@ static void test_addChain() {
     }
 }
 
+static void test_replaceWithReaction_failureLeavesDocument() {
+    std::printf("--- Test: replaceWithReaction failure leaves the document unchanged ---\n");
+    DocumentState doc("");
+    doc.addAtom(QStringLiteral("N"), 0.0, 0.0);
+    doc.clearHistory();
+    const int atomsBefore = doc.molecule().atomIds().size();
+
+    CHECK(!doc.replaceWithReaction(QStringLiteral("not a reaction")), "replaceWithReaction rejects unparseable text");
+    CHECK(doc.molecule().atomIds().size() == atomsBefore, "failed replaceWithReaction keeps the existing atoms");
+    CHECK(doc.molecule().rxnArrowIds().isEmpty(), "failed replaceWithReaction adds no arrow");
+    CHECK(!doc.canUndo(), "failed replaceWithReaction pushes no history entry");
+
+    CHECK(doc.replaceWithReaction(QStringLiteral("CCO>>CC=O")), "replaceWithReaction accepts a valid reaction");
+    CHECK(doc.molecule().rxnArrowIds().size() == 1, "valid replaceWithReaction adds the arrow");
+    doc.undo();
+    CHECK(doc.molecule().atomIds().size() == atomsBefore, "undo restores the pre-replace atoms");
+    CHECK(doc.molecule().rxnArrowIds().isEmpty(), "undo removes the arrow");
+}
+
 static void test_importReaction() {
     std::printf("--- Test: importReaction ---\n");
     DocumentState doc("");
@@ -4997,6 +5016,7 @@ int main() {
     test_addRing();
     test_addChain();
     test_importReaction();
+    test_replaceWithReaction_failureLeavesDocument();
     test_importReactionRxnPlusGapCentering();
     test_importReactionRxnPlusGapCenteringSingleAtomFloor();
     test_importReactionRecentersOnPageOrigin();

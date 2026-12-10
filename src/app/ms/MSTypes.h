@@ -52,6 +52,30 @@ inline QString representationToString(MSSpectrumRepresentation r) {
     }
 }
 
+// Collision-energy unit stated in free text: "%" for percent or NCE/normalized,
+// "eV" for electronvolt, empty when the text does not say.
+inline QString collisionEnergyUnitFromText(const QString& text) {
+    auto hasWord = [&text](QLatin1String word) {
+        qsizetype from = 0;
+        for (;;) {
+            const qsizetype pos = text.indexOf(word, from, Qt::CaseInsensitive);
+            if (pos < 0) return false;
+            const qsizetype end = pos + word.size();
+            const bool leftOk = pos == 0 || !text.at(pos - 1).isLetter();
+            const bool rightOk = end >= text.size() || !text.at(end).isLetter();
+            if (leftOk && rightOk) return true;
+            from = pos + 1;
+        }
+    };
+    if (text.contains(QLatin1Char('%')) || hasWord(QLatin1String("NCE")) ||
+        text.contains(QLatin1String("normalized"), Qt::CaseInsensitive) ||
+        text.contains(QLatin1String("normalised"), Qt::CaseInsensitive)) {
+        return QStringLiteral("%");
+    }
+    if (hasWord(QLatin1String("eV"))) return QStringLiteral("eV");
+    return {};
+}
+
 struct MSPeak {
     qint64 id = 0;
     double mz = 0.0;
@@ -80,7 +104,7 @@ struct MSPrecursorInfo {
     QString activationCvAccession; // e.g. "MS:1000133"
     bool hasCollisionEnergy = false;
     double collisionEnergy = 0.0;
-    QString collisionEnergyUnit;  // e.g. "eV", "%"
+    QString collisionEnergyUnit;  // "eV", "%", or empty when the source does not state it
 
     double effectivePrecursorMz() const {
         if (hasSelectedIonMz) return selectedIonMz;

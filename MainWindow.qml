@@ -226,7 +226,7 @@ ApplicationWindow {
         if (docId < 0) return
         if (docFilePaths[docId]) {
             delete docFilePaths[docId]
-            docTitles[docId] = nextUntitledTitle()
+            delete docTitles[docId]   // titleFor() gives it a fresh "Untitled N"
             titleRev++
         }
     }
@@ -333,6 +333,9 @@ ApplicationWindow {
     function asyncTarget(kind, label) {
         const t = _asyncTags[kind]
         if (!t) return activeCanvas
+        return tagCanvas(t, label)
+    }
+    function tagCanvas(t, label) {
         const sketch = DocumentManager.documentFor(t.docId)
         let canvas = null
         if (sketch && sketch.editRevision() === t.rev) {
@@ -348,6 +351,28 @@ ApplicationWindow {
             messageDialogsGroup.workerErrorDialog.open()
         }
         return canvas
+    }
+    // calc_props replies carry the id of the request that produced them, so a
+    // slow reply for one tab cannot land in another. Only the latest calc
+    // request may update the panels; the check command gets an id too but
+    // does not supersede a calculation.
+    property int _calcSeq: 0
+    property int _calcLatest: 0
+    property var _calcTags: ({})
+    function newCalcRequest(supersede) {
+        const id = ++_calcSeq
+        const t = _calcTags
+        t[id] = activeSketch ? { docId: DocumentManager.activeDocId, rev: activeSketch.editRevision() } : null
+        delete t[id - 16]
+        _calcTags = t
+        if (supersede) _calcLatest = id
+        return id
+    }
+    // Canvas for a calc reply, or null when the reply is stale or its document changed.
+    function calcTarget(id, isCalc) {
+        if (isCalc && id !== _calcLatest) return null
+        const t = _calcTags[id]
+        return t ? tagCanvas(t, "") : null
     }
     // Start a background job unless one is already running. Tags are kept per
     // kind, so a second job could re-tag the first one's reply to another tab.
@@ -1002,8 +1027,8 @@ ApplicationWindow {
                     messageDialogsGroup.workerErrorDialog.open()
                 }
             }
-            function onPropertiesReady(mw, mono, mf, atoms, bonds, tpsa, logp, hba, hbd, rotBonds, molarRefractivity, pka, heavyAtoms, isChiral, mostAbundantMass, fragmentCount, ringCount) {
-                if (window.asyncTarget("calc_props", "") !== activeCanvas) return
+            function onPropertiesReady(requestId, mw, mono, mf, atoms, bonds, tpsa, logp, hba, hbd, rotBonds, molarRefractivity, pka, heavyAtoms, isChiral, mostAbundantMass, fragmentCount, ringCount) {
+                if (!activeCanvas || window.calcTarget(requestId, true) !== activeCanvas) return
                 propPanel.molMW       = mw
                 propPanel.molMono     = mono
                 propPanel.molFormula  = mf
@@ -1030,12 +1055,12 @@ ApplicationWindow {
                     molRingCount: ringCount
                 })
             }
-            function onStereoDescriptorsReady(jsonMap) {
-                if (window.asyncTarget("calc_props", "") !== activeCanvas) return
+            function onStereoDescriptorsReady(requestId, jsonMap) {
+                if (!activeCanvas || window.calcTarget(requestId, true) !== activeCanvas) return
                 if (activeSketch) activeSketch.setStereoDescriptors(jsonMap)
             }
-            function onCheckIssuesReady(structuredJson) {
-                if (window.asyncTarget("calc_props", "") !== activeCanvas) return
+            function onCheckIssuesReady(requestId, structuredJson) {
+                if (!activeCanvas || window.calcTarget(requestId, requestId === window._calcLatest) !== activeCanvas) return
                 if (activeSketch) activeSketch.setCheckIssues(structuredJson)
             }
             function onSubstructureSearchFinished(resultJson) {
@@ -1166,13 +1191,13 @@ ApplicationWindow {
                 foldH: (data) => { window.isProcessing = true; window.tagAsync("foldH"); indigoSvc.foldHydrogens(data); },
                 normalize: (data) => { window.isProcessing = true; window.tagAsync("normalize"); indigoSvc.normalize(data); },
                 standardize: (data) => { window.isProcessing = true; window.tagAsync("standardize"); indigoSvc.standardize(data); },
-                check: (data) => indigoSvc.checkStructure(data),
+                check: (data) => indigoSvc.checkStructure(data, window.newCalcRequest(false)),
                 iupac_name: (data) => { window.tagAsync("iupac"); indigoSvc.generateIupacName(data); },
                 calc_props: (data) => {
-                    window.tagAsync("calc_props");
-                    indigoSvc.calcProperties(data);
-                    indigoSvc.calcStereoDescriptors(data);
-                    indigoSvc.checkStructure(data);
+                    const calcId = window.newCalcRequest(true);
+                    indigoSvc.calcProperties(data, calcId);
+                    indigoSvc.calcStereoDescriptors(data, calcId);
+                    indigoSvc.checkStructure(data, calcId);
                     if (activeSketch) {
                         activeSketch.sendCommand("getMoleculeName", []);
                         activeSketch.sendCommand("getSdfProps", []);

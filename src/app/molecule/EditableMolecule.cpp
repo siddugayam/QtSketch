@@ -77,50 +77,49 @@ void EditableMolecule::assignFreshAtomBondIds() {
 bool EditableMolecule::loadFrom(const QString& molfileOrSmiles, bool preserveEzIntent, bool preserveExtensionData) {
     activateSession();
 
-    // Key preserved E/Z intent by 0-based ordinal position in bondIdsInIndigoOrder(),
-    // NOT sparse m_bondIdx (which can have gaps after bond deletions, whereas the
-    // reloaded molfile always renumbers bonds sequentially 0..M-1).
-    QMap<int, int> preservedOrdToStereo;
-    if (preserveEzIntent && m_mol >= 0) {
-        const QList<BondId> oldBonds = bondIdsInIndigoOrder();
-        for (int ord = 0; ord < oldBonds.size(); ++ord) {
-            auto ezIt = m_ezWasSpecified.constFind(oldBonds[ord]);
-            if (ezIt != m_ezWasSpecified.constEnd()) {
-                preservedOrdToStereo.insert(ord, ezIt.value());
-            }
-        }
-    }
-
+    // Old atoms are described by Indigo-order ordinal. Atom and bond metadata is carried over
+    // through a verified old-to-new atom map (see below), never by raw bond ordinal, because
+    // adding or removing explicit hydrogens shifts ordinals.
     QList<AtomId> oldAtoms;
+    QStringList oldSymbols;
+    struct PreservedEz { int ordA; int ordB; int stereo; };
+    QList<PreservedEz> preservedEz;
+    QSet<QPair<int, int>> oldBondPairs;
     QMap<int, int> preservedOrdAam;
     QMap<int, int> preservedOrdRxnRoles;
     QMap<int, AtomQueryList> preservedOrdQueryLists;
     struct PreservedBondRC { int ordA; int ordB; int rc; };
     QList<PreservedBondRC> preservedBondRCs;
-    int oldBondCount = 0;
     QList<bool> preservedSgroupExpanded;
     QList<QString> preservedSgroupLabels;
     ExtensionData preservedExt;
-    if (preserveExtensionData && m_mol >= 0) {
+    if ((preserveEzIntent || preserveExtensionData) && m_mol >= 0) {
         oldAtoms = atomIdsInIndigoOrder();
         QHash<AtomId, int> oldAtomToOrd;
         for (int ord = 0; ord < oldAtoms.size(); ++ord) {
             const AtomId aid = oldAtoms[ord];
             oldAtomToOrd.insert(aid, ord);
+            oldSymbols.append(atomSymbol(aid));
+        }
+        for (BondId bid : bondIdsInIndigoOrder()) {
+            AtomId ea = -1, eb = -1;
+            if (!bondEndpoints(bid, ea, eb) || !oldAtomToOrd.contains(ea) || !oldAtomToOrd.contains(eb)) continue;
+            const int oa = oldAtomToOrd.value(ea), ob = oldAtomToOrd.value(eb);
+            oldBondPairs.insert(qMakePair(std::min(oa, ob), std::max(oa, ob)));
+            if (preserveEzIntent) {
+                auto ezIt = m_ezWasSpecified.constFind(bid);
+                if (ezIt != m_ezWasSpecified.constEnd()) preservedEz.append({ oa, ob, ezIt.value() });
+            }
+            const int rc = m_ext.bondReactingCenters.value(bid, 0);
+            if (preserveExtensionData && rc != 0) preservedBondRCs.append({ oa, ob, rc });
+        }
+    }
+    if (preserveExtensionData && m_mol >= 0) {
+        for (int ord = 0; ord < oldAtoms.size(); ++ord) {
+            const AtomId aid = oldAtoms[ord];
             if (m_ext.atomAAM.contains(aid)) preservedOrdAam.insert(ord, m_ext.atomAAM.value(aid));
             if (m_ext.atomRxnRoles.contains(aid)) preservedOrdRxnRoles.insert(ord, m_ext.atomRxnRoles.value(aid));
             if (m_ext.atomQueryLists.contains(aid)) preservedOrdQueryLists.insert(ord, m_ext.atomQueryLists.value(aid));
-        }
-        const QList<BondId> oldBonds = bondIdsInIndigoOrder();
-        oldBondCount = oldBonds.size();
-        for (BondId bid : oldBonds) {
-            const int rc = m_ext.bondReactingCenters.value(bid, 0);
-            if (rc != 0) {
-                AtomId ea = -1, eb = -1;
-                if (bondEndpoints(bid, ea, eb) && oldAtomToOrd.contains(ea) && oldAtomToOrd.contains(eb)) {
-                    preservedBondRCs.append({ oldAtomToOrd.value(ea), oldAtomToOrd.value(eb), rc });
-                }
-            }
         }
         for (SGroupId sid : sgroupIdsInIndigoOrder()) {
             preservedSgroupExpanded.append(sgroupExpanded(sid));
@@ -163,27 +162,82 @@ bool EditableMolecule::loadFrom(const QString& molfileOrSmiles, bool preserveEzI
     m_ext.nextImageId = std::max(m_ext.nextImageId, prevCounters.nextImageId);
     m_ezWasSpecified.clear();
     assignFreshAtomBondIds();
+
+    // Build the old-to-new atom map. Same atom count: positional (same order assumed, element
+    // checked). Different count (hydrogens added or removed): heavy atoms are paired in order and
+    // the heavy-atom bond graph must be identical. Any failed check leaves the map empty and no
+    // metadata is carried over (E/Z is then re-inferred from geometry).
+    const QList<AtomId> newAtoms = atomIdsInIndigoOrder();
+    QVector<int> atomMap;
+    if (!oldAtoms.isEmpty()) {
+        QStringList newSymbols;
+        for (AtomId aid : newAtoms) newSymbols.append(atomSymbol(aid));
+        bool ok = true;
+        QVector<int> map(oldAtoms.size(), -1);
+        if (newAtoms.size() == oldAtoms.size()) {
+            for (int i = 0; i < map.size() && ok; ++i) {
+                ok = (oldSymbols[i] == newSymbols[i]);
+                map[i] = i;
+            }
+        } else {
+            QList<int> oldHeavy, newHeavy;
+            for (int i = 0; i < oldSymbols.size(); ++i) if (oldSymbols[i] != QLatin1String("H")) oldHeavy.append(i);
+            for (int i = 0; i < newSymbols.size(); ++i) if (newSymbols[i] != QLatin1String("H")) newHeavy.append(i);
+            ok = (oldHeavy.size() == newHeavy.size());
+            for (int k = 0; ok && k < oldHeavy.size(); ++k) {
+                ok = (oldSymbols[oldHeavy[k]] == newSymbols[newHeavy[k]]);
+                if (ok) map[oldHeavy[k]] = newHeavy[k];
+            }
+            if (ok) {
+                QHash<AtomId, int> newAtomToOrd;
+                for (int i = 0; i < newAtoms.size(); ++i) newAtomToOrd.insert(newAtoms[i], i);
+                QSet<QPair<int, int>> mappedOld, newPairs;
+                for (const auto& pr : oldBondPairs) {
+                    if (map[pr.first] >= 0 && map[pr.second] >= 0)
+                        mappedOld.insert(qMakePair(std::min(map[pr.first], map[pr.second]), std::max(map[pr.first], map[pr.second])));
+                }
+                for (BondId bid : bondIdsInIndigoOrder()) {
+                    AtomId ea = -1, eb = -1;
+                    if (!bondEndpoints(bid, ea, eb)) continue;
+                    const int na = newAtomToOrd.value(ea, -1), nb = newAtomToOrd.value(eb, -1);
+                    if (na < 0 || nb < 0 || newSymbols[na] == QLatin1String("H") || newSymbols[nb] == QLatin1String("H")) continue;
+                    newPairs.insert(qMakePair(std::min(na, nb), std::max(na, nb)));
+                }
+                ok = (mappedOld == newPairs);
+            }
+        }
+        if (ok) atomMap = map;
+    }
+
+    // E/Z intent: re-key by the mapped endpoints of each old bond.
+    QMap<int, int> preservedOrdToStereo;
+    if (!atomMap.isEmpty() && !preservedEz.isEmpty()) {
+        const QList<BondId> newBonds = bondIdsInIndigoOrder();
+        for (const PreservedEz& ez : preservedEz) {
+            if (atomMap[ez.ordA] < 0 || atomMap[ez.ordB] < 0) continue;
+            const BondId nb = findBond(newAtoms[atomMap[ez.ordA]], newAtoms[atomMap[ez.ordB]]);
+            const int nord = newBonds.indexOf(nb);
+            if (nb >= 0 && nord >= 0) preservedOrdToStereo.insert(nord, ez.stereo);
+        }
+    }
     captureEzIntent(preservedOrdToStereo);
 
     if (preserveExtensionData) {
-        const QList<AtomId> newAtoms = atomIdsInIndigoOrder();
-        if (newAtoms.size() == oldAtoms.size()) {
+        if (!atomMap.isEmpty()) {
             for (auto it = preservedOrdAam.constBegin(); it != preservedOrdAam.constEnd(); ++it) {
-                m_ext.atomAAM.insert(newAtoms[it.key()], it.value());
+                if (atomMap[it.key()] >= 0) m_ext.atomAAM.insert(newAtoms[atomMap[it.key()]], it.value());
             }
             for (auto it = preservedOrdRxnRoles.constBegin(); it != preservedOrdRxnRoles.constEnd(); ++it) {
-                m_ext.atomRxnRoles.insert(newAtoms[it.key()], it.value());
+                if (atomMap[it.key()] >= 0) m_ext.atomRxnRoles.insert(newAtoms[atomMap[it.key()]], it.value());
             }
             for (auto it = preservedOrdQueryLists.constBegin(); it != preservedOrdQueryLists.constEnd(); ++it) {
-                setAtomQueryListFromNumbers(newAtoms[it.key()], it.value().atomicNumbers, it.value().notList);
+                if (atomMap[it.key()] >= 0)
+                    setAtomQueryListFromNumbers(newAtoms[atomMap[it.key()]], it.value().atomicNumbers, it.value().notList);
             }
-            if (bondCount() == oldBondCount) {
-                for (const PreservedBondRC& brc : preservedBondRCs) {
-                    const BondId newBid = findBond(newAtoms[brc.ordA], newAtoms[brc.ordB]);
-                    if (newBid >= 0) {
-                        m_ext.bondReactingCenters.insert(newBid, brc.rc);
-                    }
-                }
+            for (const PreservedBondRC& brc : preservedBondRCs) {
+                if (atomMap[brc.ordA] < 0 || atomMap[brc.ordB] < 0) continue;
+                const BondId newBid = findBond(newAtoms[atomMap[brc.ordA]], newAtoms[atomMap[brc.ordB]]);
+                if (newBid >= 0) m_ext.bondReactingCenters.insert(newBid, brc.rc);
             }
         }
         const QList<SGroupId> newSgroups = sgroupIdsInIndigoOrder();

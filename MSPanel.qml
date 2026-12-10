@@ -285,7 +285,7 @@ Rectangle {
                                 }
                                 if (s.activationMethod) {
                                     let a = s.activationMethod
-                                    if (s.hasCollisionEnergy) a += " " + Number(s.collisionEnergy).toFixed(1) + (s.collisionEnergyUnit || "eV")
+                                    if (s.hasCollisionEnergy) a += " " + Number(s.collisionEnergy).toFixed(1) + (s.collisionEnergyUnit || " (unit not stated)")
                                     parts.push(a)
                                 }
                                 if (s.hasRt) {

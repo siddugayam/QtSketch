@@ -62,9 +62,12 @@ SPDX_CACHE="$ROOT/dist/.spdx-cache"
 mkdir -p "$SPDX_CACHE"
 for l in LGPL-3.0-only GPL-3.0-only LGPL-2.1-only; do
     if [ ! -s "$SPDX_CACHE/$l.txt" ]; then
+        # Download to a temp name so a cut-off transfer never lands in the cache.
+        rm -f "$SPDX_CACHE/$l.txt.part"
         curl -fsSL --retry 3 --max-time 60 \
             "https://raw.githubusercontent.com/spdx/license-list-data/main/text/$l.txt" \
-            -o "$SPDX_CACHE/$l.txt"
+            -o "$SPDX_CACHE/$l.txt.part"
+        mv "$SPDX_CACHE/$l.txt.part" "$SPDX_CACHE/$l.txt"
     fi
     cp "$SPDX_CACHE/$l.txt" "$LIC/$l.txt"
     [ -s "$LIC/$l.txt" ] || { echo "Missing required license file: $l.txt"; exit 1; }

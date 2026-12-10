@@ -3299,12 +3299,23 @@ void placeReactionPlan(EditableMolecule& mol,
     const RxnArrowId aid = mol.addRxnArrow(plan.arrowX1, 0, plan.arrowX2, 0);
     if (createdArrows) createdArrows->append(aid);
 }
+
+// True when every non-empty fragment molfile in the plan parses, so placement cannot fail halfway.
+bool planFragmentsLoad(const ReactionLayoutPlan& plan) {
+    EditableMolecule scratch;
+    for (const QList<Fragment>* group : { &plan.reactants, &plan.products, &plan.catalysts }) {
+        for (const Fragment& f : *group) {
+            if (!f.molfile.isEmpty() && !scratch.loadFrom(f.molfile, false, false)) return false;
+        }
+    }
+    return true;
+}
 } // namespace
 
 bool DocumentState::importReaction(const QString& text) {
     EditableMolecule& mol = m_molecule;
     const ReactionLayoutPlan plan = buildReactionLayoutPlan(mol, text, m_drawingStyle.bondLength, kReactionLayoutMinX, kReactionLayoutMaxX);
-    if (!plan.valid) return false;
+    if (!plan.valid || !planFragmentsLoad(plan)) return false;
 
     auto createdAtoms = std::make_shared<QList<AtomId>>();
     auto createdBonds = std::make_shared<QList<BondId>>();
@@ -3335,7 +3346,7 @@ bool DocumentState::importReaction(const QString& text) {
 bool DocumentState::replaceWithReaction(const QString& rxnfile) {
     EditableMolecule& mol = m_molecule;
     const ReactionLayoutPlan plan = buildReactionLayoutPlan(mol, rxnfile, m_drawingStyle.bondLength, kReactionLayoutMinX, kReactionLayoutMaxX);
-    if (!plan.valid) return false;
+    if (!plan.valid || !planFragmentsLoad(plan)) return false;
 
     auto before = std::make_shared<MoleculeSnapshot>(mol.snapshot());
     auto beforeBio = std::make_shared<BiopolymerState>(m_biopolymerState);

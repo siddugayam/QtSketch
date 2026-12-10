@@ -3,6 +3,7 @@
 #include "MSTypes.h"
 
 #include <QHash>
+#include <QMap>
 #include <QString>
 #include <QStringView>
 #include <QXmlStreamReader>
@@ -16,6 +17,17 @@ struct MzmlCvParam {
     QString value;
     QString unitAccession;
     QString unitName;
+};
+
+// cvParams the reader has no mapping for, counted per accession for one import warning.
+struct MzmlIgnoredCvs {
+    QMap<QString, int> counts;
+    QMap<QString, QString> names;
+    void add(const MzmlCvParam& cv) {
+        const QString key = cv.accession.isEmpty() ? cv.name : cv.accession;
+        ++counts[key];
+        if (!names.contains(key)) names.insert(key, cv.name);
+    }
 };
 
 struct MzmlUserParam {
@@ -52,11 +64,13 @@ bool parseMzmlPrecursorElement(QXmlStreamReader& xml,
                                const QString& specId,
                                const QHash<QString, MzmlParamBlock>& refGroups,
                                MSPrecursorInfo& prec,
-                               QString& errorOut);
+                               QString& errorOut,
+                               MzmlIgnoredCvs* ignored = nullptr);
 
 bool applyMzmlSpectrumCvs(const std::vector<MzmlCvParam>& specCvs,
                           const std::vector<MzmlUserParam>& specUsers,
                           MSSpectrum& spec,
-                          QString& errorOut);
+                          QString& errorOut,
+                          MzmlIgnoredCvs* ignored = nullptr);
 
 } // namespace ms

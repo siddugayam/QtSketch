@@ -18,6 +18,39 @@ bool parseMspDouble(const QByteArray& tok, double& out) {
     return true;
 }
 
+// "2", "2+", "+2", "-1", "1-". Unsigned values give a positive charge.
+bool parseMspCharge(const QString& text, int& charge) {
+    static const QRegularExpression kRe(QStringLiteral("^\\s*([+-]?)\\s*(\\d+)\\s*([+-]?)\\s*$"));
+    const QRegularExpressionMatch m = kRe.match(text);
+    if (!m.hasMatch() || (!m.captured(1).isEmpty() && !m.captured(3).isEmpty())) return false;
+    bool ok = false;
+    const int z = m.captured(2).toInt(&ok);
+    if (!ok || z <= 0 || z > 99) return false;
+    const bool neg = m.captured(1) == QLatin1String("-") || m.captured(3) == QLatin1String("-");
+    charge = neg ? -z : z;
+    return true;
+}
+
+// Charge of an adduct such as "[M+H]+", "[M+2H]2+", "[M-H]-". A missing digit means
+// one charge, so a multi-adduct body with no digit after the bracket ("[M+2H]+")
+// is ambiguous and is skipped.
+bool parseMspAdductCharge(const QString& text, int& charge) {
+    static const QRegularExpression kRe(QStringLiteral("^\\s*\\[([^\\[\\]]+)\\]\\s*(\\d*)([+-])\\s*$"));
+    static const QRegularExpression kMultiAdduct(QStringLiteral("[+-]\\d+[A-Za-z]"));
+    const QRegularExpressionMatch m = kRe.match(text);
+    if (!m.hasMatch()) return false;
+    int z = 1;
+    if (!m.captured(2).isEmpty()) {
+        bool ok = false;
+        z = m.captured(2).toInt(&ok);
+        if (!ok || z <= 0 || z > 99) return false;
+    } else if (m.captured(1).contains(kMultiAdduct)) {
+        return false;
+    }
+    charge = m.captured(3) == QLatin1String("-") ? -z : z;
+    return true;
+}
+
 } // namespace
 
 MSIOResult MspReader::readFile(const QString& filePath, const std::atomic<bool>* cancelFlag) {
@@ -59,6 +92,7 @@ MSIOResult MspReader::parseDevice(QIODevice* device,
     MSSpectrum curSpec;
     MSPrecursorInfo curPrec;
     bool hasCurPrec = false;
+    bool chargeFromField = false;
     int expectedPeaks = -1;
     qint64 nextPeakId = 1;
     qint64 lineNum = 0;
@@ -99,6 +133,7 @@ MSIOResult MspReader::parseDevice(QIODevice* device,
         curSpec.representation = MSSpectrumRepresentation::Centroid;
         curPrec = MSPrecursorInfo{};
         hasCurPrec = false;
+        chargeFromField = false;
         expectedPeaks = -1;
         state = State::InHeaders;
     };
@@ -201,11 +236,27 @@ MSIOResult MspReader::parseDevice(QIODevice* device,
                     if (parseMspDouble(m.captured(1).toUtf8(), ce)) {
                         curPrec.hasCollisionEnergy = true;
                         curPrec.collisionEnergy = ce;
-                        curPrec.collisionEnergyUnit = val.contains('%') ? QStringLiteral("%") : QStringLiteral("eV");
+                        curPrec.collisionEnergyUnit = collisionEnergyUnitFromText(val);
                     }
                 }
                 if (val.contains(QLatin1String("HCD"), Qt::CaseInsensitive)) curPrec.activationMethod = QStringLiteral("HCD");
                 else if (val.contains(QLatin1String("CID"), Qt::CaseInsensitive)) curPrec.activationMethod = QStringLiteral("CID");
+                curSpec.extraMetadata.insert(rawKey, val);
+            } else if (key == QLatin1String("charge")) {
+                int z = 0;
+                if (parseMspCharge(val, z)) {
+                    curPrec.hasChargeState = true;
+                    curPrec.chargeState = z;
+                    chargeFromField = true;
+                }
+                curSpec.extraMetadata.insert(rawKey, val);
+            } else if (key == QLatin1String("precursor_type") || key == QLatin1String("precursor type") ||
+                       key == QLatin1String("precursortype")) {
+                int z = 0;
+                if (!chargeFromField && parseMspAdductCharge(val, z)) {
+                    curPrec.hasChargeState = true;
+                    curPrec.chargeState = z;
+                }
                 curSpec.extraMetadata.insert(rawKey, val);
             } else if (key == QLatin1String("retention_time") || key == QLatin1String("retentiontime") || key == QLatin1String("rt")) {
                 static const QRegularExpression kNumRe(QStringLiteral("([+-]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][+-]?\\d+)?)"));

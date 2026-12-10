@@ -900,6 +900,13 @@ bool ProjectFile::fromJson(const QJsonObject& json,
     // Load chemistry
     if (json.contains(kChemistry)) {
         QJsonObject chemistry = json[kChemistry].toObject();
+        if (chemistry.contains(kMolfile) && !chemistry[kMolfile].isString()) {
+            molecule.restore(prevMol);
+            drawingStyle = prevStyle;
+            pageSettings = prevPage;
+            qWarning() << "ProjectFile::fromJson: molfile is not a string";
+            return false;
+        }
         if (chemistry.contains(kMolfile)) {
             QString molfile = chemistry[kMolfile].toString();
             if (!molfile.isEmpty()) {
@@ -987,7 +994,7 @@ bool ProjectFile::fromJson(const QJsonObject& json,
         }
     }
     
-    // Load E/Z intent: prefer explicit 0-based `ezIntentByOrd`, else translate v1 1-based BondIds
+    // Load E/Z intent: use 0-based `ezIntentByOrd`
     if (json.contains(kEzIntentByOrd)) {
         const QJsonObject ezIntentOrd = json[kEzIntentByOrd].toObject();
         QMap<int, int> ordToStereo;
@@ -997,33 +1004,10 @@ bool ProjectFile::fromJson(const QJsonObject& json,
             if (ok) ordToStereo.insert(ord, it.value().toInt(0));
         }
         molecule.setEzIntentByBondOrder(ordToStereo);
-    } else if (json.contains(kEzIntent)) {
-        const QList<BondId> loadedBonds = molecule.bondIdsInIndigoOrder();
-        QHash<BondId, int> bondIdToOrd;
-        for (int i = 0; i < loadedBonds.size(); ++i) bondIdToOrd.insert(loadedBonds[i], i);
-        const QJsonObject ezIntentV1 = json[kEzIntent].toObject();
-        bool allLive = true;
-        bool allOneBased = true;
-        for (auto it = ezIntentV1.constBegin(); it != ezIntentV1.constEnd(); ++it) {
-            bool ok = false;
-            const int savedBond = it.key().toInt(&ok);
-            if (!ok) continue;
-            if (!bondIdToOrd.contains(savedBond)) allLive = false;
-            if (savedBond < 1 || savedBond > loadedBonds.size()) allOneBased = false;
-        }
-        QMap<int, int> ordToStereo;
-        for (auto it = ezIntentV1.constBegin(); it != ezIntentV1.constEnd(); ++it) {
-            bool ok = false;
-            const int savedBond = it.key().toInt(&ok);
-            if (!ok) continue;
-            if (allOneBased) {
-                ordToStereo.insert(savedBond - 1, it.value().toInt(0));
-            } else if (allLive && bondIdToOrd.contains(savedBond)) {
-                ordToStereo.insert(bondIdToOrd.value(savedBond), it.value().toInt(0));
-            }
-        }
-        molecule.setEzIntentByBondOrder(ordToStereo);
     }
+    // Legacy BondId-keyed `ezIntent` is deliberately not applied: BondIds can be sparse after
+    // deletions and the file stores nothing that proves they equal bond ordinals, so applying
+    // them could put intent on the wrong double bond. E/Z is re-inferred from geometry instead.
 
     const QList<AtomId> loadedAtoms = molecule.atomIdsInIndigoOrder();
     if (json.contains(kAtomAAM)) {

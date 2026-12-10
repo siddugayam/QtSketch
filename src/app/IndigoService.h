@@ -39,9 +39,9 @@ public:
     Q_INVOKABLE void normalize(const QString &molfile);
     Q_INVOKABLE void standardize(const QString &molfile);
     Q_INVOKABLE void ionizeAtPh(const QString &molfile, double pH);
-    Q_INVOKABLE void calcProperties(const QString &molfile);
-    Q_INVOKABLE void calcStereoDescriptors(const QString &molfile);
-    Q_INVOKABLE void checkStructure(const QString &molfile);
+    Q_INVOKABLE void calcProperties(const QString &molfile, int requestId);
+    Q_INVOKABLE void calcStereoDescriptors(const QString &molfile, int requestId);
+    Q_INVOKABLE void checkStructure(const QString &molfile, int requestId);
     Q_INVOKABLE void generateIupacName(const QString &molfile);
     Q_INVOKABLE void substructureSearch(const QString &molfile, const QString &smarts);
     Q_INVOKABLE void findCommonScaffold(const QStringList &molfiles);
@@ -91,15 +91,15 @@ Q_SIGNALS:
     void normalizeFinished(const QString &result);
     void standardizeFinished(const QString &result);
     void ionizeFinished(const QString &result, const QString &error);
-    void propertiesReady(double mw, double mono, const QString &mf,
+    void propertiesReady(int requestId, double mw, double mono, const QString &mf,
                          int atoms, int bonds,
                          double tpsa, double logp, int hba, int hbd, int rotBonds,
                          double molarRefractivity, double pka,
                          int heavyAtoms, bool isChiral, double mostAbundantMass,
                          int fragmentCount, int ringCount);
-    void stereoDescriptorsReady(const QString &jsonMap);
+    void stereoDescriptorsReady(int requestId, const QString &jsonMap);
     void checkFinished(const QString &report);
-    void checkIssuesReady(const QString &structuredJson);
+    void checkIssuesReady(int requestId, const QString &structuredJson);
     void substructureSearchFinished(const QString &result);
     void iupacNameReady(const QString &name, const QString &error);
 

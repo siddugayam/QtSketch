@@ -68,6 +68,32 @@ MSExportResult MzmlWriter::writeBytes(const MSExperiment& experiment,
     }
 
     // Check for metadata loss before and during serialization
+    int duplicateIdCount = 0;
+    int emptyIdCount = 0;
+    for (size_t i = 0; i < experiment.spectra.size(); ++i) {
+        const QString& id = experiment.spectra[i].id;
+        if (id.isEmpty()) ++emptyIdCount;
+        else if (spectrumIds[i] != id) ++duplicateIdCount;
+    }
+    if (duplicateIdCount > 0 || emptyIdCount > 0) {
+        res.metadataLossWarnings.append(
+            QStringLiteral("%1 spectrum ID(s) were regenerated on export (%2 duplicated source ID(s), %3 empty); "
+                           "the original IDs are not preserved for those spectra.")
+                .arg(duplicateIdCount + emptyIdCount)
+                .arg(duplicateIdCount)
+                .arg(emptyIdCount));
+    }
+    if (!experiment.softwareProvenance.isEmpty()) {
+        res.metadataLossWarnings.append(
+            QStringLiteral("Source software provenance [%1] was not written; the output lists QtSketch only.")
+                .arg(experiment.softwareProvenance.join(QStringLiteral("; "))));
+    }
+    if (!experiment.processingProvenance.isEmpty()) {
+        res.metadataLossWarnings.append(
+            QStringLiteral("Source processing provenance [%1] was not written; the output records only the QtSketch conversion step.")
+                .arg(experiment.processingProvenance.join(QStringLiteral("; "))));
+    }
+    int ceUnitUnstated = 0;
     if (!experiment.extraMetadata.isEmpty()) {
         QStringList keys = experiment.extraMetadata.keys();
         res.metadataLossWarnings.append(
@@ -155,6 +181,9 @@ MSExportResult MzmlWriter::writeBytes(const MSExperiment& experiment,
                                 .arg(specLabel);
                 return res;
             }
+            if (prec.hasCollisionEnergy && prec.collisionEnergyUnit.isEmpty()) {
+                ++ceUnitUnstated;
+            }
             QString dummyName;
             if (!prec.activationMethod.isEmpty() && activationAccessionForMethod(prec, dummyName).isEmpty()) {
                 res.metadataLossWarnings.append(
@@ -166,10 +195,16 @@ MSExportResult MzmlWriter::writeBytes(const MSExperiment& experiment,
                 prec.collisionEnergyUnit.compare(QLatin1String("eV"), Qt::CaseInsensitive) != 0 &&
                 prec.collisionEnergyUnit.compare(QLatin1String("electronvolt"), Qt::CaseInsensitive) != 0) {
                 res.metadataLossWarnings.append(
-                    QStringLiteral("Spectrum '%1': collision energy unit '%2' has no standard PSI-MS/UO mapping and was omitted.")
+                    QStringLiteral("Spectrum '%1': collision energy unit '%2' has no standard PSI-MS/UO mapping; the value was written as a userParam without a unit.")
                         .arg(specLabel, prec.collisionEnergyUnit));
             }
         }
+    }
+
+    if (ceUnitUnstated > 0) {
+        res.metadataLossWarnings.append(
+            QStringLiteral("%1 precursor(s) have a collision energy whose unit was not stated; it was written as a userParam without a unit.")
+                .arg(ceUnitUnstated));
     }
 
     // Build core <mzML> body using QXmlStreamWriter so all text/attributes are properly escaped.
@@ -403,23 +438,20 @@ MSExportResult MzmlWriter::writeBytes(const MSExperiment& experiment,
                     writeCvParam(w, actAcc, actName);
                 }
                 if (prec.hasCollisionEnergy) {
-                    const bool isPercent = (prec.collisionEnergyUnit == QLatin1String("%"));
-                    const bool isEv = prec.collisionEnergyUnit.isEmpty() ||
-                                      prec.collisionEnergyUnit.compare(QLatin1String("eV"), Qt::CaseInsensitive) == 0 ||
+                    const QString ceValue = QString::number(prec.collisionEnergy, 'g', 17);
+                    const bool isEv = prec.collisionEnergyUnit.compare(QLatin1String("eV"), Qt::CaseInsensitive) == 0 ||
                                       prec.collisionEnergyUnit.compare(QLatin1String("electronvolt"), Qt::CaseInsensitive) == 0;
-                    if (isPercent || isEv) {
-                        writeCvParam(w,
-                                     QStringLiteral("MS:1000045"),
-                                     QStringLiteral("collision energy"),
-                                     QString::number(prec.collisionEnergy, 'g', 17),
-                                     QStringLiteral("UO"),
-                                     isPercent ? QStringLiteral("UO:0000187") : QStringLiteral("UO:0000266"),
-                                     isPercent ? QStringLiteral("percent") : QStringLiteral("electronvolt"));
+                    if (isEv) {
+                        writeCvParam(w, QStringLiteral("MS:1000045"), QStringLiteral("collision energy"), ceValue,
+                                     QStringLiteral("UO"), QStringLiteral("UO:0000266"), QStringLiteral("electronvolt"));
+                    } else if (prec.collisionEnergyUnit == QLatin1String("%")) {
+                        writeCvParam(w, QStringLiteral("MS:1000138"), QStringLiteral("normalized collision energy"), ceValue,
+                                     QStringLiteral("UO"), QStringLiteral("UO:0000187"), QStringLiteral("percent"));
                     } else {
-                        writeCvParam(w,
-                                     QStringLiteral("MS:1000045"),
-                                     QStringLiteral("collision energy"),
-                                     QString::number(prec.collisionEnergy, 'g', 17));
+                        // Unit unknown or unmapped: do not claim eV.
+                        w.writeEmptyElement(QStringLiteral("userParam"));
+                        w.writeAttribute(QStringLiteral("name"), QStringLiteral("collision energy"));
+                        w.writeAttribute(QStringLiteral("value"), ceValue);
                     }
                 }
                 w.writeEndElement(); // activation
@@ -529,8 +561,9 @@ MSExportResult MzmlWriter::writeBytes(const MSExperiment& experiment,
         }
     }
 
+    outBytes.append("  ");
     const qint64 indexListOffset = static_cast<qint64>(outBytes.size());
-    outBytes.append("  <indexList count=\"1\">\n");
+    outBytes.append("<indexList count=\"1\">\n");
     outBytes.append("    <index name=\"spectrum\">\n");
     for (size_t i = 0; i < spectrumIds.size(); ++i) {
         QByteArray idXml;
