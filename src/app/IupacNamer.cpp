@@ -1615,6 +1615,52 @@ static QString formatMonocyclicHydroPrefix(const std::vector<int> &hydroNodes,
     return locQList.join(",") + "-" + countWord + "hydro" + sep;
 }
 
+static QString formatDihydroPyranIndicatedStem(const std::vector<int> &hydroNodes,
+                                               const std::map<int, int> &graphIdToLocant,
+                                               const QString &baseNameRoot,
+                                               QString &outErrorMsg,
+                                               const std::set<int> *preferredIndicatedHNodes = nullptr) {
+    std::vector<int> locs;
+    locs.reserve(hydroNodes.size());
+    for (int node : hydroNodes) {
+        auto it = graphIdToLocant.find(node);
+        if (it == graphIdToLocant.end()) {
+            outErrorMsg = "Failed to compute locant for dihydropyran position.";
+            return "";
+        }
+        locs.push_back(it->second);
+    }
+    int indH = 0;
+    if (preferredIndicatedHNodes) {
+        for (int node : hydroNodes) {
+            if (!preferredIndicatedHNodes->count(node)) continue;
+            int loc = graphIdToLocant.at(node);
+            if ((loc == 2 || loc == 4 || loc == 6) && (indH == 0 || loc < indH)) {
+                indH = loc;
+            }
+        }
+    }
+    std::sort(locs.begin(), locs.end());
+    if (indH == 0) {
+        for (int l : locs) {
+            if (l == 2 || l == 4 || l == 6) {
+                indH = l;
+                break;
+            }
+        }
+    }
+    if (locs.size() != 3 || indH == 0) {
+        outErrorMsg = "Unsupported dihydropyran hydrogenation pattern.";
+        return "";
+    }
+    QStringList hydroLocStrs;
+    for (int l : locs) {
+        if (l == indH) continue;
+        hydroLocStrs.append(QString::number(l));
+    }
+    return hydroLocStrs.join(",") + "-dihydro-" + QString::number(indH) + "H-" + baseNameRoot;
+}
+
 // Candidate hydro/indicated-H split for a mancude-reclassified fused-ring
 // heterocycle component (ring C), given its full ordered cycle and the two
 // bridgehead atoms it shares with the adjacent (always-aromatic) ring.
@@ -2170,19 +2216,30 @@ bool classifyMonocyclicHeteroRing(const Graph &g, const std::vector<int> &ringHe
                 }
             }
             bool dihydroCase = (ringHeteroNodes.size() == 1 && srpCount == 2);
+            bool dihydroPyranCase = (ringSize == 6 && ringHeteroNodes.size() == 1 &&
+                                     (g.nodes[ringHeteroNodes[0]].atomicNumber == 8 ||
+                                      g.nodes[ringHeteroNodes[0]].atomicNumber == 16) &&
+                                     srpCount == 4 && srp.count(ringHeteroNodes[0]));
             bool tetrahydroPyridine = (ringHeteroNodes.size() == 1 && g.nodes[ringHeteroNodes[0]].atomicNumber == 7 && srpCount == 4);
             bool partialNN6 = (ringHeteroNodes.size() == 2 &&
                                g.nodes[ringHeteroNodes[0]].atomicNumber == 7 &&
                                g.nodes[ringHeteroNodes[1]].atomicNumber == 7 &&
                                (srpCount == 2 || srpCount == 4));
             bool hexahydroCase = (ringHeteroNodes.size() == 2 && srpCount == ringSize);
-            if (validMancudeMinusSrp && (dihydroCase || tetrahydroPyridine || partialNN6 || hexahydroCase)) {
+            if (validMancudeMinusSrp && (dihydroCase || dihydroPyranCase || tetrahydroPyridine || partialNN6 || hexahydroCase)) {
                 RingType mancudeType;
                 QString mancudeNameRoot;
                 if (classifyMancudeFusionComponent(g, ringHeteroNodes, ringSize, ringCycle, mancudeType, mancudeNameRoot, partialNN6)) {
                     outType = mancudeType;
                     outNameRoot = mancudeNameRoot;
-                    if (outHydroNodes) *outHydroNodes = std::vector<int>(srp.begin(), srp.end());
+                    if (outHydroNodes) {
+                        std::vector<int> hydroVec;
+                        for (int n : srp) {
+                            if (dihydroPyranCase && n == ringHeteroNodes[0]) continue;
+                            hydroVec.push_back(n);
+                        }
+                        *outHydroNodes = std::move(hydroVec);
+                    }
                     return true;
                 }
             }
@@ -2559,7 +2616,8 @@ QString nameAcyclicChainParentWithSubstituents(
     const std::map<int, QChar> &stereoByGraphId = {},
     std::set<int> *handledBranchStereoIds = nullptr,
     const std::map<std::pair<int, int>, QChar> &branchBondStereo = {},
-    std::set<std::pair<int, int>> *handledBranchBonds = nullptr);
+    std::set<std::pair<int, int>> *handledBranchBonds = nullptr,
+    std::map<int, int> *outNodeLocants = nullptr);
 
 // Fuses a suffix ("sulfanyl", "sulfinyl", "selanyl", "amido", ...) onto a
 // substituent name, re-wrapping the whole compound substituent in fresh enclosure
@@ -2987,6 +3045,7 @@ struct ChalcogenOxidationSets {
     std::set<int> thioetherSulfurs, sulfoxideSulfurs, sulfoneSulfurs;
     std::set<int> selenoetherSeleniums, selenoxideSeleniums, selenoneSeleniums;
     std::set<int> telluroetherTelluriums, telluroxideTelluriums, telluroneTelluriums;
+    std::set<int> disulfideSulfurs;
 };
 
 ChalcogenOxidationSets classifyChalcogenOxidationStates(const Graph &g) {
@@ -2994,7 +3053,7 @@ ChalcogenOxidationSets classifyChalcogenOxidationStates(const Graph &g) {
     for (int idx = 0; idx < static_cast<int>(g.nodes.size()); ++idx) {
         int z = g.nodes[idx].atomicNumber;
         if (z != 16 && z != 34 && z != 52) continue;
-        int sglC = 0, sglN = 0, dblO = 0, sglO = 0;
+        int sglC = 0, sglN = 0, dblO = 0, sglO = 0, sglS = 0, s1Node = -1;
         bool hasOtherChalcogen = false;
         for (size_t k = 0; k < g.nodes[idx].neighbors.size(); ++k) {
             int nNei = g.nodes[idx].neighbors[k];
@@ -3004,10 +3063,17 @@ ChalcogenOxidationSets classifyChalcogenOxidationStates(const Graph &g) {
             else if (nz == 7 && order == 1) sglN++;
             else if (nz == 8 && order == 2) dblO++;
             else if (nz == 8 && order == 1) sglO++;
+            else if (z == 16 && nz == 16 && order == 1 && nNei != idx) { sglS++; s1Node = nNei; }
             else if ((nz == 16 || nz == 34 || nz == 52) && nNei != idx) hasOtherChalcogen = true;
         }
         if (hasOtherChalcogen || sglO > 0) continue;
-        if ((sglC + sglN) == 2 && dblO == 0 && g.nodes[idx].neighbors.size() == 2) {
+        if (sglS == 1 && sglC == 1 && sglN == 0 && dblO == 0 && g.nodes[idx].neighbors.size() == 2 && s1Node != -1) {
+            if (g.nodes[s1Node].neighbors.size() == 2 &&
+                g.nodes[s1Node].bondOrders[0] == 1 && g.nodes[s1Node].bondOrders[1] == 1) {
+                int s2Other = (g.nodes[s1Node].neighbors[0] == idx) ? g.nodes[s1Node].neighbors[1] : g.nodes[s1Node].neighbors[0];
+                if (g.nodes[s2Other].atomicNumber == 6) out.disulfideSulfurs.insert(idx);
+            }
+        } else if ((sglC + sglN) == 2 && dblO == 0 && g.nodes[idx].neighbors.size() == 2) {
             if (z == 16) out.thioetherSulfurs.insert(idx);
             else if (z == 34) out.selenoetherSeleniums.insert(idx);
             else if (z == 52) out.telluroetherTelluriums.insert(idx);
@@ -3141,6 +3207,7 @@ static QString formatNSubstitutedAmideGroup(
         if (suffix == "carbamoyl") ringSuffix = "carbonyl";
         else if (suffix == "carbamothioyl") ringSuffix = "carbothioyl";
         else if (suffix == "carbamimidoyl") ringSuffix = "carbonimidoyl";
+        else if (suffix == "hydrazinylidene") ringSuffix = "imino";
         else if (suffix == "sulfamoyl") ringSuffix = "sulfonyl";
         else if (suffix == "sulfinamoyl") ringSuffix = "sulfinyl";
         else return QString();
@@ -3763,6 +3830,23 @@ QString nameSubstituentSubtree(
                 }
             }
         }
+    } else if (nZ == 16 && ctx.chalc.disulfideSulfurs.count(rootIdx) &&
+               g.nodes[rootIdx].neighbors.size() == 2 && parentIdx >= 0 &&
+               g.nodes[parentIdx].atomicNumber == 6) {
+        int s2 = (g.nodes[rootIdx].neighbors[0] == parentIdx)
+            ? g.nodes[rootIdx].neighbors[1]
+            : g.nodes[rootIdx].neighbors[0];
+        if (g.nodes[s2].atomicNumber == 16 && g.nodes[s2].neighbors.size() == 2) {
+            int alkylNei = (g.nodes[s2].neighbors[0] == rootIdx)
+                ? g.nodes[s2].neighbors[1]
+                : g.nodes[s2].neighbors[0];
+            if (alkylNei != rootIdx && !nextForbidden.count(s2) && !nextForbidden.count(alkylNei)) {
+                std::set<int> disulfForbidden = nextForbidden;
+                disulfForbidden.insert(s2);
+                QString alkylName = nameSubstituentSubtree(alkylNei, s2, disulfForbidden, ctx);
+                if (!alkylName.isEmpty()) subName = wrapCompoundSuffix(alkylName, "disulfanyl");
+            }
+        }
     } else if (nZ == 16 && ctx.chalc.thioetherSulfurs.count(rootIdx)) {
         int alkylNei = -1;
         for (int sNei : g.nodes[rootIdx].neighbors) {
@@ -3830,6 +3914,16 @@ QString nameSubstituentSubtree(
             subName = "sulfo";
         } else if (validSulf && dblO == 2 && sglN == 1 && sglC == 0 && sglO_OH == 0 && nNei != -1) {
             subName = formatNSubstitutedAmideGroup("sulfamoyl", nNei, rootIdx, nextForbidden, ctx);
+        }
+    } else if (nZ == 16 && g.nodes[rootIdx].neighbors.size() == 2 && parentIdx >= 0) {
+        int pNode = (g.nodes[rootIdx].neighbors[0] == parentIdx)
+            ? g.nodes[rootIdx].neighbors[1]
+            : g.nodes[rootIdx].neighbors[0];
+        if (g.nodes[pNode].atomicNumber == 15 && g.nodes[pNode].neighbors.size() == 4) {
+            QString pSub = nameSubstituentSubtree(pNode, rootIdx, nextForbidden, ctx);
+            if (!pSub.isEmpty()) {
+                subName = wrapCompoundSuffix(pSub, "sulfanyl");
+            }
         }
     } else if (nZ == 34 && g.nodes[rootIdx].neighbors.size() == 1 && g.nodes[rootIdx].totalH >= 1) {
         subName = "selanyl";
@@ -4014,7 +4108,7 @@ QString nameSubstituentSubtree(
                                       ctx.stereoByGraphId, ctx.handledBranchStereoIds, ctx.mol, bondStereo, ctx.handledBranchBonds);
         }
     } else if (nZ == 15) {
-        int dblO = 0, sglO_OH = 0;
+        int dblO = 0, dblS = 0, sglO_OH = 0;
         bool unknownBond = false;
         std::vector<int> halogens, alkONodes, otherNodes;
         for (size_t k = 0; k < g.nodes[rootIdx].neighbors.size(); ++k) {
@@ -4023,6 +4117,7 @@ QString nameSubstituentSubtree(
             int z = g.nodes[nn].atomicNumber;
             int ord = g.nodes[rootIdx].bondOrders[k];
             if (z == 8 && ord == 2) dblO++;
+            else if (z == 16 && ord == 2) dblS++;
             else if (z == 8 && ord == 1) {
                 if (g.nodes[nn].totalH >= 1 || g.nodes[nn].neighbors.size() == 1) sglO_OH++;
                 else alkONodes.push_back(nn);
@@ -4031,14 +4126,16 @@ QString nameSubstituentSubtree(
             else if (ord == 1 && (z == 6 || z == 7)) otherNodes.push_back(nn);
             else unknownBond = true;
         }
-        if (!unknownBond && g.nodes[rootIdx].neighbors.size() == 4 && dblO == 1 && sglO_OH == 2 &&
+        bool hasSingleChalc = (dblO == 1 && dblS == 0) || (dblO == 0 && dblS == 1);
+        if (!unknownBond && g.nodes[rootIdx].neighbors.size() == 4 && hasSingleChalc && sglO_OH == 2 &&
             alkONodes.empty() && halogens.empty() && otherNodes.empty()) {
-            subName = "phosphono";
-        } else if (!unknownBond && g.nodes[rootIdx].neighbors.size() == 4 && dblO == 1 && halogens.size() == 2 &&
+            subName = (dblS == 1) ? "thiophosphono" : "phosphono";
+        } else if (!unknownBond && g.nodes[rootIdx].neighbors.size() == 4 && hasSingleChalc && halogens.size() == 2 &&
                    sglO_OH == 0 && alkONodes.empty() && otherNodes.empty() &&
                    g.nodes[halogens[0]].atomicNumber == g.nodes[halogens[1]].atomicNumber) {
-            subName = "di" + halogenPrefix(g.nodes[halogens[0]].atomicNumber) + "phosphoryl";
-        } else if (!unknownBond && g.nodes[rootIdx].neighbors.size() == 4 && dblO == 1 &&
+            subName = "di" + halogenPrefix(g.nodes[halogens[0]].atomicNumber) +
+                      ((dblS == 1) ? "phosphorothioyl" : "phosphoryl");
+        } else if (!unknownBond && g.nodes[rootIdx].neighbors.size() == 4 && hasSingleChalc &&
                    (sglO_OH + alkONodes.size() + halogens.size() + otherNodes.size() == 2)) {
             std::vector<QString> pSubs;
             for (int h = 0; h < sglO_OH; ++h) pSubs.push_back("hydroxy");
@@ -4072,7 +4169,8 @@ QString nameSubstituentSubtree(
                     }
                     lig = pSubs[0] + b;
                 }
-                subName = "(" + lig + "phosphoryl)";
+                const QString pStem = (dblS == 1) ? QStringLiteral("phosphorothioyl") : QStringLiteral("phosphoryl");
+                subName = "(" + lig + pStem + ")";
                 auto sIt = ctx.stereoByGraphId.find(rootIdx);
                 if (sIt != ctx.stereoByGraphId.end()) {
                     if (ctx.handledBranchStereoIds) ctx.handledBranchStereoIds->insert(rootIdx);
@@ -4249,7 +4347,7 @@ QString nameRingAsSubstituent(const Graph &g, const std::set<int> &ringNodes, in
     // file's own Hantzsch-Widman range (tryGeneralHeterocycle, P-22.2.2.1.1)
     // rather than removing the check entirely, since ring sizes 11+ use a
     // different naming convention (LARGE_HETEROCYCLE) not addressed here.
-    if (ringSize < 3 || ringSize > 10) return "";
+    if (ringSize < 3 || ringSize > 40 || (ringSize > 10 && chainRoot(ringSize).isEmpty())) return "";
 
     ChalcogenOxidationSets chalc = classifyChalcogenOxidationStates(g);
     std::map<int, int> localCarbonSulfonamide = carbonSulfonamide;
@@ -4344,6 +4442,7 @@ QString nameRingAsSubstituent(const Graph &g, const std::set<int> &ringNodes, in
 
     std::vector<std::vector<int>> ringCandidates;
     if (rType == RingType::FURAN || rType == RingType::THIOPHENE || rType == RingType::SELENOPHENE || rType == RingType::TELLUROPHENE || rType == RingType::PHOSPHININE || rType == RingType::PYRROLE || rType == RingType::PYRIDINE ||
+        rType == RingType::PYRAN || rType == RingType::THIOPYRAN ||
         rType == RingType::PIPERIDINE || rType == RingType::PYRROLIDINE || rType == RingType::TETRAHYDROFURAN || rType == RingType::TETRAHYDROTHIOPHENE ||
         rType == RingType::AZEPINE || rType == RingType::OXEPINE ||
         rType == RingType::THIEPINE || rType == RingType::SELENEPINE ||
@@ -4462,7 +4561,7 @@ QString nameRingAsSubstituent(const Graph &g, const std::set<int> &ringNodes, in
         int reqNIdx = (rType == RingType::ISOXAZOLE || rType == RingType::ISOTHIAZOLE) ? 1 : 2;
         if (fwd[reqNIdx] == hN) ringCandidates.push_back(fwd);
         if (bwd[reqNIdx] == hN) ringCandidates.push_back(bwd);
-    } else if (rType == RingType::GENERAL_HETEROCYCLE) {
+    } else if (rType == RingType::GENERAL_HETEROCYCLE || rType == RingType::LARGE_HETEROCYCLE) {
         // P-22.2.2.1.3: seed from positions of the most-senior heteroatom
         int minRank = 99;
         for (int nodeIdx : ringHeteroNodes) {
@@ -4495,10 +4594,15 @@ QString nameRingAsSubstituent(const Graph &g, const std::set<int> &ringNodes, in
 
     struct CandidateScore {
         int attachLocant;
+        int indicatedH = 0;
         std::vector<int> hydroLocants;
+        std::vector<int> heteroatomLocants;
+        std::vector<int> heteroatomSeniorityAtLocants;
+        std::vector<int> doubleBondLocants;
+        std::vector<int> tripleBondLocants;
         std::vector<int> sortedSubLocants;
         std::vector<std::pair<QString, int>> namedSubstituents;
-        QString hwNameRoot; // for GENERAL_HETEROCYCLE: pre-built locant+prefix+stem string
+        QString hwNameRoot; // for GENERAL_HETEROCYCLE / LARGE_HETEROCYCLE: pre-built locant+prefix+stem string
         std::vector<int> ringChain; // winning candidate's own ring-atom order, locant i+1 == cand[i]
     };
 
@@ -4539,6 +4643,14 @@ QString nameRingAsSubstituent(const Graph &g, const std::set<int> &ringNodes, in
                 if (hIt != locantMap.end()) cs.hydroLocants.push_back(hIt->second);
             }
             std::sort(cs.hydroLocants.begin(), cs.hydroLocants.end());
+            if ((rType == RingType::PYRAN || rType == RingType::THIOPYRAN) && cs.hydroLocants.size() == 3) {
+                for (int l : cs.hydroLocants) {
+                    if (l == 2 || l == 4 || l == 6) {
+                        cs.indicatedH = l;
+                        break;
+                    }
+                }
+            }
         }
 
         // For GENERAL_HETEROCYCLE, build the HW name from this candidate's ring chain
@@ -4572,6 +4684,109 @@ QString nameRingAsSubstituent(const Graph &g, const std::set<int> &ringNodes, in
                     cs.hwNameRoot = bareName;
                 }
             }
+        } else if (rType == RingType::LARGE_HETEROCYCLE) {
+            std::map<int, std::vector<int>> locantsByZ;
+            for (int i = 0; i < ringSize; ++i) {
+                int z = g.nodes[cand[i]].atomicNumber;
+                if (z != 6) {
+                    int locant = i + 1;
+                    cs.heteroatomLocants.push_back(locant);
+                    cs.heteroatomSeniorityAtLocants.push_back(hwSeniorityRank(z));
+                    locantsByZ[z].push_back(locant);
+                }
+            }
+            bool hasArom = false;
+            std::vector<GraphBond> largeRingBonds;
+            for (const auto &gb : g.bonds) {
+                if (ringNodes.count(gb.u) && ringNodes.count(gb.v)) {
+                    largeRingBonds.push_back(gb);
+                    if (gb.order == 4) hasArom = true;
+                }
+            }
+            if (hasArom) {
+                std::vector<int> spareValence(ringSize);
+                int zeroSpareCount = 0;
+                for (int i = 0; i < ringSize; ++i) {
+                    int z = g.nodes[cand[i]].atomicNumber;
+                    if (z == 8 || z == 16 || z == 34 || z == 52) {
+                        spareValence[i] = 0;
+                        zeroSpareCount++;
+                    } else {
+                        spareValence[i] = 1;
+                    }
+                }
+                if (zeroSpareCount > 0) {
+                    int startIdx = 0;
+                    while (spareValence[startIdx] != 0) startIdx++;
+                    int runLength = 0;
+                    for (int i = 1; i <= ringSize; ++i) {
+                        int idx = (startIdx + i) % ringSize;
+                        if (spareValence[idx] == 1) {
+                            runLength++;
+                        } else {
+                            if (runLength > 0) {
+                                int runStart = (idx - runLength + ringSize) % ringSize;
+                                for (int k = 0; k < runLength / 2; ++k) {
+                                    int dbIdx = (runStart + 2 * k) % ringSize;
+                                    cs.doubleBondLocants.push_back(dbIdx + 1);
+                                }
+                            }
+                            runLength = 0;
+                        }
+                    }
+                } else {
+                    for (int k = 0; k < ringSize / 2; ++k) {
+                        cs.doubleBondLocants.push_back(1 + 2 * k);
+                    }
+                }
+                std::sort(cs.doubleBondLocants.begin(), cs.doubleBondLocants.end());
+            } else {
+                for (const auto &rb : largeRingBonds) {
+                    int l1 = locantMap[rb.u];
+                    int l2 = locantMap[rb.v];
+                    int bLoc = std::min(l1, l2);
+                    if ((l1 == 1 && l2 == ringSize) || (l1 == ringSize && l2 == 1)) bLoc = ringSize;
+                    if (rb.order == 2) cs.doubleBondLocants.push_back(bLoc);
+                    else if (rb.order == 3) cs.tripleBondLocants.push_back(bLoc);
+                }
+                std::sort(cs.doubleBondLocants.begin(), cs.doubleBondLocants.end());
+                std::sort(cs.tripleBondLocants.begin(), cs.tripleBondLocants.end());
+            }
+            bool omitSingle = cs.doubleBondLocants.empty() && cs.tripleBondLocants.empty();
+            QString heteroPrefix = buildSkeletalReplacementPrefix(locantsByZ, omitSingle);
+            QString rootStr = heteroPrefix + parentNameRoot;
+            const auto &dbLocs = cs.doubleBondLocants;
+            const auto &tbLocs = cs.tripleBondLocants;
+            if (dbLocs.empty() && tbLocs.empty()) {
+                rootStr += "ane";
+            } else if (!dbLocs.empty() && tbLocs.empty()) {
+                if (dbLocs.size() == 1) {
+                    rootStr += QString("-%1-ene").arg(dbLocs[0]);
+                } else {
+                    rootStr += "a";
+                    QStringList lStrs;
+                    for (int l : dbLocs) lStrs.append(QString::number(l));
+                    rootStr += QString("-%1-%2ene").arg(lStrs.join(","), multiPrefix(static_cast<int>(dbLocs.size())));
+                }
+            } else if (dbLocs.empty() && !tbLocs.empty()) {
+                if (tbLocs.size() == 1) {
+                    rootStr += QString("-%1-yne").arg(tbLocs[0]);
+                } else {
+                    rootStr += "a";
+                    QStringList lStrs;
+                    for (int l : tbLocs) lStrs.append(QString::number(l));
+                    rootStr += QString("-%1-%2yne").arg(lStrs.join(","), multiPrefix(static_cast<int>(tbLocs.size())));
+                }
+            } else {
+                QStringList dStrs, tStrs;
+                for (int l : dbLocs) dStrs.append(QString::number(l));
+                for (int l : tbLocs) tStrs.append(QString::number(l));
+                if (dbLocs.size() > 1) rootStr += "a";
+                QString dPart = (dbLocs.size() > 1) ? QString("%1-%2en").arg(dStrs.join(","), multiPrefix(static_cast<int>(dbLocs.size()))) : QString("%1-en").arg(dStrs[0]);
+                QString tPart = (tbLocs.size() > 1) ? QString("%1-%2yn").arg(tStrs.join(","), multiPrefix(static_cast<int>(tbLocs.size()))) : QString("%1-yn").arg(tStrs[0]);
+                rootStr += QString("-%1-%2e").arg(dPart, tPart);
+            }
+            cs.hwNameRoot = rootStr;
         }
 
         for (int i = 0; i < ringSize; ++i) {
@@ -4623,8 +4838,18 @@ QString nameRingAsSubstituent(const Graph &g, const std::set<int> &ringNodes, in
     if (validScores.empty()) return "";
 
     auto bestIt = std::min_element(validScores.begin(), validScores.end(),
-        [](const CandidateScore &a, const CandidateScore &b) {
+        [&](const CandidateScore &a, const CandidateScore &b) {
+            if (rType == RingType::LARGE_HETEROCYCLE) {
+                if (a.heteroatomLocants != b.heteroatomLocants) return a.heteroatomLocants < b.heteroatomLocants;
+                if (a.heteroatomSeniorityAtLocants != b.heteroatomSeniorityAtLocants) return a.heteroatomSeniorityAtLocants < b.heteroatomSeniorityAtLocants;
+                if (a.attachLocant != b.attachLocant) return a.attachLocant < b.attachLocant;
+                if (a.doubleBondLocants != b.doubleBondLocants) return a.doubleBondLocants < b.doubleBondLocants;
+                if (a.tripleBondLocants != b.tripleBondLocants) return a.tripleBondLocants < b.tripleBondLocants;
+                if (a.sortedSubLocants != b.sortedSubLocants) return a.sortedSubLocants < b.sortedSubLocants;
+                return false;
+            }
             if (a.attachLocant != b.attachLocant) return a.attachLocant < b.attachLocant;
+            if (a.indicatedH != b.indicatedH) return a.indicatedH < b.indicatedH;
             if (a.hydroLocants != b.hydroLocants) return a.hydroLocants < b.hydroLocants;
             if (a.sortedSubLocants != b.sortedSubLocants) return a.sortedSubLocants < b.sortedSubLocants;
             return false;
@@ -4782,7 +5007,7 @@ QString nameRingAsSubstituent(const Graph &g, const std::set<int> &ringNodes, in
         else if (rType == RingType::THIEPINE) stem = "thiepin";
         else if (rType == RingType::SELENEPINE) stem = "selenepin";
         else if (rType == RingType::TELLUREPINE) stem = "tellurepin";
-        else if (rType == RingType::GENERAL_HETEROCYCLE) {
+        else if (rType == RingType::GENERAL_HETEROCYCLE || rType == RingType::LARGE_HETEROCYCLE) {
             // Every Hantzsch-Widman stem this file produces ends in "e"
             // (irene/irine, ete, ole, ine/inine, epine/epane, ocine/ocane,
             // onine/onane, ecine/ecane) -- drop it the same way every other
@@ -4798,9 +5023,15 @@ QString nameRingAsSubstituent(const Graph &g, const std::set<int> &ringNodes, in
                 bestLocantMap[best.ringChain[i]] = static_cast<int>(i + 1);
             }
             QString hydroErr;
-            QString hydroPrefix = formatMonocyclicHydroPrefix(subHydroNodes, bestLocantMap, ringSize, stem, hydroErr);
-            if (hydroPrefix.isEmpty()) return "";
-            stem = hydroPrefix + stem;
+            if ((rType == RingType::PYRAN || rType == RingType::THIOPYRAN) && subHydroNodes.size() == 3) {
+                QString dhpStem = formatDihydroPyranIndicatedStem(subHydroNodes, bestLocantMap, stem, hydroErr);
+                if (dhpStem.isEmpty()) return "";
+                stem = dhpStem;
+            } else {
+                QString hydroPrefix = formatMonocyclicHydroPrefix(subHydroNodes, bestLocantMap, ringSize, stem, hydroErr);
+                if (hydroPrefix.isEmpty()) return "";
+                stem = hydroPrefix + stem;
+            }
         }
 
         if (!prefixPart.isEmpty() && !prefixPart.endsWith('-') && !stem.isEmpty() && stem[0].isDigit()) {
@@ -4962,6 +5193,7 @@ RingAssemblyAnalysis computeRingAssemblyCandidates(const Graph &g, const std::se
 
     std::vector<std::vector<int>> ringCandidates;
     if (rType == RingType::FURAN || rType == RingType::THIOPHENE || rType == RingType::SELENOPHENE || rType == RingType::TELLUROPHENE || rType == RingType::PHOSPHININE || rType == RingType::PYRROLE || rType == RingType::PYRIDINE ||
+        rType == RingType::PYRAN || rType == RingType::THIOPYRAN ||
         rType == RingType::PIPERIDINE || rType == RingType::PYRROLIDINE || rType == RingType::TETRAHYDROFURAN || rType == RingType::TETRAHYDROTHIOPHENE ||
         rType == RingType::AZEPINE || rType == RingType::OXEPINE ||
         rType == RingType::THIEPINE || rType == RingType::SELENEPINE ||
@@ -5062,7 +5294,7 @@ RingAssemblyAnalysis computeRingAssemblyCandidates(const Graph &g, const std::se
         int reqNIdx = (rType == RingType::ISOXAZOLE || rType == RingType::ISOTHIAZOLE) ? 1 : 2;
         if (fwd[reqNIdx] == hN) ringCandidates.push_back(fwd);
         if (bwd[reqNIdx] == hN) ringCandidates.push_back(bwd);
-    } else if (rType == RingType::GENERAL_HETEROCYCLE) {
+    } else if (rType == RingType::GENERAL_HETEROCYCLE || rType == RingType::LARGE_HETEROCYCLE) {
         int minRank = 99;
         for (int nodeIdx : ringHeteroNodes) {
             int r = hwSeniorityRank(g.nodes[nodeIdx].atomicNumber);
@@ -5194,28 +5426,40 @@ bool rankRingSubstituentCandidate(
 
     auto rIt = candidate.locantMap.find(rootAtom);
     if (rIt == candidate.locantMap.end()) return false;
-    const QString &rLocStr = rIt->second;
-    if (rLocStr.isEmpty() || rLocStr.back().isLetter()) return false;
+    QString rBase = rIt->second;
+    int rPrime = 0;
+    if (rBase.endsWith('\'')) {
+        rPrime = 1;
+        rBase.chop(1);
+    }
+    if (rBase.isEmpty() || rBase.back().isLetter()) return false;
     bool rOk = false;
-    int rLoc = rLocStr.toInt(&rOk);
+    int rNum = rBase.toInt(&rOk);
     if (!rOk) return false;
+    int rLoc = rNum * 2 + rPrime;
 
     std::vector<int> sortedLocs;
     std::vector<std::pair<QString, int>> citationPairs;
     auto parseLocantRank = [](const QString &s, int &outRank) -> bool {
         if (s.isEmpty()) return false;
+        QString base = s;
+        int prime = 0;
+        if (base.endsWith('\'')) {
+            prime = 1;
+            base.chop(1);
+        }
         int split = 0;
-        while (split < s.size() && s[split].isDigit()) ++split;
+        while (split < base.size() && base[split].isDigit()) ++split;
         if (split == 0) return false;
         bool ok = false;
-        int num = s.left(split).toInt(&ok);
+        int num = base.left(split).toInt(&ok);
         if (!ok) return false;
-        if (split == s.size()) {
-            outRank = num * 100;
+        if (split == base.size()) {
+            outRank = num * 200 + prime;
             return true;
         }
-        if (split + 1 == s.size() && s[split].isLower()) {
-            outRank = num * 100 + (s[split].unicode() - 'a' + 1);
+        if (split + 1 == base.size() && base[split].isLower()) {
+            outRank = num * 200 + (base[split].unicode() - 'a' + 1) * 2 + prime;
             return true;
         }
         return false;
@@ -7410,6 +7654,265 @@ static RetainedCageResult evaluateRetainedCageSystem(
     return res;
 }
 
+static bool isValidPeripheralLocantToken(const QString &s) {
+    if (s.isEmpty() || !s[0].isDigit()) return false;
+    int i = 0;
+    while (i < s.size() && s[i].isDigit()) ++i;
+    if (i == s.size()) return true;
+    return (i + 1 == s.size() && s[i].isLower());
+}
+
+static std::vector<RingSystemNameResult> resolveSpiroComponentCandidates(
+    const Graph &g,
+    int mol,
+    const std::map<int, int> &indigoToGraphIdx,
+    const std::vector<std::set<int>> &allSSSRRings,
+    int spiroAtom,
+    const std::vector<int> &compRings,
+    const std::set<int> &compNodes) {
+    std::vector<RingSystemNameResult> outCands;
+    std::map<int, int> graphToIndigo;
+    for (const auto &kv : indigoToGraphIdx) graphToIndigo[kv.second] = kv.first;
+
+    if (compRings.size() == 1) {
+        for (int a : compNodes) {
+            if (a == spiroAtom) continue;
+            int d = 0;
+            for (int nei : g.nodes[a].neighbors) if (compNodes.count(nei)) d++;
+            if (d != 2) return outCands;
+        }
+        std::vector<int> monoCycle;
+        int cur = spiroAtom, prev = -1;
+        do {
+            monoCycle.push_back(cur);
+            int nxt = -1;
+            for (int nei : g.nodes[cur].neighbors) {
+                if (compNodes.count(nei) && nei != prev) { nxt = nei; break; }
+            }
+            prev = cur; cur = nxt;
+        } while (cur != -1 && cur != spiroAtom && monoCycle.size() <= compNodes.size());
+        if (monoCycle.size() != compNodes.size()) return outCands;
+
+        bool monoArom = false;
+        for (const auto &gb : g.bonds) {
+            if (compNodes.count(gb.u) && compNodes.count(gb.v) && gb.order == 4) { monoArom = true; break; }
+        }
+        std::vector<int> monoHetero;
+        for (int n : compNodes) if (g.nodes[n].atomicNumber != 6) monoHetero.push_back(n);
+        int mSize = static_cast<int>(monoCycle.size());
+
+        if (!monoArom && monoHetero.empty()) {
+            QString root = "cyclo" + chainRoot(mSize);
+            std::vector<std::pair<int, int>> dbs, tbs;
+            for (const auto &gb : g.bonds) {
+                if (compNodes.count(gb.u) && compNodes.count(gb.v)) {
+                    if (gb.order == 2) dbs.push_back({gb.u, gb.v});
+                    else if (gb.order == 3) tbs.push_back({gb.u, gb.v});
+                }
+            }
+            if (dbs.empty() && tbs.empty()) {
+                QString monoName = root + "ane";
+                for (int dir = 0; dir < 2; ++dir) {
+                    std::map<int, QString> lm;
+                    for (int i = 0; i < mSize; ++i) {
+                        int idx = (dir == 0) ? i : ((mSize - i) % mSize);
+                        lm[monoCycle[idx]] = QString::number(i + 1);
+                    }
+                    outCands.push_back(RingSystemNameResult{true, "", monoName, std::move(lm)});
+                }
+            } else if (tbs.empty()) {
+                std::vector<std::pair<std::vector<int>, std::map<int, QString>>> dbCands;
+                for (int dir = 0; dir < 2; ++dir) {
+                    std::map<int, int> lm;
+                    for (int i = 0; i < mSize; ++i) {
+                        int idx = (dir == 0) ? i : ((mSize - i) % mSize);
+                        lm[monoCycle[idx]] = i + 1;
+                    }
+                    std::vector<int> dLocs;
+                    bool wrapOk = true;
+                    for (const auto &b : dbs) {
+                        int l1 = std::min(lm[b.first], lm[b.second]);
+                        int l2 = std::max(lm[b.first], lm[b.second]);
+                        if (l2 - l1 == 1) dLocs.push_back(l1);
+                        else wrapOk = false;
+                    }
+                    if (!wrapOk) continue;
+                    std::sort(dLocs.begin(), dLocs.end());
+                    std::map<int, QString> slm;
+                    for (const auto &kv : lm) slm[kv.first] = QString::number(kv.second);
+                    dbCands.push_back({dLocs, std::move(slm)});
+                }
+                if (!dbCands.empty()) {
+                    auto bestDb = std::min_element(dbCands.begin(), dbCands.end(),
+                        [](const auto &a, const auto &b) { return a.first < b.first; });
+                    const auto &dLocs = bestDb->first;
+                    QStringList ls; for (int l : dLocs) ls.append(QString::number(l));
+                    QString monoName = (dLocs.size() == 1)
+                        ? (root + "-" + ls[0] + "-ene")
+                        : (root + "a-" + ls.join(",") + "-" + multiPrefix(static_cast<int>(dLocs.size())) + "ene");
+                    for (const auto &c : dbCands) {
+                        if (c.first == dLocs) outCands.push_back(RingSystemNameResult{true, "", monoName, c.second});
+                    }
+                }
+            }
+        } else if (!monoHetero.empty()) {
+            RingType mType;
+            QString mRoot, mErr;
+            if (classifyMonocyclicHeteroRing(g, monoHetero, mSize, monoCycle, mType, mRoot, mErr, true)) {
+                bool allSingleMono = true;
+                for (const auto &gb : g.bonds) {
+                    if (compNodes.count(gb.u) && compNodes.count(gb.v) && gb.order != 1) {
+                        allSingleMono = false;
+                        break;
+                    }
+                }
+                QString monoName = (mType == RingType::GENERAL_HETEROCYCLE)
+                    ? buildCanonicalGeneralHeterocycleName(g, monoCycle, monoHetero, allSingleMono)
+                    : mRoot;
+                if (monoHetero.size() == 1 && monoName.startsWith("1-")) {
+                    monoName = monoName.mid(2);
+                }
+                using KeyT = std::pair<std::vector<int>, std::vector<std::pair<int, int>>>;
+                std::vector<std::pair<KeyT, std::map<int, QString>>> allRot;
+                for (int st = 0; st < mSize; ++st) {
+                    if (g.nodes[monoCycle[st]].atomicNumber == 6) continue;
+                    for (int dir = 0; dir < 2; ++dir) {
+                        std::map<int, QString> lm;
+                        std::vector<int> hLocs;
+                        std::vector<std::pair<int, int>> senLocs;
+                        for (int i = 0; i < mSize; ++i) {
+                            int idx = (dir == 0) ? ((st + i) % mSize) : ((st - i + mSize) % mSize);
+                            int at = monoCycle[idx];
+                            lm[at] = QString::number(i + 1);
+                            int z = g.nodes[at].atomicNumber;
+                            if (z != 6) {
+                                hLocs.push_back(i + 1);
+                                senLocs.push_back({hwSeniorityRank(z), i + 1});
+                            }
+                        }
+                        std::sort(senLocs.begin(), senLocs.end());
+                        allRot.push_back({{hLocs, senLocs}, std::move(lm)});
+                    }
+                }
+                if (!allRot.empty()) {
+                    auto bestKey = std::min_element(allRot.begin(), allRot.end(),
+                        [](const auto &a, const auto &b) { return a.first < b.first; })->first;
+                    for (const auto &r : allRot) {
+                        if (r.first == bestKey) outCands.push_back(RingSystemNameResult{true, "", monoName, r.second});
+                    }
+                }
+            }
+        }
+        return outCands;
+    }
+
+    std::vector<std::set<int>> indRings;
+    for (int ri : compRings) {
+        std::set<int> ir;
+        for (int n : allSSSRRings[ri]) if (graphToIndigo.count(n)) ir.insert(graphToIndigo[n]);
+        indRings.push_back(std::move(ir));
+    }
+    std::vector<RingSystemNameResult> retSymCands;
+    if (auto retRes = tryRetainedBaseDecomposition(mol, &indRings, &retSymCands)) {
+        if (retSymCands.empty()) retSymCands.push_back(*retRes);
+        for (const auto &rc : retSymCands) {
+            RingSystemNameResult mapped;
+            mapped.success = rc.success;
+            mapped.baseName = rc.baseName;
+            for (const auto &kv : rc.locantMap) {
+                if (indigoToGraphIdx.count(kv.first)) mapped.locantMap[indigoToGraphIdx.at(kv.first)] = kv.second;
+            }
+            if (mapped.locantMap.size() == compNodes.size()) outCands.push_back(std::move(mapped));
+        }
+        if (!outCands.empty()) return outCands;
+    }
+
+    if (compRings.size() == 2) {
+        RingSystemNameResult p31 = namePhase31BenzoFusion(g, mol, indigoToGraphIdx, 2, &indRings);
+        if (p31.success && p31.locantMap.size() == compNodes.size()) {
+            outCands.push_back(std::move(p31));
+            return outCands;
+        }
+        TwoRingHeteroResult t2 = detectTwoRingHeteroFusion(g, mol, indigoToGraphIdx, &indRings, false);
+        if (t2.matched) {
+            std::set<int> compSys = t2.ring1Nodes;
+            compSys.insert(t2.ring2Nodes.begin(), t2.ring2Nodes.end());
+            std::set<int> subNodes;
+            for (int n : compSys) {
+                for (int nei : g.nodes[n].neighbors) {
+                    if (!compSys.count(nei) && g.nodes[nei].atomicNumber != 1) subNodes.insert(n);
+                }
+            }
+            std::set<int> hydroSet(t2.hydroNodes.begin(), t2.hydroNodes.end());
+            std::map<int, QString> periphMap = computePeripheralNumbering(
+                g, t2.ring1Nodes, t2.ring2Nodes, t2.bhA, t2.bhB, subNodes, t2.needsIndicatedH, {}, hydroSet);
+            QString baseNm;
+            if (!periphMap.empty() && formatTwoRingHeteroBaseName(t2, periphMap, baseNm)) {
+                outCands.push_back(RingSystemNameResult{true, "", baseNm, std::move(periphMap)});
+                return outCands;
+            }
+        }
+        std::vector<Graph> bCands = buildBicyclicCandidateGraphs(g, mol, &indigoToGraphIdx, compNodes, true);
+        std::optional<std::vector<std::pair<int, int>>> bestDbLocs;
+        std::vector<RingSystemNameResult> bestBCands;
+        for (const Graph &candG : bCands) {
+            BicyclicEvalResult evalRes = evaluateBicyclicSystem(candG, compNodes, {});
+            if (!evalRes.valid || evalRes.bestCands.empty()) continue;
+            std::vector<RingSystemNameResult> phaseRes;
+            for (const auto &c : evalRes.bestCands) {
+                bool outRej = false;
+                QString baseNm = buildBicyclicBaseName(candG, compNodes, evalRes, c, outRej, true);
+                if (!outRej && !baseNm.isEmpty()) {
+                    std::map<int, QString> lm;
+                    for (const auto &kv : c.locantOf) lm[kv.first] = QString::number(kv.second);
+                    phaseRes.push_back(RingSystemNameResult{true, "", baseNm, std::move(lm)});
+                }
+            }
+            if (phaseRes.empty()) continue;
+            const auto &dbLocs = evalRes.bestCands[0].doubleBondLocants;
+            if (!bestDbLocs || lessDoubleBondLocants(dbLocs, *bestDbLocs)) {
+                bestDbLocs = dbLocs;
+                bestBCands = std::move(phaseRes);
+            }
+        }
+        if (!bestBCands.empty()) return bestBCands;
+    } else {
+        auto linRes = nameLinearChainFusion(g, mol, indigoToGraphIdx, static_cast<int>(compRings.size()), -1, &indRings, {}, nullptr, true);
+        if (!linRes.empty() && linRes[0].success && linRes[0].locantMap.size() == compNodes.size()) {
+            return linRes;
+        }
+        auto brRes = nameBranchingFusion(g, mol, indigoToGraphIdx, static_cast<int>(compRings.size()), -1, &indRings, {}, nullptr, true);
+        if (!brRes.empty() && brRes[0].success && brRes[0].locantMap.size() == compNodes.size()) {
+            return brRes;
+        }
+        std::vector<Graph> polyCands = buildVonBaeyerCandidateGraphs(g, compNodes, true, true, mol, &indigoToGraphIdx, true);
+        std::optional<std::vector<std::pair<int, int>>> bestDbLocs;
+        std::vector<RingSystemNameResult> bestPCands;
+        for (const Graph &candG : polyCands) {
+            PolycyclicEvalResult evalRes = evaluatePolycyclicVonBaeyerSystem(candG, compNodes, {});
+            if (!evalRes.valid || evalRes.bestCands.empty()) continue;
+            std::vector<RingSystemNameResult> phaseRes;
+            for (const auto &c : evalRes.bestCands) {
+                bool outRej = false;
+                QString baseNm = buildPolycyclicBaseName(candG, compNodes, evalRes, c, outRej);
+                if (!outRej && !baseNm.isEmpty()) {
+                    std::map<int, QString> lm;
+                    for (const auto &kv : c.locantOf) lm[kv.first] = QString::number(kv.second);
+                    phaseRes.push_back(RingSystemNameResult{true, "", baseNm, std::move(lm)});
+                }
+            }
+            if (phaseRes.empty()) continue;
+            const auto &dbLocs = evalRes.bestCands[0].doubleBondLocants;
+            if (!bestDbLocs || lessDoubleBondLocants(dbLocs, *bestDbLocs)) {
+                bestDbLocs = dbLocs;
+                bestPCands = std::move(phaseRes);
+            }
+        }
+        if (!bestPCands.empty()) return bestPCands;
+    }
+    return outCands;
+}
+
 QString nameRingSystemAsSubstituent(
     const Graph &g,
     int mol,
@@ -7555,8 +8058,104 @@ QString nameRingSystemAsSubstituent(
     bool isBridgedPolyCage = (!isRetainedCage && cageSystemRingIdx.size() >= 3 &&
                               cageSystemRingIdx.size() > fusedSystemRingIdx.size());
 
+    // Polycyclic / mono+poly spiro discovery: e.g. steroid-fused dioxolane
+    // joined at one spiro atom to cyclopentane (AMCINONIDE) or ansa/fused
+    // bicycle spiro-joined to piperidine (RIFABUTIN).
+    int polySpiroAtom = -1;
+    std::vector<int> polySpiroRingsA, polySpiroRingsB;
+    std::set<int> polySpiroNodesA, polySpiroNodesB;
+    bool startRingForbidden = (startRingIdx == -1);
+    if (startRingIdx != -1) {
+        for (int n : allIndependentRings[startRingIdx]) {
+            if (forbiddenNodes.count(n)) { startRingForbidden = true; break; }
+        }
+    }
+    if (!startRingForbidden && spiroSystemRingIdx.empty() && !isRetainedCage) {
+        std::set<int> allCompRingSet{startRingIdx};
+        std::vector<int> allCompQueue{startRingIdx};
+        bool hitForbidden = false;
+        for (size_t qh = 0; qh < allCompQueue.size() && !hitForbidden; ++qh) {
+            int cur = allCompQueue[qh];
+            for (size_t j = 0; j < allIndependentRings.size(); ++j) {
+                if (allCompRingSet.count(static_cast<int>(j))) continue;
+                bool sharesAny = false;
+                for (int n : allIndependentRings[cur]) {
+                    if (allIndependentRings[j].count(n)) { sharesAny = true; break; }
+                }
+                if (sharesAny) {
+                    for (int n : allIndependentRings[j]) {
+                        if (forbiddenNodes.count(n)) { hitForbidden = true; break; }
+                    }
+                    if (hitForbidden) { allCompRingSet.clear(); break; }
+                    allCompRingSet.insert(static_cast<int>(j));
+                    allCompQueue.push_back(static_cast<int>(j));
+                }
+            }
+        }
+        if (allCompRingSet.size() >= 3) {
+            std::vector<int> allCompRings(allCompRingSet.begin(), allCompRingSet.end());
+            std::set<int> candSpiroAtoms;
+            for (size_t i = 0; i < allCompRings.size(); ++i) {
+                for (size_t j = i + 1; j < allCompRings.size(); ++j) {
+                    std::vector<int> shared;
+                    for (int n : allIndependentRings[allCompRings[i]]) {
+                        if (allIndependentRings[allCompRings[j]].count(n)) shared.push_back(n);
+                    }
+                    if (shared.size() == 1) candSpiroAtoms.insert(shared[0]);
+                }
+            }
+            for (int candS : candSpiroAtoms) {
+                std::set<int> sideASet{allCompRings[0]};
+                std::vector<int> sideAQ{allCompRings[0]};
+                for (size_t ah = 0; ah < sideAQ.size(); ++ah) {
+                    int cur = sideAQ[ah];
+                    for (int ri : allCompRings) {
+                        if (sideASet.count(ri)) continue;
+                        std::vector<int> sh;
+                        for (int n : allIndependentRings[cur]) {
+                            if (allIndependentRings[ri].count(n)) sh.push_back(n);
+                        }
+                        if (!sh.empty() && !(sh.size() == 1 && sh[0] == candS)) {
+                            sideASet.insert(ri);
+                            sideAQ.push_back(ri);
+                        }
+                    }
+                }
+                if (sideASet.size() == allCompRings.size()) continue;
+                std::vector<int> sideBList;
+                for (int ri : allCompRings) if (!sideASet.count(ri)) sideBList.push_back(ri);
+                std::set<int> nA, nB;
+                for (int ri : sideASet) nA.insert(allIndependentRings[ri].begin(), allIndependentRings[ri].end());
+                for (int ri : sideBList) nB.insert(allIndependentRings[ri].begin(), allIndependentRings[ri].end());
+                std::vector<int> interAB;
+                for (int n : nA) if (nB.count(n)) interAB.push_back(n);
+                if (interAB.size() != 1 || interAB[0] != candS) continue;
+                std::set<int> uAB = nA;
+                uAB.insert(nB.begin(), nB.end());
+                bool uABHasForbidden = false;
+                for (int n : uAB) {
+                    if (forbiddenNodes.count(n)) { uABHasForbidden = true; break; }
+                }
+                if (uABHasForbidden) continue;
+                int degInU = 0;
+                for (int nei : g.nodes[candS].neighbors) if (uAB.count(nei)) ++degInU;
+                if (degInU == 4) {
+                    polySpiroAtom = candS;
+                    polySpiroRingsA.assign(sideASet.begin(), sideASet.end());
+                    polySpiroRingsB = std::move(sideBList);
+                    polySpiroNodesA = std::move(nA);
+                    polySpiroNodesB = std::move(nB);
+                    break;
+                }
+            }
+        }
+    }
+
     std::set<int> fullSystemNodes;
-    if (isBridgedPolyCage) {
+    if (polySpiroAtom != -1) {
+        fullSystemNodes = polySpiroNodesA;
+        fullSystemNodes.insert(polySpiroNodesB.begin(), polySpiroNodesB.end());
+    } else if (isBridgedPolyCage) {
         fullSystemNodes = cageSystemNodes;
         ringCount = static_cast<int>(cageSystemRingIdx.size());
     } else if (fusedSystemRingIdx.size() > 1) {
@@ -7575,6 +8174,9 @@ QString nameRingSystemAsSubstituent(
         fullSystemNodes = cageSystemNodes;
     } else {
         fullSystemNodes = ringSystemNodes;
+    }
+    for (int fn : fullSystemNodes) {
+        if (forbiddenNodes.count(fn)) return "";
     }
 
     ChalcogenOxidationSets chalc = classifyChalcogenOxidationStates(g);
@@ -7621,7 +8223,96 @@ QString nameRingSystemAsSubstituent(
 
     std::vector<RingSystemNameResult> candidates;
 
-    if (spiroSystemRingIdx.size() == 2) {
+    thread_local int polySpiroRecDepth = 0;
+    if (polySpiroAtom != -1 && polySpiroRecDepth < 2) {
+        struct PolySpiroDepthGuard {
+            int &d;
+            explicit PolySpiroDepthGuard(int &dRef) : d(dRef) { ++d; }
+            ~PolySpiroDepthGuard() { --d; }
+        } depthGuard(polySpiroRecDepth);
+        std::map<int, int> indigoToGraphIdx;
+        for (size_t gi = 0; gi < g.nodes.size(); ++gi) {
+            if (g.nodes[gi].indigoIdx >= 0) indigoToGraphIdx[g.nodes[gi].indigoIdx] = static_cast<int>(gi);
+        }
+        std::vector<RingSystemNameResult> candsA = resolveSpiroComponentCandidates(
+            g, mol, indigoToGraphIdx, allIndependentRings, polySpiroAtom, polySpiroRingsA, polySpiroNodesA);
+        std::vector<RingSystemNameResult> candsB = resolveSpiroComponentCandidates(
+            g, mol, indigoToGraphIdx, allIndependentRings, polySpiroAtom, polySpiroRingsB, polySpiroNodesB);
+        if (!candsA.empty() && !candsB.empty()) {
+            auto splitBaseName = [](const QString &raw, QString &outHydro, QString &outIH, QString &outStem) {
+                static const QRegularExpression re("^(?:((?:[0-9a-z]+,)*[0-9a-z]+)-[a-z]*hydro-?)?(?:([0-9a-z]+)H-)?(.+)$");
+                auto m = re.match(raw);
+                if (!m.hasMatch()) { outStem = raw; return; }
+                outHydro = m.captured(1);
+                outIH = m.captured(2);
+                outStem = m.captured(3);
+            };
+            QString hydA, ihA, stemA, hydB, ihB, stemB;
+            splitBaseName(candsA[0].baseName, hydA, ihA, stemA);
+            splitBaseName(candsB[0].baseName, hydB, ihB, stemB);
+            bool isIdenticalSpirobi = (polySpiroRingsA.size() >= 2 && polySpiroRingsB.size() >= 2 &&
+                                       !stemA.isEmpty() && stemA == stemB && hydA == hydB);
+            auto trySpiroPair = [&](const std::vector<RingSystemNameResult> &list1, const std::set<int> &n1,
+                                    const QString &h1, const QString &ih1, const QString &s1,
+                                    const std::vector<RingSystemNameResult> &list2, const std::set<int> &n2,
+                                    const QString &h2, const QString &ih2, const QString &s2) {
+                for (const auto &ca : list1) {
+                    if (!ca.locantMap.count(polySpiroAtom)) continue;
+                    QString l1 = ca.locantMap.at(polySpiroAtom);
+                    if (!isValidPeripheralLocantToken(l1)) continue;
+                    for (const auto &cb : list2) {
+                        if (!cb.locantMap.count(polySpiroAtom)) continue;
+                        QString l2 = cb.locantMap.at(polySpiroAtom);
+                        if (!isValidPeripheralLocantToken(l2)) continue;
+                        QString effIH;
+                        bool needIH1 = !ih1.isEmpty() && ih1 != l1;
+                        bool needIH2 = !ih2.isEmpty() && ih2 != l2;
+                        if (needIH1 && needIH2) effIH = ih1 + "H," + ih2 + "'H-";
+                        else if (needIH1) effIH = ih1 + "H-";
+                        else if (needIH2) effIH = ih2 + "'H-";
+
+                        QString effHydro;
+                        if (!h1.isEmpty() || !h2.isEmpty()) {
+                            std::vector<QString> hToks;
+                            if (!h1.isEmpty()) for (const auto &t : h1.split(',', Qt::SkipEmptyParts)) hToks.push_back(t);
+                            if (!h2.isEmpty()) for (const auto &t : h2.split(',', Qt::SkipEmptyParts)) hToks.push_back(t + "'");
+                            std::sort(hToks.begin(), hToks.end(), locantLess);
+                            QStringList hq; for (const auto &t : hToks) hq.append(t);
+                            QString hydroTrail = (isIdenticalSpirobi || !effIH.isEmpty()) ? "-" : "";
+                            effHydro = hq.join(",") + "-" + multiPrefix(static_cast<int>(hq.size())) + "hydro" + hydroTrail;
+                        }
+                        QString core = isIdenticalSpirobi
+                            ? QString("%1%2%3,%4'-spirobi[%5]").arg(effHydro, effIH, l1, l2, s1)
+                            : QString("%1%2spiro[%3-%4,%5'-%6]").arg(effHydro, effIH, s1, l1, l2, s2);
+                        std::map<int, QString> mergedLoc;
+                        for (const auto &kv : ca.locantMap) {
+                            if (n1.count(kv.first)) mergedLoc[kv.first] = kv.second;
+                        }
+                        for (const auto &kv : cb.locantMap) {
+                            if (n2.count(kv.first) && kv.first != polySpiroAtom) {
+                                mergedLoc[kv.first] = kv.second + "'";
+                            }
+                        }
+                        if (mergedLoc.size() == fullSystemNodes.size()) {
+                            candidates.push_back(RingSystemNameResult{true, "", core, std::move(mergedLoc)});
+                        }
+                    }
+                }
+            };
+            if (isIdenticalSpirobi) {
+                trySpiroPair(candsA, polySpiroNodesA, hydA, ihA, stemA, candsB, polySpiroNodesB, hydB, ihB, stemB);
+                trySpiroPair(candsB, polySpiroNodesB, hydB, ihB, stemB, candsA, polySpiroNodesA, hydA, ihA, stemA);
+            } else {
+                bool aFirst = (alphabetizationKey(stemA).toLower() <= alphabetizationKey(stemB).toLower());
+                if (aFirst) {
+                    trySpiroPair(candsA, polySpiroNodesA, hydA, ihA, stemA, candsB, polySpiroNodesB, hydB, ihB, stemB);
+                } else {
+                    trySpiroPair(candsB, polySpiroNodesB, hydB, ihB, stemB, candsA, polySpiroNodesA, hydA, ihA, stemA);
+                }
+            }
+        }
+    }
+    if (candidates.empty() && spiroSystemRingIdx.size() == 2) {
         // Try both ring orderings computeSpiroNumbering itself doesn't pick
         // between (it numbers starting in whichever ring is passed first) --
         // Step 2's own lowest-locant candidate selection below picks the
@@ -8247,20 +8938,14 @@ QString nameRingSystemAsSubstituent(
             auto uIt = bestCandidate->locantMap.find(bkv.first.first);
             auto vIt = bestCandidate->locantMap.find(bkv.first.second);
             if (uIt != bestCandidate->locantMap.end() && vIt != bestCandidate->locantMap.end()) {
-                bool okU = false, okV = false;
-                int nU = uIt->second.toInt(&okU), nV = vIt->second.toInt(&okV);
-                QString bLoc = (okU && okV) ? QString::number(std::min(nU, nV))
-                                            : std::min(uIt->second, vIt->second);
+                QString bLoc = locantLess(uIt->second, vIt->second) ? uIt->second : vIt->second;
                 locantStereo.push_back({bLoc, bkv.second});
                 if (handledBranchBonds) handledBranchBonds->insert(bkv.first);
             }
         }
         if (!locantStereo.empty()) {
             std::sort(locantStereo.begin(), locantStereo.end(), [](const auto &a, const auto &b) {
-                bool okA = false, okB = false;
-                int nA = a.first.toInt(&okA), nB = b.first.toInt(&okB);
-                if (okA && okB && nA != nB) return nA < nB;
-                if (a.first != b.first) return a.first < b.first;
+                if (a.first != b.first) return locantLess(a.first, b.first);
                 return a.second < b.second;
             });
             QStringList sParts;
@@ -8275,6 +8960,9 @@ QString nameRingSystemAsSubstituent(
     // Elide terminal 'e' before hyphen+digit (check existing convention in this file)
     if (stem.endsWith('e')) {
         stem.chop(1);
+    } else if (stem.endsWith("e]")) {
+        stem.chop(2);
+        stem += ']';
     }
     
     if (extraBranches.empty()) {
@@ -8291,9 +8979,11 @@ QString nameRingSystemAsSubstituent(
         auto bIt = bestCandidate->locantMap.find(b.first);
         if (bIt == bestCandidate->locantMap.end()) return "";
         const QString &lStr = bIt->second;
+        QString lBase = lStr;
+        if (lBase.endsWith('\'')) lBase.chop(1);
         int split = 0;
-        while (split < lStr.size() && lStr[split].isDigit()) ++split;
-        bool ok = (split > 0) && (split == lStr.size() || (split + 1 == lStr.size() && lStr[split].isLower()));
+        while (split < lBase.size() && lBase[split].isDigit()) ++split;
+        bool ok = (split > 0) && (split == lBase.size() || (split + 1 == lBase.size() && lBase[split].isLower()));
         if (!ok) return "";
         prefixLocantsMap[b.second].push_back(lStr);
     }
@@ -8304,9 +8994,12 @@ QString nameRingSystemAsSubstituent(
     };
     std::vector<PrefixGroup> pGroups;
     auto fusedLocKey = [](const QString &s) {
+        QString base = s;
+        int prim = base.endsWith('\'') ? 1 : 0;
+        if (prim) base.chop(1);
         int split = 0;
-        while (split < s.size() && s[split].isDigit()) ++split;
-        return std::make_pair(s.left(split).toInt(), s.mid(split));
+        while (split < base.size() && base[split].isDigit()) ++split;
+        return std::make_tuple(base.left(split).toInt(), base.mid(split), prim);
     };
 
     for (auto it = prefixLocantsMap.begin(); it != prefixLocantsMap.end(); ++it) {
@@ -9035,7 +9728,19 @@ QString nameBranchGraph(const Graph &g, int rootIdx, int parentIdx, const std::v
         // P-29.3.2 substituent criteria (max substituents -> lowest substituent
         // locants -> lowest locants in alphabetical order for matching sets);
         // reject as ambiguous only if best-ranked paths still tie yet disagree.
-        bool allowMixedNameAlphaTiebreak = (parentIdx >= 0 && parentIdx < static_cast<int>(g.nodes.size()) && g.nodes[parentIdx].atomicNumber == 8);
+        bool parentIsCarbonylC = false;
+        if (parentIdx >= 0 && parentIdx < static_cast<int>(g.nodes.size()) && g.nodes[parentIdx].atomicNumber == 6) {
+            for (size_t pk = 0; pk < g.nodes[parentIdx].neighbors.size(); ++pk) {
+                if (g.nodes[parentIdx].bondOrders[pk] == 2 &&
+                    g.nodes[g.nodes[parentIdx].neighbors[pk]].atomicNumber == 8) {
+                    parentIsCarbonylC = true;
+                    break;
+                }
+            }
+        }
+        bool allowMixedNameAlphaTiebreak =
+            (parentIdx >= 0 && parentIdx < static_cast<int>(g.nodes.size()) &&
+             (g.nodes[parentIdx].atomicNumber == 8 || parentIsCarbonylC));
         auto cmpBranchBetter = [&](const BranchPathInfo &a, const BranchPathInfo &b) -> int {
             if (a.subCount != b.subCount) return (a.subCount > b.subCount) ? 1 : -1;
             if (a.subLocants != b.subLocants) return (a.subLocants < b.subLocants) ? 1 : -1;
@@ -9199,7 +9904,8 @@ QString nameBranchGraph(const Graph &g, int rootIdx, int parentIdx, const std::v
         if (!fragmentIndigoIndices.insert(indIdx).second) {
             return "";
         }
-        if (it->second.stereoType != 0) {
+        if (it->second.stereoType != 0 &&
+            !(it->second.stereoType == INDIGO_ABS && handledBranchStereoIds && stereoByGraphId.count(node))) {
             return "";
         }
     }
@@ -10315,7 +11021,8 @@ QString nameAcyclicChainParentWithSubstituents(
     const std::map<int, QChar> &stereoByGraphId,
     std::set<int> *handledBranchStereoIds,
     const std::map<std::pair<int, int>, QChar> &branchBondStereo,
-    std::set<std::pair<int, int>> *handledBranchBonds)
+    std::set<std::pair<int, int>> *handledBranchBonds,
+    std::map<int, int> *outNodeLocants)
 {
     if (seedCarbons.empty()) return "";
     std::vector<std::vector<int>> candidatePaths;
@@ -10772,6 +11479,13 @@ QString nameAcyclicChainParentWithSubstituents(
             }
         }
         stereoPfx = sRes.prefix;
+    }
+
+    if (outNodeLocants) {
+        outNodeLocants->clear();
+        for (size_t nl = 0; nl < bestSig.parentChain.size(); ++nl) {
+            (*outNodeLocants)[bestSig.parentChain[nl]] = static_cast<int>(nl + 1);
+        }
     }
 
     return stereoPfx + prefixPart + stem + sfx;
@@ -11434,6 +12148,314 @@ static QString nameEsterOAlkylGroup(
     return nameSubstituentSubtree(ar, sO, subForbid, ctx);
 }
 
+static QString nameMonocyclicRingAsDivalentSubstituent(
+    const Graph &g,
+    const std::set<int> &ringNodes,
+    int attach1, int link1,
+    int attach2, int link2,
+    const std::vector<std::set<int>> &allIndependentRings,
+    const std::map<int, QChar> &stereoByGraphId,
+    std::set<int> *handledBranchStereoIds,
+    const std::map<int, int> &carbonSulfonamide,
+    const std::map<int, int> &carbonSulfinamide,
+    int mol,
+    const std::map<std::pair<int, int>, QChar> &branchBondStereo,
+    std::set<std::pair<int, int>> *handledBranchBonds) {
+    if (ringNodes.empty() || !ringNodes.count(attach1) || !ringNodes.count(attach2) || attach1 == attach2) return "";
+    int ringSize = static_cast<int>(ringNodes.size());
+    if (ringSize < 3 || ringSize > 10) return "";
+
+    std::vector<int> ringCycle;
+    int cur = *ringNodes.begin(), prev = -1;
+    for (int step = 0; step < ringSize; ++step) {
+        ringCycle.push_back(cur);
+        int nxt = -1;
+        for (int nei : g.nodes[cur].neighbors) {
+            if (ringNodes.count(nei) && nei != prev) { nxt = nei; break; }
+        }
+        if (nxt == -1) break;
+        prev = cur;
+        cur = nxt;
+    }
+    if (static_cast<int>(ringCycle.size()) != ringSize) return "";
+    for (int n : ringNodes) {
+        int deg = 0;
+        for (int nei : g.nodes[n].neighbors) if (ringNodes.count(nei)) ++deg;
+        if (deg != 2) return "";
+    }
+
+    std::vector<int> ringHeteroNodes;
+    for (int n : ringNodes) if (g.nodes[n].atomicNumber != 6) ringHeteroNodes.push_back(n);
+    RingType rType;
+    QString parentNameRoot, classErr;
+    std::vector<int> subHydroNodes;
+    if (!ringHeteroNodes.empty()) {
+        if (!classifyMonocyclicHeteroRing(g, ringHeteroNodes, ringSize, ringCycle, rType, parentNameRoot, classErr, true, {}, &subHydroNodes)) {
+            return "";
+        }
+    } else {
+        bool allArom = true, allSingle = true, hasDouble = false, hasTriple = false;
+        for (const auto &gb : g.bonds) {
+            if (ringNodes.count(gb.u) && ringNodes.count(gb.v)) {
+                if (gb.order != 4) allArom = false;
+                if (gb.order != 1) allSingle = false;
+                if (gb.order == 2) hasDouble = true;
+                if (gb.order == 3) hasTriple = true;
+            }
+        }
+        if (hasTriple) return "";
+        if (ringSize == 6 && (allArom || (!allSingle && !hasDouble))) {
+            rType = RingType::BENZENE; parentNameRoot = "benzene";
+        } else if (allSingle) {
+            rType = RingType::CYCLOALKANE; parentNameRoot = "cyclo" + chainRoot(ringSize) + "ane";
+        } else {
+            return "";
+        }
+    }
+
+    std::vector<std::vector<int>> ringCandidates;
+    if (ringHeteroNodes.size() == 1) {
+        int hIdx = -1;
+        for (int i = 0; i < ringSize; ++i) if (ringCycle[i] == ringHeteroNodes[0]) { hIdx = i; break; }
+        std::vector<int> fwd(ringSize), bwd(ringSize);
+        for (int i = 0; i < ringSize; ++i) {
+            fwd[i] = ringCycle[(hIdx + i) % ringSize];
+            bwd[i] = ringCycle[(hIdx - i + ringSize) % ringSize];
+        }
+        ringCandidates.push_back(fwd);
+        ringCandidates.push_back(bwd);
+    } else if (ringHeteroNodes.size() == 2) {
+        int n1 = ringHeteroNodes[0], n2 = ringHeteroNodes[1];
+        int i1 = -1, i2 = -1;
+        for (int i = 0; i < ringSize; ++i) {
+            if (ringCycle[i] == n1) i1 = i;
+            if (ringCycle[i] == n2) i2 = i;
+        }
+        int dist = std::abs(i1 - i2);
+        int sep = std::min(dist, ringSize - dist);
+        std::vector<int> seeds = (g.nodes[n1].atomicNumber == g.nodes[n2].atomicNumber)
+            ? std::vector<int>{n1, n2}
+            : std::vector<int>{(hwSeniorityRank(g.nodes[n1].atomicNumber) < hwSeniorityRank(g.nodes[n2].atomicNumber)) ? n1 : n2};
+        for (int s : seeds) {
+            int other = (s == n1) ? n2 : n1;
+            int idx = (s == n1) ? i1 : i2;
+            std::vector<int> fwd(ringSize), bwd(ringSize);
+            for (int i = 0; i < ringSize; ++i) {
+                fwd[i] = ringCycle[(idx + i) % ringSize];
+                bwd[i] = ringCycle[(idx - i + ringSize) % ringSize];
+            }
+            if (fwd[sep] == other) ringCandidates.push_back(fwd);
+            if (bwd[sep] == other) ringCandidates.push_back(bwd);
+        }
+    } else if (rType == RingType::GENERAL_HETEROCYCLE) {
+        int minRank = 99;
+        for (int n : ringHeteroNodes) minRank = std::min(minRank, hwSeniorityRank(g.nodes[n].atomicNumber));
+        for (int st = 0; st < ringSize; ++st) {
+            if (hwSeniorityRank(g.nodes[ringCycle[st]].atomicNumber) != minRank) continue;
+            std::vector<int> fwd(ringSize), bwd(ringSize);
+            for (int i = 0; i < ringSize; ++i) {
+                fwd[i] = ringCycle[(st + i) % ringSize];
+                bwd[i] = ringCycle[(st - i + ringSize) % ringSize];
+            }
+            ringCandidates.push_back(fwd);
+            ringCandidates.push_back(bwd);
+        }
+    } else {
+        for (int st = 0; st < ringSize; ++st) {
+            std::vector<int> fwd(ringSize), bwd(ringSize);
+            for (int i = 0; i < ringSize; ++i) {
+                fwd[i] = ringCycle[(st + i) % ringSize];
+                bwd[i] = ringCycle[(st - i + ringSize) % ringSize];
+            }
+            ringCandidates.push_back(fwd);
+            ringCandidates.push_back(bwd);
+        }
+    }
+    if (ringCandidates.empty()) return "";
+
+    bool ringFullySaturated = true;
+    for (const auto &gb : g.bonds) {
+        if (ringNodes.count(gb.u) && ringNodes.count(gb.v) && gb.order != 1) { ringFullySaturated = false; break; }
+    }
+    ChalcogenOxidationSets chalc = classifyChalcogenOxidationStates(g);
+    std::map<int, int> localSulf = carbonSulfonamide, localSulfin = carbonSulfinamide;
+    if (localSulf.empty() && localSulfin.empty()) populateCarbonSulfonamides(g, localSulf, localSulfin, allIndependentRings);
+
+    struct DivScore {
+        std::pair<int, int> attachLocs;
+        int indicatedH = 0;
+        std::vector<int> hydroLocants;
+        std::vector<int> sortedSubLocants;
+        std::vector<std::pair<QString, int>> namedSubstituents;
+        std::set<int> handledStereo;
+        std::set<std::pair<int, int>> handledBonds;
+        QString hwNameRoot;
+        std::vector<int> ringChain;
+    };
+    struct CachedDivSub {
+        QString name;
+        std::set<int> stereoIds;
+        std::set<std::pair<int, int>> bondIds;
+        bool err = false;
+    };
+    std::map<std::pair<int, int>, CachedDivSub> subCache;
+    std::vector<DivScore> validScores;
+
+    for (const auto &cand : ringCandidates) {
+        std::map<int, int> locMap;
+        for (int i = 0; i < ringSize; ++i) locMap[cand[i]] = i + 1;
+        DivScore ds;
+        int l1 = locMap[attach1], l2 = locMap[attach2];
+        ds.attachLocs = {std::min(l1, l2), std::max(l1, l2)};
+        for (int hn : subHydroNodes) {
+            if (locMap.count(hn)) ds.hydroLocants.push_back(locMap[hn]);
+        }
+        std::sort(ds.hydroLocants.begin(), ds.hydroLocants.end());
+        if ((rType == RingType::PYRAN || rType == RingType::THIOPYRAN) && ds.hydroLocants.size() == 3) {
+            for (int l : ds.hydroLocants) if (l == 2 || l == 4 || l == 6) { ds.indicatedH = l; break; }
+        }
+        if (rType == RingType::GENERAL_HETEROCYCLE) {
+            QString bareName = buildGeneralHeterocycleName(g, cand, ringSize, ringFullySaturated);
+            if (ringFullySaturated && ringHeteroNodes.size() == 1 && bareName.startsWith("1-")) bareName = bareName.mid(2);
+            if (!ringFullySaturated) {
+                std::vector<int> ihLocs = findIndicatedHydrogenLocants(g, cand);
+                if (!ihLocs.empty()) {
+                    QStringList hp;
+                    for (int l : ihLocs) hp.append(QString("%1H").arg(l));
+                    bareName = hp.join(",") + "-" + bareName;
+                }
+            }
+            ds.hwNameRoot = bareName;
+        }
+        bool okCand = true;
+        for (int i = 0; i < ringSize; ++i) {
+            int rNode = cand[i], loc = i + 1;
+            for (int nei : g.nodes[rNode].neighbors) {
+                if (ringNodes.count(nei) || g.nodes[nei].atomicNumber == 1) continue;
+                if ((rNode == attach1 && nei == link1) || (rNode == attach2 && nei == link2)) continue;
+                std::pair<int, int> ek{rNode, nei};
+                auto cit = subCache.find(ek);
+                if (cit == subCache.end()) {
+                    CachedDivSub entry;
+                    std::set<int> forb = ringNodes;
+                    forb.insert(link1);
+                    forb.insert(link2);
+                    std::function<void()> noEnsure;
+                    SubstituentContext rCtx{
+                        g, mol, allIndependentRings, chalc, localSulf, localSulfin,
+                        stereoByGraphId, noEnsure, &entry.stereoIds,
+                        &branchBondStereo, &entry.bondIds, &ringNodes, &entry.err, false
+                    };
+                    entry.name = nameSubstituentSubtree(nei, rNode, forb, rCtx);
+                    cit = subCache.emplace(ek, std::move(entry)).first;
+                }
+                if (cit->second.err || cit->second.name.isEmpty()) { okCand = false; break; }
+                ds.sortedSubLocants.push_back(loc);
+                ds.namedSubstituents.push_back({cit->second.name, loc});
+                ds.handledStereo.insert(cit->second.stereoIds.begin(), cit->second.stereoIds.end());
+                ds.handledBonds.insert(cit->second.bondIds.begin(), cit->second.bondIds.end());
+            }
+            if (!okCand) break;
+        }
+        if (okCand) {
+            std::sort(ds.sortedSubLocants.begin(), ds.sortedSubLocants.end());
+            ds.ringChain = cand;
+            validScores.push_back(std::move(ds));
+        }
+    }
+    if (validScores.empty()) return "";
+
+    auto bestIt = std::min_element(validScores.begin(), validScores.end(),
+        [](const DivScore &a, const DivScore &b) {
+            if (a.attachLocs != b.attachLocs) return a.attachLocs < b.attachLocs;
+            if (a.indicatedH != b.indicatedH) return a.indicatedH < b.indicatedH;
+            if (a.hydroLocants != b.hydroLocants) return a.hydroLocants < b.hydroLocants;
+            if (a.sortedSubLocants != b.sortedSubLocants) return a.sortedSubLocants < b.sortedSubLocants;
+            if (!a.namedSubstituents.empty() && !b.namedSubstituents.empty()) {
+                auto firstAlpha = [](const std::vector<std::pair<QString, int>> &ns) {
+                    return std::min_element(ns.begin(), ns.end(), [](const auto &x, const auto &y) {
+                        return alphabetizationKey(x.first).toLower() < alphabetizationKey(y.first).toLower();
+                    })->first;
+                };
+                QString ak = firstAlpha(a.namedSubstituents);
+                auto minFor = [&](const std::vector<std::pair<QString, int>> &ns) {
+                    int m = INT_MAX;
+                    for (const auto &p : ns) if (p.first == ak) m = std::min(m, p.second);
+                    return m;
+                };
+                int al = minFor(a.namedSubstituents), bl = minFor(b.namedSubstituents);
+                if (al != bl) return al < bl;
+            }
+            return false;
+        });
+    const DivScore &best = *bestIt;
+    if (handledBranchStereoIds) handledBranchStereoIds->insert(best.handledStereo.begin(), best.handledStereo.end());
+    if (handledBranchBonds) handledBranchBonds->insert(best.handledBonds.begin(), best.handledBonds.end());
+
+    std::map<QString, std::vector<int>> prefixLocs;
+    for (const auto &ns : best.namedSubstituents) prefixLocs[ns.first].push_back(ns.second);
+    struct PG { QString key, str; };
+    std::vector<PG> pGroups;
+    for (auto &kv : prefixLocs) {
+        std::sort(kv.second.begin(), kv.second.end());
+        QStringList ls;
+        for (int l : kv.second) ls.append(QString::number(l));
+        QString wrapped = kv.first;
+        bool skipWrap = wrapped.startsWith("bis(") || wrapped.startsWith("di") ||
+                        wrapped.startsWith("tri") || wrapped.startsWith("tetra") ||
+                        wrapped.startsWith("penta") || wrapped.startsWith("hexa") ||
+                        wrapped.startsWith("hepta") || wrapped.startsWith("octa") ||
+                        wrapped.startsWith("nona") || wrapped.startsWith("deca");
+        if (!skipWrap && !((wrapped.startsWith("(") && wrapped.endsWith(")")) ||
+                           (wrapped.startsWith("[") && wrapped.endsWith("]")) ||
+                           (wrapped.startsWith("{") && wrapped.endsWith("}")))) {
+            if (wrapped.contains('{')) wrapped = "{" + wrapped + "}";
+            else if (wrapped.contains('[') || wrapped.contains('(')) wrapped = "[" + wrapped + "]";
+        }
+        QString pStr = ls.join(",") + "-" + (kv.second.size() > 1 ? multiPrefix(static_cast<int>(kv.second.size())) : QString()) + wrapped;
+        pGroups.push_back({alphabetizationKey(kv.first).toLower(), pStr});
+    }
+    std::sort(pGroups.begin(), pGroups.end(), [](const PG &a, const PG &b) { return a.key < b.key; });
+    QStringList pList;
+    for (const auto &pg : pGroups) pList.append(pg.str);
+    QString prefixPart = pList.join("-");
+
+    if (!stereoByGraphId.empty()) {
+        std::vector<std::pair<int, QChar>> locStereo;
+        for (size_t i = 0; i < best.ringChain.size(); ++i) {
+            auto it = stereoByGraphId.find(best.ringChain[i]);
+            if (it != stereoByGraphId.end()) {
+                locStereo.push_back({static_cast<int>(i + 1), it->second});
+                if (handledBranchStereoIds) handledBranchStereoIds->insert(best.ringChain[i]);
+            }
+        }
+        if (!locStereo.empty()) {
+            std::sort(locStereo.begin(), locStereo.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
+            QStringList sp;
+            for (const auto &p : locStereo) sp.append(QString("%1%2").arg(p.first).arg(p.second));
+            prefixPart = QString("(%1)-").arg(sp.join(",")) + prefixPart;
+        }
+    }
+
+    QString stem = (rType == RingType::GENERAL_HETEROCYCLE) ? best.hwNameRoot : parentNameRoot;
+    if (!subHydroNodes.empty()) {
+        std::map<int, int> bLocMap;
+        for (size_t i = 0; i < best.ringChain.size(); ++i) bLocMap[best.ringChain[i]] = static_cast<int>(i + 1);
+        QString hErr;
+        if ((rType == RingType::PYRAN || rType == RingType::THIOPYRAN) && subHydroNodes.size() == 3) {
+            QString dhp = formatDihydroPyranIndicatedStem(subHydroNodes, bLocMap, stem, hErr);
+            if (dhp.isEmpty()) return "";
+            stem = dhp;
+        } else {
+            QString hp = formatMonocyclicHydroPrefix(subHydroNodes, bLocMap, ringSize, stem, hErr);
+            if (hp.isEmpty()) return "";
+            stem = hp + stem;
+        }
+    }
+    if (!prefixPart.isEmpty() && !prefixPart.endsWith('-') && !stem.isEmpty() && stem[0].isDigit()) prefixPart += "-";
+    return prefixPart + stem + QString("-%1,%2-diyl").arg(best.attachLocs.first).arg(best.attachLocs.second);
+}
+
 QString nameChainParentWithRingSubstituent(int mol, const std::map<int, int> &indigoToGraphIdx,
                                           const Graph &g,
                                           const std::set<int> &ringNodeSet,
@@ -11573,7 +12595,158 @@ QString nameChainParentWithRingSubstituent(int mol, const std::map<int, int> &in
                     tieAtTop = true;
                 }
             }
-            if (tieAtTop) return "";
+            if (tieAtTop) {
+                if (allSSSRRings.size() == 1 && comps.size() == 2 && comps[0].score == comps[1].score) {
+                    auto tryMultMode = [&]() -> QString {
+                        if (ensureStereoFn) ensureStereoFn();
+                        std::set<int> allRingNodes;
+                        for (const auto &r : allSSSRRings) allRingNodes.insert(r.begin(), r.end());
+
+                        int rAttach[2] = {-1, -1}, cAttach[2] = {-1, -1}, bridgeNode[2] = {-1, -1}, bridgeZ[2] = {0, 0};
+                        if (winningType == GroupType::ESTER) {
+                            for (int k = 0; k < 2; ++k) {
+                                if (comps[k].principals.size() != 1) return "";
+                                int pc = *comps[k].principals.begin();
+                                int cnt = 0;
+                                for (size_t bi = 0; bi < g.nodes[pc].neighbors.size(); ++bi) {
+                                    int sO = g.nodes[pc].neighbors[bi];
+                                    if (g.nodes[sO].atomicNumber == 8 && g.nodes[pc].bondOrders[bi] == 1 &&
+                                        g.nodes[sO].neighbors.size() == 2 &&
+                                        g.nodes[sO].bondOrders[0] == 1 && g.nodes[sO].bondOrders[1] == 1) {
+                                        int other = (g.nodes[sO].neighbors[0] == pc) ? g.nodes[sO].neighbors[1] : g.nodes[sO].neighbors[0];
+                                        if (ringNodeSet.count(other)) {
+                                            ++cnt;
+                                            rAttach[k] = other;
+                                            bridgeNode[k] = sO;
+                                            bridgeZ[k] = 8;
+                                            cAttach[k] = pc;
+                                        }
+                                    }
+                                }
+                                if (cnt != 1) return "";
+                            }
+                        } else {
+                            for (int k = 0; k < 2; ++k) {
+                                int directCnt = 0;
+                                for (int rNode : ringNodeSet) {
+                                    for (size_t ni = 0; ni < g.nodes[rNode].neighbors.size(); ++ni) {
+                                        int nei = g.nodes[rNode].neighbors[ni];
+                                        if (comps[k].nodes.count(nei) && g.nodes[rNode].bondOrders[ni] == 1) {
+                                            ++directCnt;
+                                            rAttach[k] = rNode;
+                                            cAttach[k] = nei;
+                                        }
+                                    }
+                                }
+                                if (directCnt == 1) continue;
+                                if (directCnt > 1) return "";
+                                int brCnt = 0;
+                                for (int rNode : ringNodeSet) {
+                                    for (size_t bi = 0; bi < g.nodes[rNode].neighbors.size(); ++bi) {
+                                        int bNei = g.nodes[rNode].neighbors[bi];
+                                        if (ringNodeSet.count(bNei) || allRingNodes.count(bNei)) continue;
+                                        int bz = g.nodes[bNei].atomicNumber;
+                                        bool validBridge = ((bz == 8 || bz == 16 || (bz == 7 && g.nodes[bNei].totalH == 1)) &&
+                                                            g.nodes[rNode].bondOrders[bi] == 1 &&
+                                                            g.nodes[bNei].neighbors.size() == 2 &&
+                                                            g.nodes[bNei].bondOrders.size() == 2 &&
+                                                            g.nodes[bNei].bondOrders[0] == 1 && g.nodes[bNei].bondOrders[1] == 1);
+                                        if (!validBridge) continue;
+                                        int other = (g.nodes[bNei].neighbors[0] == rNode) ? g.nodes[bNei].neighbors[1] : g.nodes[bNei].neighbors[0];
+                                        if (comps[k].nodes.count(other)) {
+                                            ++brCnt;
+                                            rAttach[k] = rNode;
+                                            bridgeNode[k] = bNei;
+                                            bridgeZ[k] = bz;
+                                            cAttach[k] = other;
+                                        }
+                                    }
+                                }
+                                if (brCnt != 1) return "";
+                            }
+                            if ((bridgeNode[0] == -1) != (bridgeNode[1] == -1) || bridgeZ[0] != bridgeZ[1]) return "";
+                        }
+                        if (rAttach[0] < 0 || rAttach[1] < 0 || rAttach[0] == rAttach[1]) return "";
+                        int link0 = (bridgeNode[0] >= 0) ? bridgeNode[0] : cAttach[0];
+                        int link1 = (bridgeNode[1] >= 0) ? bridgeNode[1] : cAttach[1];
+
+                        std::set<int> halfReach[2];
+                        for (int k = 0; k < 2; ++k) {
+                            std::vector<int> q(comps[k].nodes.begin(), comps[k].nodes.end());
+                            halfReach[k].insert(q.begin(), q.end());
+                            for (size_t qi = 0; qi < q.size(); ++qi) {
+                                for (int nb : g.nodes[q[qi]].neighbors) {
+                                    if (g.nodes[nb].atomicNumber <= 1) continue;
+                                    if (ringNodeSet.count(nb) || nb == bridgeNode[0] || nb == bridgeNode[1]) continue;
+                                    if (halfReach[k].insert(nb).second) q.push_back(nb);
+                                }
+                            }
+                        }
+                        for (int n : halfReach[0]) if (halfReach[1].count(n)) return "";
+
+                        std::set<int> localHandledStereo = handledBranchStereoIds ? *handledBranchStereoIds : std::set<int>();
+                        std::set<std::pair<int, int>> localHandledBonds = handledBranchBonds ? *handledBranchBonds : std::set<std::pair<int, int>>();
+                        QString divRing = nameMonocyclicRingAsDivalentSubstituent(
+                            g, ringNodeSet, rAttach[0], link0, rAttach[1], link1, allSSSRRings,
+                            stereoByGraphId, &localHandledStereo, carbonSulfonamide, carbonSulfinamide,
+                            mol, branchBondStereo, &localHandledBonds);
+                        if (divRing.isEmpty()) return "";
+
+                        QString halfNames[2];
+                        int cLocs[2] = {-1, -1};
+                        for (int k = 0; k < 2; ++k) {
+                            std::set<int> excl = ringNodeSet;
+                            excl.insert(halfReach[1 - k].begin(), halfReach[1 - k].end());
+                            if (bridgeNode[0] >= 0) excl.insert(bridgeNode[0]);
+                            if (bridgeNode[1] >= 0) excl.insert(bridgeNode[1]);
+                            std::map<int, QChar> halfStereo;
+                            for (const auto &kv : stereoByGraphId) if (halfReach[k].count(kv.first)) halfStereo[kv.first] = kv.second;
+                            std::map<std::pair<int, int>, QChar> halfBonds;
+                            for (const auto &kv : branchBondStereo) {
+                                if (halfReach[k].count(kv.first.first) && halfReach[k].count(kv.first.second)) {
+                                    halfBonds[kv.first] = kv.second;
+                                }
+                            }
+                            std::map<int, int> nodeLocs;
+                            std::set<int> hS, hB_ignore;
+                            std::set<std::pair<int, int>> hB;
+                            halfNames[k] = nameAcyclicChainParentWithSubstituents(
+                                g, comps[k].principals, comps[k].principals, excl, {}, winningType, -1, mol,
+                                allSSSRRings, halfStereo, &hS, halfBonds, &hB, &nodeLocs);
+                            if (halfNames[k].isEmpty()) return "";
+                            localHandledStereo.insert(hS.begin(), hS.end());
+                            localHandledBonds.insert(hB.begin(), hB.end());
+                            auto lit = nodeLocs.find(cAttach[k]);
+                            if (lit == nodeLocs.end()) return "";
+                            cLocs[k] = lit->second;
+                        }
+                        if (halfNames[0] != halfNames[1] || cLocs[0] != cLocs[1]) return "";
+                        for (const auto &kv : stereoByGraphId) if (!localHandledStereo.count(kv.first)) return "";
+                        for (const auto &kv : branchBondStereo) if (!localHandledBonds.count(kv.first)) return "";
+
+                        if (handledBranchStereoIds) *handledBranchStereoIds = std::move(localHandledStereo);
+                        if (handledBranchBonds) *handledBranchBonds = std::move(localHandledBonds);
+                        if (winningType == GroupType::ESTER) {
+                            return divRing + " bis(" + halfNames[0] + ")";
+                        }
+                        QString wrappedRing = divRing;
+                        if (wrappedRing.contains('[')) wrappedRing = "{" + wrappedRing + "}";
+                        else if (wrappedRing.contains('(')) wrappedRing = "[" + wrappedRing + "]";
+                        else wrappedRing = "(" + wrappedRing + ")";
+                        if (bridgeNode[0] >= 0) {
+                            QString bWord = (bridgeZ[0] == 7) ? QStringLiteral("azanediyl")
+                                          : ((bridgeZ[0] == 8) ? QStringLiteral("oxy") : QStringLiteral("sulfanediyl"));
+                            QString mid = wrappedRing + "bis(" + bWord + ")";
+                            mid = mid.contains('[') ? ("{" + mid + "}") : ("[" + mid + "]");
+                            return QString("%1,%1'-%2bis(%3)").arg(cLocs[0]).arg(mid, halfNames[0]);
+                        }
+                        return QString("%1,%1'-%2bis(%3)").arg(cLocs[0]).arg(wrappedRing, halfNames[0]);
+                    };
+                    QString multName = tryMultMode();
+                    if (!multName.isEmpty()) return multName;
+                }
+                return "";
+            }
             principalCarbons = comps[bestIdx].principals;
             chainSet = comps[bestIdx].nodes;
         }
@@ -12281,7 +13454,11 @@ StereoResult processDoubleBondStereo(
 // caller falls through to its existing rejection.
 QString tryNameHydrazinylSubstituent(int nNode, int fromNode, int farN, const Graph &g,
                                       const std::vector<std::set<int>> &allIndependentRings,
-                                      const std::set<int> &forbiddenNodes, int mol) {
+                                      const std::set<int> &forbiddenNodes, int mol,
+                                      const std::map<int, QChar> &stereoByGraphId = {},
+                                      std::set<int> *handledBranchStereoIds = nullptr,
+                                      const std::map<std::pair<int, int>, QChar> &branchBondStereo = {},
+                                      std::set<std::pair<int, int>> *handledBranchBonds = nullptr) {
     if (g.nodes[nNode].atomicNumber != 7 || g.nodes[farN].atomicNumber != 7) return "";
 
     for (size_t k = 0; k < g.nodes[nNode].neighbors.size(); ++k) {
@@ -12378,14 +13555,28 @@ QString tryNameHydrazinylSubstituent(int nNode, int fromNode, int farN, const Gr
 
     std::vector<std::pair<int, QString>> locNamePairs;
     for (int s : n1Subs) {
-        QString name = nameBranchGraph(g, s, nNode, allIndependentRings, branchForbidden, {}, nullptr, mol);
+        QString name = nameBranchGraph(g, s, nNode, allIndependentRings, branchForbidden,
+                                       stereoByGraphId, handledBranchStereoIds, mol,
+                                       branchBondStereo, handledBranchBonds);
         if (name.isEmpty()) return "";
+        if (!stereoByGraphId.empty() || !branchBondStereo.empty()) {
+            name = spliceAcyclicBranchStereo(name, g, s, nNode, allIndependentRings,
+                                             stereoByGraphId, handledBranchStereoIds,
+                                             branchBondStereo, handledBranchBonds);
+        }
         locNamePairs.push_back({1, name});
     }
     int termLocant = static_cast<int>(chain.size());
     for (int s : nTermSubs) {
-        QString name = nameBranchGraph(g, s, termNode, allIndependentRings, branchForbidden, {}, nullptr, mol);
+        QString name = nameBranchGraph(g, s, termNode, allIndependentRings, branchForbidden,
+                                       stereoByGraphId, handledBranchStereoIds, mol,
+                                       branchBondStereo, handledBranchBonds);
         if (name.isEmpty()) return "";
+        if (!stereoByGraphId.empty() || !branchBondStereo.empty()) {
+            name = spliceAcyclicBranchStereo(name, g, s, termNode, allIndependentRings,
+                                             stereoByGraphId, handledBranchStereoIds,
+                                             branchBondStereo, handledBranchBonds);
+        }
         locNamePairs.push_back({termLocant, name});
     }
 
@@ -12405,21 +13596,34 @@ QString tryNameHydrazinylSubstituent(int nNode, int fromNode, int farN, const Gr
         return alphabetizationKey(a).toLower() < alphabetizationKey(b).toLower();
     });
 
-    QString body;
+    QStringList bodyParts;
     for (const QString &name : distinctNames) {
         std::vector<int> locs = grouped[name];
         std::sort(locs.begin(), locs.end());
         QStringList locStrs;
         for (int l : locs) locStrs.append(QString::number(l));
-        bool needsWrap = false;
-        for (QChar c : name) { if (c.isDigit()) { needsWrap = true; break; } }
+        bool needsWrap = name.contains('(') || name.contains('[');
+        if (!needsWrap) {
+            for (QChar c : name) { if (c.isDigit()) { needsWrap = true; break; } }
+        }
         QString multPrefix = locs.size() == 2 ? "di" : (locs.size() == 3 ? "tri" : "");
-        QString term = needsWrap ? ((locs.size() > 1 ? "bis(" : "(") + name + ")") : (multPrefix + name);
-        body += locStrs.join(",") + "-" + term;
+        QString term;
+        if (needsWrap) {
+            const QString mPfx = (locs.size() > 1) ? QStringLiteral("bis") : QString();
+            if (name.contains('[')) term = mPfx + "{" + name + "}";
+            else if (name.contains('(')) term = mPfx + "[" + name + "]";
+            else term = mPfx + "(" + name + ")";
+        } else {
+            term = multPrefix + name;
+        }
+        bodyParts.append(locStrs.join(",") + "-" + term);
     }
-    body += stem + "-1-yl";
+    QString body = bodyParts.join("-") + stem + "-1-yl";
 
-    return (body.contains('(') ? "[" : "(") + body + (body.contains('(') ? "]" : ")");
+    if (body.contains('{')) return "(" + body + ")";
+    if (body.contains('[')) return "{" + body + "}";
+    if (body.contains('(')) return "[" + body + "]";
+    return "(" + body + ")";
 }
 
 // Names an amine nitrogen `nNode` (attached to `fromNode`) as a substituent
@@ -12457,7 +13661,8 @@ QString nameAmineSubstituentPrefix(int nNode, int fromNode, const Graph &g,
     // amine substituent -- delegate to the dedicated hydrazinyl namer.
     for (int r : heavyNeighbors) {
         if (g.nodes[r].atomicNumber == 7 && !isNitrosoNitrogen(r, nNode, g) && !isNitroNitrogen(r, nNode, g)) {
-            return tryNameHydrazinylSubstituent(nNode, fromNode, r, g, allIndependentRings, forbiddenNodes, mol);
+            return tryNameHydrazinylSubstituent(nNode, fromNode, r, g, allIndependentRings, forbiddenNodes, mol,
+                                                stereoByGraphId, handledBranchStereoIds, branchBondStereo, handledBranchBonds);
         }
     }
 
@@ -14072,7 +15277,7 @@ TwoRingHeteroResult detectTwoRingHeteroFusion(
                                          QString &outRoot,
                                          std::vector<int> &outHydro) -> bool {
         outHydro.clear();
-        if (rNodes.size() != 6 || !bhBothC) return false;
+        if (rNodes.size() != 6 || (!bhBothC && !bhOneN)) return false;
         if (hetero.size() > 2) return false;
         if (hetero.size() == 1) {
             int z = g.nodes[hetero[0]].atomicNumber;
@@ -14091,7 +15296,11 @@ TwoRingHeteroResult detectTwoRingHeteroFusion(
             }
             bool isBhEdge = (u == bhA && v == bhB) || (u == bhB && v == bhA);
             if (isBhEdge) {
-                if (bOrder != 2 && bOrder != 4) return false;
+                if (bhBothC) {
+                    if (bOrder != 2 && bOrder != 4) return false;
+                } else {
+                    if (bOrder != 1 && bOrder != 2 && bOrder != 4) return false;
+                }
             } else {
                 if (bOrder != 1) return false;
             }
@@ -14173,6 +15382,25 @@ TwoRingHeteroResult detectTwoRingHeteroFusion(
         } else {
             c2Sat = classifySaturatedPartner6(ring2Nodes, cycle2, rHetero2, type2, dummyRoot2, hydroNodes);
             if (c2Sat) { c2Ok = true; m2Ok = true; }
+        }
+    } else if (!m1Ok && !m2Ok) {
+        if (classifyLactamMancudePartner(ring1Nodes, cycle1, rHetero1, type1, dummyRoot1)) {
+            c2Sat = classifySaturatedPartner6(ring2Nodes, cycle2, rHetero2, type2, dummyRoot2, hydroNodes);
+            if (c2Sat && isAllowedType(type1, rHetero1, static_cast<int>(ring1Nodes.size()))) {
+                c1Ok = true; m1Ok = true; usedLactamPartner = true;
+                c2Ok = true; m2Ok = true;
+            } else {
+                hydroNodes.clear();
+            }
+        }
+        if ((!m1Ok || !m2Ok) && classifyLactamMancudePartner(ring2Nodes, cycle2, rHetero2, type2, dummyRoot2)) {
+            c1Sat = classifySaturatedPartner6(ring1Nodes, cycle1, rHetero1, type1, dummyRoot1, hydroNodes);
+            if (c1Sat && isAllowedType(type2, rHetero2, static_cast<int>(ring2Nodes.size()))) {
+                c1Ok = true; m1Ok = true;
+                c2Ok = true; m2Ok = true; usedLactamPartner = true;
+            } else {
+                hydroNodes.clear();
+            }
         }
     }
 
@@ -14294,7 +15522,7 @@ TwoRingHeteroResult detectTwoRingHeteroFusion(
                 if (bhN == -1 && activeLactamN == -1) {
                     validH = false;
                 } else if (!type1IsNH && !type2IsNH && activeLactamN == -1) {
-                    if (ringNhNode != -1 || lactamNhNode != -1 || !hydroNodeSet.empty()) validH = false;
+                    if (ringNhNode != -1 || lactamNhNode != -1 || (!hydroNodeSet.empty() && bhN == -1)) validH = false;
                     else {
                         nhNode = exoOxoNode;
                         needsIndH = true;
@@ -18388,6 +19616,7 @@ static RootlessOutcome classifyRootlessCarbamateOrCarbonate(
                 for (const auto &gn : g.nodes) indToG[gn.indigoIdx] = gn.id;
                 computeStereoMapsForFused(mol, g, indToG, {}, carbStereo, carbBondCIP);
             }
+            ScopedSubordinateAmineTiebreak tiebreakGuard(true);
             auto nameCarbBranch = [&](int rootNode, int parentNode) -> QString {
                 QString bn = nameBranchGraph(g, rootNode, parentNode, allSSSRRings, {},
                                              carbStereo, hasCarbStereo ? &handledCarbStereo : nullptr, mol,
@@ -18695,6 +19924,24 @@ static FunctionalGroupClassification classifyFunctionalGroups(
                             if (ohCount == 2 && singleO.size() == 2 && singleN.empty()) {
                                 { result.hasEarlyResult = true; result.earlyResult = {true, "carbonic acid", ""}; return result; }
                             }
+                            if (ohCount == 1 && singleO.size() == 1 && singleN.empty() && g.nodes.size() == 7) {
+                                int pNode = -1;
+                                for (int nei : node.neighbors) if (g.nodes[nei].atomicNumber == 15) pNode = nei;
+                                if (pNode != -1 && g.nodes[pNode].neighbors.size() == 4) {
+                                    int pDblO = 0, pOH = 0;
+                                    for (size_t pk = 0; pk < g.nodes[pNode].neighbors.size(); ++pk) {
+                                        int pNei = g.nodes[pNode].neighbors[pk];
+                                        if (pNei == static_cast<int>(i)) continue;
+                                        if (g.nodes[pNei].atomicNumber == 8 && g.nodes[pNei].neighbors.size() == 1) {
+                                            if (g.nodes[pNode].bondOrders[pk] == 2) ++pDblO;
+                                            else if (g.nodes[pNode].bondOrders[pk] == 1) ++pOH;
+                                        }
+                                    }
+                                    if (pDblO == 1 && pOH == 2) {
+                                        { result.hasEarlyResult = true; result.earlyResult = {true, "phosphonoformic acid", ""}; return result; }
+                                    }
+                                }
+                            }
                         }
                         if (isSeniorOutside(static_cast<int>(i)) || !allSSSRRings.empty()) continue;
                         { result.hasEarlyResult = true; result.earlyResult = {false, "", "Carbonic/carbamic acid derivatives (rootless acyl carbons) are not supported in this phase."}; return result; }
@@ -18774,6 +20021,37 @@ static FunctionalGroupClassification classifyFunctionalGroups(
                         continue;
                     }
                     { result.hasEarlyResult = true; result.earlyResult = {false, "", "Carbonic/carbamic acid derivatives (rootless acyl carbons) are not supported in this phase."}; return result; }
+                }
+                if (singleC == 1 && !allSSSRNodesScan.count(static_cast<int>(i)) &&
+                    doubleO.size() == 1 && singleN.size() == 1 && singleO.empty() &&
+                    halogens.empty() && pseudohalides.empty()) {
+                    int sN = singleN[0];
+                    int cOther = -1;
+                    for (int nei : node.neighbors) {
+                        if (g.nodes[nei].atomicNumber == 6) { cOther = nei; break; }
+                    }
+                    bool isSimpleMonoRingN = false;
+                    if (allSSSRNodesScan.count(sN)) {
+                        int hitIdx = -1, hitCnt = 0;
+                        for (size_t ri = 0; ri < allSSSRRings.size(); ++ri) {
+                            if (allSSSRRings[ri].count(sN)) { hitIdx = static_cast<int>(ri); ++hitCnt; }
+                        }
+                        if (hitCnt == 1 && hitIdx >= 0) {
+                            bool sharesAtom = false;
+                            for (size_t rj = 0; rj < allSSSRRings.size(); ++rj) {
+                                if (static_cast<int>(rj) == hitIdx) continue;
+                                for (int rn : allSSSRRings[hitIdx]) {
+                                    if (allSSSRRings[rj].count(rn)) { sharesAtom = true; break; }
+                                }
+                                if (sharesAtom) break;
+                            }
+                            isSimpleMonoRingN = !sharesAtom;
+                        }
+                    }
+                    if (isSimpleMonoRingN && cOther != -1 && !allSSSRNodesScan.count(cOther)) {
+                        carbonGroup[i] = GroupType::KETONE;
+                        continue;
+                    }
                 }
                 bool isHydrazide = false;
                 for (int sN : singleN) {
@@ -18924,7 +20202,7 @@ static FunctionalGroupClassification classifyFunctionalGroups(
                         for (size_t nk = 0; nk < g.nodes[nNode].neighbors.size(); ++nk) {
                             int nNei = g.nodes[nNode].neighbors[nk];
                             if (nNei == static_cast<int>(i) || g.nodes[nNode].bondOrders[nk] != 1) continue;
-                            if (g.nodes[nNei].atomicNumber == 6) {
+                            if (g.nodes[nNei].atomicNumber == 6 || g.nodes[nNei].atomicNumber == 15) {
                                 for (size_t mk = 0; mk < g.nodes[nNei].neighbors.size(); ++mk) {
                                     int aZ = g.nodes[g.nodes[nNei].neighbors[mk]].atomicNumber;
                                     if ((aZ == 8 || aZ == 16) && g.nodes[nNei].bondOrders[mk] == 2) {
@@ -19803,7 +21081,510 @@ static bool detectPeriFusion(const Graph &g, const std::vector<std::set<int>> &a
     return hasPeri;
 }
 
-static QString neutralAcidOrAlcoholToAnionName(QString mainNm, int anionCount = 1) {
+static bool hasBalancedDelimiters(const QString &s) {
+    QString stack;
+    for (QChar ch : s) {
+        if (ch == '(' || ch == '[' || ch == '{') {
+            stack.append(ch);
+        } else if (ch == ')' || ch == ']' || ch == '}') {
+            if (stack.isEmpty()) return false;
+            QChar top = stack.back();
+            if ((ch == ')' && top != '(') || (ch == ']' && top != '[') || (ch == '}' && top != '{')) {
+                return false;
+            }
+            stack.chop(1);
+        }
+    }
+    return stack.isEmpty();
+}
+
+static QString upgradeNestedDelimiters(const QString &inner) {
+    // Re-normalize enclosure hierarchy inside a newly wrapped sub-expression if needed:
+    // keep simple outer wrapping clean without breaking existing well-formed strings.
+    return inner;
+}
+
+static QString wrapComplexTokenForInsertion(const QString &tok) {
+    if (!tok.contains('-') && !tok.contains('(') && !tok.contains('[') && !tok.contains('{') && !tok.contains(',')) {
+        return tok;
+    }
+    if (tok.length() >= 2) {
+        auto isFullOuter = [&](QChar o, QChar c) {
+            if (tok.front() != o || tok.back() != c) return false;
+            int d = 0;
+            for (int i = 0; i < tok.length(); ++i) {
+                if (tok[i] == '(' || tok[i] == '[' || tok[i] == '{') d++;
+                else if (tok[i] == ')' || tok[i] == ']' || tok[i] == '}') {
+                    d--;
+                    if (d == 0 && i < tok.length() - 1) return false;
+                }
+            }
+            return d == 0;
+        };
+        if (isFullOuter('(', ')') || isFullOuter('[', ']') || isFullOuter('{', '}')) return tok;
+    }
+    if (tok.contains('[')) return "{" + tok + "}";
+    if (tok.contains('(')) return "[" + tok + "]";
+    return "(" + tok + ")";
+}
+
+static QString isotopeElementSymbol(int atomicNumber) {
+    switch (atomicNumber) {
+        case 1: return "H";
+        case 6: return "C";
+        case 7: return "N";
+        case 8: return "O";
+        case 9: return "F";
+        case 15: return "P";
+        case 16: return "S";
+        case 17: return "Cl";
+        case 34: return "Se";
+        case 35: return "Br";
+        case 53: return "I";
+        default: return QString("E%1").arg(atomicNumber);
+    }
+}
+
+struct LocantDepthOccurrence {
+    QString locant;
+    int depth;
+    int startPos;
+    int endPos;
+};
+
+static std::vector<LocantDepthOccurrence> extractFluoroTokensWithDepth(const QString &nm) {
+    std::vector<LocantDepthOccurrence> out;
+    std::vector<int> depthAt(nm.length() + 1, 0);
+    int d = 0;
+    for (int i = 0; i < nm.length(); ++i) {
+        depthAt[i] = d;
+        if (nm[i] == '(' || nm[i] == '[' || nm[i] == '{') d++;
+        else if (nm[i] == ')' || nm[i] == ']' || nm[i] == '}') d = std::max(0, d - 1);
+    }
+    static const QRegularExpression reFl(QStringLiteral(
+        "(?:^|(?<=[-\\(\\[\\{\\s]))(\\d+[a-z]?(?:,\\d+[a-z]?)*)-(?:(?:di|tri|tetra|penta|hexa|hepta|octa))?fluoro(?!carbonyl|sulfonyl|phosphoryl)"));
+    auto it = reFl.globalMatch(nm);
+    while (it.hasNext()) {
+        auto m = it.next();
+        const int sp = m.capturedStart(1);
+        const int dp = (sp >= 0 && sp < static_cast<int>(depthAt.size())) ? depthAt[sp] : 0;
+        const QStringList locs = m.captured(1).split(',');
+        for (const QString &l : locs) {
+            out.push_back({l, dp, static_cast<int>(m.capturedStart()), static_cast<int>(m.capturedEnd())});
+        }
+    }
+    return out;
+}
+
+static bool findDeprotonatedHydroxyLocant(int neutMol,
+                                          int oIdxInMol,
+                                          const QString &neutName,
+                                          QString &outLocant,
+                                          int &outDepth,
+                                          QString *outProbeName = nullptr) {
+    int probe = indigoClone(neutMol);
+    if (probe < 0) return false;
+    int oH = indigoGetAtom(probe, oIdxInMol);
+    if (oH < 0) { indigoFree(probe); return false; }
+    indigoResetAtom(oH, "F");
+    indigoSetCharge(oH, 0);
+    indigoFree(oH);
+    indigoAromatize(probe);
+    IupacResult probeRes = IupacNamer::generateName(probe);
+    indigoFree(probe);
+    if (!probeRes.success) return false;
+    if (outProbeName) *outProbeName = probeRes.name;
+
+    auto baseFl = extractFluoroTokensWithDepth(neutName);
+    auto probeFl = extractFluoroTokensWithDepth(probeRes.name);
+    std::map<std::pair<QString, int>, int> baseCounts;
+    for (const auto &occ : baseFl) baseCounts[{occ.locant, occ.depth}]++;
+    std::vector<std::pair<QString, int>> added;
+    for (const auto &occ : probeFl) {
+        auto key = std::make_pair(occ.locant, occ.depth);
+        if (baseCounts[key] > 0) baseCounts[key]--;
+        else added.push_back(key);
+    }
+    if (added.size() != 1) return false;
+    outLocant = added[0].first;
+    outDepth = added[0].second;
+    return true;
+}
+
+static QString multPrefixForCount(int k) {
+    switch (k) {
+        case 1: return QString();
+        case 2: return QStringLiteral("di");
+        case 3: return QStringLiteral("tri");
+        case 4: return QStringLiteral("tetra");
+        case 5: return QStringLiteral("penta");
+        case 6: return QStringLiteral("hexa");
+        case 7: return QStringLiteral("hepta");
+        case 8: return QStringLiteral("octa");
+        default: return QString();
+    }
+}
+
+static QString replaceHydroxyLocantWithOxido(const QString &neutName,
+                                            const QString &locant,
+                                            int targetDepth) {
+    std::vector<int> depthAt(neutName.length() + 1, 0);
+    int d = 0;
+    for (int i = 0; i < neutName.length(); ++i) {
+        depthAt[i] = d;
+        if (neutName[i] == '(' || neutName[i] == '[' || neutName[i] == '{') d++;
+        else if (neutName[i] == ')' || neutName[i] == ']' || neutName[i] == '}') d = std::max(0, d - 1);
+    }
+
+    static const QRegularExpression reHy(QStringLiteral(
+        "(?:^|(?<=[-\\(\\[\\{\\s]))(\\d+[a-z]?(?:,\\d+[a-z]?)*)-((?:di|tri|tetra|penta|hexa|hepta|octa)?)hydroxy"));
+    struct Hit { int start; int end; int locStart; QStringList locs; QString mult; };
+    std::vector<Hit> hits;
+    auto it = reHy.globalMatch(neutName);
+    while (it.hasNext()) {
+        auto m = it.next();
+        const int ls = m.capturedStart(1);
+        const int dp = (ls >= 0 && ls < static_cast<int>(depthAt.size())) ? depthAt[ls] : 0;
+        if (dp != targetDepth) continue;
+        const QStringList locs = m.captured(1).split(',');
+        if (locs.contains(locant)) {
+            hits.push_back({ls, static_cast<int>(m.capturedEnd()), ls, locs, m.captured(2)});
+        }
+    }
+    if (hits.size() != 1) return QString();
+
+    const Hit &h = hits[0];
+    QString work = neutName;
+    const bool followedByHyphen = (h.end < work.length() && work[h.end] == '-');
+    int insertCursor = -1;
+
+    if (h.locs.size() == 1 && h.mult.isEmpty()) {
+        if (!followedByHyphen) {
+            // Directly attached to parent stem (e.g. 6-hydroxyxanthen-3-one -> 6-oxidoxanthen-3-one)
+            const QString rep = locant + QStringLiteral("-oxido");
+            work.replace(h.start, h.end - h.start, rep);
+            return hasBalancedDelimiters(work) ? work : QString();
+        }
+        // Remove "<locant>-hydroxy-" and bubble "<locant>-oxido" rightward among sibling prefixes
+        work.remove(h.start, h.end - h.start + 1);
+        insertCursor = h.start;
+    } else {
+        // Multi-hydroxy: remove `locant` from locant list and decrement multiplier
+        QStringList remLocs;
+        bool removedOne = false;
+        for (const QString &l : h.locs) {
+            if (!removedOne && l == locant) { removedOne = true; continue; }
+            remLocs.append(l);
+        }
+        if (!removedOne || remLocs.isEmpty()) return QString();
+        const QString newMult = multPrefixForCount(remLocs.size());
+        if (remLocs.size() > 1 && newMult.isEmpty()) return QString();
+        const QString keptHy = remLocs.join(',') + "-" + newMult + "hydroxy";
+        work.replace(h.start, h.end - h.start, keptHy);
+        insertCursor = h.start + keptHy.length();
+        // If `keptHy` is immediately followed by '-' at `insertCursor`, bubble starts after '-'
+        if (insertCursor < work.length() && work[insertCursor] == '-') {
+            insertCursor++;
+        }
+    }
+
+    // Bubble rightward at the same bracket depth past detachable substituent prefixes with key < "oxido"
+    static const QRegularExpression reNonDetachableStem(QStringLiteral(
+        "^(?:(?:mono|di|tri|tetra|penta|hexa|hepta|octa|nona|deca)?(?:hydro|oxa|aza|thia|selena|tellura|phospha|arsa|sila|bora|bi|tri|tetra|penta|hexa))"));
+    static const QRegularExpression reLocantStart(QStringLiteral("^(\\d+[a-z]?(?:,\\d+[a-z]?)*|N\\d*(?:,N\\d*)*|[OS])-"));
+    while (insertCursor < work.length()) {
+        const QString tail = work.mid(insertCursor);
+        auto lm = reLocantStart.match(tail);
+        if (!lm.hasMatch()) break;
+        int pos = insertCursor + lm.capturedLength();
+        if (pos >= work.length()) break;
+
+        int tokEnd = -1;
+        QString tokBody;
+        if (work[pos] == '(' || work[pos] == '[' || work[pos] == '{') {
+            int brDepth = 0;
+            int j = pos;
+            for (; j < work.length(); ++j) {
+                QChar c = work[j];
+                if (c == '(' || c == '[' || c == '{') brDepth++;
+                else if (c == ')' || c == ']' || c == '}') {
+                    brDepth--;
+                    if (brDepth == 0) { j++; break; }
+                }
+            }
+            if (brDepth != 0 || j >= work.length() || work[j] != '-') break;
+            tokBody = work.mid(pos, j - pos);
+            tokEnd = j + 1; // include trailing '-'
+        } else {
+            int dashPos = work.indexOf('-', pos);
+            int closePos = -1;
+            for (int j = pos; j < work.length(); ++j) {
+                QChar c = work[j];
+                if (c == ')' || c == ']' || c == '}' || c == ' ') { closePos = j; break; }
+                if (c == '-') { dashPos = j; break; }
+            }
+            if (dashPos < 0 || (closePos >= 0 && closePos < dashPos)) break;
+            tokBody = work.mid(pos, dashPos - pos);
+            if (reNonDetachableStem.match(tokBody).hasMatch()) break;
+            tokEnd = dashPos + 1; // include trailing '-'
+        }
+
+        const QString tokFull = work.mid(insertCursor, tokEnd - 1 - insertCursor);
+        const QString tokKey = alphabetizationKey(tokFull).toLower();
+        if (tokKey.isEmpty() || tokKey >= QStringLiteral("oxido")) break;
+        insertCursor = tokEnd;
+    }
+
+    QString oxTok = locant + QStringLiteral("-oxido");
+    const bool needLeadDash = (insertCursor > 0 &&
+                               work[insertCursor - 1] != '-' &&
+                               work[insertCursor - 1] != '(' &&
+                               work[insertCursor - 1] != '[' &&
+                               work[insertCursor - 1] != '{' &&
+                               work[insertCursor - 1] != ' ');
+    const bool nextIsPlainAlphaStem = (insertCursor < work.length() && work[insertCursor].isLetter());
+    const bool needTrailDash = (!nextIsPlainAlphaStem &&
+                                insertCursor < work.length() &&
+                                work[insertCursor] != '-' &&
+                                work[insertCursor] != ')' &&
+                                work[insertCursor] != ']' &&
+                                work[insertCursor] != '}' &&
+                                work[insertCursor] != ' ');
+    if (needLeadDash) oxTok.prepend('-');
+    if (needTrailDash) oxTok.append('-');
+    work.insert(insertCursor, oxTok);
+    return hasBalancedDelimiters(work) ? work : QString();
+}
+
+static QString neutralAcidOrAlcoholToAnionName(QString mainNm, int anionCount = 1);
+
+static QString insertSubstituentSortedInSpan(const QString &baseName,
+                                                int spanStart,
+                                                int spanEnd,
+                                                const QString &newLocSubTok,
+                                                const QString &removeExactTok = QString(),
+                                                const QString &extraReplaceTok = QString()) {
+    if (spanStart < 0 || spanEnd < spanStart || spanEnd > baseName.length()) return QString();
+    const QString span = baseName.mid(spanStart, spanEnd - spanStart);
+    std::vector<QString> tokens;
+    int i = 0;
+    while (i < span.length()) {
+        int j = i;
+        int brDepth = 0;
+        // Advance past locant- prefix
+        while (j < span.length() && span[j] != '-' && brDepth == 0) {
+            j++;
+        }
+        if (j < span.length() && span[j] == '-') j++;
+        while (j < span.length()) {
+            QChar c = span[j];
+            if (c == '(' || c == '[' || c == '{') brDepth++;
+            else if (c == ')' || c == ']' || c == '}') brDepth = std::max(0, brDepth - 1);
+            else if (c == '-' && brDepth == 0) {
+                break;
+            }
+            j++;
+        }
+        QString tok = span.mid(i, j - i);
+        if (!tok.isEmpty()) tokens.push_back(tok);
+        i = (j < span.length() && span[j] == '-') ? (j + 1) : j;
+    }
+
+    if (!removeExactTok.isEmpty()) {
+        auto it = std::find(tokens.begin(), tokens.end(), removeExactTok);
+        if (it == tokens.end()) return QString();
+        tokens.erase(it);
+    }
+    if (!newLocSubTok.isEmpty()) tokens.push_back(newLocSubTok);
+    if (!extraReplaceTok.isEmpty()) tokens.push_back(extraReplaceTok);
+
+    std::sort(tokens.begin(), tokens.end(), [](const QString &a, const QString &b) {
+        auto subSortKey = [](const QString &tok) -> QString {
+            QString s = tok;
+            static const QRegularExpression reLeadLoc(QStringLiteral(
+                "^((?:\\d+[a-z]?|N\\d*)(?:,(?:\\d+[a-z]?|N\\d*))*)\\-"));
+            auto lm = reLeadLoc.match(s);
+            bool multiLoc = false;
+            if (lm.hasMatch()) {
+                multiLoc = lm.captured(1).contains(',');
+                s = s.mid(lm.capturedLength());
+            }
+            if (multiLoc) {
+                static const QRegularExpression reMult(QStringLiteral(
+                    "^(?:di|tri|tetra|penta|hexa|hepta|octa|bis|tris|tetrakis)"));
+                auto mm = reMult.match(s);
+                if (mm.hasMatch()) s = s.mid(mm.capturedLength());
+            }
+            if ((s.startsWith('(') && s.endsWith(')')) ||
+                (s.startsWith('[') && s.endsWith(']')) ||
+                (s.startsWith('{') && s.endsWith('}'))) {
+                s = s.mid(1, s.length() - 2);
+            }
+            static const QRegularExpression reInnerLoc(QStringLiteral("^\\d+[a-z]?(?:,\\d+[a-z]?)*-"));
+            auto im = reInnerLoc.match(s);
+            if (im.hasMatch()) s = s.mid(im.capturedLength());
+            return alphabetizationKey(s).toLower();
+        };
+        const QString ka = subSortKey(a);
+        const QString kb = subSortKey(b);
+        if (ka != kb) return ka < kb;
+        return a < b;
+    });
+
+    const bool needTrailDash = (spanEnd < baseName.length() &&
+                                !baseName[spanEnd].isLetter() &&
+                                baseName[spanEnd] != '-' &&
+                                baseName[spanEnd] != ')' &&
+                                baseName[spanEnd] != ']' &&
+                                baseName[spanEnd] != '}' &&
+                                baseName[spanEnd] != ' ');
+    QString rebuilt = tokens.empty()
+                          ? QString()
+                          : (QStringList(tokens.begin(), tokens.end()).join('-') + (needTrailDash ? QStringLiteral("-") : QString()));
+    return baseName.left(spanStart) + rebuilt + baseName.mid(spanEnd);
+}
+
+static void compactIndigoMol(int &m) {
+    int c = indigoClone(m);
+    if (c >= 0) {
+        indigoFree(m);
+        m = c;
+    }
+}
+
+static bool isExemptDipolarChargeAtom(int atomHandle);
+
+static std::vector<int> collectPostRemovalONegAndNeutralize(int &cl) {
+    compactIndigoMol(cl);
+    std::vector<int> postONeg;
+    int it = indigoIterateAtoms(cl);
+    if (it >= 0) {
+        int ah = 0;
+        while ((ah = indigoNext(it)) != 0) {
+            int chg = 0;
+            indigoGetCharge(ah, &chg);
+            if (chg == -1 && indigoAtomicNumber(ah) == 8 && !isExemptDipolarChargeAtom(ah)) {
+                postONeg.push_back(indigoIndex(ah));
+                indigoSetCharge(ah, 0);
+            }
+            indigoFree(ah);
+        }
+        indigoFree(it);
+    }
+    return postONeg;
+}
+
+static QString applyOxyAcidAnionList(int neutMol,
+                                       const QString &neutName,
+                                       const std::vector<int> &oxyAcidOIndices) {
+    if (oxyAcidOIndices.empty()) return neutName;
+
+    static const QRegularExpression reParentAcidSuffix(QStringLiteral(
+        "(dioic acid|dicarboxylic acid|disulfonic acid|diphosphonic acid|oic acid|carboxylic acid|sulfonic acid|sulfinic acid|phosphonic acid|dihydrogen phosphate|hydrogen phosphate|phosphoric acid)$"));
+    auto extractAcidSuffix = [&](const QString &s) -> QString {
+        auto m = reParentAcidSuffix.match(s);
+        return m.hasMatch() ? m.captured(1) : QString();
+    };
+    const QString neutAcidSuffix = extractAcidSuffix(neutName);
+
+    int parentAcidDeprotCount = 0;
+    int subSulfoCount = 0;
+    int subCarboxyCount = 0;
+    std::vector<std::pair<QString, int>> sideHydroxyTargets;
+
+    auto countWord = [](const QString &nm, const QRegularExpression &re) -> int {
+        int c = 0;
+        auto it = re.globalMatch(nm);
+        while (it.hasNext()) { it.next(); c++; }
+        return c;
+    };
+    static const QRegularExpression reSubSulfoTok(QStringLiteral("(?<![a-z])sulfo(?!n|xy|l)"));
+    static const QRegularExpression reSubCarboxyTok(QStringLiteral("(?<![a-z])carboxy(?!l|lat)"));
+    const int baseSulfoCnt = countWord(neutName, reSubSulfoTok);
+    const int baseCarboxyCnt = countWord(neutName, reSubCarboxyTok);
+
+    QString workNm = neutName;
+    for (int oIdx : oxyAcidOIndices) {
+        QString probeName;
+        QString oLoc;
+        int oDepth = 0;
+        int probe = indigoClone(neutMol);
+        if (probe < 0) return QString();
+        int oh = indigoGetAtom(probe, oIdx);
+        if (oh < 0) { indigoFree(probe); return QString(); }
+        indigoResetAtom(oh, "F");
+        indigoSetCharge(oh, 0);
+        indigoFree(oh);
+        indigoAromatize(probe);
+        IupacResult pRes = IupacNamer::generateName(probe);
+        indigoFree(probe);
+        if (!pRes.success) return QString();
+        probeName = pRes.name;
+
+        const QString probeSuffix = extractAcidSuffix(probeName);
+        if (!neutAcidSuffix.isEmpty() && probeSuffix != neutAcidSuffix) {
+            parentAcidDeprotCount++;
+            continue;
+        }
+        if (findDeprotonatedHydroxyLocant(neutMol, oIdx, neutName, oLoc, oDepth)) {
+            QString testRep = replaceHydroxyLocantWithOxido(neutName, oLoc, oDepth);
+            if (!testRep.isEmpty()) {
+                sideHydroxyTargets.emplace_back(oLoc, oDepth);
+                continue;
+            }
+        }
+        if (countWord(probeName, reSubSulfoTok) < baseSulfoCnt) {
+            subSulfoCount++;
+            continue;
+        }
+        if (countWord(probeName, reSubCarboxyTok) < baseCarboxyCnt) {
+            subCarboxyCount++;
+            continue;
+        }
+        return QString();
+    }
+
+    if (parentAcidDeprotCount == 0 && subSulfoCount == baseSulfoCnt + 1 &&
+        neutAcidSuffix == QLatin1String("sulfonic acid")) {
+        parentAcidDeprotCount = 1;
+        subSulfoCount--;
+    }
+    if (parentAcidDeprotCount == 0 && subCarboxyCount == baseCarboxyCnt + 1 &&
+        (neutAcidSuffix == QLatin1String("carboxylic acid") || neutAcidSuffix == QLatin1String("oic acid"))) {
+        parentAcidDeprotCount = 1;
+        subCarboxyCount--;
+    }
+
+    for (const auto &ht : sideHydroxyTargets) {
+        workNm = replaceHydroxyLocantWithOxido(workNm, ht.first, ht.second);
+        if (workNm.isEmpty()) return QString();
+    }
+    if (subSulfoCount > 0) {
+        if (subSulfoCount != 1 || countWord(workNm, reSubSulfoTok) != 1) return QString();
+        workNm.replace(reSubSulfoTok, QStringLiteral("sulfonato"));
+    }
+    if (subCarboxyCount > 0) {
+        if (subCarboxyCount != 1 || countWord(workNm, reSubCarboxyTok) != 1) return QString();
+        workNm.replace(reSubCarboxyTok, QStringLiteral("carboxylato"));
+    }
+    if (parentAcidDeprotCount > 0) {
+        if (parentAcidDeprotCount == 1 && workNm.endsWith(QStringLiteral("disulfonic acid"))) {
+            static const QRegularExpression reDisulfEnd(QStringLiteral("([a-z0-9,-]+)-(\\d+),(\\d+)-disulfonic acid$"));
+            auto dm = reDisulfEnd.match(workNm);
+            if (dm.hasMatch()) {
+                workNm = QStringLiteral("hydrogen ") + workNm.left(workNm.length() - 15) + QStringLiteral("disulfonate");
+            } else {
+                workNm = neutralAcidOrAlcoholToAnionName(workNm, parentAcidDeprotCount);
+            }
+        } else {
+            workNm = neutralAcidOrAlcoholToAnionName(workNm, parentAcidDeprotCount);
+        }
+        if (workNm.isEmpty()) return QString();
+    }
+    return hasBalancedDelimiters(workNm) ? workNm : QString();
+}
+
+static QString neutralAcidOrAlcoholToAnionName(QString mainNm, int anionCount) {
     if (mainNm.endsWith("dioic acid")) {
         mainNm.chop(10);
         return mainNm + "dioate";
@@ -19836,6 +21617,8 @@ static QString neutralAcidOrAlcoholToAnionName(QString mainNm, int anionCount = 
         return mainNm + QStringLiteral("sulfate");
     } else if (mainNm == "carbonic acid") {
         return (anionCount >= 2) ? QStringLiteral("carbonate") : QStringLiteral("hydrogen carbonate");
+    } else if (mainNm == "phosphonoformic acid" && anionCount == 3) {
+        return QStringLiteral("phosphonatoformate");
     } else if (mainNm.endsWith("diphosphonic acid")) {
         mainNm.chop(17);
         return mainNm + QStringLiteral("diphosphonate");
@@ -19861,13 +21644,63 @@ static QString neutralAcidOrAlcoholToAnionName(QString mainNm, int anionCount = 
     } else if (anionCount == 1 && mainNm.count("phosphonooxy") == 1 && !mainNm.contains("phosphonooxyphenyl")) {
         mainNm.replace("phosphonooxy", "(hydroxyphosphonato)oxy");
         return mainNm;
-    } else if (anionCount == 1 && mainNm.count("(hydroxy)phosphoryl") == 1) {
-        mainNm.replace("(hydroxy)phosphoryl", "(oxido)phosphoryl");
-        return mainNm;
-    } else if (anionCount == 4 && mainNm.count("diphosphonooxy") == 1) {
+    }
+    if (mainNm.contains("phosphoryl")) {
+        std::vector<int> hyStartPositions;
+        for (int i = 0; i < mainNm.length(); ++i) {
+            if (mainNm[i] == '(' && mainNm.mid(i + 1, 7) == QLatin1String("hydroxy")) {
+                if (i + 8 < mainNm.length()) {
+                    if (mainNm[i + 8] == ')' && mainNm.mid(i + 9, 10) == QLatin1String("phosphoryl")) {
+                        hyStartPositions.push_back(i + 1);
+                    } else if (mainNm[i + 8] == '(') {
+                        int depth = 0;
+                        int j = i + 8;
+                        for (; j < mainNm.length(); ++j) {
+                            if (mainNm[j] == '(') depth++;
+                            else if (mainNm[j] == ')') {
+                                depth--;
+                                if (depth == 0) { j++; break; }
+                            }
+                        }
+                        if (depth == 0 && mainNm.mid(j, 10) == QLatin1String("phosphoryl")) {
+                            hyStartPositions.push_back(i + 1);
+                        }
+                    }
+                }
+            }
+        }
+        if (static_cast<int>(hyStartPositions.size()) == anionCount && anionCount >= 1) {
+            for (int k = static_cast<int>(hyStartPositions.size()) - 1; k >= 0; --k) {
+                mainNm.replace(hyStartPositions[k], 7, QStringLiteral("oxido"));
+            }
+            return mainNm;
+        }
+    }
+    if (anionCount == 4 && mainNm.count("diphosphonooxy") == 1) {
         mainNm.replace("diphosphonooxy", "bis(phosphonatooxy)");
         return mainNm;
-    } else if ((anionCount == 1 || (anionCount == 2 && (mainNm.contains("di(") || mainNm.contains("bis("))))
+    }
+    if (anionCount == 1 && !mainNm.endsWith("acid")) {
+        static const QRegularExpression reSubSulfo(QStringLiteral("(?<![a-z])sulfo(?!n|xy|l)"));
+        auto sIt = reSubSulfo.globalMatch(mainNm);
+        if (sIt.hasNext()) {
+            auto sm = sIt.next();
+            if (!sIt.hasNext()) {
+                mainNm.replace(sm.capturedStart(), sm.capturedLength(), QStringLiteral("sulfonato"));
+                return mainNm;
+            }
+        }
+        static const QRegularExpression reSubCarboxy(QStringLiteral("(?<![a-z])carboxy(?!l|lat)"));
+        auto cIt = reSubCarboxy.globalMatch(mainNm);
+        if (cIt.hasNext()) {
+            auto cm = cIt.next();
+            if (!cIt.hasNext() && !mainNm.contains("acid")) {
+                mainNm.replace(cm.capturedStart(), cm.capturedLength(), QStringLiteral("carboxylato"));
+                return mainNm;
+            }
+        }
+    }
+    if ((anionCount == 1 || (anionCount == 2 && (mainNm.contains("di(") || mainNm.contains("bis("))))
                && mainNm.count("sulfooxy") == 1 && !mainNm.contains("disulfooxy") && !mainNm.contains("trisulfooxy")) {
         mainNm.replace("sulfooxy", "sulfonatooxy");
         return mainNm;
@@ -20172,28 +22005,80 @@ static QString upgradeNeutralRingToQuatToken(const QString &baseName,
                                     ? QStringLiteral("piperidine|pyrrolidine|piperazine|morpholine|azepane|piperidin|pyrrolidin|piperazin|morpholin|azepan")
                                     : (QRegularExpression::escape(expectedStem) + "e|" + QRegularExpression::escape(expectedStem));
 
-    // Case 1: Bridged / bicyclic bridgehead azabicyclo[...]<ane> (ACLIDINIUM, UMECLIDINIUM, DABCO).
+    // Case 1: Bridged / bicyclic / polycyclic bridgehead aza(bi|tri|tetra|penta|hexa)cyclo[...]<ane|ene...>
+    // (ACLIDINIUM, UMECLIDINIUM, DABCO, PRAJMALIUM).
     if (ringBondCount == 3) {
         QRegularExpression re(QStringLiteral(
-            "(?<![0-9,a-z]-)(?<![0-9,])(\\d+(?:,\\d+)*)-((?:di)?aza(?:bi|tri)cyclo\\[[^\\]]+\\][a-z]+?)(an)(e\\b|-\\d+-yl\\b)"));
+            "(?<![0-9,])(\\d+(?:,\\d+)*)-((?:di)?aza(?:bi|tri|tetra|penta|hexa)cyclo\\[[^\\]]+\\][^\\s\\)\\]]+?)(e\\b|-\\d+-yl\\b|\\b(?=\\s|$|-\\d))"));
         auto it = re.globalMatch(baseName);
-        if (!it.hasNext()) return QString();
-        auto m = it.next();
-        if (it.hasNext() || precededByMultiplicative(m.capturedStart())) return QString();
-        const QString locList = m.captured(1);
-        const QString stemBase = m.captured(2);
-        if (locList.contains(',')) {
-            if (locList != "1,4" || !stemBase.contains("[2.2.2]")) return QString();
+        if (it.hasNext()) {
+            auto m = it.next();
+            if (!it.hasNext() && !precededByMultiplicative(m.capturedStart())) {
+                const QString locList = m.captured(1);
+                const QString stem = m.captured(2);
+                const QString tail = m.captured(3);
+                if (!locList.contains(',') && (tail == "e" || tail.startsWith("-")) && stem.endsWith("an")) {
+                    const QString loc = locList;
+                    const QString iumTail = (tail == "e") ? QString("-%1-ium").arg(loc)
+                                                          : QString("-%1-ium%2").arg(loc, tail);
+                    QString repl = QString("%1-%2-%3-%4%5").arg(loc, remToken, locList, stem, iumTail);
+                    QString res = baseName;
+                    res.replace(m.capturedStart(), m.capturedLength(), repl);
+                    return res;
+                }
+                if (locList == "1,4" && stem.contains("[2.2.2]") && stem.endsWith("an") && (tail == "e" || tail.startsWith("-"))) {
+                    const QString loc = QStringLiteral("1");
+                    const QString iumTail = (tail == "e") ? QString("-%1-ium").arg(loc)
+                                                          : QString("-%1-ium%2").arg(loc, tail);
+                    QString repl = QString("%1-%2-%3-%4%5").arg(loc, remToken, locList, stem, iumTail);
+                    QString res = baseName;
+                    res.replace(m.capturedStart(), m.capturedLength(), repl);
+                    return res;
+                }
+                if (locList.contains(',') && stem.startsWith(QStringLiteral("diaza"))) {
+                    const QStringList locs = locList.split(',');
+                    if (locs.size() == 2) {
+                        // Find span start for top-level parent prefixes (skip any leading stereo descriptor (...)-)
+                        int spanStart = 0;
+                        int stereoDepth = 0;
+                        if (baseName.startsWith('(')) {
+                            for (int i = 0; i < baseName.length(); ++i) {
+                                if (baseName[i] == '(') stereoDepth++;
+                                else if (baseName[i] == ')') {
+                                    stereoDepth--;
+                                    if (stereoDepth == 0) {
+                                        if (i + 1 < baseName.length() && baseName[i + 1] == '-') {
+                                            spanStart = i + 2;
+                                        }
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                        int stemPos = m.capturedStart();
+                        QString prefRun = baseName.mid(spanStart, stemPos - spanStart);
+                        auto hasLocPrefix = [&](const QString &l) {
+                            QRegularExpression reL(QString("(?:^|-)%1-(?![a-z]*(?:aza|oxa|thia))").arg(QRegularExpression::escape(l)));
+                            return reL.match(prefRun).hasMatch();
+                        };
+                        const bool h0 = hasLocPrefix(locs[0]);
+                        const bool h1 = hasLocPrefix(locs[1]);
+                        if (h0 != h1) {
+                            const QString azaLoc = h0 ? locs[0] : locs[1];
+                            const QString nLoc = h0 ? locs[1] : locs[0];
+                            QString work = baseName;
+                            QString newStem = stem;
+                            newStem.replace(0, 5, QStringLiteral("azonia"));
+                            QString rep = QString("%1-aza-%2-%3%4").arg(azaLoc, nLoc, newStem, tail);
+                            work.replace(m.capturedStart(), m.capturedLength(), rep);
+                            QString out = insertSubstituentSortedInSpan(work, spanStart, stemPos, nLoc + "-" + remToken);
+                            if (!out.isEmpty() && hasBalancedDelimiters(out)) return out;
+                        }
+                    }
+                }
+            }
         }
-        const QString loc = locList.contains(',') ? QStringLiteral("1") : locList;
-        const QString stem = stemBase + m.captured(3);
-        const QString tail = m.captured(4);
-        const QString iumTail = (tail == "e") ? QString("-%1-ium").arg(loc)
-                                              : QString("-%1-ium%2").arg(loc, tail);
-        QString repl = QString("%1-%2-%3-%4%5").arg(loc, remToken, locList, stem, iumTail);
-        QString res = baseName;
-        res.replace(m.capturedStart(), m.capturedLength(), repl);
-        return res;
+        return QString();
     }
 
     // Case 2: Removed N-methyl left another N-methyl on the same saturated N-ring
@@ -20252,31 +22137,116 @@ static QString upgradeNeutralRingToQuatToken(const QString &baseName,
                 return res;
             }
         }
+        if (expectedStem.isEmpty() || !baseName.contains(expectedStem)) {
+            // Polycyclic skeletal replacement name where <loc>-<existingSub> is cited earlier before
+            // intervening substituents / oxa-thia prefixes (e.g. METHYLNALTREXONE: 4-cyclopropylmethyl-...-12-oxa-4-azapentacyclo[...]).
+            static const QRegularExpression rePolyAza(QStringLiteral(
+                "(?<![0-9,a-z])(\\d+)-aza(?=(?:[a-z0-9,-]+)?(?:bi|tri|tetra|penta|hexa)cyclo\\[)"));
+            auto pIt = rePolyAza.globalMatch(baseName);
+            if (pIt.hasNext()) {
+                auto pm = pIt.next();
+                if (!pIt.hasNext() && !precededByMultiplicative(pm.capturedStart())) {
+                    const QString loc = pm.captured(1);
+                    int spanStart = 0;
+                    if (baseName.startsWith('(')) {
+                        int d = 0;
+                        for (int i = 0; i < baseName.length(); ++i) {
+                            if (baseName[i] == '(') d++;
+                            else if (baseName[i] == ')') {
+                                d--;
+                                if (d == 0) {
+                                    if (i + 1 < baseName.length() && baseName[i + 1] == '-') spanStart = i + 2;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    // Find start of any skeletal replacement prefix run (e.g. 12-oxa- before 4-aza)
+                    int stemPrefStart = pm.capturedStart();
+                    static const QRegularExpression reSkelTail(QStringLiteral("(?:\\d+(?:,\\d+)*-(?:oxa|thia|aza|sila)-)+$"));
+                    auto skm = reSkelTail.match(baseName.left(stemPrefStart));
+                    if (skm.hasMatch() && skm.capturedStart() >= spanStart) {
+                        stemPrefStart = skm.capturedStart();
+                    }
+                    const QString subRun = baseName.mid(spanStart, stemPrefStart - spanStart);
+                    QString existingRaw;
+                    QRegularExpression reLocSub(QString("(?:^|-)%1-([^\\(\\[\\{\\s-]+)").arg(QRegularExpression::escape(loc)));
+                    auto lIt = reLocSub.globalMatch(subRun);
+                    while (lIt.hasNext()) {
+                        auto lsm = lIt.next();
+                        int d = 0;
+                        for (int k = 0; k < lsm.capturedStart(); ++k) {
+                            if (subRun[k] == '(' || subRun[k] == '[' || subRun[k] == '{') d++;
+                            else if (subRun[k] == ')' || subRun[k] == ']' || subRun[k] == '}') d = std::max(0, d - 1);
+                        }
+                        if (d == 0) {
+                            existingRaw = lsm.captured(1);
+                            break;
+                        }
+                    }
+                    if (!existingRaw.isEmpty()) {
+                        QString work = baseName;
+                        work.replace(pm.capturedStart(), pm.capturedLength(), loc + QStringLiteral("-azonia"));
+                        if (existingRaw == remName) {
+                            const QString oldTok = loc + "-" + existingRaw;
+                            const QString newTok = QString("%1,%1-di%2").arg(loc, existingRaw);
+                            QString out = insertSubstituentSortedInSpan(work, spanStart, stemPrefStart, newTok, oldTok);
+                            if (!out.isEmpty() && hasBalancedDelimiters(out)) return out;
+                        } else {
+                            QString out = insertSubstituentSortedInSpan(work, spanStart, stemPrefStart, loc + "-" + remToken);
+                            if (!out.isEmpty() && hasBalancedDelimiters(out)) return out;
+                        }
+                    }
+                }
+            }
+        }
     }
 
     // Case 3: Quaternized ring N carries NO remaining substituent on N because the surviving bond IS
-    // the ring's attachment to a parent scaffold (ROCURONIUM, PINAVERIUM).
+    // the ring's attachment to a parent scaffold (ROCURONIUM, PINAVERIUM, CEFEPIME).
     if (nIsAttach) {
-        QRegularExpression reAtt(QString("(?:^|(?<=[\\(\\s\\[\\-]))(\\(|\\[)?(%1)-(\\d+)-yl\\b(\\)|\\])?").arg(stemPat));
+        QRegularExpression reAtt(QString("(?:^|(?<=[\\(\\s\\[\\{\\-]))(%1)-(\\d+)-yl(?=methyl|ethyl|propyl|butyl|pentyl|hexyl|\\)|\\]|\\}|[^a-z0-9]|$)").arg(stemPat));
         auto it = reAtt.globalMatch(baseName);
         if (it.hasNext()) {
             auto m = it.next();
             if (!it.hasNext() && !precededByMultiplicative(m.capturedStart())) {
-                const QString stem = m.captured(2);
-                const QString loc = m.captured(3);
+                const QString stem = m.captured(1);
+                const QString loc = m.captured(2);
+                const int mStart = m.capturedStart();
+                const int mEnd = m.capturedEnd();
                 QString inner = QString("%1-%2%3-%1-ium-%1-yl").arg(loc, remToken, stem);
-                if (!m.captured(1).isEmpty() && !m.captured(4).isEmpty()) {
-                    const QString outerL = inner.contains('(') ? QStringLiteral("[") : m.captured(1);
-                    const QString outerR = inner.contains('(') ? QStringLiteral("]") : m.captured(4);
-                    inner = outerL + inner + outerR;
-                } else if (m.captured(1).isEmpty() && m.captured(4).isEmpty()) {
-                    inner = (inner.contains('(') ? QStringLiteral("[") : QStringLiteral("("))
-                            + inner
-                            + (inner.contains('(') ? QStringLiteral("]") : QStringLiteral(")"));
-                }
+                const bool tightParen = (mStart > 0 && baseName[mStart - 1] == '(' &&
+                                         mEnd < baseName.length() && baseName[mEnd] == ')');
+                const bool tightBracket = (mStart > 0 && baseName[mStart - 1] == '[' &&
+                                           mEnd < baseName.length() && baseName[mEnd] == ']');
                 QString res = baseName;
-                res.replace(m.capturedStart(), m.capturedLength(), inner);
-                return res;
+                if (tightParen || tightBracket) {
+                    const QString outerL = inner.contains('(') ? QStringLiteral("[") : QString(baseName[mStart - 1]);
+                    const QString outerR = inner.contains('(') ? QStringLiteral("]") : QString(baseName[mEnd]);
+                    res.replace(mStart - 1, (mEnd - mStart) + 2, outerL + inner + outerR);
+                } else {
+                    const QString wrapL = inner.contains('(') ? QStringLiteral("[") : QStringLiteral("(");
+                    const QString wrapR = inner.contains('(') ? QStringLiteral("]") : QStringLiteral(")");
+                    res.replace(mStart, mEnd - mStart, wrapL + inner + wrapR);
+                    // If the match started right after an opening '(' of a larger substituent like (pyrrolidin-1-ylmethyl),
+                    // upgrade that enclosing '(...)' to '[...]' when we introduced '(...)' inside it.
+                    if (mStart > 0 && res[mStart - 1] == '(') {
+                        int d = 1;
+                        int closeAt = -1;
+                        for (int k = mStart; k < res.length(); ++k) {
+                            if (res[k] == '(') d++;
+                            else if (res[k] == ')') {
+                                d--;
+                                if (d == 0) { closeAt = k; break; }
+                            }
+                        }
+                        if (closeAt != -1) {
+                            res[mStart - 1] = '[';
+                            res[closeAt] = ']';
+                        }
+                    }
+                }
+                if (hasBalancedDelimiters(res)) return res;
             }
         }
     }
@@ -20703,41 +22673,27 @@ static bool tryNameAlkoxideOrBisPhenolateAnion(int mol, IupacResult &outRes) {
                 }
             }
             IupacResult neutralRes = IupacNamer::generateName(cloned);
-            indigoFree(cloned);
             if (!neutralRes.success) {
+                indigoFree(cloned);
                 outRes = {false, "", "Cannot name the neutral alcohol for alkoxide anion: " + neutralRes.error};
                 return true;
             }
             QString mainNm = neutralRes.name;
             int anionCount = static_cast<int>(oIndices.size());
-            if (mainNm.contains("diol") || mainNm.contains("triol") || mainNm.contains("tetraol")) {
+            if (mainNm.endsWith("diol") || mainNm.endsWith("triol") || mainNm.endsWith("tetraol")) {
+                indigoFree(cloned);
                 outRes = {false, "", "Charged atoms are not supported"};
                 return true;
             }
             QString anionName = neutralAcidOrAlcoholToAnionName(mainNm, anionCount);
-            if (anionName.isEmpty() && anionCount == 1 && neutralOhCount == 1 && mainNm.endsWith("one")) {
-                static const QRegularExpression reUniqueOh(QStringLiteral("(?:^|(?<=[-\\(\\[\\{]))(\\d+-)hydroxy-?"));
-                auto mIt = reUniqueOh.globalMatch(mainNm);
-                if (mIt.hasNext()) {
-                    auto m = mIt.next();
-                    if (!mIt.hasNext()) {
-                        bool alphaOk = true;
-                        QString tailAfter = mainNm.mid(m.capturedEnd());
-                        static const QRegularExpression reNextSub(QStringLiteral("^\\d+-(\\[(?:[^\\[\\]]|\\[[^\\]]*\\])*\\]|\\((?:[^()]|\\([^()]*\\))*\\)|[a-z]+(?:-[0-9]+-[a-z]+)*-[0-9]+-yl|[a-z]+)"));
-                        auto nmM = reNextSub.match(tailAfter);
-                        if (nmM.hasMatch()) {
-                            QString nextKey = alphabetizationKey(nmM.captured(1)).toLower();
-                            if (!nextKey.isEmpty() && QStringLiteral("oxido") > nextKey) alphaOk = false;
-                        }
-                        if (alphaOk) {
-                            QString oxNm = mainNm;
-                            QString rep = m.captured(1) + QStringLiteral("oxido") + (m.captured(0).endsWith('-') ? QStringLiteral("-") : QString());
-                            oxNm.replace(m.capturedStart(), m.capturedLength(), rep);
-                            anionName = oxNm;
-                        }
-                    }
+            if (anionName.isEmpty() && anionCount == 1 && !mainNm.endsWith("ol")) {
+                QString oLoc;
+                int oDepth = 0;
+                if (findDeprotonatedHydroxyLocant(cloned, oIndices[0], mainNm, oLoc, oDepth)) {
+                    anionName = replaceHydroxyLocantWithOxido(mainNm, oLoc, oDepth);
                 }
             }
+            indigoFree(cloned);
             if (anionName.isEmpty()) {
                 outRes = {false, "", "Failed to generate anion name for alkoxide."};
                 return true;
@@ -20755,7 +22711,7 @@ static bool tryNameHeteroAromaticAzinium(int mol, IupacResult &outRes) {
     int chgCountPY = 0;
     int nPosPY = -1, nIdxPY = -1;
     std::vector<int> nPosListPY, nIdxListPY;
-    int oNegPY = -1, oIdxPY = -1;
+    std::vector<int> oNegListPY, oIdxListPY;
     bool hasRadPY = false, hasIsoPY = false;
     int itPY = indigoIterateAtoms(mol);
     if (itPY >= 0) {
@@ -20778,9 +22734,9 @@ static bool tryNameHeteroAromaticAzinium(int mol, IupacResult &outRes) {
                     }
                     continue;
                 }
-                if (z == 8 && chg == -1 && oNegPY == -1) {
-                    oNegPY = ah;
-                    oIdxPY = indigoIndex(ah);
+                if (z == 8 && chg == -1) {
+                    oNegListPY.push_back(ah);
+                    oIdxListPY.push_back(indigoIndex(ah));
                     continue;
                 }
             }
@@ -20791,16 +22747,90 @@ static bool tryNameHeteroAromaticAzinium(int mol, IupacResult &outRes) {
 
     auto freeAzHandles = [&]() {
         for (int nh : nPosListPY) indigoFree(nh);
-        if (oNegPY != -1) indigoFree(oNegPY);
+        for (int oh : oNegListPY) indigoFree(oh);
     };
 
-    const bool singleAromCat = (chgCountPY == 1 && nPosPY != -1);
-    const bool bisAromCat = (chgCountPY == 2 && nPosListPY.size() == 2 && oNegPY == -1);
-    const bool aromZwitterion = (chgCountPY == 2 && nPosPY != -1 && oNegPY != -1 && isOxyAcidAnionOxygen(oNegPY));
+    bool allOxyAcidO = true;
+    for (int oh : oNegListPY) {
+        if (!isOxyAcidAnionOxygen(oh)) { allOxyAcidO = false; break; }
+    }
+
+    const bool singleAromCat = (chgCountPY == 1 && nPosPY != -1 && oNegListPY.empty());
+    const bool bisAromCat = (chgCountPY == 2 && nPosListPY.size() == 2 && oNegListPY.empty());
+    const bool aromZwitterion = (chgCountPY >= 2 && nPosListPY.size() == 1 &&
+                                 !oNegListPY.empty() && oNegListPY.size() <= 2 &&
+                                 chgCountPY == 1 + static_cast<int>(oNegListPY.size()) &&
+                                 allOxyAcidO);
     if ((!singleAromCat && !bisAromCat && !aromZwitterion) || hasRadPY || hasIsoPY) {
         freeAzHandles();
         return false;
     }
+
+    auto traceSimpleAlkylBranchFrom = [&](int nOrigIdx, const std::set<int> &excludeIndices, std::vector<int> &outOrigIndices, QString &outAlkylName) -> bool {
+        outOrigIndices.clear();
+        outAlkylName.clear();
+        int nH = indigoGetAtom(mol, nOrigIdx);
+        if (nH < 0) return false;
+        int startIdx = -1;
+        int nIt = indigoIterateNeighbors(nH);
+        if (nIt >= 0) {
+            int nei = 0;
+            while ((nei = indigoNext(nIt)) != 0) {
+                int ni = indigoIndex(nei);
+                int bh = indigoBond(nei);
+                int ord = bh >= 0 ? indigoBondOrder(bh) : 0;
+                if (bh >= 0) indigoFree(bh);
+                if (!excludeIndices.count(ni) && ord == 1 && indigoAtomicNumber(nei) == 6 && startIdx == -1) {
+                    startIdx = ni;
+                }
+                indigoFree(nei);
+            }
+            indigoFree(nIt);
+        }
+        indigoFree(nH);
+        if (startIdx < 0) return false;
+
+        int curIdx = startIdx;
+        int prevIdx = nOrigIdx;
+        while (outOrigIndices.size() < 2) {
+            outOrigIndices.push_back(curIdx);
+            int curH = indigoGetAtom(mol, curIdx);
+            if (curH < 0) return false;
+            int nextIdx = -1;
+            int nonPrevCount = 0;
+            bool okC = true;
+            int cIt = indigoIterateNeighbors(curH);
+            if (cIt >= 0) {
+                int cn = 0;
+                while ((cn = indigoNext(cIt)) != 0) {
+                    int ci = indigoIndex(cn);
+                    if (ci != prevIdx) {
+                        int cz = indigoAtomicNumber(cn);
+                        if (cz != 1) {
+                            nonPrevCount++;
+                            int bh = indigoBond(cn);
+                            int ord = bh >= 0 ? indigoBondOrder(bh) : 0;
+                            if (bh >= 0) indigoFree(bh);
+                            int cChg = 0; indigoGetCharge(cn, &cChg);
+                            if (cz == 6 && ord == 1 && cChg == 0 && nextIdx == -1) nextIdx = ci;
+                            else okC = false;
+                        }
+                    }
+                    indigoFree(cn);
+                }
+                indigoFree(cIt);
+            }
+            indigoFree(curH);
+            if (!okC || nonPrevCount > 1) return false;
+            if (nonPrevCount == 0) break;
+            prevIdx = curIdx;
+            curIdx = nextIdx;
+        }
+        if (outOrigIndices.size() == 1) outAlkylName = QStringLiteral("methyl");
+        else if (outOrigIndices.size() == 2) outAlkylName = QStringLiteral("ethyl");
+        else return false;
+        return true;
+    };
 
     if (bisAromCat) {
         // Two 6-membered heteroaromatic mono-aza [n+] centers (e.g. bis-quinolinium / bis-pyridinium).
@@ -20854,10 +22884,15 @@ static bool tryNameHeteroAromaticAzinium(int mol, IupacResult &outRes) {
             indigoFree(itCheck);
         }
         int matchedRings = 0;
+        std::vector<std::set<int>> matchedRingSets(2);
         for (size_t k = 0; k < 2; ++k) {
             if (indigoCountImplicitHydrogens(nPosListPY[k]) != 0) { both6MonoAza = false; break; }
             for (const auto &rs : arom6Rings) {
-                if (rs.count(nIdxListPY[k])) { matchedRings++; break; }
+                if (rs.count(nIdxListPY[k])) {
+                    matchedRingSets[k] = rs;
+                    matchedRings++;
+                    break;
+                }
             }
         }
         if (both6MonoAza && matchedRings == 2) {
@@ -20919,6 +22954,54 @@ static bool tryNameHeteroAromaticAzinium(int mol, IupacResult &outRes) {
                     indigoFree(clonedBisAz);
                 }
             }
+
+            // Fallback: both aromatic [n+] carry simple N-methyl/N-ethyl substituents while substituted elsewhere (e.g. DISTIGMINE).
+            std::vector<int> rm1, rm2;
+            QString alk1, alk2;
+            if (traceSimpleAlkylBranchFrom(nIdxListPY[0], matchedRingSets[0], rm1, alk1) &&
+                traceSimpleAlkylBranchFrom(nIdxListPY[1], matchedRingSets[1], rm2, alk2) &&
+                alk1 == alk2) {
+                int clBisRm = indigoClone(mol);
+                if (clBisRm >= 0) {
+                    std::vector<int> allRm;
+                    allRm.insert(allRm.end(), rm1.begin(), rm1.end());
+                    allRm.insert(allRm.end(), rm2.begin(), rm2.end());
+                    int cN1 = indigoGetAtom(clBisRm, nIdxListPY[0]);
+                    int cN2 = indigoGetAtom(clBisRm, nIdxListPY[1]);
+                    if (cN1 >= 0 && cN2 >= 0) {
+                        indigoSetCharge(cN1, 0); indigoFree(cN1);
+                        indigoSetCharge(cN2, 0); indigoFree(cN2);
+                        indigoRemoveAtoms(clBisRm, static_cast<int>(allRm.size()), allRm.data());
+                        if (indigoCountComponents(clBisRm) == 1) {
+                            indigoAromatize(clBisRm);
+                            IupacResult neutBisRm = IupacNamer::generateName(clBisRm);
+                            indigoFree(clBisRm);
+                            if (neutBisRm.success) {
+                                QString nm = neutBisRm.name;
+                                static const QRegularExpression rePyrSub(QStringLiteral("(?<!iso)(quinolin|pyridin)-(\\d+)-yl(?=\\)|\\]|\\}|[^a-z0-9]|$)"));
+                                int cnt = 0;
+                                auto mIt = rePyrSub.globalMatch(nm);
+                                while (mIt.hasNext()) { mIt.next(); cnt++; }
+                                const bool hasBis = nm.contains("bis(") || nm.contains("bis[") || nm.contains("bis{");
+                                if (cnt == 2 || (cnt == 1 && hasBis)) {
+                                    nm.replace(rePyrSub, QString("1-%1\\1-1-ium-\\2-yl").arg(alk1));
+                                    if (hasBalancedDelimiters(nm)) {
+                                        freeAzHandles();
+                                        outRes = {true, nm, ""};
+                                        return true;
+                                    }
+                                }
+                            }
+                        } else {
+                            indigoFree(clBisRm);
+                        }
+                    } else {
+                        if (cN1 >= 0) indigoFree(cN1);
+                        if (cN2 >= 0) indigoFree(cN2);
+                        indigoFree(clBisRm);
+                    }
+                }
+            }
         }
         freeAzHandles();
         return false;
@@ -20975,17 +23058,20 @@ static bool tryNameHeteroAromaticAzinium(int mol, IupacResult &outRes) {
     }
 
     if (nInAromRing && indigoCountImplicitHydrogens(nPosPY) == 0) {
-        int ringNCount = 0, ringOSCount = 0;
+        int ringNCount = 0, ringOCount = 0, ringSCount = 0;
         bool nBondedToOS = false;
+        bool nBondedToN = false;
         for (int idx : aromRingIndices) {
             int a = indigoGetAtom(mol, idx);
             if (a >= 0) {
                 int z = indigoAtomicNumber(a);
                 if (z == 7) ringNCount++;
-                else if (z == 8 || z == 16) ringOSCount++;
+                else if (z == 8) ringOCount++;
+                else if (z == 16) ringSCount++;
                 indigoFree(a);
             }
         }
+        const int ringOSCount = ringOCount + ringSCount;
         int nIt = indigoIterateNeighbors(nPosPY);
         if (nIt >= 0) {
             int nei = 0;
@@ -20998,6 +23084,7 @@ static bool tryNameHeteroAromaticAzinium(int mol, IupacResult &outRes) {
                 if (aromRingIndices.count(ni) && ord == 4) {
                     aromRingBonds++;
                     if (nz == 8 || nz == 16) nBondedToOS = true;
+                    if (nz == 7) nBondedToN = true;
                 } else if (!aromRingIndices.count(ni) && ord == 1 && nz != 1) {
                     exoAtomCount++;
                     if (exoAtomIdx == -1) exoAtomIdx = ni;
@@ -21025,52 +23112,70 @@ static bool tryNameHeteroAromaticAzinium(int mol, IupacResult &outRes) {
                 indigoFree(eA);
             }
             const bool nIsAttachToScaffold = (exoDeg >= 2);
+            const int netChg = 1 - static_cast<int>(oIdxListPY.size());
+            const QString netSuffix = (netChg < 0) ? QString("(%1-)").arg(-netChg) : QString();
+
+            QString ringSubAlt;
+            if (aromRingIndices.size() == 6 && ringNCount == 1 && ringOSCount == 0) {
+                ringSubAlt = QStringLiteral("pyridin|quinolin|isoquinolin");
+            } else if (aromRingIndices.size() == 5 && ringNCount == 2 && ringOSCount == 0) {
+                ringSubAlt = nBondedToN ? QStringLiteral("pyrazol|1,2-diazol") : QStringLiteral("imidazol|1,3-diazol");
+            } else if (aromRingIndices.size() == 5 && ringNCount == 3 && ringOSCount == 0) {
+                ringSubAlt = QStringLiteral("1,2,3-triazol|1,2,4-triazol|1,3,4-triazol");
+            } else if (aromRingIndices.size() == 5 && ringNCount == 1 && ringSCount == 1 && ringOCount == 0) {
+                ringSubAlt = QStringLiteral("thiazol");
+            } else if (aromRingIndices.size() == 5 && ringNCount == 1 && ringOCount == 1 && ringSCount == 0) {
+                ringSubAlt = QStringLiteral("oxazol");
+            }
+
             int clonedPY = indigoClone(mol);
             if (clonedPY >= 0) {
                 int nClone = indigoGetAtom(clonedPY, nIdxPY);
-                int oClone = aromZwitterion ? indigoGetAtom(clonedPY, oIdxPY) : -1;
-                if (nClone >= 0 && (!aromZwitterion || oClone >= 0)) {
+                bool oOk = true;
+                for (int oi : oIdxListPY) {
+                    int oCl = indigoGetAtom(clonedPY, oi);
+                    if (oCl < 0) { oOk = false; break; }
+                    indigoSetCharge(oCl, 0);
+                    indigoFree(oCl);
+                }
+                if (nClone >= 0 && oOk) {
                     indigoSetCharge(nClone, 0);
                     indigoFree(nClone);
-                    if (oClone >= 0) {
-                        indigoSetCharge(oClone, 0);
-                        indigoFree(oClone);
-                    }
+                    indigoAromatize(clonedPY);
                     IupacResult neutPY = IupacNamer::generateName(clonedPY);
-                    indigoFree(clonedPY);
                     if (neutPY.success) {
-                        QString nm = aromZwitterion ? neutralAcidOrAlcoholToAnionName(neutPY.name, 1)
+                        QString nm = aromZwitterion ? applyOxyAcidAnionList(clonedPY, neutPY.name, oIdxListPY)
                                                     : neutPY.name;
                         if (!nm.isEmpty()) {
                             if (!aromZwitterion && ringNCount == 1) {
                                 if (aromRingIndices.size() == 6 && ringOSCount == 0) {
                                     if (nm.endsWith("pyridine")) {
                                         nm.chop(1);
-                                        freeAzHandles();
+                                        indigoFree(clonedPY); freeAzHandles();
                                         outRes = {true, nm + "-1-ium", ""};
                                         return true;
                                     }
                                     if (nm.endsWith("quinoline") && !nm.endsWith("isoquinoline")) {
                                         nm.chop(1);
-                                        freeAzHandles();
+                                        indigoFree(clonedPY); freeAzHandles();
                                         outRes = {true, nm + "-1-ium", ""};
                                         return true;
                                     }
                                     if (nm.endsWith("isoquinoline")) {
                                         nm.chop(1);
-                                        freeAzHandles();
+                                        indigoFree(clonedPY); freeAzHandles();
                                         outRes = {true, nm + "-2-ium", ""};
                                         return true;
                                     }
                                     if (nm.endsWith("phenanthridine")) {
                                         nm.chop(1);
-                                        freeAzHandles();
+                                        indigoFree(clonedPY); freeAzHandles();
                                         outRes = {true, nm + "-5-ium", ""};
                                         return true;
                                     }
                                     if (nm.endsWith("acridine")) {
                                         nm.chop(1);
-                                        freeAzHandles();
+                                        indigoFree(clonedPY); freeAzHandles();
                                         outRes = {true, nm + "-10-ium", ""};
                                         return true;
                                     }
@@ -21079,15 +23184,15 @@ static bool tryNameHeteroAromaticAzinium(int mol, IupacResult &outRes) {
                                     (nm.endsWith("thiazole") || nm.endsWith("oxazole"))) {
                                     nm.chop(1);
                                     const int nLoc = nBondedToOS ? 2 : 3;
-                                    freeAzHandles();
+                                    indigoFree(clonedPY); freeAzHandles();
                                     outRes = {true, nm + QString("-%1-ium").arg(nLoc), ""};
                                     return true;
                                 }
                             }
-                            if (nIsAttachToScaffold &&
+                            if (nIsAttachToScaffold && !ringSubAlt.isEmpty() &&
                                 (aromZwitterion || (!nm.endsWith("amine") && !nm.endsWith("aniline")))) {
-                                QRegularExpression reSub(QStringLiteral(
-                                    "(pyridin|quinolin|isoquinolin|1,2,3-triazol|1,2,4-triazol|imidazol|pyrazol|thiazol|oxazol)-(\\d+)-yl(?=methyl|ethyl|propyl|butyl|[^a-z0-9]|$)"));
+                                QRegularExpression reSub(QString(
+                                    "(%1)-(\\d+)-yl(?=methyl|ethyl|propyl|butyl|\\)|\\]|\\}|[^a-z0-9]|$)").arg(ringSubAlt));
                                 auto it = reSub.globalMatch(nm);
                                 if (it.hasNext()) {
                                     auto m = it.next();
@@ -21106,8 +23211,8 @@ static bool tryNameHeteroAromaticAzinium(int mol, IupacResult &outRes) {
                                         if (locSafe) {
                                             QString rep = QString("%1-%2-ium-%3-yl").arg(stem, nLoc, ylLoc);
                                             nm.replace(m.capturedStart(), m.capturedLength(), rep);
-                                            freeAzHandles();
-                                            outRes = {true, nm, ""};
+                                            indigoFree(clonedPY); freeAzHandles();
+                                            outRes = {true, nm + netSuffix, ""};
                                             return true;
                                         }
                                     }
@@ -21115,10 +23220,137 @@ static bool tryNameHeteroAromaticAzinium(int mol, IupacResult &outRes) {
                             }
                         }
                     }
+                    indigoFree(clonedPY);
                 } else {
                     if (nClone >= 0) indigoFree(nClone);
-                    if (oClone >= 0) indigoFree(oClone);
                     indigoFree(clonedPY);
+                }
+            }
+
+            // Fallback A: N-methyl/ethyl substituted 6-membered mono-aza ring attached at another ring atom (e.g. CEFTAROLINE).
+            if (exoDeg == 1 && aromRingIndices.size() == 6 && ringNCount == 1 && ringOSCount == 0) {
+                std::vector<int> rmAlk;
+                QString alkNm;
+                if (traceSimpleAlkylBranchFrom(nIdxPY, aromRingIndices, rmAlk, alkNm)) {
+                    int clRm = indigoClone(mol);
+                    if (clRm >= 0) {
+                        int nCl = indigoGetAtom(clRm, nIdxPY);
+                        if (nCl >= 0) {
+                            indigoSetCharge(nCl, 0);
+                            indigoFree(nCl);
+                            indigoRemoveAtoms(clRm, static_cast<int>(rmAlk.size()), rmAlk.data());
+                            if (indigoCountComponents(clRm) == 1) {
+                                std::vector<int> postOIdx = collectPostRemovalONegAndNeutralize(clRm);
+                                if (postOIdx.size() == oIdxListPY.size()) {
+                                    indigoAromatize(clRm);
+                                    IupacResult nRm = IupacNamer::generateName(clRm);
+                                    if (nRm.success) {
+                                        QString nm = aromZwitterion ? applyOxyAcidAnionList(clRm, nRm.name, postOIdx)
+                                                                    : nRm.name;
+                                    if (!nm.isEmpty()) {
+                                        static const QRegularExpression rePyr(QStringLiteral(
+                                            "(pyridin|quinolin|isoquinolin)-(\\d+)-yl(?=\\)|\\]|\\}|[^a-z0-9]|$)"));
+                                        auto it = rePyr.globalMatch(nm);
+                                        if (it.hasNext()) {
+                                            auto m = it.next();
+                                            if (!it.hasNext()) {
+                                                const QString stem = m.captured(1);
+                                                const QString ylLoc = m.captured(2);
+                                                const QString nLoc = (stem == "isoquinolin") ? QStringLiteral("2") : QStringLiteral("1");
+                                                const QString rep = QString("%1-%2%3-%1-ium-%4-yl").arg(nLoc, alkNm, stem, ylLoc);
+                                                nm.replace(m.capturedStart(), m.capturedLength(), rep);
+                                                if (hasBalancedDelimiters(nm)) {
+                                                    indigoFree(clRm); freeAzHandles();
+                                                    outRes = {true, nm + netSuffix, ""};
+                                                    return true;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                }
+                            }
+                        } else if (nCl >= 0) {
+                            indigoFree(nCl);
+                        }
+                        indigoFree(clRm);
+                    }
+                }
+            }
+
+            // Fallback B: Bridgehead aromatic [n+] in polycyclic fused/bridged system (e.g. BERBERINE).
+            if (singleAromCat && nIsAttachToScaffold && indigoCountSSSR(mol) >= 3) {
+                int clC = indigoClone(mol);
+                int clN = indigoClone(mol);
+                if (clC >= 0 && clN >= 0) {
+                    int nC = indigoGetAtom(clC, nIdxPY);
+                    if (nC >= 0) {
+                        indigoResetAtom(nC, "C");
+                        indigoSetCharge(nC, 0);
+                        indigoFree(nC);
+                    }
+                    indigoAromatize(clC);
+                    IupacResult resC = IupacNamer::generateName(clC);
+                    indigoFree(clC);
+
+                    indigoDearomatize(clN);
+                    int nN = indigoGetAtom(clN, nIdxPY);
+                    if (nN >= 0) {
+                        int bIt = indigoIterateNeighbors(nN);
+                        if (bIt >= 0) {
+                            int bn = 0;
+                            while ((bn = indigoNext(bIt)) != 0) {
+                                int bh = indigoBond(bn);
+                                if (bh >= 0) {
+                                    if (indigoBondOrder(bh) == 2) {
+                                        indigoSetBondOrder(bh, 1);
+                                        indigoFree(bh);
+                                        indigoFree(bn);
+                                        break;
+                                    }
+                                    indigoFree(bh);
+                                }
+                                indigoFree(bn);
+                            }
+                            indigoFree(bIt);
+                        }
+                        indigoSetCharge(nN, 0);
+                        indigoFree(nN);
+                    }
+                    IupacResult resN = IupacNamer::generateName(clN);
+                    indigoFree(clN);
+
+                    if (resC.success && resN.success) {
+                        static const QRegularExpression reBracket(QStringLiteral("(?:bi|tri|tetra|penta|hexa)cyclo(\\[[^\\]]+\\])"));
+                        auto bmC = reBracket.match(resC.name);
+                        auto bmN = reBracket.match(resN.name);
+                        static const QRegularExpression reAzaPoly(QStringLiteral(
+                            "(?:^|(?<=[-\\(\\[\\{]))(\\d+)-aza(?=(?:[a-z]+)?(?:bi|tri|tetra|penta|hexa)cyclo\\[)"));
+                        auto amIt = reAzaPoly.globalMatch(resN.name);
+                        if (bmC.hasMatch() && bmN.hasMatch() && bmC.captured(1) == bmN.captured(1) && amIt.hasNext()) {
+                            auto am = amIt.next();
+                            if (!amIt.hasNext()) {
+                                const QString nLoc = am.captured(1);
+                                QString nmOut = resC.name;
+                                static const QRegularExpression rePolyStem(QStringLiteral("(?:bi|tri|tetra|penta|hexa)cyclo\\["));
+                                auto pm = rePolyStem.match(nmOut);
+                                if (pm.hasMatch()) {
+                                    const int ins = pm.capturedStart();
+                                    const QString leadDash = (ins > 0 && nmOut[ins - 1] != '-' && nmOut[ins - 1] != '(' && nmOut[ins - 1] != '[')
+                                                                 ? QStringLiteral("-") : QString();
+                                    nmOut.insert(ins, QString("%1%2-azonia").arg(leadDash, nLoc));
+                                    if (hasBalancedDelimiters(nmOut)) {
+                                        freeAzHandles();
+                                        outRes = {true, nmOut, ""};
+                                        return true;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    if (clC >= 0) indigoFree(clC);
+                    if (clN >= 0) indigoFree(clN);
                 }
             }
         }
@@ -21264,6 +23496,7 @@ static bool tryNameCyclicOrZwitterionQuat(int mol, IupacResult &outRes) {
                             indigoFree(oClone);
                         }
                         indigoRemoveAtoms(clonedSR, static_cast<int>(remClone.size()), remClone.data());
+                        compactIndigoMol(clonedSR);
                         if (indigoCountComponents(clonedSR) != 1) {
                             indigoFree(clonedSR);
                             continue;
@@ -21275,15 +23508,14 @@ static bool tryNameCyclicOrZwitterionQuat(int mol, IupacResult &outRes) {
                             continue;
                         }
                         IupacResult parentResSR = IupacNamer::generateName(clonedSR);
-                        indigoFree(clonedSR);
-                        if (!parentResSR.success) continue;
+                        if (!parentResSR.success) { indigoFree(clonedSR); continue; }
                         QString baseNameSR = cycZwit ? neutralAcidOrAlcoholToAnionName(parentResSR.name, 1)
                                                      : parentResSR.name;
-                        if (baseNameSR.isEmpty()) continue;
+                        if (baseNameSR.isEmpty()) { indigoFree(clonedSR); continue; }
                         QString expectedStem;
+                        std::set<int> targetRing;
                         {
                             int nRingsContainingN = 0;
-                            std::set<int> targetRing;
                             for (const auto &r : locRings) {
                                 if (r.count(nGIdx)) {
                                     nRingsContainingN++;
@@ -21305,6 +23537,112 @@ static bool tryNameCyclicOrZwitterionQuat(int mol, IupacResult &outRes) {
                         }
                         const bool nIsAttach = (ringBondCount == 2 && exoGIndices.size() == 2);
                         QString upgraded = upgradeNeutralRingToQuatToken(baseNameSR, remSubName, ringBondCount, nIsAttach, expectedStem);
+                        if (upgraded.isEmpty() && !expectedStem.isEmpty() && ringBondCount == 2 && !targetRing.empty() && !cycZwit) {
+                            QRegularExpression reDup(QString(
+                                "(?<![0-9,])(\\d+),(\\d+)-di\\((%1)-1-yl\\)").arg(QRegularExpression::escape(expectedStem)));
+                            auto dm = reDup.match(baseNameSR);
+                            if (dm.hasMatch()) {
+                                const QString loc1 = dm.captured(1);
+                                const QString loc2 = dm.captured(2);
+                                // Pick a ring carbon inside targetRing at max distance from nGIdx (e.g. C4 in piperidine)
+                                int bestRingC = -1, bestDist = -1;
+                                std::map<int, int> distMap;
+                                std::queue<int> bfs;
+                                bfs.push(nGIdx);
+                                distMap[nGIdx] = 0;
+                                while (!bfs.empty()) {
+                                    int cur = bfs.front(); bfs.pop();
+                                    for (int nb : locG.nodes[cur].neighbors) {
+                                        if (targetRing.count(nb) && !distMap.count(nb)) {
+                                            distMap[nb] = distMap[cur] + 1;
+                                            bfs.push(nb);
+                                            if (locG.nodes[nb].atomicNumber == 6 && locG.nodes[nb].neighbors.size() == 2 && distMap[nb] > bestDist) {
+                                                bestDist = distMap[nb];
+                                                bestRingC = nb;
+                                            }
+                                        }
+                                    }
+                                }
+                                if (bestRingC != -1) {
+                                    int probeF = indigoClone(mol);
+                                    if (probeF >= 0) {
+                                        int nPf = indigoGetAtom(probeF, nIdxSR);
+                                        int targetC = indigoGetAtom(probeF, locG.nodes[bestRingC].indigoIdx);
+                                        if (nPf >= 0 && targetC >= 0) {
+                                            indigoSetCharge(nPf, 0);
+                                            indigoFree(nPf);
+                                            int fAtom = indigoAddAtom(probeF, "F");
+                                            if (fAtom >= 0) {
+                                                indigoAddBond(targetC, fAtom, 1);
+                                                indigoFree(fAtom);
+                                                indigoFree(targetC);
+                                                indigoRemoveAtoms(probeF, static_cast<int>(remClone.size()), remClone.data());
+                                                IupacResult pRes;
+                                                if (indigoCountComponents(probeF) == 1) {
+                                                    indigoAromatize(probeF);
+                                                    pRes = IupacNamer::generateName(probeF);
+                                                }
+                                                indigoFree(probeF);
+                                                if (pRes.success) {
+                                                    QRegularExpression reProbeLoc(QString(
+                                                        "(?<![0-9,])(\\d+)-\\(\\d+-fluoro%1-1-yl\\)").arg(QRegularExpression::escape(expectedStem)));
+                                                    auto pm = reProbeLoc.match(pRes.name);
+                                                    if (pm.hasMatch()) {
+                                                        const QString qLoc = pm.captured(1);
+                                                        const QString uLoc = (qLoc == loc1) ? loc2 : ((qLoc == loc2) ? loc1 : QString());
+                                                        if (!uLoc.isEmpty()) {
+                                                            // Locate enclosing prefix span in baseNameSR around dm.capturedStart()
+                                                            int spanStart = 0;
+                                                            int dParen = 0;
+                                                            int dmStart = dm.capturedStart();
+                                                            for (int k = dmStart - 1; k >= 0; --k) {
+                                                                QChar ch = baseNameSR[k];
+                                                                if (ch == ')' || ch == ']' || ch == '}') dParen++;
+                                                                else if (ch == '(' || ch == '[' || ch == '{') {
+                                                                    if (dParen == 0) { spanStart = k + 1; break; }
+                                                                    dParen--;
+                                                                }
+                                                            }
+                                                            // Skip leading CIP stereo descriptor if present right after spanStart
+                                                            if (spanStart < dmStart && baseNameSR[spanStart] == '(') {
+                                                                int d = 0;
+                                                                for (int k = spanStart; k < dmStart; ++k) {
+                                                                    if (baseNameSR[k] == '(') d++;
+                                                                    else if (baseNameSR[k] == ')') {
+                                                                        d--;
+                                                                        if (d == 0) {
+                                                                            if (k + 1 < dmStart && baseNameSR[k + 1] == '-') spanStart = k + 2;
+                                                                            break;
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                            static const QRegularExpression rePolyEnd(QStringLiteral("(?:bi|tri|tetra|penta|hexa)cyclo\\["));
+                                                            auto stm = rePolyEnd.match(baseNameSR, dm.capturedEnd());
+                                                            int stemPos = stm.hasMatch() ? stm.capturedStart() : dm.capturedEnd();
+                                                            const QString remTok = wrapComplexTokenForInsertion(remSubName);
+                                                            const QString qInner = QString("1-%1%2-1-ium-1-yl").arg(remTok, expectedStem);
+                                                            const QString qTok = QString("%1-%2").arg(qLoc, qInner.contains('(') ? ("[" + qInner + "]") : ("(" + qInner + ")"));
+                                                            const QString uTok = QString("%1-(%2-1-yl)").arg(uLoc, expectedStem);
+                                                            QString cand = insertSubstituentSortedInSpan(baseNameSR, spanStart, stemPos, qTok, dm.captured(0), uTok);
+                                                            if (!cand.isEmpty() && hasBalancedDelimiters(cand)) upgraded = cand;
+                                                        }
+                                                    }
+                                                }
+                                            } else {
+                                                indigoFree(targetC);
+                                                indigoFree(probeF);
+                                            }
+                                        } else {
+                                            if (nPf >= 0) indigoFree(nPf);
+                                            if (targetC >= 0) indigoFree(targetC);
+                                            indigoFree(probeF);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        indigoFree(clonedSR);
                         if (!upgraded.isEmpty()) {
                             indigoFree(nPosSR);
                             if (oNegSR != -1) indigoFree(oNegSR);
@@ -21313,12 +23651,846 @@ static bool tryNameCyclicOrZwitterionQuat(int mol, IupacResult &outRes) {
                         }
                     }
                 }
+            } else if (singleCycCat && !nInAromRing && ringBondCount == 4) {
+                // Spiro-quaternary [N+] (4 ring bonds sharing N between a bicyclic/tricyclic core and an unsubstituted 4-6C ring, e.g. TROSPIUM).
+                std::set<int> allNIdxSet;
+                std::vector<std::set<int>> candidateSmallRings;
+                for (const auto &r : locRings) {
+                    if (r.count(nGIdx)) candidateSmallRings.push_back(r);
+                }
+                for (const auto &sr : candidateSmallRings) {
+                    if (sr.size() < 4 || sr.size() > 6) continue;
+                    bool smallOk = true;
+                    std::vector<int> smallNonN;
+                    for (int rn : sr) {
+                        if (rn == nGIdx) continue;
+                        if (locG.nodes[rn].atomicNumber != 6 || locG.nodes[rn].neighbors.size() != 2 || locG.nodes[rn].totalH != 2) {
+                            smallOk = false; break;
+                        }
+                        for (const auto &otherR : locRings) {
+                            if (otherR != sr && otherR.count(rn)) { smallOk = false; break; }
+                        }
+                        if (!smallOk) break;
+                        smallNonN.push_back(rn);
+                    }
+                    if (!smallOk || smallNonN.size() != sr.size() - 1) continue;
+                    // Check intersection with any other N-ring is ONLY nGIdx
+                    int otherRingCount = 0;
+                    for (const auto &otherR : locRings) {
+                        if (otherR.count(nGIdx) && otherR != sr) otherRingCount++;
+                    }
+                    if (otherRingCount < 1) continue;
+
+                    // Keep one neighbor of nGIdx in sr (as N-methyl), delete the remaining k-2 ring carbons
+                    int keptNbrG = -1;
+                    for (int rn : smallNonN) {
+                        if (std::find(locG.nodes[nGIdx].neighbors.begin(), locG.nodes[nGIdx].neighbors.end(), rn) != locG.nodes[nGIdx].neighbors.end()) {
+                            keptNbrG = rn; break;
+                        }
+                    }
+                    if (keptNbrG == -1) continue;
+                    std::vector<int> rmSmallOrig;
+                    for (int rn : smallNonN) {
+                        if (rn != keptNbrG) rmSmallOrig.push_back(locG.nodes[rn].indigoIdx);
+                    }
+                    int clSp = indigoClone(mol);
+                    if (clSp < 0) continue;
+                    int nCl = indigoGetAtom(clSp, nIdxSR);
+                    if (nCl < 0) { indigoFree(clSp); continue; }
+                    indigoSetCharge(nCl, 0); indigoFree(nCl);
+                    indigoRemoveAtoms(clSp, static_cast<int>(rmSmallOrig.size()), rmSmallOrig.data());
+                    compactIndigoMol(clSp);
+                    if (indigoCountComponents(clSp) == 1) {
+                        indigoAromatize(clSp);
+                        IupacResult neutSp = IupacNamer::generateName(clSp);
+                        indigoFree(clSp);
+                        if (neutSp.success) {
+                            QString smallStem;
+                            if (sr.size() == 4) smallStem = QStringLiteral("azetidin");
+                            else if (sr.size() == 5) smallStem = QStringLiteral("pyrrolidin");
+                            else if (sr.size() == 6) smallStem = QStringLiteral("piperidin");
+                            static const QRegularExpression reSpAza(QStringLiteral(
+                                "(?<![0-9,])(\\d+)-methyl-\\1-aza((?:bi|tri)cyclo\\[[^\\]]+\\][a-z]+?an)(-\\d+-yl\\b|e\\b)"));
+                            auto smIt = reSpAza.globalMatch(neutSp.name);
+                            if (smIt.hasNext()) {
+                                auto sm = smIt.next();
+                                if (!smIt.hasNext()) {
+                                    const QString loc = sm.captured(1);
+                                    const QString core = sm.captured(2);
+                                    const QString tail = sm.captured(3);
+                                    const QString comp2 = (tail == QStringLiteral("e")) ? (smallStem + "e") : smallStem;
+                                    const QString rep = QString("spiro[%1-azonia%2e-%1,1'-%3]%4")
+                                                            .arg(loc, core, comp2, (tail == QStringLiteral("e")) ? QString() : tail);
+                                    QString res = neutSp.name;
+                                    res.replace(sm.capturedStart(), sm.capturedLength(), rep);
+                                    if (hasBalancedDelimiters(res)) {
+                                        indigoFree(nPosSR);
+                                        if (oNegSR != -1) indigoFree(oNegSR);
+                                        outRes = {true, res, ""};
+                                        return true;
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        indigoFree(clSp);
+                    }
+                }
             }
         }
     }
 
     indigoFree(nPosSR);
     if (oNegSR != -1) indigoFree(oNegSR);
+    return false;
+}
+
+static QString replaceAndUpgradeEnclosingBrackets(const QString &src,
+                                                    int repStart,
+                                                    int repLen,
+                                                    const QString &replacement) {
+    QString work = src;
+    work.replace(repStart, repLen, replacement);
+    if (!replacement.contains('(')) {
+        return hasBalancedDelimiters(work) ? work : QString();
+    }
+    // Walk outward from repStart: if immediately enclosed by (...), upgrade that pair to [...];
+    // if that creates [...] inside [...], upgrade the enclosing [...] to {...}.
+    std::vector<int> openStack;
+    std::vector<std::pair<int, int>> enclosingPairs;
+    for (int i = 0; i < work.length(); ++i) {
+        QChar c = work[i];
+        if (c == '(' || c == '[' || c == '{') {
+            openStack.push_back(i);
+        } else if (c == ')' || c == ']' || c == '}') {
+            if (openStack.empty()) return QString();
+            int op = openStack.back();
+            openStack.pop_back();
+            if (op < repStart && i >= repStart + replacement.length()) {
+                enclosingPairs.emplace_back(op, i);
+            }
+        }
+    }
+    if (!openStack.empty()) return QString();
+
+    for (const auto &pr : enclosingPairs) {
+        const int op = pr.first;
+        const int cl = pr.second;
+        if (work[op] == '(' && work[cl] == ')') {
+            bool hasInnerParen = false;
+            for (int k = op + 1; k < cl; ++k) {
+                if (work[k] == '(' || work[k] == ')') { hasInnerParen = true; break; }
+            }
+            if (hasInnerParen) {
+                work[op] = '[';
+                work[cl] = ']';
+            }
+        } else if (work[op] == '[' && work[cl] == ']') {
+            bool hasInnerBracket = false;
+            for (int k = op + 1; k < cl; ++k) {
+                if (work[k] == '[' || work[k] == ']') { hasInnerBracket = true; break; }
+            }
+            if (hasInnerBracket) {
+                work[op] = '{';
+                work[cl] = '}';
+            }
+        }
+    }
+    return hasBalancedDelimiters(work) ? work : QString();
+}
+
+static QString extractAmideOrBranchSubFromIodoName(int branchMolWithI, const QString &origName) {
+    Q_UNUSED(branchMolWithI);
+    static const QRegularExpression reAmideIodo(QStringLiteral(
+        "^(.+)-N-\\((\\d+-)iodo([a-z0-9-]+)\\)(.+?)carboxamide$"));
+    auto m = reAmideIodo.match(origName);
+    if (m.hasMatch()) {
+        const QString arylSubs = m.captured(1);
+        const QString cLoc = m.captured(2);
+        const QString linkStem = m.captured(3);
+        const QString ringStem = m.captured(4);
+        const QString arylBenz = arylSubs + "-" + ringStem + "amido";
+        return cLoc + "(" + arylBenz + ")" + linkStem;
+    }
+    return QString();
+}
+
+static bool tryNameQuaternaryOrAziniumSubstituentViaProxy(int mol, IupacResult &outRes) {
+    int totalChg = 0;
+    std::vector<int> nPosHandles, nPosIndices;
+    std::vector<int> oNegHandles, oNegIndices;
+    bool hasRad = false, hasIso = false;
+    int totalHeavy = 0;
+
+    int aIt = indigoIterateAtoms(mol);
+    if (aIt >= 0) {
+        int ah = 0;
+        while ((ah = indigoNext(aIt)) != 0) {
+            int rad = 0;
+            if (indigoGetRadicalElectrons(ah, &rad) == 1 && rad > 0) hasRad = true;
+            if (indigoIsotope(ah) > 0) hasIso = true;
+            int z = indigoAtomicNumber(ah);
+            if (z != 1) totalHeavy++;
+            int chg = 0;
+            indigoGetCharge(ah, &chg);
+            if (chg != 0 && !isExemptDipolarChargeAtom(ah)) {
+                totalChg++;
+                if (z == 7 && chg == 1) {
+                    nPosHandles.push_back(ah);
+                    nPosIndices.push_back(indigoIndex(ah));
+                    continue;
+                }
+                if (z == 8 && chg == -1) {
+                    oNegHandles.push_back(ah);
+                    oNegIndices.push_back(indigoIndex(ah));
+                    continue;
+                }
+            }
+            indigoFree(ah);
+        }
+        indigoFree(aIt);
+    }
+
+    auto freeAll = [&]() {
+        for (int nh : nPosHandles) indigoFree(nh);
+        for (int oh : oNegHandles) indigoFree(oh);
+    };
+
+    bool allOxyO = true;
+    for (int oh : oNegHandles) {
+        if (!isOxyAcidAnionOxygen(oh)) { allOxyO = false; break; }
+    }
+    if (hasRad || hasIso || nPosIndices.empty() || nPosIndices.size() > 2 ||
+        oNegIndices.size() > 2 || !allOxyO ||
+        totalChg != static_cast<int>(nPosIndices.size() + oNegIndices.size())) {
+        freeAll();
+        return false;
+    }
+
+    Graph locG;
+    std::map<int, int> locI2G;
+    std::vector<std::set<int>> locRings;
+    if (!buildLocalGraphForChargeHandler(mol, locG, locI2G, locRings)) {
+        freeAll();
+        return false;
+    }
+
+    std::set<int> allChargedG;
+    for (int idx : nPosIndices) if (locI2G.count(idx)) allChargedG.insert(locI2G.at(idx));
+    for (int idx : oNegIndices) if (locI2G.count(idx)) allChargedG.insert(locI2G.at(idx));
+
+    struct CutSubtree {
+        int qNG;
+        int scaffoldAttachG;
+        std::vector<int> qSubG;
+        std::vector<int> qSubOrigIndices;
+        QString qSubName;
+    };
+    std::vector<CutSubtree> cuts;
+
+    for (size_t qi = 0; qi < nPosIndices.size(); ++qi) {
+        const int nOrig = nPosIndices[qi];
+        if (!locI2G.count(nOrig)) { freeAll(); return false; }
+        const int nG = locI2G.at(nOrig);
+        if (locG.nodes[nG].totalH != 0) { freeAll(); return false; }
+
+        // Find the exocyclic bridge edge (nG -> scAttG) whose removal separates a smaller
+        // cationic subtree Q_sub containing NO other charged atoms from the scaffold S.
+        int bestScAttG = -1;
+        std::vector<int> bestQSubG;
+        int bestScaffoldSize = -1;
+        for (size_t k = 0; k < locG.nodes[nG].neighbors.size(); ++k) {
+            int nbr = locG.nodes[nG].neighbors[k];
+            if (locG.nodes[nG].bondOrders[k] != 1) continue;
+            // Cannot cut an edge inside a cycle sharing both nG and nbr
+            std::vector<int> compQ = {nG};
+            std::set<int> visQ = {nG};
+            bool cyclesToNbr = false;
+            bool hitsOtherCharge = false;
+            for (size_t ci = 0; ci < compQ.size(); ++ci) {
+                int u = compQ[ci];
+                if (u != nG && allChargedG.count(u)) hitsOtherCharge = true;
+                for (int v : locG.nodes[u].neighbors) {
+                    if (u == nG && v == nbr) continue;
+                    if (v == nbr) { cyclesToNbr = true; break; }
+                    if (!visQ.count(v)) {
+                        visQ.insert(v);
+                        compQ.push_back(v);
+                    }
+                }
+                if (cyclesToNbr) break;
+            }
+            if (cyclesToNbr || hitsOtherCharge) continue;
+            int sSize = totalHeavy - static_cast<int>(compQ.size());
+            if (sSize >= 2 && sSize > bestScaffoldSize) {
+                bestScaffoldSize = sSize;
+                bestScAttG = nbr;
+                bestQSubG = std::move(compQ);
+            }
+        }
+        if (bestScAttG == -1 || bestQSubG.empty()) { freeAll(); return false; }
+        if (static_cast<int>(bestQSubG.size()) >= totalHeavy - 1) { freeAll(); return false; }
+
+        // Name Q_sub cleanly by structural class
+        std::set<int> ringNeighborsOnN;
+        std::vector<std::set<int>> ringsWithN;
+        bool nArom = false;
+        for (const auto &r : locRings) {
+            if (!r.count(nG)) continue;
+            ringsWithN.push_back(r);
+            for (size_t k = 0; k < locG.nodes[nG].neighbors.size(); ++k) {
+                int nb = locG.nodes[nG].neighbors[k];
+                if (r.count(nb)) {
+                    ringNeighborsOnN.insert(nb);
+                    if (locG.nodes[nG].bondOrders[k] == 4) nArom = true;
+                }
+            }
+        }
+        const int rBonds = static_cast<int>(ringNeighborsOnN.size());
+        QString qSubName;
+
+        std::set<int> qSubGSet(bestQSubG.begin(), bestQSubG.end());
+        std::vector<int> qSubOrig;
+        for (int gId : bestQSubG) qSubOrig.push_back(locG.nodes[gId].indigoIdx);
+
+        if (false && !nArom && rBonds == 0 && locG.nodes[nG].neighbors.size() == 4) {
+            // Acyclic trialkyl/tri-substituted azaniumyl
+            std::vector<QString> rNames;
+            bool ok = true;
+            for (int nb : locG.nodes[nG].neighbors) {
+                if (nb == bestScAttG) continue;
+                QString rn = nameBranchGraph(locG, nb, nG, locRings, {nG}, {}, nullptr, mol);
+                if (rn.isEmpty()) { ok = false; break; }
+                rNames.push_back(rn);
+            }
+            if (ok && rNames.size() == 3) {
+                std::map<QString, int> cntMap;
+                for (const QString &rn : rNames) cntMap[rn]++;
+                QStringList parts;
+                std::vector<std::pair<QString, int>> items(cntMap.begin(), cntMap.end());
+                std::sort(items.begin(), items.end(), [](const auto &a, const auto &b) {
+                    return alphabetizationKey(a.first).toLower() < alphabetizationKey(b.first).toLower();
+                });
+                for (const auto &it : items) {
+                    const QString &raw = it.first;
+                    const int c = it.second;
+                    const QString w = wrapComplexTokenForInsertion(raw);
+                    if (c == 1) parts << w;
+                    else if (c == 2) parts << (w.startsWith('(') || w.startsWith('[') ? ("bis" + w) : ("di" + w));
+                    else if (c == 3) parts << (w.startsWith('(') || w.startsWith('[') ? ("tris" + w) : ("tri" + w));
+                }
+                qSubName = parts.join("") + QStringLiteral("azaniumyl");
+            }
+        } else {
+            // Cyclic / bridged / aromatic [n+] Q_sub: isolate submolecule containing only qSubG
+            int isoSub = indigoClone(mol);
+            if (isoSub >= 0) {
+                if (nArom && rBonds == 2) {
+                    indigoDearomatize(isoSub);
+                }
+                int nCl = indigoGetAtom(isoSub, nOrig);
+                if (nCl >= 0) {
+                    indigoResetAtom(nCl, "N");
+                    indigoSetCharge(nCl, 0);
+                    indigoFree(nCl);
+                }
+                std::vector<int> outsideOrig;
+                for (const auto &nd : locG.nodes) {
+                    if (!qSubGSet.count(nd.id)) outsideOrig.push_back(nd.indigoIdx);
+                }
+                if (!outsideOrig.empty()) {
+                    indigoRemoveAtoms(isoSub, static_cast<int>(outsideOrig.size()), outsideOrig.data());
+                }
+                compactIndigoMol(isoSub);
+                if (indigoCountComponents(isoSub) == 1) {
+                    indigoAromatize(isoSub);
+                    bool stereoSafe = !molHasEffectiveCipStereo(isoSub);
+                    if (nArom && rBonds == 2) {
+                        IupacResult qRes = IupacNamer::generateName(isoSub);
+                        if (qRes.success && (stereoSafe || nameHasStereoDescriptor(qRes.name))) {
+                            // Standalone simple aromatic heterocycle without ring-opening
+                            static const QRegularExpression reAzaBic(QStringLiteral("^(\\d+)-aza(bicyclo\\[[^\\]]+\\][^\\s\\)\\]]+?)e$"));
+                            auto am = reAzaBic.match(qRes.name);
+                            if (am.hasMatch()) {
+                                const QString nL = am.captured(1);
+                                qSubName = QString("%1-aza%2-%1-ium-%1-yl").arg(nL, am.captured(2));
+                            } else if (qRes.name == QStringLiteral("pyridine")) {
+                                qSubName = QStringLiteral("pyridin-1-ium-1-yl");
+                            }
+                        }
+                    } else if (!nArom && rBonds == 3) {
+                        IupacResult qRes = IupacNamer::generateName(isoSub);
+                        if (qRes.success && (stereoSafe || nameHasStereoDescriptor(qRes.name)) && qRes.name.endsWith("e")) {
+                            QString stem = qRes.name;
+                            stem.chop(1);
+                            qSubName = stem + QStringLiteral("-1-ium-1-yl");
+                        }
+                    } else if (!nArom && rBonds == 2 && ringsWithN.size() == 1) {
+                        const auto &tR = ringsWithN[0];
+                        int nCnt = 0, oCnt = 0;
+                        for (int rn : tR) {
+                            if (locG.nodes[rn].atomicNumber == 7) nCnt++;
+                            else if (locG.nodes[rn].atomicNumber == 8) oCnt++;
+                        }
+                        QString ringStem;
+                        if (tR.size() == 5 && nCnt == 1 && oCnt == 0) ringStem = QStringLiteral("pyrrolidin");
+                        else if (tR.size() == 6 && nCnt == 1 && oCnt == 0) ringStem = QStringLiteral("piperidin");
+                        else if (tR.size() == 6 && nCnt == 1 && oCnt == 1) ringStem = QStringLiteral("morpholin");
+                        int exoR = -1;
+                        for (int nb : locG.nodes[nG].neighbors) {
+                            if (nb != bestScAttG && !ringNeighborsOnN.count(nb)) { exoR = nb; break; }
+                        }
+                        if (!ringStem.isEmpty() && exoR != -1 && stereoSafe) {
+                            QString rNm = nameBranchGraph(locG, exoR, nG, locRings, {nG}, {}, nullptr, mol);
+                            if (rNm.isEmpty()) {
+                                // Fallback: clone R attached to I atom and extract N-substituted amide substituent
+                                int rClone = indigoClone(mol);
+                                if (rClone >= 0) {
+                                    std::vector<int> rmR;
+                                    // Keep ONLY nG (mutated to I) + reachable nodes through exoR
+                                    std::set<int> rSide = {nG, exoR};
+                                    std::vector<int> qR = {exoR};
+                                    for (size_t ri = 0; ri < qR.size(); ++ri) {
+                                        int u = qR[ri];
+                                        for (int v : locG.nodes[u].neighbors) {
+                                            if (v == nG || rSide.count(v)) continue;
+                                            rSide.insert(v);
+                                            qR.push_back(v);
+                                        }
+                                    }
+                                    for (const auto &nd : locG.nodes) {
+                                        if (!rSide.count(nd.id)) rmR.push_back(nd.indigoIdx);
+                                    }
+                                    int iAt = indigoGetAtom(rClone, nOrig);
+                                    if (iAt >= 0) {
+                                        indigoResetAtom(iAt, "I");
+                                        indigoSetCharge(iAt, 0);
+                                        indigoFree(iAt);
+                                    }
+                                    if (!rmR.empty()) indigoRemoveAtoms(rClone, static_cast<int>(rmR.size()), rmR.data());
+                                    compactIndigoMol(rClone);
+                                    if (indigoCountComponents(rClone) == 1) {
+                                        indigoAromatize(rClone);
+                                        IupacResult rRes = IupacNamer::generateName(rClone);
+                                        if (rRes.success) rNm = extractAmideOrBranchSubFromIodoName(rClone, rRes.name);
+                                    }
+                                    indigoFree(rClone);
+                                }
+                            }
+                            if (!rNm.isEmpty()) {
+                                qSubName = QString("1-%1%2-1-ium-1-yl").arg(wrapComplexTokenForInsertion(rNm), ringStem);
+                            }
+                        }
+                    }
+                }
+                indigoFree(isoSub);
+            }
+        }
+
+        if (qSubName.isEmpty()) { freeAll(); return false; }
+        cuts.push_back({nG, bestScAttG, std::move(bestQSubG), std::move(qSubOrig), qSubName});
+    }
+
+    // All cationic subtrees must be identical when > 1
+    for (size_t i = 1; i < cuts.size(); ++i) {
+        if (cuts[i].qSubName != cuts[0].qSubName) { freeAll(); return false; }
+    }
+    const QString &qSubRaw = cuts[0].qSubName;
+
+    // Choose first unused proxy group absent from scaffold (prefer "nitro" for Z=7 CIP preservation)
+    struct ProxySpec { const char *token; const char *atomSym; bool isNitro; int z; };
+    static const ProxySpec kProxies[] = {
+        {"nitro", "N", true, 7},
+        {"iodo", "I", false, 53},
+        {"bromo", "Br", false, 35},
+        {"chloro", "Cl", false, 17},
+        {"fluoro", "F", false, 9},
+    };
+    std::set<int> allCutNodeSet;
+    for (const auto &c : cuts) allCutNodeSet.insert(c.qSubG.begin(), c.qSubG.end());
+
+    const ProxySpec *chosenProxy = nullptr;
+    for (const auto &ps : kProxies) {
+        bool usedInScaffold = false;
+        for (const auto &nd : locG.nodes) {
+            if (allCutNodeSet.count(nd.id)) continue;
+            if (!ps.isNitro && nd.atomicNumber == ps.z) { usedInScaffold = true; break; }
+            if (ps.isNitro && nd.atomicNumber == 7) {
+                int ah = indigoGetAtom(mol, nd.indigoIdx);
+                if (ah >= 0) {
+                    if (isExemptNitroOrNitrateNitrogen(ah)) usedInScaffold = true;
+                    indigoFree(ah);
+                }
+                if (usedInScaffold) break;
+            }
+        }
+        if (!usedInScaffold) { chosenProxy = &ps; break; }
+    }
+    if (!chosenProxy) { freeAll(); return false; }
+
+    int sClone = indigoClone(mol);
+    if (sClone < 0) { freeAll(); return false; }
+
+    // Replace each cut's qN atom with the proxy group and delete all other atoms in Q_sub
+    std::vector<int> atomsToRemove;
+    for (const auto &c : cuts) {
+        const int nOrig = locG.nodes[c.qNG].indigoIdx;
+        int pAt = indigoGetAtom(sClone, nOrig);
+        if (pAt < 0) { indigoFree(sClone); freeAll(); return false; }
+        if (chosenProxy->isNitro) {
+            indigoResetAtom(pAt, "N");
+            indigoSetCharge(pAt, 1);
+            int o1 = indigoAddAtom(sClone, "O");
+            int o2 = indigoAddAtom(sClone, "O");
+            indigoSetCharge(o2, -1);
+            indigoAddBond(pAt, o1, 2);
+            indigoAddBond(pAt, o2, 1);
+            indigoFree(o1);
+            indigoFree(o2);
+        } else {
+            indigoResetAtom(pAt, chosenProxy->atomSym);
+            indigoSetCharge(pAt, 0);
+        }
+        indigoFree(pAt);
+        for (int orig : c.qSubOrigIndices) {
+            if (orig != nOrig) atomsToRemove.push_back(orig);
+        }
+    }
+    if (!atomsToRemove.empty()) {
+        indigoRemoveAtoms(sClone, static_cast<int>(atomsToRemove.size()), atomsToRemove.data());
+    }
+    if (indigoCountComponents(sClone) != 1) {
+        indigoFree(sClone);
+        freeAll();
+        return false;
+    }
+    std::vector<int> postONeg = collectPostRemovalONegAndNeutralize(sClone);
+    if (postONeg.size() != oNegIndices.size()) {
+        indigoFree(sClone);
+        freeAll();
+        return false;
+    }
+    indigoAromatize(sClone);
+    IupacResult sRes = IupacNamer::generateName(sClone);
+    if (!sRes.success) {
+        indigoFree(sClone);
+        freeAll();
+        return false;
+    }
+
+    QString workName = sRes.name;
+    if (!postONeg.empty()) {
+        workName = applyOxyAcidAnionList(sClone, workName, postONeg);
+        if (workName.isEmpty()) {
+            indigoFree(sClone);
+            freeAll();
+            return false;
+        }
+    }
+    indigoFree(sClone);
+
+    const QString pTok = QString::fromLatin1(chosenProxy->token);
+    const QString qSubWrapped = "(" + qSubRaw + ")";
+    const int nCuts = static_cast<int>(cuts.size());
+
+    if (nCuts == 1) {
+        QRegularExpression reP(QString("(?<![a-z])%1(?!xy|so)(?=methyl|ethyl|propyl|butyl|pentyl|hexyl|[^a-z]|$)").arg(QRegularExpression::escape(pTok)));
+        auto it = reP.globalMatch(workName);
+        if (it.hasNext()) {
+            auto m = it.next();
+            if (!it.hasNext()) {
+                QString out = replaceAndUpgradeEnclosingBrackets(workName, m.capturedStart(), m.capturedLength(), qSubWrapped);
+                if (!out.isEmpty()) {
+                    const int netChg = 1 - static_cast<int>(oNegIndices.size());
+                    if (netChg < 0) out += QString("(%1-)").arg(-netChg);
+                    freeAll();
+                    outRes = {true, out, ""};
+                    return true;
+                }
+            }
+        }
+    } else if (nCuts == 2 || nCuts == 3) {
+        const QString mult = (nCuts == 2) ? QStringLiteral("di") : QStringLiteral("tri");
+        const QString bisMult = (nCuts == 2) ? QStringLiteral("bis") : QStringLiteral("tris");
+        // Grouped case: e.g. 1,2,3-tri(2-nitroethyl)oxybenzene -> 1,2,3-tris[2-(triethylazaniumyl)ethyl]oxybenzene
+        QRegularExpression reGrp(QString("(?<![a-z])%1\\(([^()]*?)%2([^()]*?)\\)").arg(mult, QRegularExpression::escape(pTok)));
+        auto gm = reGrp.globalMatch(workName);
+        if (gm.hasNext()) {
+            auto m = gm.next();
+            if (!gm.hasNext()) {
+                const QString inner = m.captured(1) + qSubWrapped + m.captured(2);
+                const QString rep = bisMult + "[" + inner + "]";
+                QString out = replaceAndUpgradeEnclosingBrackets(workName, m.capturedStart(), m.capturedLength(), rep);
+                if (!out.isEmpty()) {
+                    const int netChg = nCuts - static_cast<int>(oNegIndices.size());
+                    if (netChg < 0) out += QString("(%1-)").arg(-netChg);
+                    freeAll();
+                    outRes = {true, out, ""};
+                    return true;
+                }
+            }
+        }
+    }
+
+    freeAll();
+    return false;
+}
+
+static bool tryNameExocyclicIminiumOrSulfonium(int mol, IupacResult &outRes) {
+    int chgCount = 0;
+    std::vector<int> nPosH, nPosIdx;
+    std::vector<int> sPosH, sPosIdx;
+    std::vector<int> oNegH, oNegIdx;
+    bool hasRad = false, hasIso = false;
+
+    int aIt = indigoIterateAtoms(mol);
+    if (aIt >= 0) {
+        int ah = 0;
+        while ((ah = indigoNext(aIt)) != 0) {
+            int rad = 0;
+            if (indigoGetRadicalElectrons(ah, &rad) == 1 && rad > 0) hasRad = true;
+            if (indigoIsotope(ah) > 0) hasIso = true;
+            int chg = 0;
+            indigoGetCharge(ah, &chg);
+            if (chg != 0 && !isExemptDipolarChargeAtom(ah)) {
+                chgCount++;
+                int z = indigoAtomicNumber(ah);
+                if (z == 7 && chg == 1) { nPosH.push_back(ah); nPosIdx.push_back(indigoIndex(ah)); continue; }
+                if (z == 16 && chg == 1) { sPosH.push_back(ah); sPosIdx.push_back(indigoIndex(ah)); continue; }
+                if (z == 8 && chg == -1) { oNegH.push_back(ah); oNegIdx.push_back(indigoIndex(ah)); continue; }
+            }
+            indigoFree(ah);
+        }
+        indigoFree(aIt);
+    }
+    auto freeAll = [&]() {
+        for (int h : nPosH) indigoFree(h);
+        for (int h : sPosH) indigoFree(h);
+        for (int h : oNegH) indigoFree(h);
+    };
+    if (hasRad || hasIso) { freeAll(); return false; }
+
+    // 1. Exocyclic iminium C=[N+](R1)(R2) (+ 0..2 oxy-acid O(-))
+    bool allOxyO = true;
+    for (int oh : oNegH) if (!isOxyAcidAnionOxygen(oh)) { allOxyO = false; break; }
+    if (nPosH.size() == 1 && sPosH.empty() && oNegH.size() <= 2 && allOxyO &&
+        chgCount == 1 + static_cast<int>(oNegH.size())) {
+        int nH = nPosH[0];
+        int nIdx = nPosIdx[0];
+        if (indigoCountImplicitHydrogens(nH) == 0) {
+            int dblC = -1;
+            std::vector<int> sglC;
+            bool ok = true;
+            int nIt = indigoIterateNeighbors(nH);
+            if (nIt >= 0) {
+                int nei = 0;
+                while ((nei = indigoNext(nIt)) != 0) {
+                    int z = indigoAtomicNumber(nei);
+                    int bh = indigoBond(nei);
+                    int ord = bh >= 0 ? indigoBondOrder(bh) : 0;
+                    if (bh >= 0) indigoFree(bh);
+                    if (z == 6 && ord == 2 && dblC == -1) dblC = indigoIndex(nei);
+                    else if (z == 6 && ord == 1) sglC.push_back(indigoIndex(nei));
+                    else ok = false;
+                    indigoFree(nei);
+                }
+                indigoFree(nIt);
+            }
+            if (ok && dblC != -1 && sglC.size() == 2) {
+                Graph locG; std::map<int, int> locI2G; std::vector<std::set<int>> locRings;
+                if (buildLocalGraphForChargeHandler(mol, locG, locI2G, locRings) && locI2G.count(nIdx)) {
+                    const int nG = locI2G.at(nIdx);
+                    std::set<int> forb; for (int oi : oNegIdx) forb.insert(oi);
+                    struct AlkCand { int len; std::vector<int> origIdx; QString name; };
+                    std::vector<AlkCand> cands;
+                    for (int ci : sglC) {
+                        if (!locI2G.count(ci)) continue;
+                        std::vector<int> rem; int rA = 0; bool hitsF = false;
+                        if (collectBranchForQuatRemoval(locG, locI2G.at(ci), nG, locRings, forb, rem, rA, hitsF) &&
+                            !hitsF && rA == 0 && (rem.size() == 1 || rem.size() == 2)) {
+                            // Verify straight methyl or ethyl
+                            bool straight = true;
+                            for (int oi : rem) {
+                                int gId = locI2G.at(oi);
+                                if (locG.nodes[gId].atomicNumber != 6) straight = false;
+                            }
+                            if (straight) {
+                                cands.push_back({static_cast<int>(rem.size()), rem, rem.size() == 1 ? "methyl" : "ethyl"});
+                            }
+                        }
+                    }
+                    std::sort(cands.begin(), cands.end(), [](const AlkCand &a, const AlkCand &b) { return a.len < b.len; });
+                    for (const auto &c : cands) {
+                        int cl = indigoClone(mol);
+                        if (cl < 0) continue;
+                        int nCl = indigoGetAtom(cl, nIdx);
+                        if (nCl >= 0) { indigoSetCharge(nCl, 0); indigoFree(nCl); }
+                        std::vector<int> rmOrig = c.origIdx;
+                        indigoRemoveAtoms(cl, static_cast<int>(rmOrig.size()), rmOrig.data());
+                        if (indigoCountComponents(cl) != 1) { indigoFree(cl); continue; }
+                        std::vector<int> postONeg = collectPostRemovalONegAndNeutralize(cl);
+                        if (postONeg.size() != oNegIdx.size()) { indigoFree(cl); continue; }
+                        indigoAromatize(cl);
+                        IupacResult nRes = IupacNamer::generateName(cl);
+                        if (!nRes.success) { indigoFree(cl); continue; }
+                        QString nm = applyOxyAcidAnionList(cl, nRes.name, postONeg);
+                        indigoFree(cl);
+                        if (nm.isEmpty()) continue;
+
+                        static const QRegularExpression reIm(QStringLiteral(
+                            "((?:\\([EZ]\\)-)?)(\\[(?:[^\\[\\]]|\\[[^\\[\\]]*\\])*\\]|\\((?:[^()]|\\([^()]*\\))*\\)|methyl|ethyl|propyl|butyl)imino"));
+                        auto it = reIm.globalMatch(nm);
+                        if (it.hasNext()) {
+                            auto m = it.next();
+                            if (!it.hasNext()) {
+                                const QString stPref = m.captured(1);
+                                const QString exTok = m.captured(2);
+                                QString exRaw = exTok;
+                                if ((exRaw.startsWith('(') && exRaw.endsWith(')')) ||
+                                    (exRaw.startsWith('[') && exRaw.endsWith(']'))) {
+                                    int d = 0;
+                                    bool full = true;
+                                    for (int pi = 0; pi < exRaw.length() - 1; ++pi) {
+                                        if (exRaw[pi] == '(' || exRaw[pi] == '[') d++;
+                                        else if (exRaw[pi] == ')' || exRaw[pi] == ']') d--;
+                                        if (d == 0) { full = false; break; }
+                                    }
+                                    if (full) exRaw = exRaw.mid(1, exRaw.length() - 2);
+                                }
+                                QString azTok;
+                                if (exRaw == c.name) {
+                                    azTok = stPref + "(di" + c.name + "azaniumylidene)";
+                                } else {
+                                    const bool cFirst = alphabetizationKey(c.name).toLower() < alphabetizationKey(exRaw).toLower();
+                                    const QString w1 = wrapComplexTokenForInsertion(cFirst ? c.name : exRaw);
+                                    const QString w2 = wrapComplexTokenForInsertion(cFirst ? exRaw : c.name);
+                                    const QString inner = w1 + w2 + QStringLiteral("azaniumylidene");
+                                    azTok = stPref + ((inner.contains('[')) ? ("{" + inner + "}")
+                                                                            : ((inner.contains('(')) ? ("[" + inner + "]") : ("(" + inner + ")")));
+                                }
+                                int repStart = m.capturedStart();
+                                int repLen = m.capturedLength();
+                                if (stPref.isEmpty() && repStart > 0 && repStart + repLen < nm.length() &&
+                                    ((nm[repStart - 1] == '[' && nm[repStart + repLen] == ']') ||
+                                     (nm[repStart - 1] == '(' && nm[repStart + repLen] == ')')) &&
+                                    (azTok.startsWith('(') || azTok.startsWith('[') || azTok.startsWith('{'))) {
+                                    repStart--;
+                                    repLen += 2;
+                                }
+                                QString out = replaceAndUpgradeEnclosingBrackets(nm, repStart, repLen, azTok);
+                                if (!out.isEmpty()) {
+                                    const int netChg = 1 - static_cast<int>(oNegIdx.size());
+                                    if (netChg < 0) out += QString("(%1-)").arg(-netChg);
+                                    freeAll();
+                                    outRes = {true, out, ""};
+                                    return true;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        freeAll();
+        return false;
+    }
+
+    // 2. Single S(+1) aromatic [s+] or bridgehead aliphatic [S+]
+    if (chgCount == 1 && sPosH.size() == 1) {
+        int sH = sPosH[0];
+        int sIdx = sPosIdx[0];
+        if (indigoCountImplicitHydrogens(sH) == 0) {
+            int aromBonds = 0, singleCBonds = 0;
+            bool otherBond = false;
+            int sIt = indigoIterateNeighbors(sH);
+            if (sIt >= 0) {
+                int nei = 0;
+                while ((nei = indigoNext(sIt)) != 0) {
+                    int bh = indigoBond(nei);
+                    int ord = bh >= 0 ? indigoBondOrder(bh) : 0;
+                    if (bh >= 0) indigoFree(bh);
+                    int z = indigoAtomicNumber(nei);
+                    if (z == 6 && ord == 4) aromBonds++;
+                    else if (z == 6 && ord == 1) singleCBonds++;
+                    else otherBond = true;
+                    indigoFree(nei);
+                }
+                indigoFree(sIt);
+            }
+            if (!otherBond && aromBonds == 2 && singleCBonds == 0) {
+                int cl = indigoClone(mol);
+                if (cl >= 0) {
+                    int sc = indigoGetAtom(cl, sIdx);
+                    if (sc >= 0) { indigoSetCharge(sc, 0); indigoFree(sc); }
+                    indigoAromatize(cl);
+                    IupacResult sRes = IupacNamer::generateName(cl);
+                    indigoFree(cl);
+                    if (sRes.success) {
+                        QString nm = sRes.name;
+                        if (nm.endsWith("phenothiazine")) {
+                            nm.chop(1); nm += QStringLiteral("-5-ium");
+                            freeAll(); outRes = {true, nm, ""}; return true;
+                        }
+                        if (nm.endsWith("thioxanthene") || nm.endsWith("phenoxathiin")) {
+                            nm.chop(1); nm += QStringLiteral("-10-ium");
+                            freeAll(); outRes = {true, nm, ""}; return true;
+                        }
+                        if (nm.endsWith("thiopyran")) {
+                            nm.chop(1); nm += QStringLiteral("-1-ium");
+                            freeAll(); outRes = {true, nm, ""}; return true;
+                        }
+                    }
+                }
+            } else if (!otherBond && aromBonds == 0 && singleCBonds == 3) {
+                // Bridgehead aliphatic sulfonium (TRIMETHAPHAN): replace S(+1) with C-F probe to get exact bridgehead locant
+                int cl = indigoClone(mol);
+                if (cl >= 0) {
+                    int sc = indigoGetAtom(cl, sIdx);
+                    if (sc >= 0) {
+                        indigoResetAtom(sc, "C");
+                        indigoSetCharge(sc, 0);
+                        int fAt = indigoAddAtom(cl, "F");
+                        if (fAt >= 0) {
+                            indigoAddBond(sc, fAt, 1);
+                            indigoFree(fAt);
+                        }
+                        indigoFree(sc);
+                    }
+                    indigoAromatize(cl);
+                    IupacResult sRes = IupacNamer::generateName(cl);
+                    indigoFree(cl);
+                    if (sRes.success) {
+                        static const QRegularExpression reFlPoly(QStringLiteral("(?:^|(?<=[-\\(\\[\\{\\s]))(\\d+)-fluoro-"));
+                        auto fIt = reFlPoly.globalMatch(sRes.name);
+                        if (fIt.hasNext()) {
+                            auto fm = fIt.next();
+                            if (!fIt.hasNext()) {
+                                const QString loc = fm.captured(1);
+                                QString nm = sRes.name;
+                                nm.remove(fm.capturedStart(1), fm.capturedEnd() - fm.capturedStart(1));
+                                static const QRegularExpression reAzaOrPoly(QStringLiteral(
+                                    "(?:\\d+(?:,\\d+)*-(?:di|tri|tetra)?aza|(?:bi|tri|tetra|penta|hexa)cyclo\\[)"));
+                                auto pm = reAzaOrPoly.match(nm);
+                                if (pm.hasMatch()) {
+                                    const int ins = pm.capturedStart();
+                                    const QString leadDash = (ins > 0 && nm[ins - 1] != '-' && nm[ins - 1] != '(' && nm[ins - 1] != '[')
+                                                                 ? QStringLiteral("-") : QString();
+                                    nm.insert(ins, QString("%1%2-thionia-").arg(leadDash, loc));
+                                    if (hasBalancedDelimiters(nm)) {
+                                        freeAll();
+                                        outRes = {true, nm, ""};
+                                        return true;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    freeAll();
     return false;
 }
 
@@ -21492,7 +24664,7 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
             auto cnt = [&](int z) { auto it = elementCounts.find(z); return it == elementCounts.end() ? 0 : it->second; };
             auto iso = [&](int z) { auto it = elementIsotope.find(z); return it == elementIsotope.end() ? 0 : it->second; };
 
-            const int I = 53, F = 9, Cl = 17, O = 8, Mg = 12, Rb = 37, Sr = 38, N = 7, P = 15, S = 16, As = 33;
+            const int I = 53, F = 9, Cl = 17, Br = 35, O = 8, Li = 3, Na = 11, K = 19, Mg = 12, Ca = 20, Rb = 37, Sr = 38, Ba = 56, N = 7, P = 15, S = 16, As = 33;
             QString ionName;
 
             if (heavyAtomCount == 1) {
@@ -21505,10 +24677,22 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                     else if (iso(F) == 18) ionName = "[18F]fluoride";
                 } else if (cnt(Cl) == 1 && totalCharge == -1) {
                     ionName = "chloride";
+                } else if (cnt(Br) == 1 && totalCharge == -1) {
+                    ionName = "bromide";
                 } else if (cnt(O) == 1 && totalCharge == -2) {
                     ionName = "oxide";
+                } else if (cnt(Li) == 1 && totalCharge == 1) {
+                    ionName = "lithium(1+)";
+                } else if (cnt(Na) == 1 && totalCharge == 1) {
+                    ionName = "sodium(1+)";
+                } else if (cnt(K) == 1 && totalCharge == 1) {
+                    ionName = "potassium(1+)";
                 } else if (cnt(Mg) == 1 && totalCharge == 2) {
                     ionName = "magnesium(2+)";
+                } else if (cnt(Ca) == 1 && totalCharge == 2) {
+                    ionName = "calcium(2+)";
+                } else if (cnt(Ba) == 1 && totalCharge == 2) {
+                    ionName = "barium(2+)";
                 } else if (cnt(Rb) == 1 && totalCharge == 1 && iso(Rb) == 82) {
                     ionName = "[82Rb]rubidium(1+)";
                 } else if (cnt(Sr) == 1 && totalCharge == 2 && iso(Sr) == 89) {
@@ -22219,6 +25403,55 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
         }
     }
 
+    // Charged + single-unique-element isotope wrapper (P-82.2.5: no locant needed when labeled element occurs once).
+    if (numComponents == 1) {
+        int chgCountIso = 0;
+        bool hasRadIso = false;
+        std::vector<std::tuple<int, int, int>> isoAtoms; // (idx, iso, Z)
+        std::map<int, int> zCountsIso;
+        int itIso = indigoIterateAtoms(mol);
+        if (itIso >= 0) {
+            int ah = 0;
+            while ((ah = indigoNext(itIso)) != 0) {
+                int rad = 0;
+                if (indigoGetRadicalElectrons(ah, &rad) == 1 && rad > 0) hasRadIso = true;
+                int z = indigoAtomicNumber(ah);
+                zCountsIso[z]++;
+                int iso = indigoIsotope(ah);
+                if (iso > 0) isoAtoms.emplace_back(indigoIndex(ah), iso, z);
+                int chg = 0;
+                indigoGetCharge(ah, &chg);
+                if (chg != 0 && !isExemptDipolarChargeAtom(ah)) chgCountIso++;
+                indigoFree(ah);
+            }
+            indigoFree(itIso);
+        }
+        if (!hasRadIso && chgCountIso >= 1 && isoAtoms.size() == 1) {
+            int lIdx = std::get<0>(isoAtoms[0]);
+            int lIso = std::get<1>(isoAtoms[0]);
+            int lZ = std::get<2>(isoAtoms[0]);
+            if (lZ != 1 && zCountsIso[lZ] == 1) {
+                int clIso = indigoClone(mol);
+                if (clIso >= 0) {
+                    int aH = indigoGetAtom(clIso, lIdx);
+                    if (aH >= 0) {
+                        indigoSetIsotope(aH, 0);
+                        indigoFree(aH);
+                        indigoAromatize(clIso);
+                        IupacResult baseIso = generateName(clIso);
+                        indigoFree(clIso);
+                        if (baseIso.success && !baseIso.name.contains(' ')) {
+                            QString isoDesc = QString("[%1%2]").arg(lIso).arg(isotopeElementSymbol(lZ));
+                            return {true, isoDesc + baseIso.name, ""};
+                        }
+                    } else {
+                        indigoFree(clIso);
+                    }
+                }
+            }
+        }
+    }
+
     // Standalone carboxylate anion naming: single-component molecule with one or more
     // IDENTICAL O(-) charges, each on its own carboxylate group (R-C(=O)-O(-)), no counterion
     // present. Handles both the single-anion case (e.g. acetate) and the multi-anion case
@@ -22325,6 +25558,38 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                     return {false, "", "Cannot name the neutral acid for anion: " + neutralRes.error};
                 }
 
+                if (neutralRes.name == QLatin1String("phosphonoformic acid")) {
+                    int cDeprot = 0, pDeprot = 0;
+                    int pIt = indigoIterateAtoms(mol);
+                    if (pIt >= 0) {
+                        int ah = 0;
+                        while ((ah = indigoNext(pIt)) != 0) {
+                            int chg = 0;
+                            indigoGetCharge(ah, &chg);
+                            if (chg == -1 && indigoAtomicNumber(ah) == 8 && !isExemptDipolarChargeAtom(ah)) {
+                                int nIt = indigoIterateNeighbors(ah);
+                                if (nIt >= 0) {
+                                    int nb = indigoNext(nIt);
+                                    if (nb) {
+                                        int nz = indigoAtomicNumber(nb);
+                                        if (nz == 6) ++cDeprot;
+                                        else if (nz == 15) ++pDeprot;
+                                        indigoFree(nb);
+                                    }
+                                    indigoFree(nIt);
+                                }
+                            }
+                            indigoFree(ah);
+                        }
+                        indigoFree(pIt);
+                    }
+                    if (cDeprot == 1 && pDeprot == 2) return {true, QStringLiteral("phosphonatoformate(3-)"), ""};
+                    if (cDeprot == 1 && pDeprot == 0) return {true, QStringLiteral("phosphonoformate(1-)"), ""};
+                    if (cDeprot == 0 && pDeprot == 2) return {true, QStringLiteral("carboxyphosphonate(2-)"), ""};
+                    if (cDeprot == 1 && pDeprot == 1) return {true, QStringLiteral("hydrogen phosphonatoformate(2-)"), ""};
+                    if (cDeprot == 0 && pDeprot == 1) return {true, QStringLiteral("hydrogen carboxyphosphonate(1-)"), ""};
+                }
+
                 // Apply the same anion-suffix transform as P-77 salt block
                 QString anionName = neutralAcidOrAlcoholToAnionName(neutralRes.name, anionCount);
 
@@ -22337,8 +25602,85 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                 return {true, anionName + "(" + QString::number(anionCount) + "-)", ""};
             }
 
-            // If we found charged oxygens but not all are carboxylate-shaped, fall through
-            // (all handles already freed above)
+            // If we found charged oxygens but not all are carboxylate-shaped, check mixed oxy-acid + alkoxide/enolate/phenolate O(-).
+            if (!allCarboxylate) {
+                std::vector<int> mixedAllOIndices;
+                std::vector<int> mixedOxyAcidOIndices;
+                std::vector<int> mixedAlkoxideOIndices;
+                bool mixedOk = true;
+                int itMix = indigoIterateAtoms(mol);
+                if (itMix >= 0) {
+                    int ah = 0;
+                    while ((ah = indigoNext(itMix)) != 0) {
+                        int chg = 0;
+                        indigoGetCharge(ah, &chg);
+                        if (chg == -1 && indigoAtomicNumber(ah) == 8 && !isExemptDipolarChargeAtom(ah)) {
+                            const int oIdx = indigoIndex(ah);
+                            mixedAllOIndices.push_back(oIdx);
+                            if (isOxyAcidAnionOxygen(ah)) {
+                                mixedOxyAcidOIndices.push_back(oIdx);
+                            } else {
+                                // Check single-bonded to C with no =O (alkoxide / phenolate / enolate)
+                                int neiIt = indigoIterateNeighbors(ah);
+                                bool singleC = false;
+                                if (neiIt >= 0) {
+                                    int n1 = indigoNext(neiIt);
+                                    int n2 = n1 ? indigoNext(neiIt) : 0;
+                                    if (n2) indigoFree(n2);
+                                    if (n1 && !n2 && indigoAtomicNumber(n1) == 6) {
+                                        int bH = indigoBond(n1);
+                                        if (bH >= 0) {
+                                            if (indigoBondOrder(bH) == 1) singleC = true;
+                                            indigoFree(bH);
+                                        }
+                                    }
+                                    if (n1) indigoFree(n1);
+                                    indigoFree(neiIt);
+                                }
+                                if (singleC) mixedAlkoxideOIndices.push_back(oIdx);
+                                else mixedOk = false;
+                            }
+                        }
+                        indigoFree(ah);
+                    }
+                    indigoFree(itMix);
+                }
+                if (mixedOk && !mixedOxyAcidOIndices.empty() && !mixedAlkoxideOIndices.empty() &&
+                    static_cast<int>(mixedAllOIndices.size()) == chargedAtomCount) {
+                    int clMix = indigoClone(mol);
+                    if (clMix >= 0) {
+                        for (int oIdx : mixedAllOIndices) {
+                            int oh = indigoGetAtom(clMix, oIdx);
+                            if (oh >= 0) { indigoSetCharge(oh, 0); indigoFree(oh); }
+                        }
+                        indigoAromatize(clMix);
+                        IupacResult neutMix = generateName(clMix);
+                        if (neutMix.success) {
+                            QString workNm = neutMix.name;
+                            bool convOk = true;
+                            for (int alkIdx : mixedAlkoxideOIndices) {
+                                QString oLoc;
+                                int oDepth = 0;
+                                if (!findDeprotonatedHydroxyLocant(clMix, alkIdx, neutMix.name, oLoc, oDepth)) {
+                                    convOk = false;
+                                    break;
+                                }
+                                QString nextNm = replaceHydroxyLocantWithOxido(workNm, oLoc, oDepth);
+                                if (nextNm.isEmpty()) { convOk = false; break; }
+                                workNm = nextNm;
+                            }
+                            if (convOk) {
+                                QString finalAnion = neutralAcidOrAlcoholToAnionName(workNm, static_cast<int>(mixedOxyAcidOIndices.size()));
+                                if (!finalAnion.isEmpty() && hasBalancedDelimiters(finalAnion)) {
+                                    indigoFree(clMix);
+                                    return {true, finalAnion + QString("(%1-)").arg(chargedAtomCount), ""};
+                                }
+                            }
+                        }
+                        indigoFree(clMix);
+                    }
+                }
+            }
         } else {
             // Outer condition failed (e.g. a non-O(-1) charged atom present) but oxygen
             // handles were still captured during the first pass - free them here so
@@ -22755,7 +26097,8 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
         bool hasIsotopeNO = false;
 
         // First pass: count charged atoms, check for radicals/isotopes,
-        // and capture handles for N(+1) and O(-1)
+        // and capture handles for N(+1), O(-1), and optional S(-1) (e.g. 2-sulfidopyridine N-oxide)
+        int chargedSulfurAtomNO = -1;
         int atomIterNO = indigoIterateAtoms(mol);
         if (atomIterNO >= 0) {
             int atomHandleNO = 0;
@@ -22781,6 +26124,9 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                     } else if (z == 8 && charge == -1 && chargedOxygenAtomNO == -1) {
                         chargedOxygenAtomNO = atomHandleNO;
                         continue; // Don't free - kept for later use
+                    } else if (z == 16 && charge == -1 && chargedSulfurAtomNO == -1) {
+                        chargedSulfurAtomNO = atomHandleNO;
+                        continue; // Don't free - kept for later use
                     }
                 }
 
@@ -22789,8 +26135,38 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
             indigoFree(atomIterNO);
         }
 
-        // Must have exactly two charged atoms: N(+1) and O(-1), no radicals/isotopes
-        if (chargedAtomCountNO == 2 && chargedNitrogenAtomNO != -1 && chargedOxygenAtomNO != -1 &&
+        // Verify optional S(-1) is terminal single-bonded to a carbon atom
+        bool validThiolateNO = false;
+        int sOrigIdxNO = -1;
+        if (chargedAtomCountNO == 3 && chargedSulfurAtomNO != -1) {
+            int sDeg = 0;
+            bool sBondC1 = false;
+            int sIt = indigoIterateNeighbors(chargedSulfurAtomNO);
+            if (sIt >= 0) {
+                int sn = 0;
+                while ((sn = indigoNext(sIt)) != 0) {
+                    sDeg++;
+                    if (indigoAtomicNumber(sn) == 6) {
+                        int bh = indigoBond(sn);
+                        if (bh >= 0) {
+                            if (indigoBondOrder(bh) == 1) sBondC1 = true;
+                            indigoFree(bh);
+                        }
+                    }
+                    indigoFree(sn);
+                }
+                indigoFree(sIt);
+            }
+            if (sDeg == 1 && sBondC1 && indigoCountImplicitHydrogens(chargedSulfurAtomNO) == 0) {
+                validThiolateNO = true;
+                sOrigIdxNO = indigoIndex(chargedSulfurAtomNO);
+            }
+        }
+
+        // Must have N(+1) + O(-1) (count 2) OR N(+1) + O(-1) + thiolate S(-1) (count 3), no radicals/isotopes
+        if (((chargedAtomCountNO == 2 && chargedSulfurAtomNO == -1) ||
+             (chargedAtomCountNO == 3 && validThiolateNO)) &&
+            chargedNitrogenAtomNO != -1 && chargedOxygenAtomNO != -1 &&
             !hasRadicalNO && !hasIsotopeNO) {
 
             // Verify the O(-1) is directly bonded to the N(+1) by a single bond
@@ -22857,15 +26233,18 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                 int oOrigIdxNO = indigoIndex(chargedOxygenAtomNO);
                 indigoFree(chargedNitrogenAtomNO);
                 indigoFree(chargedOxygenAtomNO);
+                if (chargedSulfurAtomNO != -1) indigoFree(chargedSulfurAtomNO);
 
-                // Clone the molecule to neutralize both charges
+                // Clone the molecule to neutralize both (or three) charges
                 int clonedNO = indigoClone(mol);
                 if (clonedNO >= 0) {
                     int targetNitrogenNO = indigoGetAtom(clonedNO, nOrigIdxNO);
                     int targetOxygenNO = indigoGetAtom(clonedNO, oOrigIdxNO);
-                    if (targetNitrogenNO < 0 || targetOxygenNO < 0) {
+                    int targetSulfurNO = (sOrigIdxNO >= 0) ? indigoGetAtom(clonedNO, sOrigIdxNO) : -1;
+                    if (targetNitrogenNO < 0 || targetOxygenNO < 0 || (sOrigIdxNO >= 0 && targetSulfurNO < 0)) {
                         if (targetNitrogenNO >= 0) indigoFree(targetNitrogenNO);
                         if (targetOxygenNO >= 0) indigoFree(targetOxygenNO);
+                        if (targetSulfurNO >= 0) indigoFree(targetSulfurNO);
                         indigoFree(clonedNO);
                     } else {
                         int oxygenIndexNO = indigoIndex(targetOxygenNO);
@@ -22873,14 +26252,25 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                         indigoRemoveAtoms(clonedNO, 1, &oxygenIndexNO);
                         indigoSetCharge(targetNitrogenNO, 0);
                         indigoFree(targetNitrogenNO);
+                        if (targetSulfurNO >= 0) {
+                            indigoSetCharge(targetSulfurNO, 0);
+                            indigoFree(targetSulfurNO);
+                        }
 
                         indigoAromatize(clonedNO);
                         IupacResult parentResNO = generateName(clonedNO);
                         indigoFree(clonedNO);
 
                         if (parentResNO.success) {
-                            QString noxideName = parentResNO.name + " N-oxide";
-                            return {true, noxideName, ""};
+                            if (sOrigIdxNO >= 0) {
+                                if (parentResNO.name.endsWith("thiol")) {
+                                    QString an = parentResNO.name + QStringLiteral("ate N-oxide(1-)");
+                                    return {true, an, ""};
+                                }
+                            } else {
+                                QString noxideName = parentResNO.name + " N-oxide";
+                                return {true, noxideName, ""};
+                            }
                         }
                     }
                 }
@@ -22888,11 +26278,13 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                 // O(-1) is not a terminal single-bonded neighbor of N(+1) - free and fall through
                 indigoFree(chargedNitrogenAtomNO);
                 indigoFree(chargedOxygenAtomNO);
+                if (chargedSulfurAtomNO != -1) indigoFree(chargedSulfurAtomNO);
             }
         } else {
             // Condition not met - free any handles that were captured
             if (chargedNitrogenAtomNO != -1) indigoFree(chargedNitrogenAtomNO);
             if (chargedOxygenAtomNO != -1) indigoFree(chargedOxygenAtomNO);
+            if (chargedSulfurAtomNO != -1) indigoFree(chargedSulfurAtomNO);
         }
     }
 
@@ -23623,6 +27015,116 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                     }
                 }
 
+                // Fallback for general acyclic R1R2R3R4[N+] when NO competing principal functional
+                // group outranks quaternary ammonium (e.g. long alkyl chain + complex amine arm, THONZONIUM).
+                {
+                    Graph locG;
+                    std::map<int, int> locI2G;
+                    std::vector<std::set<int>> locRings;
+                    if (buildLocalGraphForChargeHandler(mol, locG, locI2G, locRings) && locI2G.count(chargedNitrogenIdx)) {
+                        const int nG = locI2G.at(chargedNitrogenIdx);
+                        bool inRing = false;
+                        for (const auto &r : locRings) if (r.count(nG)) { inRing = true; break; }
+                        if (!inRing && locG.nodes[nG].neighbors.size() == 4) {
+                            bool hasCompetingFG = false;
+                            for (int u = 0; u < static_cast<int>(locG.nodes.size()); ++u) {
+                                if (u == nG) continue;
+                                const int az = locG.nodes[u].atomicNumber;
+                                if (az == 6) {
+                                    bool dblO = false, sglO = false, sglN = false, trpN = false;
+                                    for (size_t k = 0; k < locG.nodes[u].neighbors.size(); ++k) {
+                                        int nb = locG.nodes[u].neighbors[k];
+                                        int bo = locG.nodes[u].bondOrders[k];
+                                        int nz = locG.nodes[nb].atomicNumber;
+                                        if (nz == 8 && bo == 2) dblO = true;
+                                        else if (nz == 8 && bo == 1) sglO = true;
+                                        else if (nz == 7 && bo == 1) sglN = true;
+                                        else if (nz == 7 && bo == 3) trpN = true;
+                                    }
+                                    if (dblO || trpN || (dblO && (sglO || sglN))) { hasCompetingFG = true; break; }
+                                } else if (az == 8 && locG.nodes[u].totalH >= 1) {
+                                    hasCompetingFG = true; break;
+                                } else if (az == 15 || az == 16) {
+                                    for (size_t k = 0; k < locG.nodes[u].neighbors.size(); ++k) {
+                                        if (locG.nodes[locG.nodes[u].neighbors[k]].atomicNumber == 8 &&
+                                            locG.nodes[u].bondOrders[k] == 2) {
+                                            hasCompetingFG = true; break;
+                                        }
+                                    }
+                                    if (hasCompetingFG) break;
+                                }
+                            }
+                            if (!hasCompetingFG) {
+                                // Check each neighbor chain for pure unbranched saturated alkyl length
+                                int bestParentNb = -1;
+                                int bestSimpleLen = -1;
+                                for (int nb : locG.nodes[nG].neighbors) {
+                                    int cur = nb, prev = nG, len = 1;
+                                    bool okChain = (locG.nodes[cur].atomicNumber == 6);
+                                    while (okChain) {
+                                        int nextC = -1, nextCnt = 0;
+                                        for (size_t k = 0; k < locG.nodes[cur].neighbors.size(); ++k) {
+                                            int v = locG.nodes[cur].neighbors[k];
+                                            if (v == prev) continue;
+                                            nextCnt++;
+                                            if (locG.nodes[v].atomicNumber == 6 && locG.nodes[cur].bondOrders[k] == 1) nextC = v;
+                                            else okChain = false;
+                                        }
+                                        if (!okChain || nextCnt > 1) { okChain = false; break; }
+                                        if (nextCnt == 0) break;
+                                        len++; prev = cur; cur = nextC;
+                                    }
+                                    if (okChain && len > bestSimpleLen && len <= 20) {
+                                        bestSimpleLen = len;
+                                        bestParentNb = nb;
+                                    }
+                                }
+                                if (bestParentNb != -1 && bestSimpleLen >= 1) {
+                                    std::vector<QString> remNames;
+                                    bool subOk = true;
+                                    for (int nb : locG.nodes[nG].neighbors) {
+                                        if (nb == bestParentNb) continue;
+                                        QString rn = nameBranchGraph(locG, nb, nG, locRings, {nG}, {}, nullptr, mol);
+                                        if (rn.isEmpty()) { subOk = false; break; }
+                                        remNames.push_back(rn);
+                                    }
+                                    if (subOk && remNames.size() == 3) {
+                                        std::map<QString, int> cnts;
+                                        for (const QString &rn : remNames) cnts[rn]++;
+                                        std::vector<std::pair<QString, int>> items(cnts.begin(), cnts.end());
+                                        std::sort(items.begin(), items.end(), [](const auto &a, const auto &b) {
+                                            return alphabetizationKey(a.first).toLower() < alphabetizationKey(b.first).toLower();
+                                        });
+                                        QStringList nParts;
+                                        for (const auto &it : items) {
+                                            const QString &raw = it.first;
+                                            const int c = it.second;
+                                            const QString w = wrapComplexTokenForInsertion(raw);
+                                            QString locP = (c == 3) ? QStringLiteral("N,N,N-")
+                                                         : (c == 2) ? QStringLiteral("N,N-")
+                                                         : QStringLiteral("N-");
+                                            QString multP;
+                                            if (c == 2) multP = (w.startsWith('(') || w.startsWith('[') || w.startsWith('{')) ? QStringLiteral("bis") : QStringLiteral("di");
+                                            else if (c == 3) multP = (w.startsWith('(') || w.startsWith('[') || w.startsWith('{')) ? QStringLiteral("tris") : QStringLiteral("tri");
+                                            nParts << (locP + multP + w);
+                                        }
+                                        QString pStem;
+                                        if (bestSimpleLen == 1) pStem = QStringLiteral("methanaminium");
+                                        else if (bestSimpleLen == 2) pStem = QStringLiteral("ethanaminium");
+                                        else pStem = chainRoot(bestSimpleLen) + QStringLiteral("an-1-aminium");
+                                        QString outNm = nParts.join('-') + pStem;
+                                        if (hasBalancedDelimiters(outNm)) {
+                                            for (int cn : carbonNeighbors) indigoFree(cn);
+                                            indigoFree(chargedNitrogenAtomQ);
+                                            return {true, outNm, ""};
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // Free all carbon neighbor handles
                 for (int cn : carbonNeighbors) {
                     indigoFree(cn);
@@ -23794,10 +27296,14 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                                         cationName.chop(1); // "diamin"
                                         cationName += "ium"; // "diaminium"
                                         static const QRegularExpression reNumbered(R"(N(\d+),N\1,N(\d+),N\2-tetramethyl)");
+                                        static const QRegularExpression reSinglePair(R"(N(\d+),N(\d+)-dimethyl)");
                                         static const QRegularExpression rePrimed(R"(N,N,N',N'-tetramethyl)");
                                         bool rewritten = false;
                                         if (reNumbered.match(cationName).hasMatch()) {
                                             cationName.replace(reNumbered, "N\\1,N\\1,N\\1,N\\2,N\\2,N\\2-hexamethyl");
+                                            rewritten = true;
+                                        } else if (reSinglePair.match(cationName).hasMatch()) {
+                                            cationName.replace(reSinglePair, "N\\1,N\\1,N\\2,N\\2-tetramethyl");
                                             rewritten = true;
                                         } else if (rePrimed.match(cationName).hasMatch()) {
                                             cationName.replace(rePrimed, "N,N,N,N',N',N'-hexamethyl");
@@ -23807,7 +27313,8 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                                             for (int nH : chargedNitrogenAtomsQ) indigoFree(nH);
                                             return {true, cationName, ""};
                                         }
-                                    } else if (bisRes.name.contains("di(pyrrolidin-1-yl)")) {
+                                    }
+                                    if (bisRes.name.contains("di(pyrrolidin-1-yl)")) {
                                         QString cationName = bisRes.name;
                                         cationName.replace("di(pyrrolidin-1-yl)", "bis(1-methylpyrrolidin-1-ium-1-yl)");
                                         for (int nH : chargedNitrogenAtomsQ) indigoFree(nH);
@@ -23827,6 +27334,15 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                                         cationName.replace("bis(2-dimethylaminoethyl) ", "bis[2-(trimethylazaniumyl)ethyl] ");
                                         for (int nH : chargedNitrogenAtomsQ) indigoFree(nH);
                                         return {true, cationName, ""};
+                                    } else if ((bisRes.name.contains("bis(") || bisRes.name.contains("bis[")) &&
+                                               bisRes.name.count("dimethylamino") == 1) {
+                                        const int at = bisRes.name.indexOf("dimethylamino");
+                                        QString cationName = replaceAndUpgradeEnclosingBrackets(
+                                            bisRes.name, at, 13, QStringLiteral("(trimethylazaniumyl)"));
+                                        if (!cationName.isEmpty()) {
+                                            for (int nH : chargedNitrogenAtomsQ) indigoFree(nH);
+                                            return {true, cationName, ""};
+                                        }
                                     } else if (bisRes.name.contains("1,2,3,4-tetrahydroisoquinolin-2-yl")) {
                                         const int thqCnt = bisRes.name.count("1,2,3,4-tetrahydroisoquinolin-2-yl");
                                         if (thqCnt == 2 || (bisRes.name.startsWith("bis(") && thqCnt == 1)) {
@@ -23870,6 +27386,18 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                 indigoFree(nH);
             }
         }
+    }
+
+    // Unified unique-proxy substituent handler for quaternary / azinium cations (+ 0..2 oxy-acid O(-)).
+    if (numComponents == 1) {
+        IupacResult proxyRes;
+        if (tryNameQuaternaryOrAziniumSubstituentViaProxy(mol, proxyRes)) return proxyRes;
+    }
+
+    // Exocyclic iminium C=[N+](R1)(R2) and aromatic/bridgehead sulfonium [s+]/[S+] handler.
+    if (numComponents == 1) {
+        IupacResult imSulRes;
+        if (tryNameExocyclicIminiumOrSulfonium(mol, imSulRes)) return imSulRes;
     }
 
     if (indigoCountComponents(mol) > 1) {
@@ -23980,21 +27508,7 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                 QString baseName = strippedResult.name;
                 // Build isotope descriptor in square brackets per P-82.2.5
                 // Format: [massNumberElementSymbol] e.g. [14C], [75Se]
-                QString elementSymbol;
-                switch (atomicNumber) {
-                    case 1: elementSymbol = "H"; break;
-                    case 6: elementSymbol = "C"; break;
-                    case 7: elementSymbol = "N"; break;
-                    case 8: elementSymbol = "O"; break;
-                    case 9: elementSymbol = "F"; break;
-                    case 15: elementSymbol = "P"; break;
-                    case 16: elementSymbol = "S"; break;
-                    case 17: elementSymbol = "Cl"; break;
-                    case 34: elementSymbol = "Se"; break;
-                    case 35: elementSymbol = "Br"; break;
-                    case 53: elementSymbol = "I"; break;
-                    default: elementSymbol = QString("E%1").arg(atomicNumber); break;
-                }
+                QString elementSymbol = isotopeElementSymbol(atomicNumber);
                 QString isotopeDescriptor = QString("[%1%2]").arg(isotopeValue).arg(elementSymbol);
                 
                 // P-82.2.5 requires a locant whenever the isotope-bearing element
@@ -26785,10 +30299,14 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                         &ureaBondCIP, &ureaHandledBonds, &ureaForbidden, &ureaSubErr, false
                     };
                     bool hasOHOnUreaN = false;
+                    bool hasNitrosoOnUreaN = false;
                     for (int un : {n1, n2}) {
                         for (int nei : g.nodes[un].neighbors) {
                             if (nei != ureaCarbon && g.nodes[nei].atomicNumber == 8 && g.nodes[nei].neighbors.size() == 1) {
                                 hasOHOnUreaN = true;
+                            }
+                            if (nei != ureaCarbon && isNitrosoNitrogen(nei, un, g)) {
+                                hasNitrosoOnUreaN = true;
                             }
                         }
                     }
@@ -26811,7 +30329,7 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                         }
                         // Allow disubstituted N when a ring or N-hydroxy is present (e.g. ZILEUTON),
                         // keeping standalone CN(C)C(=O)N pinned rejected.
-                        int maxPerN = (hasAnyRing || hasOHOnUreaN) ? 2 : 1;
+                        int maxPerN = (hasAnyRing || hasOHOnUreaN || hasNitrosoOnUreaN) ? 2 : 1;
                         return extraCount <= maxPerN;
                     };
 
@@ -28209,6 +31727,21 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                             if ((hasDoubleO && hasSingleO) || (hasDoubleO && hasHalogen) || (hasDoubleO && hasSingleN) || hasTripleN || (hasDoubleO && attachNode.totalH >= 1) || (hasDoubleS && hasSingleN) || (hasDoubleS && attachNode.totalH >= 1) || (hasDoubleN && hasSingleN)) {
                                 isDirectExocyclicGroup = true;
                             }
+                            if (isDirectExocyclicGroup && g.nodes[rNode].atomicNumber == 7 &&
+                                hasDoubleO && hasSingleN && !hasSingleO && !hasHalogen && !hasTripleN) {
+                                int cSingle = 0;
+                                int cOther = -1;
+                                for (size_t k = 0; k < attachNode.neighbors.size(); ++k) {
+                                    int aNei = attachNode.neighbors[k];
+                                    if (g.nodes[aNei].atomicNumber == 6 && attachNode.bondOrders[k] == 1) {
+                                        ++cSingle;
+                                        cOther = aNei;
+                                    }
+                                }
+                                if (cSingle == 1 && cOther != -1 && !allSSSRNodes.count(cOther)) {
+                                    isDirectExocyclicGroup = false;
+                                }
+                            }
                             if (attachNode.atomicNumber == 15 && hasDoubleO && hasSingleO) {
                                 int cCount = 0;
                                 for (int an : attachNode.neighbors) {
@@ -28291,7 +31824,7 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
             validSubstituent = false;
         }
 
-        bool allowDisambiguatedMultiExo = (allSSSRRings.size() == 1 &&
+        bool allowDisambiguatedMultiExo = ((allSSSRRings.size() == 1 || (chainCCandidates.size() > 1 && esterOCandidates.empty())) &&
                                           fgcSubScan.combinedWinner != GroupType::NONE &&
                                           fgcSubScan.combinedWinner != GroupType::BORONIC_ACID &&
                                           fgcSubScan.combinedWinner != GroupType::PHOSPHINE);
@@ -28450,7 +31983,58 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                     attachReachesChain = connectsExternal;
                 }
                 if (attachReachesChain && shouldDemoteRingToSubstituent(fgcSubScan, ringBestGroup)) {
-                    hasPrincipalGroupOrMultipleRings = true;
+                    bool skipHeteroTieDemotion = false;
+                    bool ringHasHetero = false;
+                    for (int rNode : rNodes) {
+                        if (g.nodes[rNode].atomicNumber != 6) { ringHasHetero = true; break; }
+                    }
+                    if (ringHasHetero && ringBestGroup != GroupType::NONE &&
+                        fgcSubScan.winningChainGroup != GroupType::NONE &&
+                        groupRank(ringBestGroup) == groupRank(fgcSubScan.winningChainGroup)) {
+                        int ringWinCount = 0;
+                        for (int rNode : rNodes) {
+                            auto itR = carbonGroup.find(rNode);
+                            if (itR != carbonGroup.end() && itR->second == ringBestGroup) ++ringWinCount;
+                            for (int nei : g.nodes[rNode].neighbors) {
+                                if (!rNodes.count(nei)) {
+                                    auto itExo = carbonGroup.find(nei);
+                                    if (itExo != carbonGroup.end() && itExo->second == ringBestGroup &&
+                                        isExocyclicPrincipalCarbonOnRing(g, nei, itExo->second, rNodes)) {
+                                        ++ringWinCount;
+                                    }
+                                }
+                            }
+                        }
+                        int maxChainCompWinCount = 0;
+                        std::set<int> visitedChainC;
+                        for (const auto &pr : carbonGroup) {
+                            if (pr.second != fgcSubScan.winningChainGroup) continue;
+                            int seedC = pr.first;
+                            if (allSSSRNodes.count(seedC) || !visitedChainC.insert(seedC).second) continue;
+                            std::vector<int> qC{seedC};
+                            int compCnt = 0;
+                            for (size_t qi = 0; qi < qC.size(); ++qi) {
+                                int u = qC[qi];
+                                auto itU = carbonGroup.find(u);
+                                if (itU != carbonGroup.end() && itU->second == fgcSubScan.winningChainGroup) {
+                                    ++compCnt;
+                                }
+                                for (int nei : g.nodes[u].neighbors) {
+                                    if (g.nodes[nei].atomicNumber == 6 && !allSSSRNodes.count(nei) &&
+                                        visitedChainC.insert(nei).second) {
+                                        qC.push_back(nei);
+                                    }
+                                }
+                            }
+                            if (compCnt > maxChainCompWinCount) maxChainCompWinCount = compCnt;
+                        }
+                        if (ringWinCount >= maxChainCompWinCount) {
+                            skipHeteroTieDemotion = true;
+                        }
+                    }
+                    if (!skipHeteroTieDemotion) {
+                        hasPrincipalGroupOrMultipleRings = true;
+                    }
                 }
             }
             // Case 2: Single ring
@@ -29374,6 +32958,16 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                         for (int nei : g.nodes[pc].neighbors) {
                             if (ringNodeSet.count(nei)) { attachedToCurrentRing = true; break; }
                         }
+                        if (!attachedToCurrentRing && candBestRank == 34 && candBestRank < otherRingBestRank) {
+                            for (size_t ni = 0; ni < g.nodes[pc].neighbors.size() && !attachedToCurrentRing; ++ni) {
+                                int nNode = g.nodes[pc].neighbors[ni];
+                                if (g.nodes[nNode].atomicNumber == 7 && g.nodes[pc].bondOrders[ni] == 1) {
+                                    for (int nn : g.nodes[nNode].neighbors) {
+                                        if (ringNodeSet.count(nn)) { attachedToCurrentRing = true; break; }
+                                    }
+                                }
+                            }
+                        }
                     }
                     bool subordAmineOnSharedN = false;
                     if (gt == GroupType::AMINE && candBestRank == 34 && g.nodes[pc].neighbors.size() <= 4) {
@@ -29423,6 +33017,7 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
 
     std::vector<std::vector<int>> ringCandidates;
     if (rType == RingType::FURAN || rType == RingType::THIOPHENE || rType == RingType::SELENOPHENE || rType == RingType::TELLUROPHENE || rType == RingType::PHOSPHININE || rType == RingType::PYRROLE || rType == RingType::PYRIDINE ||
+        rType == RingType::PYRAN || rType == RingType::THIOPYRAN ||
         rType == RingType::PYRROLIDINE || rType == RingType::PIPERIDINE || rType == RingType::TETRAHYDROFURAN || rType == RingType::TETRAHYDROTHIOPHENE ||
         rType == RingType::AZEPINE || rType == RingType::OXEPINE ||
         rType == RingType::THIEPINE || rType == RingType::SELENEPINE ||
@@ -29538,7 +33133,7 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
         int reqNIdx = (rType == RingType::ISOXAZOLE || rType == RingType::ISOTHIAZOLE) ? 1 : 2;
         if (fwd[reqNIdx] == hN) ringCandidates.push_back(fwd);
         if (bwd[reqNIdx] == hN) ringCandidates.push_back(bwd);
-    } else if (rType == RingType::GENERAL_HETEROCYCLE) {
+    } else if (rType == RingType::GENERAL_HETEROCYCLE || rType == RingType::LARGE_HETEROCYCLE) {
         // P-22.2.2.1.3: seed candidates from positions of the most-senior heteroatom
         // (lowest hwSeniorityRank value). All such positions as both fwd and bwd.
         int minRank = 99;
@@ -29586,6 +33181,7 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
         std::set<int> handledBranchStereoIds;
         std::set<std::pair<int, int>> handledBranchBonds;
         std::vector<int> hydroLocants; // Theme 4: this candidate's locants for monocyclicHydroNodes
+        int indicatedH = 0;
         int multAttachLocant = -1;
     };
 
@@ -29626,6 +33222,25 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
             sig.hydroLocants.push_back(locantMap[node]);
         }
         std::sort(sig.hydroLocants.begin(), sig.hydroLocants.end());
+        if ((rType == RingType::PYRAN || rType == RingType::THIOPYRAN) && sig.hydroLocants.size() == 3) {
+            if (winningType == GroupType::KETONE) {
+                for (int node : monocyclicHydroNodes) {
+                    if (!principalCarbons.count(node)) continue;
+                    int loc = locantMap[node];
+                    if ((loc == 2 || loc == 4 || loc == 6) && (sig.indicatedH == 0 || loc < sig.indicatedH)) {
+                        sig.indicatedH = loc;
+                    }
+                }
+            }
+            if (sig.indicatedH == 0) {
+                for (int l : sig.hydroLocants) {
+                    if (l == 2 || l == 4 || l == 6) {
+                        sig.indicatedH = l;
+                        break;
+                    }
+                }
+            }
+        }
         if (localMultAttachIndigoIdx >= 0 && indigoToGraphIdx.count(localMultAttachIndigoIdx)) {
             int multNode = indigoToGraphIdx.at(localMultAttachIndigoIdx);
             if (locantMap.count(multNode)) {
@@ -29723,7 +33338,8 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
         ChalcogenOxidationSets phase2Chalc{
             thioetherSulfurs, sulfoxideSulfurs, sulfoneSulfurs,
             selenoetherSeleniums, selenoxideSeleniums, selenoneSeleniums,
-            telluroetherTelluriums, telluroxideTelluriums, telluroneTelluriums
+            telluroetherTelluriums, telluroxideTelluriums, telluroneTelluriums,
+            disulfideSulfurs
         };
         bool phase2SubErr = false;
         SubstituentContext phase2SubCtx{
@@ -29788,10 +33404,11 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                     if (nz == 8 && order == 1 && !etherOxygens.count(nei) && winningType == GroupType::ALCOHOL &&
                         (g.nodes[nei].totalH >= 1 || g.nodes[nei].neighbors.size() == 1)) {
                         skipPrincipal = true;
-                    } else if ((nz == 8 && order == 2 && (winningType == GroupType::ALDEHYDE || winningType == GroupType::KETONE)) ||
-                               (nz == 16 && order == 2 && (winningType == GroupType::THIAL || winningType == GroupType::THIONE))) {
+                    } else if (g.nodes[rNode].atomicNumber == 6 &&
+                               ((nz == 8 && order == 2 && (winningType == GroupType::ALDEHYDE || winningType == GroupType::KETONE)) ||
+                                (nz == 16 && order == 2 && (winningType == GroupType::THIAL || winningType == GroupType::THIONE)))) {
                         skipPrincipal = true;
-                    } else if (nz == 7 && order == 1 && winningType == GroupType::AMINE) {
+                    } else if (nz == 7 && order == 1 && !allSSSRNodes.count(nei) && winningType == GroupType::AMINE) {
                         bool isDirectNPrefix = carbonAzide.count(rNode) && ringNodeSet.count(rNode) > 0 &&
                                                std::find(carbonAzide[rNode].begin(), carbonAzide[rNode].end(), nei) != carbonAzide[rNode].end();
                         isDirectNPrefix = isDirectNPrefix || isIsocyanateNitrogen(nei, rNode, g) ||
@@ -29806,7 +33423,8 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                             ChalcogenOxidationSets localMonoChalc{
                                 thioetherSulfurs, sulfoxideSulfurs, sulfoneSulfurs,
                                 selenoetherSeleniums, selenoxideSeleniums, selenoneSeleniums,
-                                telluroetherTelluriums, telluroxideTelluriums, telluroneTelluriums
+                                telluroetherTelluriums, telluroxideTelluriums, telluroneTelluriums,
+                                disulfideSulfurs
                             };
                             SubstituentContext localMonoCtx{
                                 g, mol, allSSSRRings, localMonoChalc,
@@ -29851,6 +33469,7 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
             if (a.heteroatomLocants != b.heteroatomLocants) return a.heteroatomLocants < b.heteroatomLocants;
             if (a.heteroatomSeniorityAtLocants != b.heteroatomSeniorityAtLocants) return a.heteroatomSeniorityAtLocants < b.heteroatomSeniorityAtLocants;
             if (a.principalLocants != b.principalLocants) return a.principalLocants < b.principalLocants;
+            if (a.indicatedH != b.indicatedH) return a.indicatedH < b.indicatedH;
             // Theme 4: lowest-locants tiebreak for the hydro-prefix positions
             // (P-31.1.4.3) -- otherwise two candidates tied on every other
             // criterion (e.g. an unsubstituted dihydropyridine, where both
@@ -30053,11 +33672,21 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
     }
     if (!monocyclicHydroNodes.empty()) {
         QString hydroErr;
-        QString hydroPrefix = formatMonocyclicHydroPrefix(monocyclicHydroNodes, graphIdToLocant, ringSize, parentNameRoot, hydroErr);
-        if (hydroPrefix.isEmpty()) {
-            return {false, "", hydroErr};
+        if ((rType == RingType::PYRAN || rType == RingType::THIOPYRAN) && monocyclicHydroNodes.size() == 3) {
+            QString dhpStem = formatDihydroPyranIndicatedStem(
+                monocyclicHydroNodes, graphIdToLocant, parentNameRoot, hydroErr,
+                (winningType == GroupType::KETONE) ? &principalCarbons : nullptr);
+            if (dhpStem.isEmpty()) {
+                return {false, "", hydroErr};
+            }
+            parentNameRoot = dhpStem;
+        } else {
+            QString hydroPrefix = formatMonocyclicHydroPrefix(monocyclicHydroNodes, graphIdToLocant, ringSize, parentNameRoot, hydroErr);
+            if (hydroPrefix.isEmpty()) {
+                return {false, "", hydroErr};
+            }
+            parentNameRoot = hydroPrefix + parentNameRoot;
         }
-        parentNameRoot = hydroPrefix + parentNameRoot;
     }
 
     ensureStereo();
@@ -30644,7 +34273,8 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
             ChalcogenOxidationSets naphthChalc{
                 thioetherSulfurs, sulfoxideSulfurs, sulfoneSulfurs,
                 selenoetherSeleniums, selenoxideSeleniums, selenoneSeleniums,
-                telluroetherTelluriums, telluroxideTelluriums, telluroneTelluriums
+                telluroetherTelluriums, telluroxideTelluriums, telluroneTelluriums,
+                disulfideSulfurs
             };
             bool naphthSubErr = false;
             SubstituentContext naphthSubCtx{
@@ -31112,7 +34742,8 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                             isNitroIsoOrAzide = true;
                             pseudohalides.push_back(nei);
                         }
-                        if (!isNitroIsoOrAzide) singleN.push_back(nei);
+                        bool isRingCNBond = allSSSRNodes.count(static_cast<int>(i)) && allSSSRNodes.count(nei);
+                        if (!isNitroIsoOrAzide && !isRingCNBond) singleN.push_back(nei);
                     }
                     else if (nZ == 7 && order == 3) tripleN.push_back(nei);
                     else if ((nZ == 9 || nZ == 17 || nZ == 35 || nZ == 53) && order == 1) halogens.push_back(nei);
@@ -31357,6 +34988,22 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                                 if (ohCount == 2 && singleO.size() == 2 && singleN.empty()) {
                                     return {true, "carbonic acid", ""};
                                 }
+                                if (ohCount == 1 && singleO.size() == 1 && singleN.empty() && g.nodes.size() == 7) {
+                                    int pNode = -1;
+                                    for (int nei : node.neighbors) if (g.nodes[nei].atomicNumber == 15) pNode = nei;
+                                    if (pNode != -1 && g.nodes[pNode].neighbors.size() == 4) {
+                                        int pDblO = 0, pOH = 0;
+                                        for (size_t pk = 0; pk < g.nodes[pNode].neighbors.size(); ++pk) {
+                                            int pNei = g.nodes[pNode].neighbors[pk];
+                                            if (pNei == static_cast<int>(i)) continue;
+                                            if (g.nodes[pNei].atomicNumber == 8 && g.nodes[pNei].neighbors.size() == 1) {
+                                                if (g.nodes[pNode].bondOrders[pk] == 2) ++pDblO;
+                                                else if (g.nodes[pNode].bondOrders[pk] == 1) ++pOH;
+                                            }
+                                        }
+                                        if (pDblO == 1 && pOH == 2) return {true, "phosphonoformic acid", ""};
+                                    }
+                                }
                             }
                             if (hasMoreSeniorNonRootlessOutside(
                                     static_cast<int>(i), g, allSSSRNodes, carbonSulfonicAcid, carbonSulfonamide,
@@ -31435,6 +35082,37 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                             continue;
                         }
                         return {false, "", "Carbonic/carbamic acid derivatives (rootless acyl carbons) are not supported in this phase."};
+                    }
+                    if (singleC == 1 && !allSSSRNodes.count(static_cast<int>(i)) &&
+                        doubleO.size() == 1 && singleN.size() == 1 && singleO.empty() &&
+                        halogens.empty() && pseudohalides.empty()) {
+                        int sN = singleN[0];
+                        int cOther = -1;
+                        for (int nei : node.neighbors) {
+                            if (g.nodes[nei].atomicNumber == 6) { cOther = nei; break; }
+                        }
+                        bool isSimpleMonoRingN = false;
+                        if (allSSSRNodes.count(sN)) {
+                            int hitIdx = -1, hitCnt = 0;
+                            for (size_t ri = 0; ri < allSSSRRings.size(); ++ri) {
+                                if (allSSSRRings[ri].count(sN)) { hitIdx = static_cast<int>(ri); ++hitCnt; }
+                            }
+                            if (hitCnt == 1 && hitIdx >= 0) {
+                                bool sharesAtom = false;
+                                for (size_t rj = 0; rj < allSSSRRings.size(); ++rj) {
+                                    if (static_cast<int>(rj) == hitIdx) continue;
+                                    for (int rn : allSSSRRings[hitIdx]) {
+                                        if (allSSSRRings[rj].count(rn)) { sharesAtom = true; break; }
+                                    }
+                                    if (sharesAtom) break;
+                                }
+                                isSimpleMonoRingN = !sharesAtom;
+                            }
+                        }
+                        if (isSimpleMonoRingN && cOther != -1 && !allSSSRNodes.count(cOther)) {
+                            carbonGroup[i] = GroupType::KETONE;
+                            continue;
+                        }
                     }
                     bool isHydrazide = false;
                     for (int sN : singleN) {
@@ -31574,7 +35252,24 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                 } else if (!singleN.empty()) {
                     bool hasNonRingN = false;
                     for (int nNode : singleN) {
-                        if (allSSSRNodes.count(nNode) == 0) hasNonRingN = true;
+                        if (allSSSRNodes.count(nNode) == 0) {
+                            bool hasAcylNeighbor = false;
+                            for (size_t nk = 0; nk < g.nodes[nNode].neighbors.size(); ++nk) {
+                                int nNei = g.nodes[nNode].neighbors[nk];
+                                if (nNei == static_cast<int>(i) || g.nodes[nNode].bondOrders[nk] != 1) continue;
+                                if (g.nodes[nNei].atomicNumber == 15) {
+                                    for (size_t mk = 0; mk < g.nodes[nNei].neighbors.size(); ++mk) {
+                                        int aZ = g.nodes[g.nodes[nNei].neighbors[mk]].atomicNumber;
+                                        if ((aZ == 8 || aZ == 16) && g.nodes[nNei].bondOrders[mk] == 2) {
+                                            hasAcylNeighbor = true;
+                                            break;
+                                        }
+                                    }
+                                }
+                                if (hasAcylNeighbor) break;
+                            }
+                            if (!hasAcylNeighbor) hasNonRingN = true;
+                        }
                         auto azoName = tryNameAzoCompound(static_cast<int>(i), nNode, g, allSSSRRings, mol);
                         if (azoName.has_value()) {
                             if (!azoName->isEmpty()) return {true, *azoName, ""};
@@ -32067,7 +35762,8 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
         ChalcogenOxidationSets acycChalc{
             thioetherSulfurs, sulfoxideSulfurs, sulfoneSulfurs,
             selenoetherSeleniums, selenoxideSeleniums, selenoneSeleniums,
-            telluroetherTelluriums, telluroxideTelluriums, telluroneTelluriums
+            telluroetherTelluriums, telluroxideTelluriums, telluroneTelluriums,
+            disulfideSulfurs
         };
         bool acycSubErr = false;
         SubstituentContext acycSubCtx{
@@ -34368,7 +38064,8 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
         ChalcogenOxidationSets prepChalc{
             thioetherSulfurs, sulfoxideSulfurs, sulfoneSulfurs,
             selenoetherSeleniums, selenoxideSeleniums, selenoneSeleniums,
-            telluroetherTelluriums, telluroxideTelluriums, telluroneTelluriums
+            telluroetherTelluriums, telluroxideTelluriums, telluroneTelluriums,
+            disulfideSulfurs
         };
         std::function<void()> prepEnsureStereo = ensureStereo;
         bool prepSubErr = false;
@@ -36336,253 +40033,10 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                     int spiroDeg = 0;
                     for (int nei : g.nodes[spiroAtom].neighbors) if (allUnion.count(nei)) spiroDeg++;
                     if (spiroDeg == 4) {
-                        std::map<int, int> graphToIndigo;
-                        for (const auto &kv : indigoToGraphIdx) graphToIndigo[kv.second] = kv.first;
-
-                        auto resolveSpiroComp = [&](const std::vector<int> &compRings,
-                                                    const std::set<int> &compNodes) -> std::vector<RingSystemNameResult> {
-                            std::vector<RingSystemNameResult> outCands;
-                            if (compRings.size() == 1) {
-                                for (int a : compNodes) {
-                                    if (a == spiroAtom) continue;
-                                    int d = 0;
-                                    for (int nei : g.nodes[a].neighbors) if (compNodes.count(nei)) d++;
-                                    if (d != 2) return outCands;
-                                }
-                                std::vector<int> monoCycle;
-                                int cur = spiroAtom, prev = -1;
-                                do {
-                                    monoCycle.push_back(cur);
-                                    int nxt = -1;
-                                    for (int nei : g.nodes[cur].neighbors) {
-                                        if (compNodes.count(nei) && nei != prev) { nxt = nei; break; }
-                                    }
-                                    prev = cur; cur = nxt;
-                                } while (cur != -1 && cur != spiroAtom && monoCycle.size() <= compNodes.size());
-                                if (monoCycle.size() != compNodes.size()) return outCands;
-
-                                bool monoArom = false;
-                                for (const auto &gb : g.bonds) {
-                                    if (compNodes.count(gb.u) && compNodes.count(gb.v) && gb.order == 4) { monoArom = true; break; }
-                                }
-                                std::vector<int> monoHetero;
-                                for (int n : compNodes) if (g.nodes[n].atomicNumber != 6) monoHetero.push_back(n);
-                                int mSize = static_cast<int>(monoCycle.size());
-
-                                if (!monoArom && monoHetero.empty()) {
-                                    QString root = "cyclo" + chainRoot(mSize);
-                                    std::vector<std::pair<int, int>> dbs, tbs;
-                                    for (const auto &gb : g.bonds) {
-                                        if (compNodes.count(gb.u) && compNodes.count(gb.v)) {
-                                            if (gb.order == 2) dbs.push_back({gb.u, gb.v});
-                                            else if (gb.order == 3) tbs.push_back({gb.u, gb.v});
-                                        }
-                                    }
-                                    if (dbs.empty() && tbs.empty()) {
-                                        QString monoName = root + "ane";
-                                        for (int dir = 0; dir < 2; ++dir) {
-                                            std::map<int, QString> lm;
-                                            for (int i = 0; i < mSize; ++i) {
-                                                int idx = (dir == 0) ? i : ((mSize - i) % mSize);
-                                                lm[monoCycle[idx]] = QString::number(i + 1);
-                                            }
-                                            outCands.push_back(RingSystemNameResult{true, "", monoName, std::move(lm)});
-                                        }
-                                    } else if (tbs.empty()) {
-                                        std::vector<std::pair<std::vector<int>, std::map<int, QString>>> dbCands;
-                                        for (int dir = 0; dir < 2; ++dir) {
-                                            std::map<int, int> lm;
-                                            for (int i = 0; i < mSize; ++i) {
-                                                int idx = (dir == 0) ? i : ((mSize - i) % mSize);
-                                                lm[monoCycle[idx]] = i + 1;
-                                            }
-                                            std::vector<int> dLocs;
-                                            bool wrapOk = true;
-                                            for (const auto &b : dbs) {
-                                                int l1 = std::min(lm[b.first], lm[b.second]);
-                                                int l2 = std::max(lm[b.first], lm[b.second]);
-                                                if (l2 - l1 == 1) dLocs.push_back(l1);
-                                                else wrapOk = false;
-                                            }
-                                            if (!wrapOk) continue;
-                                            std::sort(dLocs.begin(), dLocs.end());
-                                            std::map<int, QString> slm;
-                                            for (const auto &kv : lm) slm[kv.first] = QString::number(kv.second);
-                                            dbCands.push_back({dLocs, std::move(slm)});
-                                        }
-                                        if (!dbCands.empty()) {
-                                            auto bestDb = std::min_element(dbCands.begin(), dbCands.end(),
-                                                [](const auto &a, const auto &b) { return a.first < b.first; });
-                                            const auto &dLocs = bestDb->first;
-                                            QStringList ls; for (int l : dLocs) ls.append(QString::number(l));
-                                            QString monoName = (dLocs.size() == 1)
-                                                ? (root + "-" + ls[0] + "-ene")
-                                                : (root + "a-" + ls.join(",") + "-" + multiPrefix(static_cast<int>(dLocs.size())) + "ene");
-                                            for (const auto &c : dbCands) {
-                                                if (c.first == dLocs) outCands.push_back(RingSystemNameResult{true, "", monoName, c.second});
-                                            }
-                                        }
-                                    }
-                                } else if (!monoHetero.empty()) {
-                                    RingType mType;
-                                    QString mRoot, mErr;
-                                    if (classifyMonocyclicHeteroRing(g, monoHetero, mSize, monoCycle, mType, mRoot, mErr, true)) {
-                                        bool allSingleMono = true;
-                                        for (const auto &gb : g.bonds) {
-                                            if (compNodes.count(gb.u) && compNodes.count(gb.v) && gb.order != 1) {
-                                                allSingleMono = false;
-                                                break;
-                                            }
-                                        }
-                                        QString monoName = (mType == RingType::GENERAL_HETEROCYCLE)
-                                            ? buildCanonicalGeneralHeterocycleName(g, monoCycle, monoHetero, allSingleMono)
-                                            : mRoot;
-                                        if (monoHetero.size() == 1 && monoName.startsWith("1-")) {
-                                            monoName = monoName.mid(2);
-                                        }
-                                        using KeyT = std::pair<std::vector<int>, std::vector<std::pair<int, int>>>;
-                                        std::vector<std::pair<KeyT, std::map<int, QString>>> allRot;
-                                        for (int st = 0; st < mSize; ++st) {
-                                            if (g.nodes[monoCycle[st]].atomicNumber == 6) continue;
-                                            for (int dir = 0; dir < 2; ++dir) {
-                                                std::map<int, QString> lm;
-                                                std::vector<int> hLocs;
-                                                std::vector<std::pair<int, int>> senLocs;
-                                                for (int i = 0; i < mSize; ++i) {
-                                                    int idx = (dir == 0) ? ((st + i) % mSize) : ((st - i + mSize) % mSize);
-                                                    int at = monoCycle[idx];
-                                                    lm[at] = QString::number(i + 1);
-                                                    int z = g.nodes[at].atomicNumber;
-                                                    if (z != 6) {
-                                                        hLocs.push_back(i + 1);
-                                                        senLocs.push_back({hwSeniorityRank(z), i + 1});
-                                                    }
-                                                }
-                                                std::sort(senLocs.begin(), senLocs.end());
-                                                allRot.push_back({{hLocs, senLocs}, std::move(lm)});
-                                            }
-                                        }
-                                        if (!allRot.empty()) {
-                                            auto bestKey = std::min_element(allRot.begin(), allRot.end(),
-                                                [](const auto &a, const auto &b) { return a.first < b.first; })->first;
-                                            for (const auto &r : allRot) {
-                                                if (r.first == bestKey) outCands.push_back(RingSystemNameResult{true, "", monoName, r.second});
-                                            }
-                                        }
-                                    }
-                                }
-                                return outCands;
-                            }
-
-                            std::vector<std::set<int>> indRings;
-                            for (int ri : compRings) {
-                                std::set<int> ir;
-                                for (int n : allSSSRRings[ri]) if (graphToIndigo.count(n)) ir.insert(graphToIndigo[n]);
-                                indRings.push_back(std::move(ir));
-                            }
-                            std::vector<RingSystemNameResult> retSymCands;
-                            if (auto retRes = tryRetainedBaseDecomposition(mol, &indRings, &retSymCands)) {
-                                if (retSymCands.empty()) retSymCands.push_back(*retRes);
-                                for (const auto &rc : retSymCands) {
-                                    RingSystemNameResult mapped;
-                                    mapped.success = rc.success;
-                                    mapped.baseName = rc.baseName;
-                                    for (const auto &kv : rc.locantMap) {
-                                        if (indigoToGraphIdx.count(kv.first)) mapped.locantMap[indigoToGraphIdx.at(kv.first)] = kv.second;
-                                    }
-                                    if (mapped.locantMap.size() == compNodes.size()) outCands.push_back(std::move(mapped));
-                                }
-                                if (!outCands.empty()) return outCands;
-                            }
-
-                            if (compRings.size() == 2) {
-                                RingSystemNameResult p31 = namePhase31BenzoFusion(g, mol, indigoToGraphIdx, 2, &indRings);
-                                if (p31.success && p31.locantMap.size() == compNodes.size()) {
-                                    outCands.push_back(std::move(p31));
-                                    return outCands;
-                                }
-                                TwoRingHeteroResult t2 = detectTwoRingHeteroFusion(g, mol, indigoToGraphIdx, &indRings, false);
-                                if (t2.matched) {
-                                    std::set<int> compSys = t2.ring1Nodes;
-                                    compSys.insert(t2.ring2Nodes.begin(), t2.ring2Nodes.end());
-                                    std::set<int> subNodes;
-                                    for (int n : compSys) {
-                                        for (int nei : g.nodes[n].neighbors) {
-                                            if (!compSys.count(nei) && g.nodes[nei].atomicNumber != 1) subNodes.insert(n);
-                                        }
-                                    }
-                                    std::set<int> hydroSet(t2.hydroNodes.begin(), t2.hydroNodes.end());
-                                    std::map<int, QString> periphMap = computePeripheralNumbering(
-                                        g, t2.ring1Nodes, t2.ring2Nodes, t2.bhA, t2.bhB, subNodes, t2.needsIndicatedH, {}, hydroSet);
-                                    QString baseNm;
-                                    if (!periphMap.empty() && formatTwoRingHeteroBaseName(t2, periphMap, baseNm)) {
-                                        outCands.push_back(RingSystemNameResult{true, "", baseNm, std::move(periphMap)});
-                                        return outCands;
-                                    }
-                                }
-                                std::vector<Graph> bCands = buildBicyclicCandidateGraphs(g, mol, &indigoToGraphIdx, compNodes, true);
-                                std::optional<std::vector<std::pair<int, int>>> bestDbLocs;
-                                std::vector<RingSystemNameResult> bestBCands;
-                                for (const Graph &candG : bCands) {
-                                    BicyclicEvalResult evalRes = evaluateBicyclicSystem(candG, compNodes, {});
-                                    if (!evalRes.valid || evalRes.bestCands.empty()) continue;
-                                    std::vector<RingSystemNameResult> phaseRes;
-                                    for (const auto &c : evalRes.bestCands) {
-                                        bool outRej = false;
-                                        QString baseNm = buildBicyclicBaseName(candG, compNodes, evalRes, c, outRej, true);
-                                        if (!outRej && !baseNm.isEmpty()) {
-                                            std::map<int, QString> lm;
-                                            for (const auto &kv : c.locantOf) lm[kv.first] = QString::number(kv.second);
-                                            phaseRes.push_back(RingSystemNameResult{true, "", baseNm, std::move(lm)});
-                                        }
-                                    }
-                                    if (phaseRes.empty()) continue;
-                                    const auto &dbLocs = evalRes.bestCands[0].doubleBondLocants;
-                                    if (!bestDbLocs || lessDoubleBondLocants(dbLocs, *bestDbLocs)) {
-                                        bestDbLocs = dbLocs;
-                                        bestBCands = std::move(phaseRes);
-                                    }
-                                }
-                                if (!bestBCands.empty()) return bestBCands;
-                            } else {
-                                auto linRes = nameLinearChainFusion(g, mol, indigoToGraphIdx, static_cast<int>(compRings.size()), -1, &indRings, {}, nullptr, true);
-                                if (!linRes.empty() && linRes[0].success && linRes[0].locantMap.size() == compNodes.size()) {
-                                    return linRes;
-                                }
-                                auto brRes = nameBranchingFusion(g, mol, indigoToGraphIdx, static_cast<int>(compRings.size()), -1, &indRings, {}, nullptr, true);
-                                if (!brRes.empty() && brRes[0].success && brRes[0].locantMap.size() == compNodes.size()) {
-                                    return brRes;
-                                }
-                                std::vector<Graph> polyCands = buildVonBaeyerCandidateGraphs(g, compNodes, true, true, mol, &indigoToGraphIdx, true);
-                                std::optional<std::vector<std::pair<int, int>>> bestDbLocs;
-                                std::vector<RingSystemNameResult> bestPCands;
-                                for (const Graph &candG : polyCands) {
-                                    PolycyclicEvalResult evalRes = evaluatePolycyclicVonBaeyerSystem(candG, compNodes, {});
-                                    if (!evalRes.valid || evalRes.bestCands.empty()) continue;
-                                    std::vector<RingSystemNameResult> phaseRes;
-                                    for (const auto &c : evalRes.bestCands) {
-                                        bool outRej = false;
-                                        QString baseNm = buildPolycyclicBaseName(candG, compNodes, evalRes, c, outRej);
-                                        if (!outRej && !baseNm.isEmpty()) {
-                                            std::map<int, QString> lm;
-                                            for (const auto &kv : c.locantOf) lm[kv.first] = QString::number(kv.second);
-                                            phaseRes.push_back(RingSystemNameResult{true, "", baseNm, std::move(lm)});
-                                        }
-                                    }
-                                    if (phaseRes.empty()) continue;
-                                    const auto &dbLocs = evalRes.bestCands[0].doubleBondLocants;
-                                    if (!bestDbLocs || lessDoubleBondLocants(dbLocs, *bestDbLocs)) {
-                                        bestDbLocs = dbLocs;
-                                        bestPCands = std::move(phaseRes);
-                                    }
-                                }
-                                if (!bestPCands.empty()) return bestPCands;
-                            }
-                            return outCands;
-                        };
-
-                        std::vector<RingSystemNameResult> candsA = resolveSpiroComp(compRingsA, nodesA);
-                        std::vector<RingSystemNameResult> candsB = resolveSpiroComp(compRingsB, nodesB);
+                        std::vector<RingSystemNameResult> candsA = resolveSpiroComponentCandidates(
+                            g, mol, indigoToGraphIdx, allSSSRRings, spiroAtom, compRingsA, nodesA);
+                        std::vector<RingSystemNameResult> candsB = resolveSpiroComponentCandidates(
+                            g, mol, indigoToGraphIdx, allSSSRRings, spiroAtom, compRingsB, nodesB);
                         if (!candsA.empty() && !candsB.empty()) {
                             FunctionalGroupClassification fgcSp = classifyFunctionalGroups(
                                 g, mol, allUnion, allSSSRRings,
@@ -40578,6 +44032,20 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
             }
 
             if (attach1 != -1 && attach2 != -1) {
+                auto tryDelegateChainSeniorOnDirectPair = [&](IupacResult &outChainRes) -> bool {
+                    for (const std::set<int> *candRing : {&ring1Nodes, &ring2Nodes}) {
+                        if (selectSeniorParent(g, *candRing, allSSSRRings, fgcSubScan).kind != SeniorParentKind::CHAIN_PARENT) {
+                            continue;
+                        }
+                        phase2ForcedHandledStereoIds.clear();
+                        phase2ForcedRingSubstituentNames.clear();
+                        phase2ForcedRingNodeSet = *candRing;
+                        IupacResult res = namePhase2Monocyclic();
+                        phase2ForcedRingNodeSet.clear();
+                        if (res.success) { outChainRes = res; return true; }
+                    }
+                    return false;
+                };
                 // Check if exactly one ring is parent-eligible
                 if (ring1Eligible && !ring2Eligible) {
                     // Relaxed plainness check: use nameRingAsSubstituent's internal validity
@@ -40588,8 +44056,12 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                         phase2ForcedRingNodeSet = ring1Nodes;
                         phase2ForcedRingSubstituentNames[attach1] = subName;
                         phase2ForcedRingSubstituentNames[attach2] = subName;
-                        return namePhase2Monocyclic();
+                        IupacResult r = namePhase2Monocyclic();
+                        phase2ForcedRingNodeSet.clear();
+                        if (r.success) return r;
                     }
+                    IupacResult chainRes;
+                    if (tryDelegateChainSeniorOnDirectPair(chainRes)) return chainRes;
                     return {false, "", deferredSection5Error.isEmpty() ? "Fused, bridged, spiro, or multiple ring systems are not supported in Phase 2." : deferredSection5Error};
                 } else if (ring2Eligible && !ring1Eligible) {
                     // Relaxed plainness check: use nameRingAsSubstituent's internal validity
@@ -40600,8 +44072,12 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                         phase2ForcedRingNodeSet = ring2Nodes;
                         phase2ForcedRingSubstituentNames[attach1] = subName;
                         phase2ForcedRingSubstituentNames[attach2] = subName;
-                        return namePhase2Monocyclic();
+                        IupacResult r = namePhase2Monocyclic();
+                        phase2ForcedRingNodeSet.clear();
+                        if (r.success) return r;
                     }
+                    IupacResult chainRes;
+                    if (tryDelegateChainSeniorOnDirectPair(chainRes)) return chainRes;
                     return {false, "", deferredSection5Error.isEmpty() ? "Fused, bridged, spiro, or multiple ring systems are not supported in Phase 2." : deferredSection5Error};
                 } else if (ring1Eligible && ring2Eligible) {
                     // Compare P-44.1.1 senior principal group rank first (e.g. -COOH beats bare heterocycle), then P-44.2.1.
@@ -40616,8 +44092,12 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                             phase2ForcedRingNodeSet = ring1Nodes;
                             phase2ForcedRingSubstituentNames[attach1] = subName;
                             phase2ForcedRingSubstituentNames[attach2] = subName;
-                            return namePhase2Monocyclic();
+                            IupacResult r = namePhase2Monocyclic();
+                            phase2ForcedRingNodeSet.clear();
+                            if (r.success) return r;
                         }
+                        IupacResult chainRes;
+                        if (tryDelegateChainSeniorOnDirectPair(chainRes)) return chainRes;
                         // nameRingAsSubstituent failed - reject cleanly
                         return {false, "", "Fused, bridged, spiro, or multiple ring systems are not supported in Phase 2."};
                     } else if (cmp == -1) {
@@ -40629,8 +44109,12 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                             phase2ForcedRingNodeSet = ring2Nodes;
                             phase2ForcedRingSubstituentNames[attach1] = subName;
                             phase2ForcedRingSubstituentNames[attach2] = subName;
-                            return namePhase2Monocyclic();
+                            IupacResult r = namePhase2Monocyclic();
+                            phase2ForcedRingNodeSet.clear();
+                            if (r.success) return r;
                         }
+                        IupacResult chainRes;
+                        if (tryDelegateChainSeniorOnDirectPair(chainRes)) return chainRes;
                         return {false, "", "Fused, bridged, spiro, or multiple ring systems are not supported in Phase 2."};
                     } else {
                         // cmp == 0: complete tie through all criteria (a)-(g)
@@ -41159,7 +44643,8 @@ SpiroNumberingResult computeSpiroNumbering(
     int ring1Size = static_cast<int>(ring1Nodes.size());
     int ring2Size = static_cast<int>(ring2Nodes.size());
 
-    if (ring1Size < 3 || ring1Size > 12 || ring2Size < 3 || ring2Size > 12) {
+    if (ring1Size < 3 || ring1Size > 30 || ring2Size < 3 || ring2Size > 30 ||
+        chainRoot(ring1Size + ring2Size - 1).isEmpty()) {
         result.error = "Spiro ring size or sharing not supported.";
         return result;
     }
