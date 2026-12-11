@@ -11998,6 +11998,194 @@ int main() {
         }
     }
 
+    // --- Phase 8 WS6: organic long-tail generalization targets + determinism ---
+    {
+        struct Ws6Case {
+            const char *label;
+            const char *smiles;
+            const char *expected;
+        };
+        static const Ws6Case ws6Phase8Cases[] = {
+            {"WS6_P8 TOFOGLIFLOZIN",
+             R"(CCc1ccc(Cc2cc3[C@]4([C@H](O)[C@@H](O)[C@H](O)[C@@H](CO)O4)OCc3cc2)cc1)",
+             "(1S,3'R,4'S,5'S,6'R)-6-[(4-ethylphenyl)methyl]-6'-hydroxymethyl-1,3-dihydrospiro[2-benzofuran-1,2'-oxane]-3',4',5'-triol"},
+            {"WS6_P8 UBROGEPANT",
+             R"(C[C@H]1N(CC(F)(F)F)C(=O)[C@@H](NC(c2cc3C[C@@]4(c5c(nccc5)NC4=O)Cc3nc2)=O)C[C@H]1c1ccccc1)",
+             "(8S)-N-[(3S,5S,6R)-6-methyl-2-oxo-5-phenyl-1-(2,2,2-trifluoroethyl)piperidin-3-yl]-8'-oxospiro[2-azabicyclo[4.3.0]nona-1,3,5-triene-8,7'-2,9-diazabicyclo[4.3.0]nona-1,3,5-triene]-4-carboxamide"},
+            {"WS6_P8 ATOGEPANT",
+             R"(C[C@H]1N(CC(F)(F)F)C(=O)[C@@H](NC(c2cc3C[C@@]4(c5c(nccc5)NC4=O)Cc3nc2)=O)C[C@H]1c1c(F)c(F)ccc1F)",
+             "(8S)-N-[(3S,5S,6R)-6-methyl-2-oxo-1-(2,2,2-trifluoroethyl)-5-(2,3,6-trifluorophenyl)piperidin-3-yl]-8'-oxospiro[2-azabicyclo[4.3.0]nona-1,3,5-triene-8,7'-2,9-diazabicyclo[4.3.0]nona-1,3,5-triene]-4-carboxamide"},
+            {"WS6_P8 TRILACICLIB",
+             R"(CN1CCN(c2cnc(Nc3nc4c(cc5C(=O)NCC6(CCCCC6)[n]54)cn3)cc2)CC1)",
+             "4'-[(5-(4-methylpiperazin-1-yl)pyridin-2-yl)amino]spiro[cyclohexane-1,13'-1,3,5,11-tetraazatricyclo[7.4.0.0^{2,7}]trideca-2,4,6,8-tetraen]-10'-one"},
+            {"WS6_P8 IVABRADINE",
+             R"(COc1c(OC)cc2CC(N(CCc2c1)CCCN(C[C@@H]1c2c(cc(c(c2)OC)OC)C1)C)=O)",
+             "9,10-dimethoxy-4-(3-{[(7S)-3,4-dimethoxybicyclo[4.2.0]octa-1,3,5-trien-7-ylmethyl](methyl)amino}propyl)-4-azabicyclo[5.4.0]undeca-1(11),7,9-trien-3-one"},
+            {"WS6_P8 PRAVASTATIN",
+             R"(CC[C@@H](C(O[C@@H]1[C@H]2C(C=C[C@@H]([C@@H]2CC[C@H](C[C@H](CC(O)=O)O)O)C)=C[C@@H](O)C1)=O)C)",
+             "(3R,5R)-3,5-dihydroxy-7-((1S,3S,7S,8S,8aR)-3-hydroxy-7-methyl-1-[((1S)-1-methylpropyl)carbonyloxy]-1,2,3,7,8,8a-hexahydronaphthalen-8-yl)heptanoic acid"},
+            {"WS6_P8 PRAVASTATIN SODIUM",
+             R"(CC[C@@H](C(O[C@@H]1[C@H]2C(C=C[C@@H]([C@@H]2CC[C@H](C[C@H](CC([O-])=O)O)O)C)=C[C@@H](O)C1)=O)C)",
+             "(3R,5R)-3,5-dihydroxy-7-((1S,3S,7S,8S,8aR)-3-hydroxy-7-methyl-1-[((1S)-1-methylpropyl)carbonyloxy]-1,2,3,7,8,8a-hexahydronaphthalen-8-yl)heptanoate(1-)"},
+            {"WS6_P8 DELAVIRDINE",
+             R"(CC(Nc1c(N2CCN(C(c3[nH]c4c(cc(cc4)NS(=O)(=O)C)c3)=O)CC2)nccc1)C)",
+             "N-(2-((4-{3-[(1-methylethyl)amino]pyridin-2-yl}piperazin-1-yl)carbonyl)indol-5-yl)methanesulfonamide"},
+            {"WS6_P8 COBIMETINIB",
+             R"(O=C(N1CC([C@H]2NCCCC2)(O)C1)c1c(Nc2c(F)cc(I)cc2)c(F)c(F)cc1)",
+             "{2-[(2-fluoro-4-iodophenyl)amino]-3,4-difluorophenyl}{3-hydroxy-3-[(2S)-piperidin-2-yl]azetidin-1-yl}methanone"},
+            {"WS6_P8 GOSOGLIPTIN",
+             R"(O=C(N1CC(F)(F)CC1)[C@H]1NC[C@@H](N2CCN(c3ncccn3)CC2)C1)",
+             "(3,3-difluoropyrrolidin-1-yl){(2S,4S)-4-[4-(pyrimidin-2-yl)piperazin-1-yl]pyrrolidin-2-yl}methanone"},
+            {"WS6_P8 TENELIGLIPTIN",
+             R"(Cc1n[n](-c2ccccc2)c(N2CCN([C@H]3C[C@@H](C(N4CSCC4)=O)NC3)CC2)c1)",
+             "(thiazolidin-3-yl){(2S,4S)-4-[4-(3-methyl-1-phenylpyrazol-5-yl)piperazin-1-yl]pyrrolidin-2-yl}methanone"},
+            {"WS6_P8 VONOPRAZAN",
+             R"(CNCc1c[n](S(c2cnccc2)(=O)=O)c(-c2c(F)cccc2)c1)",
+             "N-[{1-[(pyridin-3-yl)sulfonyl]-5-(2-fluorophenyl)pyrrol-3-yl}methyl]methanamine"},
+            {"WS6_P8 FULVESTRANT",
+             R"(C[C@@]12[C@@H](O)CC[C@H]1[C@H]1[C@@H](c3c(C[C@H]1CCCCCCCCC[S+](CCCC(C(F)(F)F)(F)F)[O-])cc(O)cc3)CC2)",
+             "(1R,9R,10R,11S,14S,15S)-9-(9-(4,4,5,5,5-pentafluoropentanesulfinyl)nonyl)-15-methyltetracyclo[8.7.0.0^{2,7}.0^{11,15}]heptadeca-2,4,6-triene-5,14-diol"},
+            {"WS6_P8 CANGRELOR",
+             R"(CSCCNc1c2nc[n]([C@H]3[C@H](O)[C@H](O)[C@@H](COP(OP(C(P(O)(O)=O)(Cl)Cl)(O)=O)(O)=O)O3)c2nc(SCCC(F)(F)F)n1)",
+             "([(hydroxy({[{(2R,3S,4R,5R)-5-(6-[(2-methylsulfanylethyl)amino]-2-[(3,3,3-trifluoropropyl)sulfanyl]purin-9-yl)-3,4-dihydroxytetrahydrofuran-2-yl}methyl]oxy})phosphoryl)oxy](hydroxy)phosphoryl)dichloromethanephosphonic acid"},
+            {"WS6_P8 CANGRELOR TETRASODIUM",
+             R"(CSCCNc1c2nc[n]([C@H]3[C@H](O)[C@H](O)[C@@H](COP(OP(C(P([O-])([O-])=O)(Cl)Cl)([O-])=O)([O-])=O)O3)c2nc(SCCC(F)(F)F)n1)",
+             "([(hydroxy({[{(2R,3S,4R,5R)-5-(6-[(2-methylsulfanylethyl)amino]-2-[(3,3,3-trifluoropropyl)sulfanyl]purin-9-yl)-3,4-dihydroxytetrahydrofuran-2-yl}methyl]oxy})phosphoryl)oxy](hydroxy)phosphoryl)dichloromethanephosphonate(4-)"},
+            {"WS6_P8 BALSALAZIDE",
+             R"(O=C(CCNC(c1ccc(/N=N/c2cc(C(O)=O)c(O)cc2)cc1)=O)O)",
+             "3-{4-[(E)-3-carboxy-4-hydroxyphenyldiazenyl]benzamido}propanoic acid"},
+            {"WS6_P8 BALSALAZIDE DISODIUM",
+             R"(O=C(CCNC(c1ccc(/N=N/c2cc(C([O-])=O)c(O)cc2)cc1)=O)[O-])",
+             "3-{4-[(E)-3-carboxy-4-hydroxyphenyldiazenyl]benzamido}propanoate(2-)"},
+            {"WS6_P8 SULFOX_ONE",
+             R"(O=S(CNc1ccccc1)O)",
+             "phenylaminomethanesulfinic acid"},
+            {"WS6_P8 BUNAMIODYL",
+             R"(CCCC(Nc1c(I)c(/C=C(/C(O)=O)\CC)c(I)cc1I)=O)",
+             "2-[(E)-(3-butanamido-2,4,6-triiodophenyl)methylidene]butanoic acid"},
+            {"WS6_P8 BUTRIPTYLINE",
+             R"(CC(CN(C)C)CC1c2c(cccc2)CCc2c1cccc2)",
+             "N,N-dimethyl-3-(1,2-dihydro-7H-dibenzo[1,2-a:1,2-d]cycloheptatrien-7-yl)-2-methylpropan-1-amine"},
+            {"WS6_P8 SERDEXMETHYLPHENIDATE",
+             R"(COC([C@@H]([C@@H]1N(C(OC[n+]2cc(C(N[C@H](C(O)=O)CO)=O)ccc2)=O)CCCC1)c1ccccc1)=O)",
+             "(2S)-2-[(1-[{(2R)-2-[(1R)-2-methoxy-2-oxo-1-phenylethyl]piperidin-1-yl}carbonyloxymethyl]pyridin-1-ium-3-yl)amido]-3-hydroxypropanoic acid"},
+            {"WS6_P8 SERDEX_CORE",
+             R"(COC([C@@H]([C@@H]1N(C(OC[n+]2ccccc2)=O)CCCC1)c1ccccc1)=O)",
+             "methyl (2R)-2-{(2R)-1-[(pyridin-1-ium-1-yl)methoxycarbonyl]piperidin-2-yl}-2-phenylethanoate"},
+            {"WS6_P8 CISATRACURIUM",
+             R"(COc1c(OC)cc(C[C@H]2[N@+](CCC(OCCCCCOC(CC[N@@+]3([C@H](Cc4cc(OC)c(OC)cc4)c4c(cc(c(c4)OC)OC)CC3)C)=O)=O)(C)CCc3c2cc(c(c3)OC)OC)cc1)",
+             "(5-[(2-((1R,2R)-1-[(3,4-dimethoxyphenyl)methyl]-6,7-dimethoxy-2-methyl-1,2,3,4-tetrahydroisoquinolin-2-ium-2-yl)ethyl)carbonyloxy]pentyl) 3-((1R,2R)-1-[(3,4-dimethoxyphenyl)methyl]-6,7-dimethoxy-2-methyl-1,2,3,4-tetrahydroisoquinolin-2-ium-2-yl)propanoate"},
+            {"WS6_P8 GOZETOTIDE",
+             R"(O=C(CCc1cc(CN(CC(O)=O)CCN(Cc2c(O)ccc(CCC(NCCCCCC(NCCCC[C@@H](C(O)=O)NC(N[C@H](C(O)=O)CCC(O)=O)=O)=O)=O)c2)CC(O)=O)c(O)cc1)O)",
+             "(2S)-2-[(((1S)-5-[(5-[(2-(3-[(2-hydroxy-2-oxoethyl)(2-{(2-hydroxy-2-oxoethyl)[[2-hydroxy-5-(3-hydroxy-3-oxopropyl)phenyl]methyl]amino}ethyl)aminomethyl]-4-hydroxyphenyl)ethyl)amido]pentyl)amido]-1-carboxypentyl)amino)amido]pentanedioic acid"},
+        };
+        for (const auto &c : ws6Phase8Cases) {
+            int m = indigoLoadMoleculeFromString(c.smiles);
+            if (m <= 0) {
+                std::cout << "[FAIL] " << c.label << " failed to load SMILES\n";
+                failed++;
+                continue;
+            }
+            auto res = IupacNamer::generateName(m);
+            indigoFree(m);
+            if (res.success && res.name == QString::fromUtf8(c.expected)) {
+                std::cout << "[PASS] " << c.label << "\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] " << c.label << " expected '" << c.expected
+                          << "', got success=" << res.success << " name='" << res.name.toStdString()
+                          << "' err='" << res.error.toStdString() << "'\n";
+                failed++;
+            }
+        }
+        static const char *ws6NegativeGuards[] = {
+            "O=C1N(c2ccccc2)N(c2ccccc2)C(=O)C1CC[S+](c1ccccc1)[O-]",
+            "CC(OC(=O)NCC1(CC(=O)O)CCCCC1)OC(=O)C(C)C",
+            "CC[N+](CCOc1c(OCC[N+](CC)(CC)CC)c(OCC[N+](CC)(CC)CC)ccc1)(CC)CC",
+            "C1CCN(CC1)C(=O)c1ccccc1",
+        };
+        for (const char *negSmi : ws6NegativeGuards) {
+            int m = indigoLoadMoleculeFromString(negSmi);
+            if (m <= 0) {
+                failed++;
+                continue;
+            }
+            auto res = IupacNamer::generateName(m);
+            indigoFree(m);
+            if (!res.success) {
+                std::cout << "[PASS] WS6_P8 negative guard kept rejected: " << negSmi << "\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] WS6_P8 negative guard unexpected success: " << negSmi
+                          << " -> '" << res.name.toStdString() << "'\n";
+                failed++;
+            }
+        }
+        for (size_t idx = 0; idx < sizeof(ws6Phase8Cases) / sizeof(ws6Phase8Cases[0]); ++idx) {
+            const auto &c = ws6Phase8Cases[idx];
+            const QString expQ = QString::fromUtf8(c.expected);
+            int mOrig = indigoLoadMoleculeFromString(c.smiles);
+            if (mOrig <= 0) { failed++; continue; }
+            const char *origInchiRaw = indigoInchiGetInchi(mOrig);
+            const std::string origKey = origInchiRaw ? (indigoInchiGetInchiKey(origInchiRaw) ? indigoInchiGetInchiKey(origInchiRaw) : "") : "";
+            int nAtoms = indigoCountAtoms(mOrig);
+            bool ok = (nAtoms > 0);
+            int verifiedSeeds = 0;
+            std::string failInfo;
+            for (int seed = 1; seed <= 5 && ok; ++seed) {
+                std::vector<int> perm(nAtoms);
+                for (int i = 0; i < nAtoms; ++i) perm[i] = i;
+                unsigned long long rng = 0x9E3779B97F4A7C15ULL ^ (static_cast<unsigned long long>(seed) * 0xBF58476D1CE4E5B9ULL);
+                for (int i = nAtoms - 1; i > 0; --i) {
+                    rng ^= rng >> 12;
+                    rng ^= rng << 25;
+                    rng ^= rng >> 27;
+                    int j = static_cast<int>((rng * 0x2545F4914F6CDD1DULL) % static_cast<unsigned long long>(i + 1));
+                    std::swap(perm[i], perm[j]);
+                }
+                int mSub = indigoGetSubmolecule(mOrig, nAtoms, perm.data());
+                int mClone = (mSub > 0) ? indigoClone(mSub) : -1;
+                if (mSub > 0) indigoFree(mSub);
+                const char *permSmiRaw = (mClone > 0) ? indigoSmiles(mClone) : nullptr;
+                const std::string permSmi = permSmiRaw ? permSmiRaw : "";
+                if (mClone > 0) indigoFree(mClone);
+                int mPerm = !permSmi.empty() ? indigoLoadMoleculeFromString(permSmi.c_str()) : -1;
+                if (mPerm <= 0) {
+                    ok = false;
+                    failInfo = "seed " + std::to_string(seed) + " reload failed";
+                    break;
+                }
+                if (!origKey.empty()) {
+                    const char *pInchiRaw = indigoInchiGetInchi(mPerm);
+                    const std::string pKey = pInchiRaw ? (indigoInchiGetInchiKey(pInchiRaw) ? indigoInchiGetInchiKey(pInchiRaw) : "") : "";
+                    if (pKey != origKey) {
+                        indigoFree(mPerm);
+                        continue;
+                    }
+                }
+                verifiedSeeds++;
+                IupacResult resPerm = IupacNamer::generateName(mPerm);
+                indigoFree(mPerm);
+                if (!resPerm.success || resPerm.name != expQ) {
+                    ok = false;
+                    failInfo = "seed " + std::to_string(seed) + "='" + resPerm.name.toStdString() + "'";
+                }
+            }
+            if (ok && verifiedSeeds == 0) {
+                ok = false;
+                failInfo = "0 verified permutations";
+            }
+            indigoFree(mOrig);
+            if (ok) {
+                std::cout << "[PASS] WS6_P8 determinism " << c.label << "\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] WS6_P8 determinism " << c.label << " " << failInfo << "\n";
+                failed++;
+            }
+        }
+    }
+
     std::cout << "\nSummary: " << passed << " passed, " << failed << " failed.\n";
     indigoInchiDispose(sid);
     indigoReleaseSessionId(sid);
