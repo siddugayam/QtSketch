@@ -1164,7 +1164,8 @@ bool ProjectFile::fromJson(const QJsonObject& json,
                 if (!std::isfinite(pv)) { allFinite = false; break; }
                 points.append(pv);
             }
-            if (allFinite && points.size() >= 4 && (points.size() % 2 == 0)) {
+            // Head point first; an arrow placed and not yet given a tail has only that one point.
+            if (allFinite && points.size() >= 2 && (points.size() % 2 == 0)) {
                 molecule.addMultitailArrow(points);
             }
         }

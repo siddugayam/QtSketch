@@ -450,7 +450,18 @@ ApplicationWindow {
 
     // Mark clean only after the write succeeds.
     function finishPlainSave(data) {
-        const ok = !!data && fileIO.write(window.pendingSaveUrl, data)
+        if (!data) {
+            cancelAfterSave()
+            const isRxn = window.pendingSaveUrl.toString().toLowerCase().endsWith(".rxn")
+            messageDialogsGroup.workerErrorDialog.errorText =
+                "Save failed: the document could not be converted to this file type. " +
+                (isRxn ? "A reaction file needs a reaction arrow. " : "") +
+                "Choose another type with Save As; a QtSketch project (.qtsketch) keeps everything. Nothing was written."
+            messageDialogsGroup.workerErrorDialog.severe = false
+            messageDialogsGroup.workerErrorDialog.open()
+            return
+        }
+        const ok = fileIO.write(window.pendingSaveUrl, data)
         if (!ok) {
             cancelAfterSave()
             messageDialogsGroup.workerErrorDialog.errorText =
@@ -1042,6 +1053,11 @@ ApplicationWindow {
                 if (result) {
                     messageDialogsGroup.similarityResultDialog.text = "Tanimoto similarity: " + result
                     messageDialogsGroup.similarityResultDialog.open()
+                } else {
+                    messageDialogsGroup.workerErrorDialog.errorText =
+                        "Compare Similarity: no result. One of the two structures is empty or could not be read."
+                    messageDialogsGroup.workerErrorDialog.severe = false
+                    messageDialogsGroup.workerErrorDialog.open()
                 }
             }
             function onMassCompositionFinished(result) { window.copyOrReport("Mass Composition", result) }
@@ -1158,13 +1174,21 @@ ApplicationWindow {
             function onBiopolymerLoaded(molfile) {
                 window.isProcessing = false
                 const pendingUrl = window._pendingBioImportUrl
-                const tTag = window._asyncTags["biopolymer"]
                 window._pendingBioImportUrl = ""
+                let addedId = -1
+                if (molfile && pendingUrl.toString() !== "") {
+                    // File > Open: unsaved work keeps its own tab.
+                    addedId = window.freshTabIfUnsaved()
+                    window.tagAsync("biopolymer")
+                }
+                const tTag = window._asyncTags["biopolymer"]
                 if (window.applyJobResult("biopolymer", "Load biopolymer", molfile)) {
                     if (pendingUrl.toString() !== "" && tTag && tTag.docId !== undefined) {
                         window.setImportedDocTitle(tTag.docId, pendingUrl)
                     }
                     biopolymerDialog.onLoadSuccess()
+                } else {
+                    window.dropFreshTab(addedId)
                 }
             }
             function onBiopolymerLoadError(error) {
@@ -1287,7 +1311,7 @@ ApplicationWindow {
                         messageDialogsGroup.workerErrorDialog.severe = false;
                         messageDialogsGroup.workerErrorDialog.open();
                     } else if (parsed.count === 1) {
-                        if (activeSketch) activeSketch.sendCommand("loadSdfBatchRecord", [0]);
+                        window.loadBatchRecord(0);
                     } else {
                         sdfRecordPicker.recordCount = parsed.count;
                         sdfRecordPicker.model = parsed.records;
@@ -1307,6 +1331,8 @@ ApplicationWindow {
                         const batchPath = pendingSdfBatchUrl ? pendingSdfBatchUrl.toString().toLowerCase() : "";
                         if (batchPath.endsWith(".sdf") && window.pendingSdfBatchCount <= 1) {
                             setDocFile(DocumentManager.activeDocId, pendingSdfBatchUrl);
+                            // Just read from disk: not unsaved work.
+                            activeCanvas.setClean();
                         } else if (pendingSdfBatchUrl) {
                             setImportedDocTitle(DocumentManager.activeDocId, pendingSdfBatchUrl);
                         }
@@ -2547,7 +2573,7 @@ ApplicationWindow {
     SdfRecordPicker {
         id: sdfRecordPicker
         onRecordChosen: function(index) {
-            if (activeSketch) activeSketch.sendCommand("loadSdfBatchRecord", [index])
+            window.loadBatchRecord(index)
         }
         onFindScaffoldRequested: {
             if (!activeSketch || !window.beginJob()) return
@@ -2733,8 +2759,45 @@ ApplicationWindow {
     function dropFreshTab(addedId) {
         if (addedId < 0) return
         DocumentManager.closeDocument(addedId)
+        delete docFilePaths[addedId]
+        delete docTitles[addedId]
         if (_tabBeforeOpen >= 0 && DocumentManager.documentFor(_tabBeforeOpen))
             DocumentManager.activeDocId = _tabBeforeOpen
+    }
+
+    // Loads one record of the batch held by the active tab. Unsaved work stays in its own tab,
+    // which keeps the batch too; a record loaded here and not edited since is simply replaced.
+    property var _batchRecordTab: null
+    function loadBatchRecord(index) {
+        const source = activeSketch
+        if (!source) return
+        const last = _batchRecordTab
+        const replaceable = last && last.docId === DocumentManager.activeDocId && last.rev === source.editRevision()
+        const addedId = replaceable ? -1 : freshTabIfUnsaved()
+        if (addedId >= 0) activeSketch.copySdfBatchFrom(source)
+        activeSketch.sendCommand("loadSdfBatchRecord", [index])
+        if (addedId >= 0 && !canvasHasAnyContent(activeSketch)) {
+            dropFreshTab(addedId)
+            messageDialogsGroup.workerErrorDialog.errorText = "Record " + (index + 1) + " holds no structure. Your drawing was not changed."
+            messageDialogsGroup.workerErrorDialog.severe = false
+            messageDialogsGroup.workerErrorDialog.open()
+            return
+        }
+        _batchRecordTab = { docId: DocumentManager.activeDocId, rev: activeSketch.editRevision() }
+    }
+
+    // A second spectrum job cancels the first, so an import must not start during an export.
+    function importSpectrum(fileUrl) {
+        if (!activeSketch || !activeSketch.ms) return false
+        if (activeSketch.ms.busy) {
+            messageDialogsGroup.workerErrorDialog.errorText =
+                "Another spectrum file is still being read or written. Try again when it finishes."
+            messageDialogsGroup.workerErrorDialog.severe = false
+            messageDialogsGroup.workerErrorDialog.open()
+            return false
+        }
+        activeSketch.ms.importFromUrl(fileUrl)
+        return true
     }
 
     function showOpenReadError(fileUrl) {
@@ -2753,11 +2816,7 @@ ApplicationWindow {
         if (fileStrEarly.endsWith(".mzml") || fileStrEarly.endsWith(".mgf") ||
             fileStrEarly.endsWith(".dta") || fileStrEarly.endsWith(".msp")) {
             window.msPanelVisible = true
-            if (activeSketch && activeSketch.ms) {
-                activeSketch.ms.importFromUrl(fileUrl)
-                return true
-            }
-            return false
+            return importSpectrum(fileUrl)
         }
         if (refuseIfBusy()) return false
         if (fileStrEarly.endsWith(".rdf")) {
@@ -2798,6 +2857,8 @@ ApplicationWindow {
                 if (activeCanvas) activeCanvas.fitToMolecule()
                 window.centerViewOnPage()
                 setImportedDocTitle(DocumentManager.activeDocId, fileUrl)
+                // Just read from disk: not unsaved work.
+                if (activeCanvas) activeCanvas.setClean()
             } else {
                 messageDialogsGroup.workerErrorDialog.errorText =
                     "Open Reaction: the file does not contain a valid reaction. The canvas was left unchanged."

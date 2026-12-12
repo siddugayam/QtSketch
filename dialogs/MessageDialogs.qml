@@ -107,6 +107,7 @@ Item {
         id: lossySaveDialog
         property string lostText: ""
         property string formatName: ""
+        property bool choseOtherType: false
         title: "Some content will not be saved"
         buttons: MessageDialog.Yes | MessageDialog.No | MessageDialog.Cancel
         text: "A " + formatName + " file stores only the chemical structure. Not saved: " + lostText + "."
@@ -116,13 +117,22 @@ Item {
                 win._lossySaveAccepted[DocumentManager.activeDocId] = win._lossySaveFmt + ":" + lostText
                 win.writePlainSave(win._lossySaveUrl, win._lossySaveFmt)
             } else if (button === MessageDialog.No) {
+                // A pending tab close or quit continues after Save As. No also emits
+                // rejected, so that signal must not drop it here.
                 // Let this dialog finish closing before the file dialog opens.
+                choseOtherType = true
                 Qt.callLater(function() { win.fileDialogsGroup.saveDialog.open() })
             } else {
                 win.cancelAfterSave()
             }
         }
-        onRejected: win.cancelAfterSave()
+        onRejected: {
+            // The order of rejected and buttonClicked differs between platforms.
+            Qt.callLater(function() {
+                if (!choseOtherType) win.cancelAfterSave()
+                choseOtherType = false
+            })
+        }
     }
 
     // A note on an operation that succeeded (for example a batch file that was

@@ -472,24 +472,33 @@ bool V8Process::cancelLiveDrag() {
     applyLocalState();
     return true;
 }
+// The KET text last put on the system clipboard and the molfile it was made from. A paste that
+// finds that same text uses the molfile, which also brings back map numbers and query lists.
+static QString s_copiedKet;
+static QString s_copiedMolfile;
+
+void V8Process::putCopyOnOsClipboard() {
+    if (m_docClipboardMol.isEmpty()) return;
+    EditableMolecule tmp(m_docClipboardMol);
+    if (!tmp.isValid()) return;
+    s_copiedKet = tmp.toKetJson().trimmed();
+    s_copiedMolfile = m_docClipboardMol;
+    setOsClipboardText(s_copiedKet);
+}
 void V8Process::copySelection() {
     m_docClipboardMol = m_docState->copySelection();
-    if (!m_docClipboardMol.isEmpty()) {
-        EditableMolecule tmp(m_docClipboardMol);
-        if (tmp.isValid()) setOsClipboardText(tmp.toKetJson());
-    }
+    putCopyOnOsClipboard();
 }
 void V8Process::cutSelection() {
     m_docClipboardMol = m_docState->cutSelection();
-    if (!m_docClipboardMol.isEmpty()) {
-        EditableMolecule tmp(m_docClipboardMol);
-        if (tmp.isValid()) setOsClipboardText(tmp.toKetJson());
-    }
+    putCopyOnOsClipboard();
     applyLocalState();
 }
 void V8Process::pasteSelection(double cx, double cy) {
     const QString osText = getOsClipboardText().trimmed();
-    if (!osText.isEmpty()) {
+    if (!osText.isEmpty() && osText == s_copiedKet) {
+        m_docClipboardMol = s_copiedMolfile;
+    } else if (!osText.isEmpty()) {
         EditableMolecule probe(osText);
         if (probe.isValid() && probe.atomCount() > 0) {
             StringResult mf = probe.toMolfile();
@@ -523,7 +532,7 @@ void V8Process::requestStructure(const QString& fmt, const QString& reqId) {
     emit structureReady(reqId, getStructure(fmt));
 }
 void V8Process::requestSelectionStructure(const QString& reqId) {
-    const QString selectionMol = m_docState->copySelection();
+    const QString selectionMol = m_docState->copySelection(/*forNaming=*/false, /*forClipboard=*/false);
     if (selectionMol.isEmpty()) {
         emit structureReady(reqId, QString());
         return;
@@ -1194,6 +1203,17 @@ bool V8Process::loadProject(const QUrl& fileUrl) {
     m_docState->markClean();
     applyLocalState();
     return true;
+}
+
+void V8Process::copySdfBatchFrom(V8Process* other) {
+    if (other && other != this) m_sdfBatch.copyRecordsFrom(other->m_sdfBatch);
+}
+
+QVariantMap V8Process::editState() const {
+    return {{QStringLiteral("dirty"), m_docState->isDirty()},
+            {QStringLiteral("canUndo"), m_docState->canUndo()},
+            {QStringLiteral("canRedo"), m_docState->canRedo()},
+            {QStringLiteral("showExplicitH"), m_docState->showExplicitH()}};
 }
 
 double V8Process::editRevision() const {

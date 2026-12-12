@@ -51,12 +51,13 @@ Item {
         fileMode: FileDialog.SaveFile
         nameFilters: ["QtSketch Project (*.qtsketch)", "Molfile (*.mol)", "Reaction (*.rxn)", "SDF (*.sdf)", "Ketcher JSON (*.ket)", "PNG image (*.png)", "SVG image (*.svg)", "All files (*)"]
         onAccepted: {
-            // A name typed without an extension takes the extension of the chosen
+            // A name typed without a known extension takes the extension of the chosen
             // file type; without this it was written as a MOL file whatever the type.
             let selectedFile = saveDialog.selectedFile
             const typed = selectedFile.toString()
             const exts = selectedNameFilter.extensions
-            if (typed.substring(typed.lastIndexOf("/") + 1).indexOf(".") === -1
+            // "compound.v2" has a dot but no file type the app can write.
+            if (!/\.(qtsketch|mol|rxn|sdf|ket|png|svg)$/i.test(typed)
                     && exts && exts.length > 0 && exts[0] !== "*" && exts[0] !== "") {
                 const withExt = Qt.url(typed + "." + exts[0])
                 if (win.fileIO.exists(withExt)) {
@@ -229,9 +230,7 @@ Item {
         ]
         onAccepted: {
             win.msPanelVisible = true
-            if (win.activeSketch && win.activeSketch.ms) {
-                win.activeSketch.ms.importFromUrl(selectedFile)
-            }
+            win.importSpectrum(selectedFile)
         }
     }
 

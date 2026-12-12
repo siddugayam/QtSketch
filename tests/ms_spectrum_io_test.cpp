@@ -160,6 +160,18 @@ static void test_mzmlEncodingsAndRefParamGroups() {
 
     const ms::MSIOResult r = ms::MzmlReader::readBytes(xml, QStringLiteral("fixture.mzML"));
     CHECK(r.ok, "MzmlReader parses multi-scan mixed-encoding mzML");
+    {
+        QByteArray two = xml;
+        two.replace("            </activation>\n",
+                    "              <cvParam cvRef=\"MS\" accession=\"MS:1000598\" name=\"electron transfer dissociation\" value=\"\"/>\n"
+                    "            </activation>\n");
+        const ms::MSIOResult both = ms::MzmlReader::readBytes(two, QStringLiteral("two.mzML"));
+        CHECK(both.ok && both.experiment.spectra.size() == 2 && !both.experiment.spectra[1].precursors.empty()
+                  && both.experiment.spectra[1].precursors[0].activationMethod == QLatin1String("HCD"),
+              "the first of two dissociation methods is kept");
+        CHECK(both.warnings.join(QLatin1Char(' ')).contains(QLatin1String("MS:1000598")),
+              "the second dissociation method is reported, not dropped silently");
+    }
     CHECK(r.experiment.spectra.size() == 2, "two spectra parsed");
     CHECK(r.experiment.instrumentModel == QLatin1String("Q Exactive"), "instrumentConfiguration parsed");
     if (r.experiment.spectra.size() == 2) {

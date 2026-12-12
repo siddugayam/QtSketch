@@ -168,6 +168,11 @@ public:
     Q_INVOKABLE bool loadProject(const QUrl& fileUrl);
     Q_INVOKABLE bool saveProject(const QUrl& fileUrl);
     Q_INVOKABLE void setDirty(bool dirty);
+    // dirty, canUndo, canRedo and showExplicitH now, for a canvas that is created after the
+    // document it shows (the last stateUpdated signal went to its predecessor).
+    Q_INVOKABLE QVariantMap editState() const;
+    // Takes over the batch records of another document, to load one of them in a new tab.
+    Q_INVOKABLE void copySdfBatchFrom(V8Process* other);
     // Changes whenever the document content changes (see DocumentState::editRevision).
     Q_INVOKABLE double editRevision() const;
     Q_INVOKABLE double chemistryRevision() const;
@@ -216,6 +221,7 @@ private:
 
     std::unique_ptr<DocumentState> m_docState;   // always non-null; every document is C++-engine now
     TemplateLibrary* m_templateLibrary = nullptr;   // non-owning; null unless passed in at construction
+    void putCopyOnOsClipboard();
     QString m_docClipboardMol;   // C++-engine-only clipboard cache: set by copySelection/cutSelection,
                                   // read by pasteSelection. Mirrors the JS worker's module-level
                                   // _clipboard (90-dispatch.js:133-141, 40-serialize.js:120-123).

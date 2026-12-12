@@ -610,8 +610,31 @@ static void test_loadRejectsOutOfRangeBiopolymerOrdinals() {
     }
 }
 
+// Sweep 7 (12 Dec 2026): projects that saved without complaint but could not be opened again.
+static void test_wedgeOnNonStereocenterAndBareArrowReload() {
+    std::printf("--- Test: a wedge away from a stereocenter, and an arrow without tails, reload ---\n");
+    DrawingStyle style;
+    PageSettings page;
+    for (const auto direction : {EditableMolecule::Direction::Up, EditableMolecule::Direction::Down,
+                                 EditableMolecule::Direction::Either}) {
+        EditableMolecule mol("C1CCCCC1");
+        CHECK(mol.setBondStereo(mol.bondIds()[0], direction), "setup: direction set on a cyclohexane bond");
+        EditableMolecule loaded;
+        CHECK(ProjectFile::fromJson(ProjectFile::toJson(mol, style, page), loaded, style, page),
+              "the project opens again");
+        CHECK(loaded.atomCount() == 6 && loaded.bondCount() == 6, "with the whole ring");
+    }
+    EditableMolecule mol("C");
+    mol.addMultitailArrow({3.0, 1.0});
+    CHECK(mol.multitailArrowCount() == 1, "setup: one arrow without tails");
+    EditableMolecule loaded;
+    CHECK(ProjectFile::fromJson(ProjectFile::toJson(mol, style, page), loaded, style, page), "project opens");
+    CHECK(loaded.multitailArrowCount() == 1, "the arrow is kept");
+}
+
 int main() {
     std::printf("Running ProjectFile tests...\n");
+    test_wedgeOnNonStereocenterAndBareArrowReload();
     test_rgroupsRoundTrip();
     test_sgroupStateRoundTrip();
     test_saveLoadRoundTrip();

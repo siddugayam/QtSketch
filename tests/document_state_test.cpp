@@ -5066,7 +5066,259 @@ static void test_round2BugSweepRegressions() {
     }
 }
 
+// Sweep 7 (12 Dec 2026): flips, contracted groups, undo of hydrogen counts and wedges, clipboard.
+static QString canonicalSmiles(const DocumentState& doc) {
+    const qword session = indigoAllocSessionId();
+    indigoSetSessionId(session);
+    indigoSetOptionBool("ignore-stereochemistry-errors", 1);
+    const int h = indigoLoadMoleculeFromString(doc.molecule().toMolfile().value.toUtf8().constData());
+    const QString smiles = h >= 0 ? QString::fromUtf8(indigoCanonicalSmiles(h)) : QString();
+    indigoReleaseSessionId(session);
+    return smiles;
+}
+
+static void test_sweep7Regressions() {
+    std::printf("--- Test: sweep 7 regressions ---\n");
+    TemplateLibrary lib(
+        QStringLiteral(SKETCH_SOURCE_DIR "/templates/fg.sdf"),
+        QStringLiteral(SKETCH_SOURCE_DIR "/templates/library.sdf"),
+        QStringLiteral(SKETCH_SOURCE_DIR "/templates/salts-and-solvents.sdf"));
+    const char* alanine =
+        "\n  QtSketch\n\n"
+        "  6  5  0  0  1  0  0  0  0  0999 V2000\n"
+        "    0.0000    0.0000    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0\n"
+        "    1.2990    0.7500    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0\n"
+        "    1.2990    2.2500    0.0000 N   0  0  0  0  0  0  0  0  0  0  0  0\n"
+        "    2.5981    0.0000    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0\n"
+        "    3.8971    0.7500    0.0000 O   0  0  0  0  0  0  0  0  0  0  0  0\n"
+        "    2.5981   -1.5000    0.0000 O   0  0  0  0  0  0  0  0  0  0  0  0\n"
+        "  2  1  1  0  0  0  0\n"
+        "  2  3  1  1  0  0  0\n"
+        "  2  4  1  0  0  0  0\n"
+        "  4  5  2  0  0  0  0\n"
+        "  4  6  1  0  0  0  0\n"
+        "M  END\n";
+    {
+        DocumentState doc;
+        doc.deserializeMol(QString::fromUtf8(alanine), true);
+        const QString original = canonicalSmiles(doc);
+        CHECK(original.contains(QLatin1Char('@')), "setup: alanine has a defined stereocenter");
+        doc.selectAll();
+        doc.flipSelectionHorizontal();
+        CHECK(canonicalSmiles(doc) == original, "horizontal flip keeps the configuration");
+        doc.undo();
+        CHECK(canonicalSmiles(doc) == original, "undo of the flip keeps the configuration");
+        doc.selectAll();
+        doc.flipSelectionVertical();
+        CHECK(canonicalSmiles(doc) == original, "vertical flip keeps the configuration");
+        doc.undo();
+        doc.redo();
+        CHECK(canonicalSmiles(doc) == original, "redo of the flip keeps the configuration");
+        doc.rotateSelection90CW();
+        CHECK(canonicalSmiles(doc) == original, "a 90-degree turn keeps the configuration");
+    }
+    {
+        DocumentState doc;
+        EditableMolecule& mol = doc.molecule();
+        const AtomId c = doc.addAtom(QStringLiteral("C"), 0, 0);
+        doc.insertFunctionalGroup(lib, QStringLiteral("Boc"), 1.5, 0, c, true);
+        const SGroupId group = mol.sgroupIds().value(0, -1);
+        CHECK(group != -1 && !mol.atomIds().contains(group), "setup: group id is not also an atom id");
+        if (mol.sgroupExpanded(group)) doc.toggleSgroupExpanded(group);
+        const QList<AtomId> members = mol.sgroupMemberAtomIds(group);
+        doc.selectAtom(group);
+        CHECK(!doc.copySelection().isEmpty(), "a contracted group can be copied");
+        double x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+        mol.atomPos(members[0], x0, y0);
+        doc.moveSelectionLive(1.0, 0.0);
+        doc.commitMove();
+        mol.atomPos(members[0], x1, y1);
+        CHECK(std::abs(x1 - x0 - 1.0) < 1e-4, "dragging a contracted group moves its atoms");
+        doc.undo();
+        mol.atomPos(members[0], x1, y1);
+        CHECK(std::abs(x1 - x0) < 1e-4, "undo moves them back");
+        doc.selectAtom(group);
+        const QString cut = doc.cutSelection();
+        CHECK(mol.atomCount() == 1, "cutting a contracted group removes its atoms");
+        EditableMolecule pasted(cut);
+        CHECK(pasted.atomCount() == members.size() && pasted.bondCount() == members.size() - 1,
+              "the cut text holds every atom and bond of the group");
+    }
+    {
+        DocumentState doc;
+        EditableMolecule& mol = doc.molecule();
+        const AtomId c = doc.addAtom(QStringLiteral("C"), 0, 0);
+        const AtomId o = doc.addAtom(QStringLiteral("O"), 1.5, 0);
+        CHECK(mol.implicitHydrogenCount(c) == 4, "setup: CH4");
+        doc.addBond(c, o, 1);
+        CHECK(mol.implicitHydrogenCount(c) == 3, "setup: CH3");
+        doc.undo();
+        CHECK(mol.implicitHydrogenCount(c) == 4, "undo of a bond gives the hydrogen back");
+        doc.redo();
+        CHECK(mol.findBond(c, o) != -1 && mol.implicitHydrogenCount(c) == 3, "setup: bond is back");
+        doc.deleteAtom(o);
+        CHECK(mol.implicitHydrogenCount(c) == 4, "deleting a neighbour gives the hydrogen back");
+    }
+    {
+        DocumentState doc;
+        const AtomId a = doc.addAtom(QStringLiteral("C"), 0, 0);
+        const AtomId b = doc.addAtom(QStringLiteral("N"), 1.5, 0);
+        const BondId bond = doc.addBond(a, b, 1);
+        doc.setAtomMapping(a, 3);
+        doc.setAtomQueryList(b, QStringLiteral("N,O"), false);
+        doc.molecule().setBondReactingCenter(bond, 4);
+        doc.molecule().setAtomRxnRole(a, 1);
+        doc.selectAll();
+        const QString text = doc.copySelection();
+        DocumentState other;
+        other.insertStructureAt(text, 0, 0);
+        const EditableMolecule& mol = other.molecule();
+        int maps = 0, lists = 0, roles = 0, centers = 0;
+        for (AtomId id : mol.atomIds()) {
+            maps += mol.atomAAM(id) == 3;
+            lists += mol.atomQueryListNumbers(id).size() == 2;
+            roles += mol.atomRxnRole(id) == 1;
+        }
+        for (BondId id : mol.bondIds()) centers += mol.bondReactingCenter(id) == 4;
+        CHECK(maps == 1, "paste keeps the atom map number");
+        CHECK(lists == 1, "paste keeps the query atom list");
+        CHECK(roles == 1, "paste keeps the reaction role");
+        CHECK(centers == 1, "paste keeps the reacting centre");
+        other.undo();
+        CHECK(mol.atomCount() == 0, "undo removes the paste");
+        other.redo();
+        CHECK(mol.atomCount() == 2, "redo brings it back");
+    }
+    {
+        DocumentState doc;
+        doc.deserializeMol(QStringLiteral(
+            "\n  QtSketch\n\n"
+            "  4  3  0  0  0  0  0  0  0  0999 V2000\n"
+            "   -1.2990   -0.7500    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0\n"
+            "    0.0000    0.0000    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0\n"
+            "    1.2990   -0.7500    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0\n"
+            "    2.5981    0.0000    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0\n"
+            "  1  2  1  0  0  0  0\n"
+            "  2  3  2  0  0  0  0\n"
+            "  3  4  1  0  0  0  0\n"
+            "M  END\n"), true);
+        const EditableMolecule& mol = doc.molecule();
+        auto marks = [&mol]() {
+            QList<int> raw;
+            for (BondId id : mol.bondIds()) raw.append(mol.bondStereoDirection(id));
+            return raw;
+        };
+        const QList<int> original = marks();
+        CHECK(original.contains(7) || original.contains(8), "setup: but-2-ene has a cis or trans mark");
+        doc.changeAtomLabel(mol.atomIds()[0], QStringLiteral("N"));
+        doc.undo();
+        CHECK(marks() == original, "undo of a label change keeps the cis/trans mark");
+        doc.setAtomQueryList(mol.atomIds()[0], QStringLiteral("N,O"), false);
+        doc.undo();
+        CHECK(marks() == original, "undo of an atom list keeps the cis/trans mark");
+        doc.changeBondOrder(mol.bondIds()[1], 1);
+        doc.undo();
+        CHECK(marks() == original, "undo of a bond order change keeps the cis/trans mark");
+        for (int bond : {0, 2}) {
+            doc.deleteBond(mol.bondIds()[bond]);
+            CHECK(mol.toMolfile().success, "the document can still be written after a cut next to a trans double bond");
+            doc.undo();
+            CHECK(marks() == original, "undo of the cut keeps the cis/trans mark");
+            doc.deleteAtom(mol.atomIds()[bond == 0 ? 0 : 3]);
+            CHECK(mol.toMolfile().success, "and after the substituent itself is deleted");
+            doc.undo();
+        }
+    }
+    {
+        // Reading the selection for another purpose leaves the copied atom maps alone.
+        DocumentState doc;
+        const AtomId a = doc.addAtom(QStringLiteral("C"), 0, 0), b = doc.addAtom(QStringLiteral("O"), 5, 0);
+        doc.setAtomMapping(a, 7);
+        doc.selectAtom(a);
+        const QString copied = doc.copySelection();
+        doc.clearSelection();
+        doc.selectAtom(b);
+        doc.copySelection(/*forNaming=*/false, /*forClipboard=*/false);
+        doc.insertStructureAt(copied, -5, -5);
+        int mapped = 0;
+        for (AtomId id : doc.molecule().atomIds()) if (doc.molecule().atomAAM(id) == 7) ++mapped;
+        CHECK(mapped == 2, "paste keeps the atom map after the selection was read as a template");
+    }
+    {
+        // A wedge drawn in empty space, then undone, leaves an OR center elsewhere alone.
+        DocumentState doc;
+        const int h = indigoLoadMoleculeFromString("C[C@H](F)Cl |o1:1|");
+        indigoLayout(h);
+        doc.deserializeMol(QString::fromUtf8(indigoMolfile(h)), true);
+        indigoFree(h);
+        const QString original = doc.molecule().toMolfile().value;
+        CHECK(original.contains(QStringLiteral("STEREL")), "setup: the center is an OR group");
+        doc.addBondBetweenCoords(10, 10, 11.5, 10, 1, 1);
+        doc.undo();
+        CHECK(doc.molecule().toMolfile().value.contains(QStringLiteral("STEREL")), "undo of a wedge drawn elsewhere keeps the OR group");
+    }
+    {
+        // Without coordinates the geometry lives in the cis/trans mark alone.
+        EditableMolecule mol;
+        mol.loadFrom(QStringLiteral("C/C=C(/C)CC"));
+        const QStringList before = mol.allBondCipLabels().values();
+        AtomId methyl = -1;
+        for (AtomId id : mol.atomIds()) if (mol.atomIds().indexOf(id) == 3) methyl = id;
+        mol.removeAtom(methyl);
+        CHECK(before == QStringList{QStringLiteral("Z")} && mol.allBondCipLabels().values() == before,
+              "removing one substituent of a coordinate-free alkene keeps Z");
+    }
+    {
+        // Dragging a substituent across a wedge center turns the drawing into the other
+        // enantiomer; the label must say what a saved file would say.
+        DocumentState doc;
+        doc.deserializeMol(QStringLiteral(
+            "\n  QtSketch\n\n"
+            "  5  4  0  0  1  0  0  0  0  0999 V2000\n"
+            "    0.0000    0.0000    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0\n"
+            "    0.0000    1.5000    0.0000 N   0  0  0  0  0  0  0  0  0  0  0  0\n"
+            "   -1.2990   -0.7500    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0\n"
+            "    1.2990   -0.7500    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0\n"
+            "    2.5981    0.0000    0.0000 O   0  0  0  0  0  0  0  0  0  0  0  0\n"
+            "  1  2  1  1  0  0  0\n"
+            "  1  3  1  0  0  0  0\n"
+            "  1  4  1  0  0  0  0\n"
+            "  4  5  1  0  0  0  0\n"
+            "M  END\n"), true);
+        const EditableMolecule& mol = doc.molecule();
+        const AtomId center = mol.atomIds()[0], methyl = mol.atomIds()[2];
+        const int first = mol.allAtomCipDescriptors().value(center);
+        CHECK(first != 0, "setup: the center has an R or S label");
+        doc.clearSelection();
+        doc.selectAtom(methyl);
+        doc.moveSelectionLive(2.598, 1.5);
+        doc.commitMove();
+        const int moved = mol.allAtomCipDescriptors().value(center);
+        EditableMolecule reopened;
+        reopened.loadFrom(mol.toMolfile().value);
+        CHECK(moved == reopened.allAtomCipDescriptors().value(reopened.atomIds()[0]),
+              "R/S label after a drag agrees with the reopened file");
+        CHECK(moved != 0 && moved != first, "dragging the methyl group across the center swaps R and S");
+        doc.undo();
+        CHECK(mol.allAtomCipDescriptors().value(center) == first, "undo brings the first label back");
+    }
+    {
+        // Dodecahedrane: ranking its stereocenters never finished and froze the app.
+        DocumentState doc;
+        doc.insertLibraryTemplateFused(lib, QStringLiteral("C20H20"), 0, 0, -1);
+        CHECK(doc.molecule().atomCount() == 40, "dodecahedrane is inserted");
+        doc.molecule().allAtomCipDescriptors();
+        doc.molecule().allBondCipLabels();
+        CHECK(true, "and its stereo labels are skipped instead of hanging");
+        DocumentState cage;
+        cage.insertLibraryTemplateFused(lib, QStringLiteral("fullerene C60"), 0, 0, -1);
+        CHECK(cage.molecule().atomCount() == 60 && cage.molecule().bondCount() == 90,
+              "C60 keeps its 60 atoms although some overlap in the drawing");
+    }
+}
+
 int main() {
+    test_sweep7Regressions();
     test_biopolymerImportReachesDocumentAtoms();
     test_deleteSelectionWithNothingSelectedIsNoOp();
     test_redoOfTemplateInsertKeepsIdsOnTheSameAtoms();

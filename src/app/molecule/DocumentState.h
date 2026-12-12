@@ -161,7 +161,9 @@ public:
     // real `if (_selection.atom_ids.length === 0) return null` guard) or if extraction fails.
     // Deliberately does NOT include any selected rxnArrows/rxnPluses/multitailArrows -- the real
     // _struct.clone(atomSet, bondSet) never touches those entity types either.
-    QString copySelection(bool forNaming = false) const;
+    // forClipboard false: the caller only reads the structure, and what a later paste adds to the
+    // last copied molfile (atom maps, roles, atom lists, reacting centers) must stay as it is.
+    QString copySelection(bool forNaming = false, bool forClipboard = true) const;
 
     // 10-state.js's deleteSelection (862-961) / this migration's own sgroup-aware-deletion
     // gap, deferred since sub-project 3a and explicitly assigned here. When nothing real is
@@ -762,6 +764,7 @@ private:
         int id;
         double x, y;
     };
+    QSet<AtomId> selectedAtomsWithGroupMembers() const;
     QList<TransformPoint> snapshotSelectionPoints() const;
     static void writeTransformPoint(EditableMolecule& mol, const TransformPoint& pt, double nx, double ny);
 

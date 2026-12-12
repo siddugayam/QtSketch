@@ -1,6 +1,6 @@
 # Known issues and how to reproduce them
 
-Last updated 12 December 2026, after the fifth and sixth bug sweeps.
+Last updated 12 December 2026, after the fifth, sixth and seventh bug sweeps.
 
 The items below were found during the sweeps and not fixed, because each needs a design decision or a larger change than a bug-fix pull request should carry. Where they are known, an item gives the place in the code, the steps that show the fault, and what a fix would involve.
 
@@ -8,6 +8,7 @@ How each item was confirmed is stated on the item:
 
 - **Round trip**: the generated name was parsed back with OPSIN and compared with the input structure.
 - **Code reading**: the fault follows from the code as written. The steps describe how it should show in the app and were not run by hand.
+- **Running the code**: a small program or a test ran the same classes as the app and showed the fault.
 
 ## 1. Files and batches
 
@@ -76,12 +77,26 @@ How each item was confirmed is stated on the item:
 - Where: `src/app/render/RenderScene.cpp`, `arrowheadPolygon` and the reaction-arrow drawing code that calls it.
 - Steps: draw a reaction arrow and an equilibrium arrow, then export to PDF or SVG. The exported head extends past the end of the line, and the equilibrium heads are not shortened as on the canvas.
 
-### 2.5 Failed layout after monomer expansion
+### 2.5 Deleting a contracted group keeps its atoms
 
-- Confirmed by: code reading.
-- Where: `src/app/IndigoService.cpp`, the helper near line 173 (`indigoLayout(mol) < 0` is logged and the molfile is returned).
-- Steps: import a sequence (FASTA, HELM or IDT) for which Indigo layout fails. The structure is inserted with every atom at the origin.
-- A fix needs: returning an error to the caller in place of the stacked structure.
+- Confirmed by: running the code, and by a test that asserts it.
+- Where: `src/app/molecule/DocumentState.cpp`, `deleteSelectionEntities`. The test in `tests/document_state_test.cpp` states that the member atoms stay untouched.
+- Steps: add a functional group such as Boc in contracted form, click its label and press Delete. Only the grouping is removed: the atoms stay and are drawn one by one. Cut (Ctrl+X) removes the atoms as well.
+- A fix needs: a decision on whether Delete should remove the member atoms, as Cut does.
+
+### 2.6 Hydrogen count next to an attachment point
+
+- Confirmed by: running the code.
+- Where: `src/app/molecule/EditableMolecule.cpp`, `setAtomAttachmentOrder`. After `indigoSetAttachmentPoint`, `indigoCountImplicitHydrogens` keeps the old count until the structure is loaded again.
+- Steps: draw a lone carbon (shown as CH4), set an attachment point on it, save and reopen the project. It is then shown as CH3.
+- A fix needs: reloading the structure inside `EditableMolecule::setAtomAttachmentOrder`, with the atom and bond ids carried over as `setBondStereo` does.
+
+### 2.7 An atom list drops the isotope and valence of its atom
+
+- Confirmed by: running the code.
+- Where: `src/app/molecule/EditableMolecule.cpp`, `setAtomQueryList`.
+- Steps: set isotope 13 on a carbon, turn the atom into a list such as N,O, save and reopen. The isotope is gone, because a list atom in a molfile has none. An explicit valence is lost in the same way.
+- A fix needs: clearing the isotope and the valence when the list is set, so that the canvas shows what the file will hold.
 
 ## 3. Chemical names
 

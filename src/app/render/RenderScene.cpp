@@ -81,6 +81,9 @@ namespace {
     // length-adaptive the way the live canvas's is.
     const double kWedgeTaperRatio = 0.139;
     const int kHashCount = 6;
+    // Theme.wavyWaveSpacing and the usual StyleSheets wavyAmplitude, in points.
+    const double kWavySpacingPt = 5.0;
+    const double kWavyAmplitudePt = 1.44;
 
     // Mirrors LabelLayer.qml / MoleculeLayer.qml skeletal-formula convention:
     // plain uncharged/unlabelled skeletal carbons ("C") omit their element text
@@ -344,7 +347,8 @@ bool RenderScene::build(const RenderPrimitives& prims,
     // Include stereo wedge/hash wide-end vertices and double/triple-bond offset lines
     // so tapered stereo bonds and outer multiple-bond strokes never clip at frame edges.
     for (const BondPrim& bond : m_prims.bonds) {
-        if (bond.stereo != 1 && bond.stereo != 6 && bond.type != 2 && bond.type != 3) continue;
+        const bool wavy = bond.stereo == 3 || bond.stereo == 4;
+        if (bond.stereo != 1 && bond.stereo != 6 && !wavy && bond.type != 2 && bond.type != 3) continue;
         QPointF p0, p1;
         bool f0 = false, f1 = false;
         for (const AtomPrim& atom : m_prims.atoms) {
@@ -368,6 +372,11 @@ bool RenderScene::build(const RenderPrimitives& prims,
                 includePoint(p1.x() + n.x(), p1.y() + n.y());
                 includePoint(p1.x() - n.x(), p1.y() - n.y());
             }
+        } else if (wavy) {
+            // A quadratic curve reaches at most half of its control point's offset.
+            const double amp = kWavyAmplitudePt * ptToModelUnits / 2.0;
+            includeRect(std::min(p0.x(), p1.x()) - amp, std::min(p0.y(), p1.y()) - amp,
+                        std::max(p0.x(), p1.x()) + amp, std::max(p0.y(), p1.y()) + amp);
         } else if (bond.type == 2) {
             QPointF offset = computeDoubleBondOffset(p0, p1, m_drawingStyle.bondLength);
             if (bond.hasRingCenter) {
@@ -717,6 +726,23 @@ void RenderScene::paintBonds(QPainter* painter, double ptToModel) const {
                 QPointF hn = (len > 1e-9) ? QPointF(d.y() / len * hw, -d.x() / len * hw) : QPointF();
                 painter->drawLine(c + hn, c - hn);
             }
+        } else if (bond.stereo == 3 || bond.stereo == 4) {
+            // Wavy bond (unspecified configuration): the same alternating curves as the live
+            // canvas (MoleculeLayer.qml).
+            const QPointF d = endPos - startPos;
+            const double len = std::hypot(d.x(), d.y());
+            const int waves = ptToModel > 0.0
+                ? std::clamp(static_cast<int>(len / (kWavySpacingPt * ptToModel)), 2, 200) : 2;
+            const double amp = kWavyAmplitudePt * ptToModel;
+            const QPointF n = (len > 1e-9) ? QPointF(d.y() / len * amp, -d.x() / len * amp) : QPointF();
+            QPainterPath path(startPos);
+            for (int j = 0; j < waves; ++j) {
+                path.quadTo(startPos + d * ((j + 0.5) / waves) + (j % 2 == 0 ? n : -n),
+                            startPos + d * (double(j + 1) / waves));
+            }
+            painter->setPen(QPen(color, lineWidth));
+            painter->setBrush(Qt::NoBrush);
+            painter->drawPath(path);
         } else {
             // Plain, double, or triple bond: unchanged QPen-based line(s).
             QPen pen(color, lineWidth);

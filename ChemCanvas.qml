@@ -151,6 +151,17 @@ Item {
         }
     }
 
+    // Adding or closing a tab creates every canvas again, so start from the document's own state.
+    // Without this a tab with unsaved work looked saved, and Quit discarded it without asking.
+    Component.onCompleted: {
+        if (!sketch) return
+        const s = sketch.editState()
+        showExplicitH = s.showExplicitH
+        isDirty = s.dirty
+        canUndo = s.canUndo
+        canRedo = s.canRedo
+    }
+
     onShowExplicitHChanged: {
         sketch.sendCommand("setShowExplicitH", [showExplicitH])
         refresh()

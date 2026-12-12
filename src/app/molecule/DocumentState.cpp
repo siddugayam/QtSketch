@@ -1,5 +1,6 @@
 // src/app/molecule/DocumentState.cpp
 #include "DocumentState.h"
+#include "../IndigoLoad.h"
 #include <memory>
 #include <algorithm>
 #include <cmath>
@@ -17,6 +18,20 @@
 #include "BiopolymerEditCommandWrapper.h"
 #include "BiopolymerWorkspace.h"
 #include "IndigoMonomerAdapter.h"
+
+namespace {
+// Data of the last copied or cut selection that its molfile cannot hold. Shared by all documents,
+// so copying in one tab and pasting in another works; used only when the pasted text is that same
+// molfile. Atoms are numbered by their position in the molfile.
+struct CopiedExtras {
+    struct Atom { int aam; int rxnRole; QList<int> queryNumbers; bool queryNot; };
+    struct ReactingCenter { int atomA; int atomB; int value; };
+    QString molfile;
+    QHash<int, Atom> atoms;
+    QList<ReactingCenter> reactingCenters;
+};
+CopiedExtras s_copiedExtras;
+} // namespace
 
 // RAII guard for m_inCommand: execute/undo/redo previously set the flag true, ran an
 // arbitrary EditCommand closure, then set it false -- if that closure ever threw (Indigo
@@ -771,12 +786,57 @@ void DocumentState::selectChain(AtomId atomId, BondId bondId) {
     }
 }
 
-QString DocumentState::copySelection(bool forNaming) const {
+QString DocumentState::copySelection(bool forNaming, bool forClipboard) const {
     if (m_selection.atoms.isEmpty()) return QString();
-    QList<AtomId> atomIds(m_selection.atoms.begin(), m_selection.atoms.end());
-    QList<BondId> bondIds(m_selection.bonds.begin(), m_selection.bonds.end());
-    StringResult r = m_molecule.submoleculeMolfile(atomIds, bondIds, forNaming);
-    return r.success ? r.value : QString();
+    const QSet<AtomId> atoms = selectedAtomsWithGroupMembers();
+    QList<AtomId> atomIds(atoms.begin(), atoms.end());
+    QSet<BondId> bonds = m_selection.bonds;
+    if (atoms != m_selection.atoms) {
+        // A contracted group is selected by its own id; its inner bonds are never listed.
+        for (BondId bid : m_molecule.bondIds()) {
+            AtomId a = -1, b = -1;
+            if (m_molecule.bondEndpoints(bid, a, b) && atoms.contains(a) && atoms.contains(b)
+                && (!m_selection.atoms.contains(a) || !m_selection.atoms.contains(b))) bonds.insert(bid);
+        }
+    }
+    QList<BondId> bondIds(bonds.begin(), bonds.end());
+    QList<AtomId> order;
+    StringResult r = m_molecule.submoleculeMolfile(atomIds, bondIds, forNaming, &order);
+    if (!r.success) return QString();
+    if (!forNaming && forClipboard) {
+        // A molfile has no place for these; insertStructureAt puts them back.
+        CopiedExtras extras;
+        QHash<AtomId, int> position;
+        for (int i = 0; i < order.size(); ++i) {
+            const AtomId id = order[i];
+            position.insert(id, i);
+            const CopiedExtras::Atom atom{m_molecule.atomAAM(id), m_molecule.atomRxnRole(id),
+                                          m_molecule.atomQueryListNumbers(id), m_molecule.atomQueryListIsNotList(id)};
+            if (atom.aam != 0 || atom.rxnRole >= 0 || !atom.queryNumbers.isEmpty()) extras.atoms.insert(i, atom);
+        }
+        for (BondId bid : bondIds) {
+            AtomId a = -1, b = -1;
+            const int rc = m_molecule.bondReactingCenter(bid);
+            if (rc != 0 && m_molecule.bondEndpoints(bid, a, b))
+                extras.reactingCenters.append({position.value(a), position.value(b), rc});
+        }
+        extras.molfile = r.value;
+        s_copiedExtras = extras;
+    }
+    return r.value;
+}
+
+// The selection as real atoms: a contracted group is selected by its own id, which stands for all
+// of its member atoms.
+QSet<AtomId> DocumentState::selectedAtomsWithGroupMembers() const {
+    QSet<AtomId> result;
+    const QList<AtomId> atomIds = m_molecule.atomIds();
+    const QSet<AtomId> existing(atomIds.begin(), atomIds.end());
+    for (AtomId id : m_selection.atoms) {
+        if (existing.contains(id)) { result.insert(id); continue; }
+        for (AtomId member : m_molecule.sgroupMemberAtomIds(id)) result.insert(member);
+    }
+    return result;
 }
 
 AtomId DocumentState::addAtom(const QString& symbol, double x, double y) {
@@ -802,12 +862,13 @@ BondId DocumentState::addBond(AtomId a, AtomId b, int order, int stereo) {
         case 4: dir = EditableMolecule::Direction::Either; break;
         default: dir = EditableMolecule::Direction::None; break;
     }
+    auto before = std::make_shared<MoleculeSnapshot>(mol.snapshot()); // see setBondStereo
     EditCommand cmd;
     cmd.execute = [&mol, idBox, a, b, order, dir]() {
         *idBox = mol.addBond(a, b, order);
         if (dir != EditableMolecule::Direction::None) mol.setBondStereo(*idBox, dir);
     };
-    cmd.invert = [&mol, idBox]() { mol.removeBond(*idBox); };
+    cmd.invert = [&mol, before]() { mol.restore(*before); };
     executeCommand(std::move(cmd));
     return *idBox;
 }
@@ -925,7 +986,11 @@ void DocumentState::deleteSelectionEntities() {
 
 QString DocumentState::cutSelection() {
     QString copied = copySelection();
-    if (!copied.isEmpty()) deleteSelectionEntities();
+    if (!copied.isEmpty()) {
+        // Deleting a contracted group only ungroups it; a cut has to take its atoms as well.
+        m_selection.atoms = selectedAtomsWithGroupMembers();
+        deleteSelectionEntities();
+    }
     return copied;
 }
 
@@ -1118,26 +1183,19 @@ void DocumentState::changeAtomLabel(AtomId id, const QString& newLabel) {
     const QString trimmed = newLabel.trimmed();
     if (trimmed.isEmpty()) return;
     const bool hadOldQuery = mol.hasAtomQueryList(id);
-    const QList<int> oldNums = hadOldQuery ? mol.atomQueryListNumbers(id) : QList<int>{};
-    const bool oldNotList = hadOldQuery ? mol.atomQueryListIsNotList(id) : false;
     const QString oldLabel = mol.atomSymbol(id);
     if (oldLabel.isEmpty() || (!hadOldQuery && oldLabel == trimmed)) return;
-    if (!mol.setAtomLabel(id, trimmed)) return;
-    // Revert immediate validation mutation before recording via executeCommand
-    if (hadOldQuery) {
-        mol.setAtomQueryListFromNumbers(id, oldNums, oldNotList);
-    } else {
-        mol.setAtomLabel(id, oldLabel);
-    }
+    // Taken before the trial change below: a label change drops the cis/trans mark of a
+    // neighbouring double bond, and setting the old label again does not bring it back.
+    auto before = std::make_shared<MoleculeSnapshot>(mol.snapshot());
+    const bool accepted = mol.setAtomLabel(id, trimmed);
+    // Revert immediate validation mutation before recording via executeCommand. A refused label
+    // can also have changed something on the way, and there is no undo step for it.
+    mol.restore(*before);
+    if (!accepted) return;
     EditCommand cmd;
     cmd.execute = [&mol, id, trimmed]() { mol.setAtomLabel(id, trimmed); };
-    cmd.invert = [&mol, id, hadOldQuery, oldNums, oldNotList, oldLabel]() {
-        if (hadOldQuery) {
-            mol.setAtomQueryListFromNumbers(id, oldNums, oldNotList);
-        } else {
-            mol.setAtomLabel(id, oldLabel);
-        }
-    };
+    cmd.invert = [&mol, before]() { mol.restore(*before); };
     executeCommand(std::move(cmd));
 }
 
@@ -1224,9 +1282,10 @@ void DocumentState::changeBondOrder(BondId id, int newOrder) {
     EditableMolecule& mol = m_molecule;
     int oldOrder = mol.bondOrder(id);
     if (oldOrder == newOrder) return; // guarded, matches real JS's changeBondType
+    auto before = std::make_shared<MoleculeSnapshot>(mol.snapshot()); // see setBondStereo
     EditCommand cmd;
     cmd.execute = [&mol, id, newOrder]() { mol.setBondOrderValue(id, newOrder); };
-    cmd.invert = [&mol, id, oldOrder]() { mol.setBondOrderValue(id, oldOrder); };
+    cmd.invert = [&mol, before]() { mol.restore(*before); };
     executeCommand(std::move(cmd));
 }
 
@@ -1245,15 +1304,13 @@ void DocumentState::changeBondTypeAndStereo(BondId id, int newOrder, int newSter
 
     if (oldOrder == newOrder && oldDirection == newDirection) return; // matches real changeBondType's combined guard
 
+    auto before = std::make_shared<MoleculeSnapshot>(mol.snapshot()); // see setBondStereo
     EditCommand cmd;
     cmd.execute = [&mol, id, newOrder, newDirection]() {
         mol.setBondOrderValue(id, newOrder);
         mol.setBondStereo(id, newDirection); // no-op if newOrder != 1, matching setBondStereo's own guard
     };
-    cmd.invert = [&mol, id, oldOrder, oldDirection]() {
-        mol.setBondOrderValue(id, oldOrder);
-        mol.setBondStereo(id, oldDirection); // safe: order is set FIRST above, so this succeeds whenever oldOrder == 1
-    };
+    cmd.invert = [&mol, before]() { mol.restore(*before); };
     executeCommand(std::move(cmd));
 }
 
@@ -1262,64 +1319,40 @@ void DocumentState::setBondStereo(BondId id, EditableMolecule::Direction directi
     if (mol.bondOrder(id) != 1) return; // invalid id or non-single bond: no history entry
     EditableMolecule::Direction oldDirection = mol.bondStereoDirectionEnum(id);
     if (oldDirection == direction) return; // guarded, matches changeAtomCharge/changeBondOrder
+    // Undo restores a snapshot. Reversing the single change is not exact: it can lose a center's
+    // ABS/AND/OR type, a cis/trans mark, or the bond orders of a ring that was fused onto.
+    auto before = std::make_shared<MoleculeSnapshot>(mol.snapshot());
     EditCommand cmd;
     cmd.execute = [&mol, id, direction]() { mol.setBondStereo(id, direction); };
-    cmd.invert = [&mol, id, oldDirection]() { mol.setBondStereo(id, oldDirection); };
+    cmd.invert = [&mol, before]() { mol.restore(*before); };
     executeCommand(std::move(cmd));
 }
 
 void DocumentState::setAtomQueryList(AtomId id, const QString& labelsCsv, bool notList) {
     EditableMolecule& mol = m_molecule;
-    const QString oldLabel = mol.atomSymbol(id);
-    if (oldLabel.isEmpty()) return;
-    const bool hadOldQuery = mol.hasAtomQueryList(id);
-    const QList<int> oldNums = hadOldQuery ? mol.atomQueryListNumbers(id) : QList<int>{};
-    const bool oldNotList = hadOldQuery ? mol.atomQueryListIsNotList(id) : false;
-    if (!mol.setAtomQueryList(id, labelsCsv, notList)) return;
-    if (hadOldQuery) {
-        mol.setAtomQueryListFromNumbers(id, oldNums, oldNotList);
-    } else {
-        mol.clearAtomQueryList(id, oldLabel);
-    }
+    if (mol.atomSymbol(id).isEmpty()) return;
+    auto before = std::make_shared<MoleculeSnapshot>(mol.snapshot()); // see changeAtomLabel
+    const bool accepted = mol.setAtomQueryList(id, labelsCsv, notList);
+    mol.restore(*before);
+    if (!accepted) return;
     EditCommand cmd;
     cmd.execute = [&mol, id, labelsCsv, notList]() { mol.setAtomQueryList(id, labelsCsv, notList); };
-    cmd.invert = [&mol, id, hadOldQuery, oldNums, oldNotList, oldLabel]() {
-        if (hadOldQuery) {
-            mol.setAtomQueryListFromNumbers(id, oldNums, oldNotList);
-        } else {
-            mol.clearAtomQueryList(id, oldLabel);
-        }
-    };
+    cmd.invert = [&mol, before]() { mol.restore(*before); };
     executeCommand(std::move(cmd));
 }
 
-// KNOWN LIMITATION: undo after clearAtomQueryList does NOT restore the
-// original query list -- EditableMolecule has no "set query list directly
-// from a saved numbers list" entry point bypassing the CSV/symbol parse
-// (setAtomQueryList's only entry point takes a CSV string), so a correct
-// invert would need that entry point added first. Out of scope for 3a;
-// clearAtomQueryList's invert is documented as a no-op below rather than a
-// silently-wrong "looks like it restores something" implementation. Revisit
-// if a later sub-project needs this restored exactly.
 void DocumentState::clearAtomQueryList(AtomId id, const QString& fallbackLabel) {
     EditableMolecule& mol = m_molecule;
     if (!mol.hasAtomQueryList(id)) return;
-    const QList<int> oldNums = mol.atomQueryListNumbers(id);
-    const bool oldNotList = mol.atomQueryListIsNotList(id);
+    auto before = std::make_shared<MoleculeSnapshot>(mol.snapshot()); // see setBondStereo
     EditCommand cmd;
     cmd.execute = [&mol, id, fallbackLabel]() { mol.clearAtomQueryList(id, fallbackLabel); };
-    cmd.invert = [&mol, id, oldNums, oldNotList]() { mol.setAtomQueryListFromNumbers(id, oldNums, oldNotList); };
+    cmd.invert = [&mol, before]() { mol.restore(*before); };
     executeCommand(std::move(cmd));
 }
 
-// KNOWN LIMITATION: chem-core.js's transformSelection also swaps wedge-bond
-// stereo (codes 1<->6) for bonds fully inside the selection on a flip, so the
-// depiction stays chemically consistent. Indigo exposes no way to do that --
-// indigoBondStereo is read-only, the stereocenter-inference path was ruled out
-// by sub-project 3a's Test 12, and indigoInvertStereo was ruled out by Test 14
-// ("not a stereobond"; see EditableMolecule.h). Flips here apply the coordinate
-// mirror ONLY; the stereo swap is an explicit, documented gap for a later
-// sub-project.
+// A flip mirrors the drawing, so wedge and hash bonds that lie fully inside the selection are
+// swapped too; otherwise the mirrored picture would describe the opposite enantiomer.
 void DocumentState::applyDiscreteTransform(DiscreteTransform mode) {
     EditableMolecule& mol = m_molecule;
 
@@ -1327,7 +1360,8 @@ void DocumentState::applyDiscreteTransform(DiscreteTransform mode) {
     struct SavedPos { AtomId id; double x, y; };
     QList<SavedPos> oldPos;
     double cx = 0, cy = 0;
-    for (AtomId id : m_selection.atoms) {
+    const QSet<AtomId> selected = selectedAtomsWithGroupMembers();
+    for (AtomId id : selected) {
         double x = 0, y = 0;
         if (!mol.atomPos(id, x, y)) continue;
         oldPos.append({id, x, y});
@@ -1337,8 +1371,21 @@ void DocumentState::applyDiscreteTransform(DiscreteTransform mode) {
     cx /= oldPos.size();
     cy /= oldPos.size();
 
+    QList<QPair<BondId, EditableMolecule::Direction>> swappedWedges;
+    if (mode == DiscreteTransform::FlipH || mode == DiscreteTransform::FlipV) {
+        for (BondId bid : mol.bondIds()) {
+            const EditableMolecule::Direction dir = mol.bondStereoDirectionEnum(bid);
+            if (dir != EditableMolecule::Direction::Up && dir != EditableMolecule::Direction::Down) continue;
+            AtomId a = -1, b = -1;
+            if (!mol.bondEndpoints(bid, a, b) || !selected.contains(a) || !selected.contains(b)) continue;
+            swappedWedges.append({bid, dir == EditableMolecule::Direction::Up ? EditableMolecule::Direction::Down
+                                                                              : EditableMolecule::Direction::Up});
+        }
+    }
+    auto before = swappedWedges.isEmpty() ? nullptr : std::make_shared<MoleculeSnapshot>(mol.snapshot());
+
     EditCommand cmd;
-    cmd.execute = [&mol, mode, oldPos, cx, cy]() {
+    cmd.execute = [&mol, mode, oldPos, cx, cy, swappedWedges]() {
         for (const SavedPos& p : oldPos) {
             double nx = p.x, ny = p.y;
             switch (mode) {
@@ -1349,8 +1396,11 @@ void DocumentState::applyDiscreteTransform(DiscreteTransform mode) {
             }
             mol.setAtomPos(p.id, nx, ny);
         }
+        // After the move: setBondStereo re-reads the stereocenters from the new coordinates.
+        for (const auto& [bid, dir] : swappedWedges) mol.setBondStereo(bid, dir);
     };
-    cmd.invert = [&mol, oldPos]() {
+    cmd.invert = [&mol, oldPos, before]() {
+        if (before) { mol.restore(*before); return; }
         for (const SavedPos& p : oldPos) mol.setAtomPos(p.id, p.x, p.y);
     };
     executeCommand(std::move(cmd));
@@ -1829,7 +1879,7 @@ void DocumentState::moveSelectionLive(double dx, double dy) {
         m_dirtyBeforeLiveDrag = m_dirty;
         m_moveGestureActive = true;
         m_dragAtomIds.clear();
-        for (AtomId id : m_selection.atoms) m_dragAtomIds.append(id);
+        for (AtomId id : selectedAtomsWithGroupMembers()) m_dragAtomIds.append(id);
         // A selected bond moves with both of its atoms, so a selection that holds
         // only bonds can be moved too.
         for (BondId bid : m_selection.bonds) {
@@ -1987,7 +2037,7 @@ bool DocumentState::rollbackLiveDrag() {
 
 QList<DocumentState::TransformPoint> DocumentState::snapshotSelectionPoints() const {
     QList<TransformPoint> pts;
-    for (AtomId id : m_selection.atoms) {
+    for (AtomId id : selectedAtomsWithGroupMembers()) {
         double x = 0, y = 0;
         if (m_molecule.atomPos(id, x, y)) pts.append({TransformPoint::Kind::Atom, id, x, y});
     }
@@ -2486,6 +2536,7 @@ void DocumentState::addRing(const QList<double>& coords, bool aromatic) {
     auto createdAtoms = std::make_shared<QList<AtomId>>();
     auto createdBonds = std::make_shared<QList<BondId>>();
 
+    auto before = std::make_shared<MoleculeSnapshot>(mol.snapshot()); // see setBondStereo
     EditCommand cmd;
     cmd.execute = [this, &mol, coords, aromatic, createdAtoms, createdBonds]() {
         createdAtoms->clear();
@@ -2540,14 +2591,7 @@ void DocumentState::addRing(const QList<double>& coords, bool aromatic) {
         }
         for (BondId b : cleanupMerge.createdBonds) createdBonds->append(b);
     };
-    cmd.invert = [&mol, createdAtoms, createdBonds]() {
-        // Bonds first, then atoms -- avoids depending on removal cascade
-        // ordering. Stale ids here (already gone via a cascade during
-        // execute) fail cleanly and harmlessly, per every EditableMolecule
-        // accessor's established contract.
-        for (BondId b : *createdBonds) mol.removeBond(b);
-        for (AtomId a : *createdAtoms) mol.removeAtom(a);
-    };
+    cmd.invert = [&mol, before]() { mol.restore(*before); };
     executeCommand(std::move(cmd));
 }
 
@@ -2577,6 +2621,7 @@ void DocumentState::addChain(double x1, double y1, double x2, double y2) {
     auto createdBonds = std::make_shared<QList<BondId>>();
 
     double bondLength = effBondLen;
+    auto before = std::make_shared<MoleculeSnapshot>(mol.snapshot()); // see setBondStereo
     EditCommand cmd;
     cmd.execute = [&mol, x1, y1, nBonds, theta, half, bondLength, createdAtoms, createdBonds]() {
         createdAtoms->clear();
@@ -2617,10 +2662,7 @@ void DocumentState::addChain(double x1, double y1, double x2, double y2) {
         }
         for (BondId b : cleanupMerge.createdBonds) createdBonds->append(b);
     };
-    cmd.invert = [&mol, createdAtoms, createdBonds]() {
-        for (BondId b : *createdBonds) mol.removeBond(b);
-        for (AtomId a : *createdAtoms) mol.removeAtom(a);
-    };
+    cmd.invert = [&mol, before]() { mol.restore(*before); };
     executeCommand(std::move(cmd));
 }
 
@@ -2853,6 +2895,7 @@ void DocumentState::insertFunctionalGroup(const TemplateLibrary& lib, const QStr
     auto createdBonds = std::make_shared<QList<BondId>>();
     auto createdSGroups = std::make_shared<QList<SGroupId>>();
 
+    auto before = std::make_shared<MoleculeSnapshot>(mol.snapshot()); // see setBondStereo
     EditCommand cmd;
     cmd.execute = [this, &mol, fgMolfile = p.fgMolfile, fgName, dx = p.dx, dy = p.dy, useRotation = p.useRotation,
                    cosR = p.cosR, sinR = p.sinR, attachX = p.attachX, attachY = p.attachY,
@@ -2902,7 +2945,8 @@ void DocumentState::insertFunctionalGroup(const TemplateLibrary& lib, const QStr
         // Use a local variable for bondLength to avoid capturing this
         double targetBondLength = m_drawingStyle.bondLength;
         EditableMolecule::MergeResult cleanupMerge;
-        PlacementCleanup::cleanupPlacement(mol, *createdAtoms, targetBondLength, &cleanupMerge);
+        PlacementCleanup::cleanupPlacement(mol, *createdAtoms, targetBondLength, &cleanupMerge,
+                                           /*keepNewAtomsApart=*/true);
         if (!cleanupMerge.mergedAway.isEmpty()) {
             QList<AtomId> cleanSurvivors;
             for (AtomId a : *createdAtoms) {
@@ -2912,17 +2956,7 @@ void DocumentState::insertFunctionalGroup(const TemplateLibrary& lib, const QStr
         }
         for (BondId b : cleanupMerge.createdBonds) createdBonds->append(b);
     };
-    // createdSGroups is intentionally never swept here: EditableMolecule::removeAtom's
-    // rebuildIndexTables() cascade already prunes any m_sgroupIdx entry whose underlying Indigo
-    // superatom no longer exists, whenever every atom of that superatom is among createdAtoms.
-    // Since the attach atom is never removed from createdAtoms at all now (it's never fused
-    // away), createdAtoms already covers literally every atom the template inserted -- the same
-    // "every member atom of the sgroup is in createdAtoms" precondition holds, even more simply
-    // than before this change.
-    cmd.invert = [&mol, createdAtoms, createdBonds]() {
-        for (BondId b : *createdBonds) mol.removeBond(b);
-        for (AtomId a : *createdAtoms) mol.removeAtom(a);
-    };
+    cmd.invert = [&mol, before]() { mol.restore(*before); };
     executeCommand(std::move(cmd));
 }
 
@@ -3013,24 +3047,31 @@ void DocumentState::insertStructureAt(const QString& sourceMolfile, double cx, d
     auto createdBonds = std::make_shared<QList<BondId>>();
     auto createdSGroups = std::make_shared<QList<SGroupId>>();
 
+    const CopiedExtras extras = s_copiedExtras.molfile == sourceMolfile ? s_copiedExtras : CopiedExtras{};
+
+    auto before = std::make_shared<MoleculeSnapshot>(mol.snapshot()); // see setBondStereo
     EditCommand cmd;
-    cmd.execute = [&mol, sourceMolfile, dx, dy, createdAtoms, createdBonds, createdSGroups]() {
+    cmd.execute = [&mol, sourceMolfile, dx, dy, createdAtoms, createdBonds, createdSGroups, extras]() {
         EditableMolecule::InsertResult result = mol.insertStructure(sourceMolfile, [dx, dy](double x, double y) {
             return QPointF(x + dx, y + dy);
         });
+        for (auto it = extras.atoms.constBegin(); it != extras.atoms.constEnd(); ++it) {
+            const AtomId id = result.sourceIndexToNewAtomId.value(it.key(), -1);
+            if (id < 0) continue;
+            if (it->aam != 0) mol.setAtomAAM(id, it->aam);
+            if (it->rxnRole >= 0) mol.setAtomRxnRole(id, it->rxnRole);
+            if (!it->queryNumbers.isEmpty()) mol.setAtomQueryListFromNumbers(id, it->queryNumbers, it->queryNot);
+        }
+        for (const CopiedExtras::ReactingCenter& rc : extras.reactingCenters) {
+            const BondId bid = mol.findBond(result.sourceIndexToNewAtomId.value(rc.atomA, -1),
+                                            result.sourceIndexToNewAtomId.value(rc.atomB, -1));
+            if (bid >= 0) mol.setBondReactingCenter(bid, rc.value);
+        }
         *createdAtoms = result.createdAtoms;
         *createdBonds = result.createdBonds;
         *createdSGroups = result.createdSGroups;
     };
-    // createdSGroups is intentionally never swept here, for the same reason as
-    // insertFunctionalGroup's cmd.invert (see that function's comment): removeAtom's
-    // rebuildIndexTables() cascade prunes stale SGroup bookkeeping automatically once every
-    // member atom is removed, and this function's plain-paste path never merges an inserted
-    // atom onto a pre-existing one, so createdAtoms always covers any SGroup's full membership.
-    cmd.invert = [&mol, createdAtoms, createdBonds]() {
-        for (BondId b : *createdBonds) mol.removeBond(b);
-        for (AtomId a : *createdAtoms) mol.removeAtom(a);
-    };
+    cmd.invert = [&mol, before]() { mol.restore(*before); };
     executeCommand(std::move(cmd));
 }
 
@@ -3081,7 +3122,7 @@ ReactionLayoutPlan buildReactionLayoutPlan(EditableMolecule& mol,
     ReactionLayoutPlan plan;
     mol.ensureSession();
 
-    int rxn = indigoLoadReactionFromString(text.toUtf8().constData());
+    int rxn = loadReactionTolerant(text.toUtf8().constData());
     if (rxn < 0) return plan;
 
     // Set when a component cannot be exported; the plan then stays invalid so a species is
@@ -3355,6 +3396,7 @@ bool DocumentState::importReaction(const QString& text) {
     auto createdArrows = std::make_shared<QList<RxnArrowId>>();
     auto createdPluses = std::make_shared<QList<RxnPlusId>>();
 
+    auto before = std::make_shared<MoleculeSnapshot>(mol.snapshot()); // see setBondStereo
     EditCommand cmd;
     cmd.execute = [&mol, plan, createdAtoms, createdBonds, createdSGroups, createdArrows, createdPluses]() {
         createdAtoms->clear();
@@ -3365,12 +3407,7 @@ bool DocumentState::importReaction(const QString& text) {
         placeReactionPlan(mol, plan, createdAtoms.get(), createdBonds.get(), createdSGroups.get(),
                           createdArrows.get(), createdPluses.get());
     };
-    cmd.invert = [&mol, createdArrows, createdPluses, createdBonds, createdAtoms]() {
-        for (RxnArrowId a : *createdArrows) mol.removeRxnArrow(a);
-        for (RxnPlusId p : *createdPluses) mol.removeRxnPlus(p);
-        for (BondId b : *createdBonds) mol.removeBond(b);
-        for (AtomId a : *createdAtoms) mol.removeAtom(a);
-    };
+    cmd.invert = [&mol, before]() { mol.restore(*before); };
     executeCommand(std::move(cmd));
     return true;
 }
@@ -3437,16 +3474,14 @@ void DocumentState::addBondAndAtom(AtomId startId, const QString& label, double 
 
     auto atomIdBox = std::make_shared<AtomId>(-1);
     auto bondIdBox = std::make_shared<BondId>(-1);
+    auto before = std::make_shared<MoleculeSnapshot>(mol.snapshot()); // see setBondStereo
     EditCommand cmd;
     cmd.execute = [&mol, atomIdBox, bondIdBox, label, cx, cy, startId, type, dir]() {
         *atomIdBox = mol.addAtom(label, cx, cy);
         *bondIdBox = mol.addBond(startId, *atomIdBox, type);
         if (dir != EditableMolecule::Direction::None) mol.setBondStereo(*bondIdBox, dir);
     };
-    cmd.invert = [&mol, atomIdBox, bondIdBox]() {
-        mol.removeBond(*bondIdBox);
-        mol.removeAtom(*atomIdBox);
-    };
+    cmd.invert = [&mol, before]() { mol.restore(*before); };
     executeCommand(std::move(cmd));
 }
 
@@ -3468,6 +3503,7 @@ void DocumentState::addBondBetweenCoords(double x1, double y1, double x2, double
     auto atom1IdBox = std::make_shared<AtomId>(-1);
     auto atom2IdBox = std::make_shared<AtomId>(-1);
     auto bondIdBox = std::make_shared<BondId>(-1);
+    auto before = std::make_shared<MoleculeSnapshot>(mol.snapshot()); // see setBondStereo
     EditCommand cmd;
     cmd.execute = [&mol, atom1IdBox, atom2IdBox, bondIdBox, cx1, cy1, cx2, cy2, type, dir]() {
         *atom1IdBox = mol.addAtom(QStringLiteral("C"), cx1, cy1);
@@ -3475,11 +3511,7 @@ void DocumentState::addBondBetweenCoords(double x1, double y1, double x2, double
         *bondIdBox = mol.addBond(*atom1IdBox, *atom2IdBox, type);
         if (dir != EditableMolecule::Direction::None) mol.setBondStereo(*bondIdBox, dir);
     };
-    cmd.invert = [&mol, atom1IdBox, atom2IdBox, bondIdBox]() {
-        mol.removeBond(*bondIdBox);
-        mol.removeAtom(*atom2IdBox);
-        mol.removeAtom(*atom1IdBox);
-    };
+    cmd.invert = [&mol, before]() { mol.restore(*before); };
     executeCommand(std::move(cmd));
 }
 
@@ -3590,7 +3622,7 @@ void DocumentState::insertLibraryTemplateFused(const TemplateLibrary& lib, const
     bool haveTargetBond = m_molecule.bondEndpoints(targetBondId, ta, tb);   // activates m_molecule's session
 
     int localFg = -1;
-    if (!fgMolfile.isEmpty()) localFg = indigoLoadMoleculeFromString(fgMolfile.toUtf8().constData());
+    if (!fgMolfile.isEmpty()) localFg = loadMoleculeTolerant(fgMolfile.toUtf8().constData());
 
     QList<int> ringCycle;
     if (localFg >= 0 && bondIdx >= 0) ringCycle = shortestRingThroughBond(localFg, bondIdx);
@@ -3690,6 +3722,7 @@ void DocumentState::insertLibraryTemplateFused(const TemplateLibrary& lib, const
     auto createdAtoms = std::make_shared<QList<AtomId>>();
     auto createdBonds = std::make_shared<QList<BondId>>();
 
+    auto before = std::make_shared<MoleculeSnapshot>(mol.snapshot()); // see setBondStereo
     EditCommand cmd;
     cmd.execute = [this, &mol, fgMolfile, transform, ringCycle, aromatic, createdAtoms, createdBonds]() {
         createdAtoms->clear();
@@ -3705,7 +3738,8 @@ void DocumentState::insertLibraryTemplateFused(const TemplateLibrary& lib, const
         *createdAtoms = result.createdAtoms;
         *createdBonds = result.createdBonds;
 
-        EditableMolecule::MergeResult mergeResult = mol.mergeOverlappingAtoms(0.1, *createdAtoms);
+        EditableMolecule::MergeResult mergeResult = mol.mergeOverlappingAtoms(0.1, *createdAtoms,
+                                                                              /*keepCandidatesApart=*/true);
         QList<AtomId> survivors;
         for (AtomId a : *createdAtoms) {
             if (!mergeResult.mergedAway.contains(a)) survivors.append(a);
@@ -3721,10 +3755,7 @@ void DocumentState::insertLibraryTemplateFused(const TemplateLibrary& lib, const
         }
         applyRingAlternation(finalRingAtoms, oldBonds, aromatic);
     };
-    cmd.invert = [&mol, createdAtoms, createdBonds]() {
-        for (BondId b : *createdBonds) mol.removeBond(b);
-        for (AtomId a : *createdAtoms) mol.removeAtom(a);
-    };
+    cmd.invert = [&mol, before]() { mol.restore(*before); };
     executeCommand(std::move(cmd));
 }
 
@@ -3757,7 +3788,7 @@ bool DocumentState::deserializeMol(const QString& data, bool centerOnPage, bool 
     EditableMolecule& mol = m_molecule;
     mol.ensureSession();
     if (!data.isEmpty()) {
-        int probe = indigoLoadMoleculeFromString(data.toUtf8().constData());
+        int probe = loadMoleculeTolerant(data.toUtf8().constData());
         if (probe < 0) return false;
         indigoFree(probe);
     }
@@ -3789,7 +3820,7 @@ bool DocumentState::deserializeMol(const QString& data, bool centerOnPage, bool 
 bool DocumentState::applyReactionResult(const QString& rxnfile) {
     EditableMolecule& mol = m_molecule;
     mol.ensureSession();
-    int rxn = indigoLoadReactionFromString(rxnfile.toUtf8().constData());
+    int rxn = loadReactionTolerant(rxnfile.toUtf8().constData());
     if (rxn < 0) return false;
 
     // Partition current molecule components using the shared role-aware helper

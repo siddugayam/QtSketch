@@ -1,5 +1,6 @@
 // src/app/render/ExportManager.cpp
 #include "ExportManager.h"
+#include "../IndigoLoad.h"
 #include "Exporter.h"
 #include "RenderScene.h"
 #include "molecule/RenderPrimitives.h"
@@ -354,7 +355,7 @@ void ExportManager::exportReactionGridToFile(const QString& molfile, const QUrl&
         indigoRendererInit(sid);
 
         try {
-            int rx = indigoLoadReactionFromString(molfile.toUtf8().constData());
+            int rx = loadReactionTolerant(molfile.toUtf8().constData());
             if (rx >= 0) {
                 int arr = indigoCreateArray();
                 QList<int> owned;
@@ -422,7 +423,7 @@ void ExportManager::exportBatchGridToFile(const QStringList& molfiles, const QUr
                 if (molfile.trimmed().isEmpty()) continue;
                 ++totalStructures;
                 if (isReactionPayload(molfile)) {
-                    int rx = indigoLoadReactionFromString(molfile.toUtf8().constData());
+                    int rx = loadReactionTolerant(molfile.toUtf8().constData());
                     if (rx >= 0) {
                         const int before = loadedMols.size();
                         appendReactionComponentsToArray(rx, arr, loadedMols);
@@ -430,9 +431,9 @@ void ExportManager::exportBatchGridToFile(const QStringList& molfiles, const QUr
                         indigoFree(rx);
                     }
                 } else {
-                    int mol = indigoLoadMoleculeFromString(molfile.toUtf8().constData());
+                    int mol = loadMoleculeTolerant(molfile.toUtf8().constData());
                     if (mol >= 0) {
-                        if (indigoHasCoord(mol) <= 0) indigoLayout(mol);
+                        if (needs2dLayout(mol)) indigoLayout(mol);
                         indigoArrayAdd(arr, mol);
                         loadedMols.append(mol);
                         ++renderedStructures;

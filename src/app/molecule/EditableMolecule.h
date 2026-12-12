@@ -188,8 +188,10 @@ public:
     // entirely rather than surfacing it to the caller. Error StringResult if any id is unknown
     // or the resulting submolecule has zero atoms.
     // forNaming=true extracts from the same E/Z-safe clone molfileForNaming() uses.
+    // atomOrder, when given, receives the atom ids in the order the molfile lists them.
     StringResult submoleculeMolfile(const QList<AtomId>& atomIds, const QList<BondId>& bondIds,
-                                    bool forNaming = false) const;
+                                    bool forNaming = false,
+                                    QList<AtomId>* atomOrder = nullptr) const;
 
     // Replaces this object's content IN PLACE, in its OWN existing Indigo session (never
     // touches m_session) -- this is what keeps snapshot()/restore() undo-compatible across a
@@ -469,7 +471,10 @@ public:
         QHash<AtomId, AtomId> mergedAway;   // doomed id -> kept id
         QList<BondId> createdBonds;         // NEW replacement bonds created while rewiring
     };
-    MergeResult mergeOverlappingAtoms(double tolerance = 0.1, const QList<AtomId>& candidateAtoms = {});
+    // keepCandidatesApart: merge candidates only with other atoms, never with each other. Atoms of
+    // one template can overlap in the flat drawing of a cage and are still different atoms.
+    MergeResult mergeOverlappingAtoms(double tolerance = 0.1, const QList<AtomId>& candidateAtoms = {},
+                                      bool keepCandidatesApart = false);
 
     // Rewires `doomed`'s incident bonds onto `kept` (creating each as a new
     // bond, or dropping it as a rejected-seam parallel edge), then removes

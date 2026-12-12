@@ -56,6 +56,9 @@ public:
     // matching the real `struct || _sdfBatchRecords[i].struct` fallback.
     bool realign(const QStringList& alignedMolfiles);
 
+    // Records are plain data, so they can be shared with another batch (its session stays its own).
+    void copyRecordsFrom(const SdfBatch& other) { m_records = other.m_records; }
+
     int recordCount() const;
     QString molfileAt(int index) const;
     QString labelAt(int index) const;

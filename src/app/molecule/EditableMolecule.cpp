@@ -1,5 +1,6 @@
 // src/app/molecule/EditableMolecule.cpp
 #include "EditableMolecule.h"
+#include "../IndigoLoad.h"
 #include "MoleculeSnapshot.h"
 #include "indigo.h"
 #include <algorithm>
@@ -17,7 +18,7 @@ EditableMolecule::EditableMolecule(const QString& initialStructure) {
     if (initialStructure.isEmpty()) {
         m_mol = indigoCreateMolecule();
     } else {
-        m_mol = indigoLoadMoleculeFromString(initialStructure.toUtf8().constData());
+        m_mol = loadMoleculeTolerant(initialStructure.toUtf8().constData());
     }
     if (m_mol < 0) {
         m_lastError = QString::fromUtf8(indigoGetLastError());
@@ -139,7 +140,7 @@ bool EditableMolecule::loadFrom(const QString& molfileOrSmiles, bool preserveEzI
         preservedExt.atomQueryLists.clear();
     }
 
-    int fresh = indigoLoadMoleculeFromString(molfileOrSmiles.toUtf8().constData());
+    int fresh = loadMoleculeTolerant(molfileOrSmiles.toUtf8().constData());
     if (fresh < 0) {
         m_lastError = QString::fromUtf8(indigoGetLastError());
         return false;
@@ -700,7 +701,7 @@ int EditableMolecule::namingClone() const {
 }
 
 StringResult EditableMolecule::submoleculeMolfile(const QList<AtomId>& atomIds, const QList<BondId>& bondIds,
-                                                  bool forNaming) const {
+                                                  bool forNaming, QList<AtomId>* atomOrder) const {
     StringResult r;
     if (m_mol < 0) { r.error = QStringLiteral("invalid molecule"); return r; }
     activateSession();
@@ -729,6 +730,7 @@ StringResult EditableMolecule::submoleculeMolfile(const QList<AtomId>& atomIds, 
     for (AtomId aid : effectiveAtoms) {
         if (!atomIndexLookup.contains(aid)) { r.error = QStringLiteral("unknown atom id"); return r; }
         vertexIdx.append(atomIndexLookup.value(aid));
+        if (atomOrder) atomOrder->append(aid);
     }
     QList<int> edgeIdx;
     for (BondId bid : bondIds) {
@@ -803,6 +805,51 @@ void EditableMolecule::purgeBondSidecars(BondId id) {
     m_ezWasSpecified.remove(id);
 }
 
+// indigoRemove alone leaves two things behind:
+// - The implicit hydrogen counts of both ends, once they were asked for: erasing one methyl of
+//   dimethylamine kept showing NH. Writing the bond's own order again makes Indigo count anew.
+// - The cis/trans mark of a neighbouring double bond, which still points at the removed
+//   substituent. After cutting CH3-CH in 2-butene every molfile and SMILES export failed
+//   ("array: invalid index"), so the document could not be saved. Loading the structure derives
+//   the mark from the coordinates again where it still applies. A structure without coordinates
+//   is laid out first, because its geometry would otherwise be lost with the mark.
+static int removeBondAndUpdateNeighbours(int mol, int bond) {
+    int ends[2] = { -1, -1 };
+    const int source = indigoSource(bond), destination = indigoDestination(bond);
+    if (source >= 0) { ends[0] = indigoIndex(source); indigoFree(source); }
+    if (destination >= 0) { ends[1] = indigoIndex(destination); indigoFree(destination); }
+
+    // Calls fn for every double bond with a cis/trans mark at either end of the removed bond.
+    auto forEachMarkedBond = [mol, &ends](auto fn) {
+        for (int end : ends) {
+            const int atom = end >= 0 ? indigoGetAtom(mol, end) : -1;
+            if (atom < 0) continue;
+            const int neighbours = indigoIterateNeighbors(atom);
+            int neighbour;
+            while (neighbours >= 0 && (neighbour = indigoNext(neighbours)) > 0) {
+                const int other = indigoBond(neighbour);
+                if (other >= 0) {
+                    const int stereo = indigoBondStereo(other);
+                    if (stereo == INDIGO_CIS || stereo == INDIGO_TRANS) fn(other);
+                    indigoFree(other);
+                }
+                indigoFree(neighbour);
+            }
+            if (neighbours >= 0) indigoFree(neighbours);
+            indigoFree(atom);
+        }
+    };
+    bool marked = false;
+    forEachMarkedBond([&marked](int) { marked = true; });
+    if (marked && indigoHasCoord(mol) <= 0) indigoLayout(mol);
+
+    indigoSetBondOrder(bond, indigoBondOrder(bond));
+    const int removed = indigoRemove(bond);
+    if (removed < 0) return removed;
+    forEachMarkedBond([](int other) { indigoResetStereo(other); });
+    return removed;
+}
+
 bool EditableMolecule::removeAtom(AtomId id) {
     if (m_mol < 0 || !m_atomIdx.contains(id)) return false;
     activateSession();
@@ -813,6 +860,7 @@ bool EditableMolecule::removeAtom(AtomId id) {
     // Record which bond indices die with this atom BEFORE removal, by
     // scanning all bonds for ones touching idx.
     QList<BondId> deadBonds;
+    QList<int> deadBondIdx;
     for (auto it = m_bondIdx.constBegin(); it != m_bondIdx.constEnd(); ++it) {
         int b = indigoGetBond(m_mol, it.value());
         if (b < 0) continue;
@@ -822,7 +870,18 @@ bool EditableMolecule::removeAtom(AtomId id) {
         if (src >= 0) indigoFree(src);
         if (dst >= 0) indigoFree(dst);
         indigoFree(b);
-        if (srcIdx == idx || dstIdx == idx) deadBonds.append(it.key());
+        if (srcIdx == idx || dstIdx == idx) {
+            deadBonds.append(it.key());
+            deadBondIdx.append(it.value());
+        }
+    }
+
+    // Bonds first, so that the neighbours' hydrogens are counted again.
+    for (int bondIdx : deadBondIdx) {
+        int b = indigoGetBond(m_mol, bondIdx);
+        if (b < 0) continue;
+        removeBondAndUpdateNeighbours(m_mol, b);
+        indigoFree(b);
     }
 
     if (indigoRemove(a) < 0) {
@@ -867,7 +926,7 @@ bool EditableMolecule::removeBond(BondId id) {
     activateSession();
     int b = indigoGetBond(m_mol, m_bondIdx.value(id));
     if (b < 0) return false;
-    if (indigoRemove(b) < 0) { indigoFree(b); return false; }
+    if (removeBondAndUpdateNeighbours(m_mol, b) < 0) { indigoFree(b); return false; }
     m_bondIdx.remove(id);
     purgeBondSidecars(id);
     rebuildIndexTables();
@@ -1028,7 +1087,8 @@ bool EditableMolecule::setAtomExplicitValence(AtomId id, int valence) {
     activateSession();
     int a = indigoGetAtom(m_mol, m_atomIdx.value(id));
     if (a < 0) return false;
-    bool ok = indigoSetExplicitValence(a, valence) >= 0;
+    // A negative value means "no explicit valence"; storing it as a number would fix the count at 0 H.
+    bool ok = (valence < 0 ? indigoResetExplicitValence(a) : indigoSetExplicitValence(a, valence)) >= 0;
     indigoFree(a);
     return ok;
 }
@@ -1676,7 +1736,8 @@ QList<BondId> EditableMolecule::graftAtomOnto(AtomId doomed, AtomId kept) {
     return createdBonds;
 }
 
-EditableMolecule::MergeResult EditableMolecule::mergeOverlappingAtoms(double tolerance, const QList<AtomId>& candidateAtoms) {
+EditableMolecule::MergeResult EditableMolecule::mergeOverlappingAtoms(double tolerance, const QList<AtomId>& candidateAtoms,
+                                                                      bool keepCandidatesApart) {
     MergeResult result;
     // Ascending id order == insertion order for our never-reused AtomId
     // counter -- the exact invariant fuseOverlappingAtoms relies on to make
@@ -1701,6 +1762,8 @@ EditableMolecule::MergeResult EditableMolecule::mergeOverlappingAtoms(double tol
             if (!candidateSet.isEmpty() && !candidateSet.contains(keptId) && !candidateSet.contains(doomedId)) {
                 continue;
             }
+
+            if (keepCandidatesApart && candidateSet.contains(keptId) && candidateSet.contains(doomedId)) continue;
 
             double dx = 0, dy = 0;
             if (!atomPos(doomedId, dx, dy)) continue;
@@ -1746,7 +1809,7 @@ EditableMolecule::InsertResult EditableMolecule::insertStructure(const QString& 
     // cross-session handle reuse either fails or silently aliases an
     // unrelated object). Since this handle is a private, fresh reparse (not
     // shared with anything), it's safe to mutate directly and free once done.
-    int clone = indigoLoadMoleculeFromString(sourceMolfile.toUtf8().constData());
+    int clone = loadMoleculeTolerant(sourceMolfile.toUtf8().constData());
     if (clone < 0) return result;
     int atomIter = indigoIterateAtoms(clone);
     if (atomIter >= 0) {
@@ -2261,11 +2324,18 @@ QHash<AtomId, int> EditableMolecule::allAtomCipDescriptors() const {
     QHash<AtomId, int> result;
     if (m_mol < 0) return result;
     activateSession();
-    int clone = indigoClone(m_mol);
+    // Read the structure back from its own molfile, as allBondCipLabels does: Indigo keeps the
+    // parity it found when the structure was loaded. After a substituent is dragged across a
+    // wedge center the drawing, and every file written from it, describes the other enantiomer,
+    // while a plain clone still reported the old R or S.
+    const QByteArray drawing = molfileBytesWithCoords(m_mol);
+    int clone = drawing.isEmpty() ? -1 : loadMoleculeTolerant(drawing.constData());
+    if (clone >= 0 && indigoCountAtoms(clone) != indigoCountAtoms(m_mol)) { indigoFree(clone); clone = -1; }
+    if (clone < 0) clone = indigoClone(m_mol);
     if (clone < 0) return result;
     // Indigo's CIP ranking needs Kekule bonds (aromatic bonds get no duplicate atoms).
     indigoDearomatize(clone);
-    if (indigoAddCIPStereoDescriptors(clone) < 0) { indigoFree(clone); return result; }
+    if (addCipDescriptorsBounded(clone) < 0) { indigoFree(clone); return result; }
     // The clone has no index gaps, so walk both molecules in step.
     int liveIter = indigoIterateAtoms(m_mol);
     int cloneIter = indigoIterateAtoms(clone);
@@ -2303,7 +2373,7 @@ QMap<BondId, QString> EditableMolecule::allBondCipLabels() const {
     int mol = -1;
     std::map<std::pair<int, int>, QChar> bondCip;
     try {
-        mol = indigoLoadMoleculeFromString(mfBytes.constData());
+        mol = loadMoleculeTolerant(mfBytes.constData());
         if (mol >= 0) {
             bondCip = computeIndigoBondCIP(mol);
             indigoFree(mol);

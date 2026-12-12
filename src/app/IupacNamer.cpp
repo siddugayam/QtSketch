@@ -2812,7 +2812,7 @@ static bool nameHasStereoDescriptor(const QString &name) {
 static bool cloneHasEffectiveCipCenter(int clone) {
     if (indigoCountStereocenters(clone) <= 0) return false;
     indigoLayout(clone);
-    if (indigoAddCIPStereoDescriptors(clone) < 0) return true;
+    if (addCipDescriptorsBounded(clone) < 0) return true;
     int stIter = indigoIterateStereocenters(clone);
     if (stIter < 0) return false;
     bool found = false;
@@ -14397,7 +14397,7 @@ static std::map<int, int> cipDescriptorsByAtomIndex(int mol) {
         return idx;
     };
     auto collect = [&out](int m, const std::map<int, int> &toMolIdx) {
-        indigoAddCIPStereoDescriptors(m);
+        addCipDescriptorsBounded(m);
         int it = indigoIterateStereocenters(m);
         if (it < 0) return;
         int a = 0;

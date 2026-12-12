@@ -1,5 +1,6 @@
 // src/app/molecule/SdfBatch.cpp
 #include "SdfBatch.h"
+#include "../IndigoLoad.h"
 #include "EditableMolecule.h"
 #include "RenderPrimitives.h"
 #include "indigo.h"
@@ -82,7 +83,7 @@ SdfBatch::BatchRecord SdfBatch::ingestFromHandle(int handle, int indexForLabel, 
 
 std::optional<SdfBatch::BatchRecord> SdfBatch::ingestFromText(const QString& text, int indexForLabel, bool computeThumbnail) const {
     activateSession();
-    int handle = indigoLoadMoleculeFromString(text.toUtf8().constData());
+    int handle = loadMoleculeTolerant(text.toUtf8().constData());
     if (handle < 0) return std::nullopt;
     BatchRecord rec = ingestFromHandle(handle, indexForLabel, /*withProps=*/false, computeThumbnail);
     // ingestFromHandle's thumbnail step may have silently stolen the active session (see
@@ -131,7 +132,7 @@ bool SdfBatch::loadFromSdfText(const QString& sdfText) {
             const char* raw = indigoRawData(item);
             QString text = raw ? QString::fromUtf8(raw) : QString();
             text.remove(kGLine);
-            molHandle = text.isEmpty() ? -1 : indigoLoadMoleculeFromString(text.toUtf8().constData());
+            molHandle = text.isEmpty() ? -1 : loadMoleculeTolerant(text.toUtf8().constData());
             ownsFallbackHandle = true;
         }
         if (molHandle >= 0) {

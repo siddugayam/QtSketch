@@ -738,6 +738,19 @@ target_include_directories(imago_service_stub_test PRIVATE
 target_link_libraries(imago_service_stub_test PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Concurrent ${INDIGO_LIB})
 add_test(NAME imago_service_stub_test COMMAND imago_service_stub_test)
 
+qt_add_executable(indigo_service_test tests/indigo_service_test.cpp src/app/IndigoService.h src/app/IndigoService.cpp)
+target_include_directories(indigo_service_test PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/app
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/app/molecule
+    ${CMAKE_CURRENT_SOURCE_DIR}/indigo/api/c/indigo
+    ${CMAKE_CURRENT_SOURCE_DIR}/indigo/api/c/indigo-inchi
+    ${CMAKE_CURRENT_SOURCE_DIR}/indigo/api/c/indigo-renderer
+)
+target_link_libraries(indigo_service_test PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Concurrent molecule_model iupac_naming
+    ${INDIGO_LIB} ${INDIGO_INCHI_LIB} ${INDIGO_RENDERER_LIB})
+add_test(NAME indigo_service_test COMMAND indigo_service_test)
+
 qt_add_executable(render_primitives_to_variant_test tests/render_primitives_to_variant_test.cpp)
 target_link_libraries(render_primitives_to_variant_test PRIVATE molecule_model)
 add_test(NAME render_primitives_to_variant_test COMMAND render_primitives_to_variant_test)

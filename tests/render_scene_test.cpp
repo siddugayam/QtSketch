@@ -80,6 +80,45 @@ int main(int argc, char** argv) {
     CHECK(bounds.right() >= 1.5, "modelBounds right is correct");
     CHECK(bounds.bottom() >= 0.0, "modelBounds bottom is correct");
 
+    // A wavy bond is drawn as a wave, not as the plain line of an ordinary bond.
+    {
+        RenderPrimitives plainPrims = prims;
+        for (AtomPrim& atom : plainPrims.atoms) atom.label.clear();
+        RenderPrimitives wavyPrims = plainPrims;
+        wavyPrims.bonds[0].stereo = 4;
+        auto inkRows = [&](const RenderPrimitives& p) {
+            RenderScene s;
+            s.build(p, style, page);
+            // 1200 DPI at the true size, so that widths given in points have their real proportion.
+            const double pxPerUnit = s.modelToMmScale() * 1200.0 / 25.4;
+            QImage img(int(1.5 * pxPerUnit) + 100, 200, QImage::Format_RGB32);
+            img.setDotsPerMeterX(int(1200 / 0.0254));
+            img.setDotsPerMeterY(int(1200 / 0.0254));
+            img.fill(Qt::white);
+            QPainter painter(&img);
+            painter.translate(50, 100);
+            painter.scale(pxPerUnit, pxPerUnit);
+            s.paint(&painter);
+            painter.end();
+            // Number of pixel rows with ink: the line width for a straight bond.
+            int rows = 0;
+            for (int y = 0; y < img.height(); ++y) {
+                bool ink = false;
+                for (int x = 60; x < img.width() - 60 && !ink; ++x) ink = qGray(img.pixel(x, y)) < 128;
+                rows += ink;
+            }
+            return rows;
+        };
+        const int plain = inkRows(plainPrims), wavy = inkRows(wavyPrims);
+        CHECK(plain > 0 && wavy > plain + 10, "a wavy bond is painted as a wave");
+        RenderScene plainScene, wavyScene;
+        style.bondLength = 0.01;   // keeps the minimum frame size below the wave
+        plainScene.build(plainPrims, style, page);
+        wavyScene.build(wavyPrims, style, page);
+        CHECK(wavyScene.modelBounds().height() > plainScene.modelBounds().height(), "the frame includes the height of the wave");
+        style.bondLength = DrawingStyle().bondLength;
+    }
+
     // Test 2: mmBounds scales modelBounds by modelToMmScale
     std::printf("--- Test 2: mmBounds scaling ---\n");
     QRectF mmBounds = scene.mmBounds();

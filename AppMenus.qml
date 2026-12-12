@@ -217,6 +217,7 @@ AppMenuBar {
         MenuItemRow {
             text: "Import Spectrum (mzML / MGF / DTA / MSP)…"
             iconSource: "open.svg"
+            enabled: !(root.win.activeSketch && root.win.activeSketch.ms && root.win.activeSketch.ms.busy)
             onTriggered: root.win.fileDialogsGroup.msOpenDialog.open()
         }
         MenuItemRow {
@@ -229,7 +230,7 @@ AppMenuBar {
         MenuItemRow {
             text: "Clear Spectrum Data"
             iconSource: "clear.svg"
-            enabled: !!(root.win.activeSketch && root.win.activeSketch.ms && root.win.activeSketch.ms.hasExperiment)
+            enabled: !!(root.win.activeSketch && root.win.activeSketch.ms && root.win.activeSketch.ms.hasExperiment && !root.win.activeSketch.ms.busy)
             onTriggered: if (root.win.activeSketch && root.win.activeSketch.ms) root.win.activeSketch.ms.clearExperiment()
         }
         Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.outline; opacity: 0.6 }

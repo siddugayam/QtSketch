@@ -19,4 +19,13 @@
 // duplicate-symbol link errors for sketch.exe (which links both).
 std::map<std::pair<int,int>, QChar> computeIndigoBondCIP(int mol);
 
+// Estimated work for Indigo's CIP ranking, in comparison steps over all stereocenters and stereo
+// double bonds; counting stops at `cap`.
+long cipRankingCost(int mol, long cap);
+
+// indigoAddCIPStereoDescriptors with a guard. Indigo has no time limit for the ranking, and on
+// symmetric cages (the C20H20 library template, for one) it never returns. Such structures are
+// refused here: the result is -1 and the molecule keeps no CIP labels.
+int addCipDescriptorsBounded(int mol);
+
 #endif // BONDSTEREOPERCEPTION_H
