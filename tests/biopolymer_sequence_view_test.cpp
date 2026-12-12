@@ -79,6 +79,20 @@ static void test_buildSequenceViewFastaRecordsAreNotJoined() {
     CHECK(!joined, "last monomer of record one is not bonded to first of record two");
 }
 
+static void test_buildSequenceViewChainSeparatorIsNotJoined() {
+    std::printf("--- Test: '|' separates chains (no bond across it) ---\n");
+    BiopolymerSequenceView view;
+    view.buildSequenceView(QStringLiteral("AAAA|CCC"), QStringLiteral("PEPTIDE"));
+    QList<BioMonomer> mons = view.monomers();
+    CHECK(mons.size() == 7, "7 monomers across two chains");
+    QList<BioBond> bonds = view.bonds();
+    CHECK(bonds.size() == 5, "5 bonds: 3 in the first chain, 2 in the second");
+    bool joined = false;
+    if (mons.size() == 7)
+        for (const BioBond& b : bonds) if (b.fromId == mons[3].id && b.toId == mons[4].id) joined = true;
+    CHECK(!joined, "last monomer of chain one is not bonded to first of chain two");
+}
+
 static void test_buildSequenceViewReplacesNotAppends() {
     std::printf("--- Test: buildSequenceView called twice replaces rather than appends ---\n");
     BiopolymerSequenceView view;
@@ -334,6 +348,7 @@ int main() {
     test_buildSequenceViewStripsFastaHeaderAndNonLetters();
     test_buildSequenceViewKeepsUnknownAsPlaceholder();
     test_buildSequenceViewFastaRecordsAreNotJoined();
+    test_buildSequenceViewChainSeparatorIsNotJoined();
     test_buildSequenceViewReplacesNotAppends();
     test_buildSequenceViewProteinSynonym();
     test_buildSequenceViewRnaAndDna();

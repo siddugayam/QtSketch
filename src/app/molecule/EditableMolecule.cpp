@@ -164,7 +164,7 @@ bool EditableMolecule::loadFrom(const QString& molfileOrSmiles, bool preserveEzI
     assignFreshAtomBondIds();
 
     // Build the old-to-new atom map. Same atom count: positional (same order assumed, element
-    // checked). Different count (hydrogens added or removed): heavy atoms are paired in order and
+    // and bond graph checked). Different count (hydrogens added or removed): heavy atoms are paired in order and
     // the heavy-atom bond graph must be identical. Any failed check leaves the map empty and no
     // metadata is carried over (E/Z is then re-inferred from geometry).
     const QList<AtomId> newAtoms = atomIdsInIndigoOrder();
@@ -178,6 +178,20 @@ bool EditableMolecule::loadFrom(const QString& molfileOrSmiles, bool preserveEzI
             for (int i = 0; i < map.size() && ok; ++i) {
                 ok = (oldSymbols[i] == newSymbols[i]);
                 map[i] = i;
+            }
+            if (ok) {
+                // Same elements in the same order is not enough: the bond graph must match too.
+                QHash<AtomId, int> newAtomToOrd;
+                for (int i = 0; i < newAtoms.size(); ++i) newAtomToOrd.insert(newAtoms[i], i);
+                QSet<QPair<int, int>> newPairs;
+                for (BondId bid : bondIdsInIndigoOrder()) {
+                    AtomId ea = -1, eb = -1;
+                    if (!bondEndpoints(bid, ea, eb)) continue;
+                    const int na = newAtomToOrd.value(ea, -1), nb = newAtomToOrd.value(eb, -1);
+                    if (na < 0 || nb < 0) continue;
+                    newPairs.insert(qMakePair(std::min(na, nb), std::max(na, nb)));
+                }
+                ok = (oldBondPairs == newPairs);
             }
         } else {
             QList<int> oldHeavy, newHeavy;

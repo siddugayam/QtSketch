@@ -252,7 +252,9 @@ void V8Process::sendCommand(const QString& cmd, const QVariantList& args) {
             return;
         }
         if (cmd == "getSdfBatchMolfiles") {
-            int limit = std::min(m_sdfBatch.recordCount(), 500);
+            // "all" lifts the 500-record working cap (used by Export Batch to File).
+            const bool all = !args.isEmpty() && args[0].toString() == QLatin1String("all");
+            int limit = all ? m_sdfBatch.recordCount() : std::min(m_sdfBatch.recordCount(), 500);
             QJsonArray molfilesArr, labelsArr;
             for (int i = 0; i < limit; ++i) {
                 QString mf = m_sdfBatch.molfileAt(i);

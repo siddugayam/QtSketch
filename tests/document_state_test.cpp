@@ -4768,6 +4768,14 @@ static void test_deleteSelectionWithNothingSelectedIsNoOp() {
     CHECK(!doc2.isDirty() && doc2.molecule().atomCount() == 1 && c >= 0,
           "a selection holding only a stale bond id is a no-op");
     CHECK(doc2.selection().isEmpty(), "the stale selection is cleared");
+    // stale arrow, plus and multitail ids only
+    doc2.selection().rxnArrows.insert(9999);
+    doc2.selection().rxnPluses.insert(9999);
+    doc2.selection().multitailArrows.insert(9999);
+    const quint64 rev2 = doc2.editRevision();
+    doc2.deleteSelectionEntities();
+    CHECK(!doc2.isDirty() && doc2.editRevision() == rev2,
+          "a selection holding only stale arrow/plus ids is a no-op");
 }
 
 static void test_biopolymerImportReachesDocumentAtoms() {

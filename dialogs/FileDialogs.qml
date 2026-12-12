@@ -168,7 +168,7 @@ Item {
             const fileStr = selectedFile.toString().toLowerCase()
             let format = "sdf"
             if (fileStr.endsWith(".rdf")) format = "rdf"
-            else if (fileStr.endsWith(".smi")) format = "smiles"
+            else if (fileStr.endsWith(".smi") || fileStr.endsWith(".smiles")) format = "smiles"
             else if (fileStr.endsWith(".cml")) format = "cml"
             win.pendingRenderUrl = selectedFile
             win.indigoSvc.exportBatchToFile(win._pendingBatchGridMolfiles, selectedFile, format)

@@ -871,12 +871,13 @@ ApplicationWindow {
             }
             function onRgroupPerMoleculeDecompositionFinished(resultsJson, error) {
                 window.isProcessing = false
-                if (resultsJson) {
-                    window._rgroupPerMoleculeResults = JSON.parse(resultsJson)
-                    window._rgroupResultsDocId = DocumentManager.activeDocId
+                let rgResults = []
+                try { rgResults = resultsJson ? JSON.parse(resultsJson) : [] } catch (e) { rgResults = [] }
+                if (rgResults.length > 0) {
+                    window._rgroupPerMoleculeResults = rgResults
                     taskDialogsGroup.rgroupPerMoleculeResultsDialog.open()
                 } else {
-                    messageDialogsGroup.workerErrorDialog.errorText = "Decompose to R-Groups (per-molecule): " + (error || "unknown error")
+                    messageDialogsGroup.workerErrorDialog.errorText = "Decompose to R-Groups (per-molecule): " + (error || "no record could be decomposed")
                     messageDialogsGroup.workerErrorDialog.severe = false
                     messageDialogsGroup.workerErrorDialog.open()
                 }
@@ -966,32 +967,21 @@ ApplicationWindow {
                 window.isProcessing = false
                 window.applyJobResult("standardize", "Standardize", newMol)
             }
-            function onSmilesFinished(smiles) {
-                if (smiles) indigoSvc.copyToClipboard(smiles)
-            }
-            function onCanonicalSmilesFinished(smiles) {
-                if (smiles) indigoSvc.copyToClipboard(smiles)
-            }
-            function onInchiFinished(inchi) {
-                if (inchi) indigoSvc.copyToClipboard(inchi)
-            }
-            function onInchiKeyFinished(inchiKey) {
-                if (inchiKey) indigoSvc.copyToClipboard(inchiKey)
-            }
-            function onHashFinished(hash) {
-                if (hash) indigoSvc.copyToClipboard(hash)
-            }
+            function onSmilesFinished(smiles) { window.copyOrReport("SMILES", smiles) }
+            function onCanonicalSmilesFinished(smiles) { window.copyOrReport("Canonical SMILES", smiles) }
+            function onInchiFinished(inchi) { window.copyOrReport("InChI", inchi) }
+            function onInchiKeyFinished(inchiKey) { window.copyOrReport("InChIKey", inchiKey) }
+            function onHashFinished(hash) { window.copyOrReport("Hash", hash) }
             function onSimilarityFinished(result) {
                 if (result) {
                     messageDialogsGroup.similarityResultDialog.text = "Tanimoto similarity: " + result
                     messageDialogsGroup.similarityResultDialog.open()
                 }
             }
-            function onMassCompositionFinished(result) {
-                if (result) indigoSvc.copyToClipboard(result)
-            }
+            function onMassCompositionFinished(result) { window.copyOrReport("Mass Composition", result) }
             function onPkaValuesFinished(result) {
-                if (result) indigoSvc.copyToClipboard(result)
+                window.copyOrReport("pKa Values", result,
+                             "The structure has no ionisable group, or could not be converted.")
             }
             function onRenderFinished(success, error) {
                 // Grid and batch exports also write PNG and other formats; name the real one.
@@ -2499,6 +2489,8 @@ ApplicationWindow {
         onDecomposePerMoleculeRequested: {
             if (!activeSketch || !window.beginJob()) return
             _pendingBatchAction = "decompose_permolecule"
+            // The tab that starts the job; results load only into this tab.
+            window._rgroupResultsDocId = DocumentManager.activeDocId
             if (activeSketch) activeSketch.sendCommand("getSdfBatchMolfiles")
             sdfRecordPicker.close()
         }
@@ -2512,7 +2504,8 @@ ApplicationWindow {
         onAlignToScaffoldRequested: {
             if (!activeSketch || !window.beginJob()) return
             _pendingBatchAction = "align"
-            if (activeSketch) activeSketch.sendCommand("getSdfBatchMolfiles")
+            // Realign needs one aligned structure per record, so send them all (not the first 500).
+            if (activeSketch) activeSketch.sendCommand("getSdfBatchMolfiles", ["all"])
         }
         onExportGridRequested: {
             _pendingBatchAction = "export_grid"
@@ -2521,7 +2514,8 @@ ApplicationWindow {
         }
         onExportBatchFileRequested: {
             _pendingBatchAction = "export_file"
-            if (activeSketch) activeSketch.sendCommand("getSdfBatchMolfiles")
+            // A file export writes every record, not only the first 500 shown in the picker.
+            if (activeSketch) activeSketch.sendCommand("getSdfBatchMolfiles", ["all"])
             sdfRecordPicker.close()
         }
     }
@@ -2640,10 +2634,41 @@ ApplicationWindow {
         return "PEPTIDE"
     }
 
+    // An empty result means the conversion failed; say so, or the user pastes stale text.
+    function copyOrReport(what, text, why) {
+        if (text) { indigoSvc.copyToClipboard(text); return }
+        messageDialogsGroup.workerErrorDialog.errorText = "Copy " + what + ": nothing was copied. " +
+            (why || "The structure could not be converted (an empty canvas, a reaction, or R-group or query features).")
+        messageDialogsGroup.workerErrorDialog.severe = false
+        messageDialogsGroup.workerErrorDialog.open()
+    }
+
+    // Opening a file must not replace unsaved work: when the active tab is dirty, or holds
+    // content that was never saved, add a tab and return its id (-1 when the tab is reused).
+    property int _tabBeforeOpen: -1
+    function freshTabIfUnsaved() {
+        const curId = DocumentManager.activeDocId
+        if (dirtyDocs[curId] || (!docFilePaths[curId] && canvasHasAnyContent(activeSketch))) {
+            _tabBeforeOpen = curId
+            return DocumentManager.addDocument()
+        }
+        return -1
+    }
+    // The open failed: remove the tab added for it and return to the tab the user was in.
+    function dropFreshTab(addedId) {
+        if (addedId < 0) return
+        DocumentManager.closeDocument(addedId)
+        if (_tabBeforeOpen >= 0 && DocumentManager.documentFor(_tabBeforeOpen))
+            DocumentManager.activeDocId = _tabBeforeOpen
+    }
+
     function showOpenReadError(fileUrl) {
-        removeRecentFile(fileUrl)
+        const there = fileIO.exists(fileUrl)
+        if (!there) removeRecentFile(fileUrl)
         messageDialogsGroup.workerErrorDialog.errorText =
-            "Open failed: could not read " + fileUrl + ". The file may be missing, empty, or inaccessible."
+            "Open failed: could not read " + fileUrl + (there
+                ? ". The file exists but is empty, larger than the 50 MB limit, or not readable."
+                : ". The file may be missing, empty, or inaccessible.")
         messageDialogsGroup.workerErrorDialog.severe = false
         messageDialogsGroup.workerErrorDialog.open()
     }
@@ -2691,7 +2716,9 @@ ApplicationWindow {
                 return false
             }
             if (!activeSketch) return false
-            const ok = activeSketch.replaceWithReaction(data)
+            const rxnTabId = window.freshTabIfUnsaved()
+            const ok = activeSketch ? activeSketch.replaceWithReaction(data) : false
+            if (!ok) window.dropFreshTab(rxnTabId)
             if (ok) {
                 if (activeCanvas) activeCanvas.fitToMolecule()
                 window.centerViewOnPage()
@@ -2744,13 +2771,17 @@ ApplicationWindow {
                 // Only treat the document as opened -- i.e. only update the save
                 // destination -- if the load actually succeeded; on failure the
                 // previously open document (and its own file path) must stay put.
-                const loaded = activeSketch.loadProject(fileUrl)
+                // A project load clears the undo history, so unsaved work in this tab
+                // could not be recovered: open the project in a new tab instead.
+                const addedId = window.freshTabIfUnsaved()
+                const loaded = activeSketch ? activeSketch.loadProject(fileUrl) : false
                 if (loaded) {
                     window.syncUiFromDocumentPageSettings(activeSketch.getPageSettings())
                     if (activeCanvas) activeCanvas.fitToMolecule()
                     window.centerViewOnPage()
                     setDocFile(DocumentManager.activeDocId, fileUrl)
                 } else {
+                    window.dropFreshTab(addedId)
                     messageDialogsGroup.workerErrorDialog.errorText =
                         "Open failed: could not load the project file " + fileUrl + ". The previously open document is unchanged."
                     messageDialogsGroup.workerErrorDialog.severe = false
@@ -2758,7 +2789,9 @@ ApplicationWindow {
                 }
                 return loaded
             } else if (activeCanvas) {
-                if (!activeCanvas.loadStructure(fmt, data)) {
+                const molTabId = window.freshTabIfUnsaved()
+                if (!activeCanvas || !activeCanvas.loadStructure(fmt, data)) {
+                    window.dropFreshTab(molTabId)
                     messageDialogsGroup.workerErrorDialog.errorText =
                         "Open failed: could not read a structure from " + fileUrl + "."
                     messageDialogsGroup.workerErrorDialog.severe = false
@@ -2767,6 +2800,8 @@ ApplicationWindow {
                 }
                 window.centerViewOnPage()
                 setDocFile(DocumentManager.activeDocId, fileUrl)
+                // Just read from disk: not unsaved work (undo still restores the old content).
+                activeCanvas.setClean()
                 return true
             }
         }

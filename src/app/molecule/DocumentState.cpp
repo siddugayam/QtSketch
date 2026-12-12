@@ -887,9 +887,13 @@ void DocumentState::deleteSelectionEntities() {
     const QList<BondId> bondsToRemove = resolvedBonds.values();
     const QList<AtomId> atomsToRemove = resolvedAtoms.values();
     const QList<SGroupId> pillsToRemove = wholePillSgroups.values();
-    const QList<RxnArrowId> arrowsToRemove(m_selection.rxnArrows.begin(), m_selection.rxnArrows.end());
-    const QList<RxnPlusId> plusesToRemove(m_selection.rxnPluses.begin(), m_selection.rxnPluses.end());
-    const QList<MultitailArrowId> mtasToRemove(m_selection.multitailArrows.begin(), m_selection.multitailArrows.end());
+    // Selected arrow/plus ids that no longer exist are dropped too (stale).
+    QList<RxnArrowId> arrowsToRemove;
+    for (RxnArrowId id : mol.rxnArrowIds()) if (m_selection.rxnArrows.contains(id)) arrowsToRemove.append(id);
+    QList<RxnPlusId> plusesToRemove;
+    for (RxnPlusId id : mol.rxnPlusIds()) if (m_selection.rxnPluses.contains(id)) plusesToRemove.append(id);
+    QList<MultitailArrowId> mtasToRemove;
+    for (MultitailArrowId id : mol.multitailArrowIds()) if (m_selection.multitailArrows.contains(id)) mtasToRemove.append(id);
 
     // Nothing to delete: do not push an empty undo step or mark the document dirty.
     if (bondsToRemove.isEmpty() && atomsToRemove.isEmpty() && pillsToRemove.isEmpty()
@@ -3180,6 +3184,8 @@ ReactionLayoutPlan buildReactionLayoutPlan(EditableMolecule& mol,
             out.append(f);
             indigoFree(comp);
         }
+        // A negative handle is a read error, not the end of the list: do not drop the species.
+        if (comp < 0) componentFailed = true;
     };
     int reactantsIter = indigoIterateReactants(rxn);
     if (reactantsIter >= 0) { collect(reactantsIter, plan.reactants); indigoFree(reactantsIter); }

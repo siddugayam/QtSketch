@@ -1246,6 +1246,25 @@ static void test_importExportRobustness() {
                   sp[2].precursors[0].hasChargeState && sp[2].precursors[0].chargeState == 2,
               "CHARGE=0 and empty CHARGE leave the charge unknown; real charges are kept");
         CHECK(anyContainsWarning(mgf.warnings, QStringLiteral("2 CHARGE")), "unknown CHARGE values are reported once");
+        // An unknown charge must not keep the polarity of an earlier signed charge.
+        const auto pol = ms::MgfReader::readBytes(QByteArrayLiteral(
+            "CHARGE=2+\n"
+            "BEGIN IONS\nPEPMASS=500\nCHARGE=0\n100 10\nEND IONS\n"
+            "CHARGE=0\n"
+            "BEGIN IONS\nPEPMASS=500\n100 10\nEND IONS\n"));
+        CHECK(pol.ok && pol.experiment.spectra.size() == 2 &&
+                  pol.experiment.spectra[0].polarity == ms::MSPolarity::Unknown &&
+                  pol.experiment.spectra[1].polarity == ms::MSPolarity::Unknown,
+              "CHARGE=0 (local or global) clears the inherited polarity");
+        // The charge field of PEPMASS follows the same rule as CHARGE.
+        const auto pep = ms::MgfReader::readBytes(QByteArrayLiteral(
+            "BEGIN IONS\nPEPMASS=445.12 1000 0\n100 10\nEND IONS\n"
+            "BEGIN IONS\nPEPMASS=445.12 1000 2+\n100 10\nEND IONS\n"));
+        CHECK(pep.ok && pep.experiment.spectra.size() == 2 &&
+                  !pep.experiment.spectra[0].precursors[0].hasChargeState &&
+                  pep.experiment.spectra[1].precursors[0].hasChargeState &&
+                  pep.experiment.spectra[1].precursors[0].chargeState == 2,
+              "PEPMASS with charge 0 imports with the charge unknown");
         CHECK(sp[2].hasRetentionTime && std::abs(sp[2].retentionTimeSeconds - 0.0015) < 1e-12,
               "RTINSECONDS=1.5e-3 parses as an exponent, not a range");
     }

@@ -1,3 +1,4 @@
+#include <limits>
 #include "IndigoService.h"
 #include "IupacNamer.h"
 #include "BondStereoPerception.h"
@@ -718,6 +719,28 @@ void IndigoService::massComposition(const QString &molfile) {
     });
 }
 
+// Indigo's pKa model returns a number for any molecule (about 10.5 for hexane). Report a pKa
+// only when there is something to ionise: a nitrogen, or O/S/P/Se/As carrying a hydrogen.
+static bool hasIonisableGroup(int mol) {
+    bool found = false;
+    const int it = indigoIterateAtoms(mol);
+    if (it < 0) return true;  // cannot tell: keep Indigo's value
+    for (int a = indigoNext(it); a > 0; a = indigoNext(it)) {
+        if (!found) {
+            const int z = indigoAtomicNumber(a);
+            if (z == 7) {
+                found = true;
+            } else if (z == 8 || z == 15 || z == 16 || z == 33 || z == 34) {
+                int h = 0;
+                if (indigoCountHydrogens(a, &h) >= 0 && h > 0) found = true;
+            }
+        }
+        indigoFree(a);
+    }
+    indigoFree(it);
+    return found;
+}
+
 void IndigoService::pkaValues(const QString &molfile) {
     if (molfile.isEmpty() || isReactionFormat(molfile)) { emit pkaValuesFinished(""); return; }
     QPointer<IndigoService> self = this;
@@ -728,8 +751,10 @@ void IndigoService::pkaValues(const QString &molfile) {
         try {
             int mol = indigoLoadMoleculeFromString(sanitizeMolfileForAnalysis(molfile).toUtf8().constData());
             if (mol >= 0) {
-                const char* pv = indigoPkaValues(mol);
-                if (pv) result = QString::fromUtf8(pv);
+                if (hasIonisableGroup(mol)) {
+                    const char* pv = indigoPkaValues(mol);
+                    if (pv) result = QString::fromUtf8(pv);
+                }
                 indigoFree(mol);
             } else {
                 qWarning() << "Indigo: pkaValues load failed:" << indigoGetLastError();
@@ -1297,8 +1322,12 @@ void IndigoService::calcProperties(const QString &molfile, int requestId) {
                 if (rotBondsCalc >= 0) rotBonds = rotBondsCalc;
                 double molarRefractivityCalc = indigoMolarRefractivity(mol);
                 if (!std::isnan(molarRefractivityCalc)) molarRefractivity = molarRefractivityCalc;
-                double pkaCalc = indigoPka(mol);
-                if (!std::isnan(pkaCalc)) pka = pkaCalc;
+                // NaN means "no ionisable group"; the panel shows a dash.
+                pka = std::numeric_limits<double>::quiet_NaN();
+                if (hasIonisableGroup(mol)) {
+                    double pkaCalc = indigoPka(mol);
+                    if (!std::isnan(pkaCalc)) pka = pkaCalc;
+                }
                 int heavyAtomsCalc = indigoCountHeavyAtoms(mol);
                 if (heavyAtomsCalc >= 0) heavyAtoms = heavyAtomsCalc;
                 isChiral = indigoIsChiral(mol) != 0;
@@ -1317,6 +1346,7 @@ void IndigoService::calcProperties(const QString &molfile, int requestId) {
                 indigoFree(mol);
             } else {
                 qWarning() << "Indigo: calcProperties load failed:" << indigoGetLastError();
+                mw = mono = -1;  // the panel shows dashes for a failed batch
             }
         } catch (...) {}
         indigoReleaseSessionId(sid);
@@ -2276,6 +2306,8 @@ void IndigoService::alignBatchToScaffold(const QStringList &molfiles) {
                                 if (indigoAlignAtoms(mol, atomIds.size(), atomIds.data(), desired.data()) < 0)
                                     qWarning() << "Indigo: alignBatchToScaffold align failed for record" << i << ":" << indigoGetLastError();
                             }
+                            // Aromatized only for matching: write Kekule bonds back, not bond type 4.
+                            if (indigoDearomatize(mol) < 0) qWarning() << "Indigo: alignBatchToScaffold dearomatize failed for record" << i;
                             const char* mf = indigoMolfile(mol);
                             results.append(mf ? QString::fromUtf8(mf) : molfiles[i]);
                         } else {

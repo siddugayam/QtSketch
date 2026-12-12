@@ -149,6 +149,7 @@ MSIOResult MgfReader::parseDevice(QIODevice* device,
                 if (key == QLatin1String("CHARGE") && isUnknownMgfCharge(val)) {
                     ++unknownChargeCount;
                     defaultCharge = 0;
+                    defaultPolarity = MSPolarity::Unknown;
                 } else if (key == QLatin1String("CHARGE")) {
                     int z = 0;
                     MSPolarity pol = MSPolarity::Unknown;
@@ -232,7 +233,12 @@ MSIOResult MgfReader::parseDevice(QIODevice* device,
                     curPrec.hasPeakIntensity = true;
                     curPrec.peakIntensity = pint;
                 }
-                if (parts.size() >= 3) {
+                if (parts.size() >= 3 && isUnknownMgfCharge(QString::fromUtf8(parts[2]))) {
+                    // Charge 0 means unknown, as for CHARGE=0; leave hasChargeState false.
+                    ++unknownChargeCount;
+                    curPrec.hasChargeState = false;
+                    curPrec.chargeState = 0;
+                } else if (parts.size() >= 3) {
                     int z = 0;
                     MSPolarity pol = MSPolarity::Unknown;
                     bool firstOnly = false;
@@ -251,6 +257,7 @@ MSIOResult MgfReader::parseDevice(QIODevice* device,
                 ++unknownChargeCount;
                 precursorDefaults.hasChargeState = false;
                 precursorDefaults.chargeState = 0;
+                curSpec.polarity = MSPolarity::Unknown;
             } else if (key == QLatin1String("CHARGE")) {
                 int z = 0;
                 MSPolarity pol = MSPolarity::Unknown;

@@ -115,7 +115,7 @@ Rectangle {
     readonly property bool calcFailed: root.molMW < 0 || root.molMono < 0
 
     function _fmtNum(v, decimals, suffix, canBeNegative) {
-        if (root.calcFailed || (!canBeNegative && v < 0)) return "—"
+        if (root.calcFailed || isNaN(v) || (!canBeNegative && v < 0)) return "—"
         return v.toFixed(decimals) + (suffix || "")
     }
     function _fmtInt(v) { return (root.calcFailed || v < 0) ? "—" : v.toString() }
@@ -717,6 +717,8 @@ Rectangle {
                         cursorShape: Qt.PointingHandCursor
                         onClicked: {
                             if (root.canvas && root.canvas.sketch) {
+                                // Commit a half-typed panel field to its own atom before the selection moves.
+                                root.canvas.forceActiveFocus()
                                 // set before selectItem(), which updates the canvas synchronously
                                 root.canvas._needsCentering = true
                                 if (modelData.type === "atom") {

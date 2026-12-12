@@ -2496,6 +2496,20 @@ static void test_loadFromHydrogenOpsKeepMetadata() {
     CHECK(m.loadFrom(QStringLiteral("ClC=CI"), true, true), "loadFrom accepts a different structure");
     CHECK(m.atomAAM(findAtomBySymbol(m, "I")) == 0 && m.atomRxnRole(findAtomBySymbol(m, "Cl")) == -1,
           "same atom count but different elements: AAM and roles are not restored");
+    // Same elements in the same order but a different bond graph: nothing is carried over.
+    {
+        EditableMolecule g(QStringLiteral("CCCO"));
+        const QList<AtomId> ids = g.atomIdsInIndigoOrder();
+        g.setAtomAAM(ids[0], 5);
+        CHECK(g.loadFrom(QStringLiteral("CC(C)O"), true, true), "loadFrom accepts a same-size isomer");
+        bool anyAam = false;
+        for (AtomId a : g.atomIdsInIndigoOrder()) anyAam = anyAam || g.atomAAM(a) != 0;
+        CHECK(!anyAam, "same elements but different bonds: AAM is not restored");
+        EditableMolecule h(QStringLiteral("CCCO"));
+        h.setAtomAAM(h.atomIdsInIndigoOrder()[0], 5);
+        CHECK(h.loadFrom(h.toMolfile().value, true, true) && h.atomAAM(h.atomIdsInIndigoOrder()[0]) == 5,
+              "same bond graph: AAM is restored");
+    }
     m.setAtomAAM(findAtomBySymbol(m, "I"), 9);
     CHECK(m.loadFrom(QStringLiteral("ClC=CC(Br)I"), true, true), "loadFrom accepts a larger heavy-atom structure");
     CHECK(m.atomAAM(findAtomBySymbol(m, "I")) == 0, "different heavy-atom count: AAM is not restored");

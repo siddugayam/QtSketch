@@ -95,7 +95,11 @@ void BiopolymerSequenceView::buildSequenceView(const QString& sequenceText, cons
     for (const QString& line : lines) {
         // Each FASTA header starts a new record: no bond across the boundary.
         if (line.trimmed().startsWith(QLatin1Char('>'))) { prevId = -1; continue; }
-        QString cleaned = line;
+        // '|' separates chains (the document writes "AAAA|CCCC"): no bond across it either.
+        const QStringList chainParts = line.split(QLatin1Char('|'));
+        for (int part = 0; part < chainParts.size(); ++part) {
+        if (part > 0) prevId = -1;
+        QString cleaned = chainParts[part];
         cleaned.remove(QRegularExpression(QStringLiteral("[^A-Za-z]")));
         cleaned = cleaned.toUpper();
         for (int i = 0; i < cleaned.size(); ++i) {
@@ -120,6 +124,7 @@ void BiopolymerSequenceView::buildSequenceView(const QString& sequenceText, cons
             m_monomers.append(m);
             if (prevId != -1) m_bonds.append({prevId, id});
             prevId = id;
+        }
         }
     }
 }
