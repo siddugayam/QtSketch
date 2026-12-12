@@ -12650,6 +12650,116 @@ int main() {
         }
     }
 
+    // --- Phase 9 WS3: Macrocyclic Glycopeptide Biphenyl-Aryl Ether Cores ---
+    {
+        struct Ws3P9Case {
+            const char *label;
+            const char *smiles;
+            const char *expected;
+        };
+        static const Ws3P9Case ws3Phase9Cases[] = {
+            {"WS3_P9 VANCOMYCIN",
+             R"(CN[C@@H](C(N[C@@H]1[C@H](O)c2cc(Cl)c(cc2)Oc2c(O[C@H]3[C@H](O[C@@H]4O[C@@H](C)[C@@H](O)[C@](N)(C)C4)[C@@H](O)[C@H](O)[C@@H](CO)O3)c3cc(c2)[C@H](C(N[C@@H]2c4ccc(O)c(c4)-c4c(cc(cc4O)O)[C@@H](C(O)=O)NC(=O)[C@H]([C@@H](c4cc(Cl)c(O3)cc4)O)NC2=O)=O)NC(=O)[C@H](CC(=O)N)NC1=O)=O)CC(C)C)",
+             "(1S,2R,18R,19R,22S,25R,28R,40S)-22-(2-amino-2-oxoethyl)-15,45-dichloro-49-((2R,3R,4S,5S,6R)-4,5-dihydroxy-6-(hydroxymethyl)-3-{[(2S,4S,5S,6S)-4-amino-5-hydroxy-4,6-dimethyloxan-2-yl]oxy}oxan-2-yl)oxy-2,18,32,35,37-pentahydroxy-19-[((1R)-3-methyl-1-methylaminobutyl)amido]-20,23,26,42,44-pentaoxo-7,13-dioxa-21,24,27,41,43-pentaazaoctacyclo[26.14.2.2^{3,6}.2^{14,17}.1^{8,12}.1^{29,33}.0^{10,25}.0^{34,39}]pentaconta-3,5,8(49),9,11,14,16,29(50),30,32,34,36,38,45,47-pentadecaene-40-carboxylic acid"},
+            {"WS3_P9 ORITAVANCIN",
+             R"(CN[C@@H](C(N[C@@H]1[C@H](O)c2cc(Cl)c(cc2)Oc2c(O[C@H]3[C@H](O[C@@H]4O[C@@H](C)[C@H](O)[C@](NCc5ccc(-c6ccc(Cl)cc6)cc5)(C)C4)[C@@H](O)[C@H](O)[C@@H](CO)O3)c3cc(c2)[C@H](C(N[C@@H]2c4ccc(O)c(c4)-c4c(cc(cc4O)O)[C@@H](C(O)=O)NC(=O)[C@H]([C@@H](c4cc(Cl)c(O3)cc4)O[C@@H]3O[C@@H](C)[C@H](O)[C@](N)(C)C3)NC2=O)=O)NC(=O)[C@H](CC(=O)N)NC1=O)=O)CC(C)C)",
+             "(1S,2R,18R,19R,22S,25R,28R,40S)-49-((2R,3R,4S,5S,6R)-3-[({(2S,4S,5R,6S)-4-[([4-(4-chlorophenyl)phenyl]methyl)amino]-5-hydroxy-4,6-dimethyloxan-2-yl})oxy]-4,5-dihydroxy-6-(hydroxymethyl)oxan-2-yl)oxy-22-(2-amino-2-oxoethyl)-15,45-dichloro-18,32,35,37-tetrahydroxy-19-[((1R)-3-methyl-1-methylaminobutyl)amido]-20,23,26,42,44-pentaoxo-2-{[(2R,4S,5R,6S)-4-amino-5-hydroxy-4,6-dimethyloxan-2-yl]oxy}-7,13-dioxa-21,24,27,41,43-pentaazaoctacyclo[26.14.2.2^{3,6}.2^{14,17}.1^{8,12}.1^{29,33}.0^{10,25}.0^{34,39}]pentaconta-3,5,8(49),9,11,14,16,29(50),30,32,34,36,38,45,47-pentadecaene-40-carboxylic acid"},
+        };
+        for (const auto &c : ws3Phase9Cases) {
+            int m = indigoLoadMoleculeFromString(c.smiles);
+            if (m <= 0) {
+                std::cout << "[FAIL] " << c.label << " failed to load SMILES\n";
+                failed++;
+                continue;
+            }
+            auto res = IupacNamer::generateName(m);
+            indigoFree(m);
+            if (res.success && res.name == QString::fromUtf8(c.expected)) {
+                std::cout << "[PASS] " << c.label << "\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] " << c.label << " expected '" << c.expected
+                          << "', got success=" << res.success << " name='" << res.name.toStdString()
+                          << "' err='" << res.error.toStdString() << "'\n";
+                failed++;
+            }
+        }
+        for (size_t idx = 0; idx < sizeof(ws3Phase9Cases) / sizeof(ws3Phase9Cases[0]); ++idx) {
+            const auto &c = ws3Phase9Cases[idx];
+            const QString expQ = QString::fromUtf8(c.expected);
+            int mOrig = indigoLoadMoleculeFromString(c.smiles);
+            if (mOrig <= 0) { failed++; continue; }
+            const char *origInchiRaw = indigoInchiGetInchi(mOrig);
+            const std::string origKey = origInchiRaw ? (indigoInchiGetInchiKey(origInchiRaw) ? indigoInchiGetInchiKey(origInchiRaw) : "") : "";
+            int nAtoms = indigoCountAtoms(mOrig);
+            bool ok = (nAtoms > 0);
+            int verifiedSeeds = 0;
+            std::string failInfo;
+            const bool isCx = std::string(c.smiles).find('|') != std::string::npos;
+            for (int seed = 1; seed <= 5 && ok; ++seed) {
+                std::vector<int> perm(nAtoms);
+                for (int i = 0; i < nAtoms; ++i) perm[i] = i;
+                unsigned long long rng = 0x9E3779B97F4A7C15ULL ^ (static_cast<unsigned long long>(seed) * 0xBF58476D1CE4E5B9ULL);
+                for (int i = nAtoms - 1; i > 0; --i) {
+                    rng ^= rng >> 12;
+                    rng ^= rng << 25;
+                    rng ^= rng >> 27;
+                    int j = static_cast<int>((rng * 0x2545F4914F6CDD1DULL) % static_cast<unsigned long long>(i + 1));
+                    std::swap(perm[i], perm[j]);
+                }
+                int mSub = indigoGetSubmolecule(mOrig, nAtoms, perm.data());
+                int mClone = (mSub > 0) ? indigoClone(mSub) : -1;
+                if (mSub > 0) indigoFree(mSub);
+                if (mClone <= 0) {
+                    ok = false;
+                    failInfo = "seed " + std::to_string(seed) + " clone failed";
+                    break;
+                }
+                int mTest = -1;
+                if (isCx) {
+                    mTest = mClone;
+                } else {
+                    const char *permSmiRaw = indigoSmiles(mClone);
+                    const std::string permSmi = permSmiRaw ? permSmiRaw : "";
+                    indigoFree(mClone);
+                    mTest = !permSmi.empty() ? indigoLoadMoleculeFromString(permSmi.c_str()) : -1;
+                    if (mTest <= 0) {
+                        ok = false;
+                        failInfo = "seed " + std::to_string(seed) + " reload failed";
+                        break;
+                    }
+                    if (!origKey.empty()) {
+                        const char *pInchiRaw = indigoInchiGetInchi(mTest);
+                        const std::string pKey = pInchiRaw ? (indigoInchiGetInchiKey(pInchiRaw) ? indigoInchiGetInchiKey(pInchiRaw) : "") : "";
+                        if (pKey != origKey) {
+                            indigoFree(mTest);
+                            continue;
+                        }
+                    }
+                }
+                verifiedSeeds++;
+                IupacResult resPerm = IupacNamer::generateName(mTest);
+                indigoFree(mTest);
+                if (!resPerm.success || resPerm.name != expQ) {
+                    ok = false;
+                    failInfo = "seed " + std::to_string(seed) + "='" + resPerm.name.toStdString() + "'";
+                }
+            }
+            if (ok && verifiedSeeds == 0) {
+                ok = false;
+                failInfo = "0 verified permutations";
+            }
+            indigoFree(mOrig);
+            if (ok) {
+                std::cout << "[PASS] WS3_P9 determinism " << c.label << "\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] WS3_P9 determinism " << c.label << " " << failInfo << "\n";
+                failed++;
+            }
+        }
+    }
+
     std::cout << "\nSummary: " << passed << " passed, " << failed << " failed.\n";
     indigoInchiDispose(sid);
     indigoReleaseSessionId(sid);

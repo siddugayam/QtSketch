@@ -6717,11 +6717,11 @@ static std::vector<Graph> enumerateOneFactorGraphs(
         };
         backtrackMatch();
         if (compMatchings.empty() || compMatchings.size() > 16) { enumOk = false; break; }
-        if (totalCombos > 16 / static_cast<int>(compMatchings.size())) { enumOk = false; break; }
+        if (totalCombos > 32 / static_cast<int>(compMatchings.size())) { enumOk = false; break; }
         totalCombos *= static_cast<int>(compMatchings.size());
         allCompMatchings.push_back(std::move(compMatchings));
     }
-    if (!enumOk || allCompMatchings.empty() || totalCombos > 16) return out;
+    if (!enumOk || allCompMatchings.empty() || totalCombos > 32) return out;
     std::vector<std::set<std::pair<int, int>>> combinedSets(1);
     for (const auto &cmList : allCompMatchings) {
         std::vector<std::set<std::pair<int, int>>> nextSets;
@@ -6846,7 +6846,7 @@ static std::vector<Graph> buildVonBaeyerCandidateGraphs(
     bool allowGeneralDearomatize = false)
 {
     int V_ring = static_cast<int>(ringUnionNodes.size());
-    if (V_ring < 3 || V_ring > 48) return {};
+    if (V_ring < 3 || V_ring > 56) return {};
     for (int n : ringUnionNodes) {
         if (g.nodes[n].atomicNumber != 6 && (!allowHeteroatoms || hwSeniorityRank(g.nodes[n].atomicNumber) == 99)) {
             return {};
@@ -6980,7 +6980,7 @@ static std::vector<Graph> buildVonBaeyerCandidateGraphs(
                         cyclesOk = false;
                         break;
                     }
-                    if (cycles6.size() + troponeCycles7.size() > 3) { cyclesOk = false; break; }
+                    if (cycles6.size() + troponeCycles7.size() > 5) { cyclesOk = false; break; }
                 }
                 if (cyclesOk && (!cycles6.empty() || !troponeCycles7.empty())) {
                     int combos = 1 << static_cast<int>(cycles6.size());
@@ -7256,7 +7256,7 @@ PolycyclicEvalResult evaluatePolycyclicVonBaeyerSystem(
 {
     PolycyclicEvalResult res;
     int V_ring = static_cast<int>(ringUnionNodes.size());
-    if (V_ring < 3 || V_ring > 48) {
+    if (V_ring < 3 || V_ring > 56) {
         res.error = "Ring size out of bounds.";
         return res;
     }
