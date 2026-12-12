@@ -12351,6 +12351,157 @@ int main() {
         }
     }
 
+    {
+        struct Ws1P9Case {
+            const char *label;
+            const char *smiles;
+            const char *expected;
+        };
+        static const Ws1P9Case ws1Phase9Cases[] = {
+            {"WS1_P9 FAMOTIDINE",
+             R"(NC(=Nc1scc(CSCC/C(=N/S(=O)(=O)N)/N)n1)N)",
+             "N-(diaminomethylidene)-4-[(3-[(Z)-sulfamoylimino]-3-aminopropyl)sulfanylmethyl]thiazol-2-amine"},
+            {"WS1_P9 CHOLINE C-11",
+             R"(C[N+](CCO)([11CH3])C)",
+             "2-hydroxy-N,N-dimethyl-N-([11C]methyl)ethan-1-aminium"},
+            {"WS1_P9 IOTHALAMATE SODIUM I 125",
+             R"(CNC(c1c([125I])c(C([O-])=O)c([125I])c(NC(=O)C)c1I)=O)",
+             "[2,6-125I2]3-ethanamido-2,4,6-triiodo-5-(methylcarbamoyl)benzenecarboxylate(1-)"},
+            {"WS1_P9 ROSE BENGAL SODIUM I 131",
+             R"(O=C(c1c(-c2c3c(c(c(c(c3)[131I])[O-])I)oc3-c2cc(c(c3I)=O)[131I])c(Cl)c(Cl)c(Cl)c1Cl)[O-])",
+             "[2,7-131I2]9-(6-carboxylato-2,3,4,5-tetrachlorophenyl)-6-oxido-2,4,5,7-tetraiodoxanthen-3-one(2-)"},
+            {"WS1_P9 MOLSIDOMINE",
+             R"(CCOC([N-]c1on[n+](N2CCOCC2)c1)=O)",
+             "[4-(morpholin-4-yl)-1,4,5-oxadiazol-4-ium-2-yl](ethoxycarbonyl)azanide"},
+            {"WS1_P9 INDOCYANINE GREEN",
+             R"(CC1(c2c(ccc3c2cccc3)[N+](CCCCS([O-])(=O)=O)=C1/C=C/C=C/C=C/C=C1/C(C)(C)c2c(ccc3c2cccc3)N/1CCCCS([O-])(=O)=O)C)",
+             "4-(3,3-dimethyl-2-{(Z)-(2E,4E,6E)-7-(3,3-dimethyl-1-(4-sulfonatobutyl)benzo[1',2':3,4]benzo[1,2-b]pyrrol-1-ium-2-yl)hepta-2,4,6-trien-1-ylidene}benzo[1',2':3,4]benzo[1,2-b]pyrrolidin-1-yl)butane-1-sulfonate(1-)"},
+            {"WS1_P9 INDOCYANINE GREEN ACID FORM",
+             R"(CC1(c2c(ccc3c2cccc3)[N+](CCCCS([O-])(=O)=O)=C1/C=C/C=C/C=C/C=C1/C(C)(C)c2c(ccc3c2cccc3)N/1CCCCS(O)(=O)=O)C)",
+             "4-(3,3-dimethyl-2-{(Z)-(2E,4E,6E)-7-(3,3-dimethyl-1-(4-sulfonatobutyl)benzo[1',2':3,4]benzo[1,2-b]pyrrol-1-ium-2-yl)hepta-2,4,6-trien-1-ylidene}benzo[1',2':3,4]benzo[1,2-b]pyrrolidin-1-yl)butane-1-sulfonic acid"},
+            {"WS1_P9 PAFOLACIANINE",
+             R"(CC1(c2c(ccc(c2)S([O-])(=O)=O)[N+](CCCCS([O-])(=O)=O)=C1C=CC1CCC/C(=C\C=C2\C(C)(C)c3c(ccc(c3)S([O-])(=O)=O)N\2CCCCS([O-])(=O)=O)/C=1Oc1ccc(C[C@@H](C([O-])=O)NC(c2ccc(NCc3nc4c(nc([nH]c4=O)N)nc3)cc2)=O)cc1)C |t:24|)",
+             "(2S)-3-(4-[(2-[(1E)-2-(3,3-dimethyl-5-sulfonato-1-(4-sulfonatobutyl)-3H-indol-1-ium-2-yl)ethenyl]-6-{(E)-2-[(Z)-3,3-dimethyl-5-sulfonato-1-(4-sulfonatobutyl)-2,3-dihydroindol-2-ylidene]ethylidene}cyclohex-1-yl)oxy]phenyl)-2-{4-[((2-amino-4-oxopteridin-6-yl)methyl)amino]benzamido}propanoate(4-)"},
+        };
+        for (const auto &c : ws1Phase9Cases) {
+            int m = indigoLoadMoleculeFromString(c.smiles);
+            if (m <= 0) {
+                std::cout << "[FAIL] " << c.label << " failed to load SMILES\n";
+                failed++;
+                continue;
+            }
+            auto res = IupacNamer::generateName(m);
+            indigoFree(m);
+            if (res.success && res.name == QString::fromUtf8(c.expected)) {
+                std::cout << "[PASS] " << c.label << "\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] " << c.label << " expected '" << c.expected
+                          << "', got success=" << res.success << " name='" << res.name.toStdString()
+                          << "' err='" << res.error.toStdString() << "'\n";
+                failed++;
+            }
+        }
+        static const char *ws1P9NegativeGuards[] = {
+            "C[13CH2]C",
+            "[13CH3]CC",
+            "CN=C1CN(=O)=C(c2ccccc2)c2cc(Cl)ccc2N1",
+            "CC(=N)NC",
+            "O=C(CN(CC(O)=O)CCN(CC(O)=O)CC([O-])=O)[O-]",
+        };
+        for (const char *negSmi : ws1P9NegativeGuards) {
+            int m = indigoLoadMoleculeFromString(negSmi);
+            if (m <= 0) {
+                failed++;
+                continue;
+            }
+            auto res = IupacNamer::generateName(m);
+            indigoFree(m);
+            if (!res.success) {
+                std::cout << "[PASS] WS1_P9 negative guard kept rejected: " << negSmi << "\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] WS1_P9 negative guard unexpected success: " << negSmi
+                          << " -> '" << res.name.toStdString() << "'\n";
+                failed++;
+            }
+        }
+        for (size_t idx = 0; idx < sizeof(ws1Phase9Cases) / sizeof(ws1Phase9Cases[0]); ++idx) {
+            const auto &c = ws1Phase9Cases[idx];
+            const QString expQ = QString::fromUtf8(c.expected);
+            int mOrig = indigoLoadMoleculeFromString(c.smiles);
+            if (mOrig <= 0) { failed++; continue; }
+            const char *origInchiRaw = indigoInchiGetInchi(mOrig);
+            const std::string origKey = origInchiRaw ? (indigoInchiGetInchiKey(origInchiRaw) ? indigoInchiGetInchiKey(origInchiRaw) : "") : "";
+            int nAtoms = indigoCountAtoms(mOrig);
+            bool ok = (nAtoms > 0);
+            int verifiedSeeds = 0;
+            std::string failInfo;
+            const bool isCx = std::string(c.smiles).find('|') != std::string::npos;
+            for (int seed = 1; seed <= 5 && ok; ++seed) {
+                std::vector<int> perm(nAtoms);
+                for (int i = 0; i < nAtoms; ++i) perm[i] = i;
+                unsigned long long rng = 0x9E3779B97F4A7C15ULL ^ (static_cast<unsigned long long>(seed) * 0xBF58476D1CE4E5B9ULL);
+                for (int i = nAtoms - 1; i > 0; --i) {
+                    rng ^= rng >> 12;
+                    rng ^= rng << 25;
+                    rng ^= rng >> 27;
+                    int j = static_cast<int>((rng * 0x2545F4914F6CDD1DULL) % static_cast<unsigned long long>(i + 1));
+                    std::swap(perm[i], perm[j]);
+                }
+                int mSub = indigoGetSubmolecule(mOrig, nAtoms, perm.data());
+                int mClone = (mSub > 0) ? indigoClone(mSub) : -1;
+                if (mSub > 0) indigoFree(mSub);
+                if (mClone <= 0) {
+                    ok = false;
+                    failInfo = "seed " + std::to_string(seed) + " clone failed";
+                    break;
+                }
+                int mTest = -1;
+                if (isCx) {
+                    mTest = mClone;
+                } else {
+                    const char *permSmiRaw = indigoSmiles(mClone);
+                    const std::string permSmi = permSmiRaw ? permSmiRaw : "";
+                    indigoFree(mClone);
+                    mTest = !permSmi.empty() ? indigoLoadMoleculeFromString(permSmi.c_str()) : -1;
+                    if (mTest <= 0) {
+                        ok = false;
+                        failInfo = "seed " + std::to_string(seed) + " reload failed";
+                        break;
+                    }
+                    if (!origKey.empty()) {
+                        const char *pInchiRaw = indigoInchiGetInchi(mTest);
+                        const std::string pKey = pInchiRaw ? (indigoInchiGetInchiKey(pInchiRaw) ? indigoInchiGetInchiKey(pInchiRaw) : "") : "";
+                        if (pKey != origKey) {
+                            indigoFree(mTest);
+                            continue;
+                        }
+                    }
+                }
+                verifiedSeeds++;
+                IupacResult resPerm = IupacNamer::generateName(mTest);
+                indigoFree(mTest);
+                if (!resPerm.success || resPerm.name != expQ) {
+                    ok = false;
+                    failInfo = "seed " + std::to_string(seed) + "='" + resPerm.name.toStdString() + "'";
+                }
+            }
+            if (ok && verifiedSeeds == 0) {
+                ok = false;
+                failInfo = "0 verified permutations";
+            }
+            indigoFree(mOrig);
+            if (ok) {
+                std::cout << "[PASS] WS1_P9 determinism " << c.label << "\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] WS1_P9 determinism " << c.label << " " << failInfo << "\n";
+                failed++;
+            }
+        }
+    }
+
     std::cout << "\nSummary: " << passed << " passed, " << failed << " failed.\n";
     indigoInchiDispose(sid);
     indigoReleaseSessionId(sid);
