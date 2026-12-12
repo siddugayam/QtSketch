@@ -1819,7 +1819,7 @@ void DocumentState::resetMoveDragState() {
 
 void DocumentState::moveSelectionLive(double dx, double dy) {
     if (!std::isfinite(dx) || !std::isfinite(dy)) return;
-    if (m_selection.atoms.isEmpty() && m_selection.rxnArrows.isEmpty()
+    if (m_selection.atoms.isEmpty() && m_selection.bonds.isEmpty() && m_selection.rxnArrows.isEmpty()
         && m_selection.rxnPluses.isEmpty() && m_selection.multitailArrows.isEmpty()) return;
     if (!m_rotateOrigPos.isEmpty()) commitRotate();
     if (!m_scaleOrigPos.isEmpty()) commitScale();
@@ -1830,6 +1830,14 @@ void DocumentState::moveSelectionLive(double dx, double dy) {
         m_moveGestureActive = true;
         m_dragAtomIds.clear();
         for (AtomId id : m_selection.atoms) m_dragAtomIds.append(id);
+        // A selected bond moves with both of its atoms, so a selection that holds
+        // only bonds can be moved too.
+        for (BondId bid : m_selection.bonds) {
+            AtomId a = -1, b = -1;
+            if (!m_molecule.bondEndpoints(bid, a, b)) continue;
+            if (!m_dragAtomIds.contains(a)) m_dragAtomIds.append(a);
+            if (!m_dragAtomIds.contains(b)) m_dragAtomIds.append(b);
+        }
         m_dragArrowIds.clear();
         for (RxnArrowId id : m_selection.rxnArrows) m_dragArrowIds.append(id);
         m_dragPlusIds.clear();

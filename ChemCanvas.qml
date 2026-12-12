@@ -34,6 +34,8 @@ Item {
     property var selectedBond: null
     property var selectedRxnArrow: null
     property bool isDirty: false
+    // The canvas image could not be written (Copy as Image, PNG or print grab).
+    signal imageSaveFailed(url fileUrl)
     property bool canUndo: false
     property bool canRedo: false
     property int selectedImageId: -1
@@ -304,6 +306,7 @@ Item {
                 event.key === Qt.Key_Up || event.key === Qt.Key_Down) {
             const sel = sketch.selection
             if ((sel.atom_ids && sel.atom_ids.length > 0) ||
+                    (sel.bond_ids && sel.bond_ids.length > 0) ||
                     (sel.rxnArrow_ids && sel.rxnArrow_ids.length > 0) ||
                     (sel.rxnPlus_ids && sel.rxnPlus_ids.length > 0) ||
                     (sel.multitailArrow_ids && sel.multitailArrow_ids.length > 0)) {
@@ -714,12 +717,13 @@ Item {
             exportBg.visible = false
         }
         const started = root.grabToImage(function(result) {
-            // On a failed save, skip the follow-up (copy/PDF); no error UI exists in this file.
+            // On a failed save, skip the follow-up (copy/PDF) and report it.
             const saved = result.saveToFile(fileUrl)
             if (saved && afterSave) afterSave(fileUrl)
             restoreLayers()
+            if (!saved) root.imageSaveFailed(fileUrl)
         })
-        if (!started) restoreLayers()
+        if (!started) { restoreLayers(); root.imageSaveFailed(fileUrl) }
     }
 
     function exportPNG(fileUrl) { _grabClean(fileUrl, null) }

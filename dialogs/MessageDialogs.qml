@@ -24,7 +24,11 @@ Item {
         id: unsavedChangesDialog
         title: "Unsaved Changes"
         buttons: MessageDialog.Save | MessageDialog.Discard | MessageDialog.Cancel
-        text: win._pendingCloseDocId >= 0 ? "This document has unsaved changes. Save before closing?" : "You have unsaved changes. Do you want to save them before exiting?"
+        text: win._pendingCloseDocId >= 0
+              ? "This document has unsaved changes. Save before closing?"
+              : (win._quitDirtyCount > 1
+                 ? win._quitDirtyCount + " documents have unsaved changes. Save saves the one shown and asks again for the next. Discard exits without saving any of them."
+                 : "You have unsaved changes. Do you want to save them before exiting?")
 
         onButtonClicked: function(button) {
             if (button === MessageDialog.Save) {
@@ -93,6 +97,42 @@ Item {
     }
 
     property alias recoveryDialog: recoveryDialog
+    property alias noticeDialog: noticeDialog
+    property alias lossySaveDialog: lossySaveDialog
+
+    // Shown before a save to MOL, SDF or RXN that would leave out text, images,
+    // brackets or SDF data fields. Yes writes the chemistry only; No opens Save As
+    // so a project file can be chosen; Cancel leaves the document unsaved.
+    MessageDialog {
+        id: lossySaveDialog
+        property string lostText: ""
+        property string formatName: ""
+        title: "Some content will not be saved"
+        buttons: MessageDialog.Yes | MessageDialog.No | MessageDialog.Cancel
+        text: "A " + formatName + " file stores only the chemical structure. Not saved: " + lostText + "."
+        informativeText: "Yes: save the structure only.\nNo: choose another file type. A QtSketch project (.qtsketch) keeps everything."
+        onButtonClicked: function(button) {
+            if (button === MessageDialog.Yes) {
+                win._lossySaveAccepted[DocumentManager.activeDocId] = win._lossySaveFmt + ":" + lostText
+                win.writePlainSave(win._lossySaveUrl, win._lossySaveFmt)
+            } else if (button === MessageDialog.No) {
+                // Let this dialog finish closing before the file dialog opens.
+                Qt.callLater(function() { win.fileDialogsGroup.saveDialog.open() })
+            } else {
+                win.cancelAfterSave()
+            }
+        }
+        onRejected: win.cancelAfterSave()
+    }
+
+    // A note on an operation that succeeded (for example a batch file that was
+    // only partly loaded). workerErrorDialog titles itself "Operation Failed".
+    MessageDialog {
+        id: noticeDialog
+        title: "Note"
+        buttons: MessageDialog.Ok
+        text: ""
+    }
 
     MessageDialog {
         id: recoveryDialog

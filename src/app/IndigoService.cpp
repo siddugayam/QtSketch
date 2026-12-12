@@ -945,6 +945,8 @@ void IndigoService::parseRdfBatch(const QUrl &fileUrl) {
                 if (item < 0) {
                     error = QString("Read error in RDF file after %1 record(s): %2")
                                 .arg(count).arg(QString::fromUtf8(indigoGetLastError()));
+                } else if (count >= limit && indigoHasNext(reader) > 0) {
+                    error = QString("This RDF file holds more than %1 records. Only the first %1 were loaded.").arg(limit);
                 }
                 indigoFree(reader);
             } else {
@@ -956,8 +958,11 @@ void IndigoService::parseRdfBatch(const QUrl &fileUrl) {
             error = "Unknown exception while parsing RDF file.";
         }
         indigoReleaseSessionId(sid);
+        // Records read before a read error or the record limit are still returned;
+        // the error text then travels with them as a note.
         QString json;
-        if (error.isEmpty()) json = QString::fromUtf8(QJsonDocument(records).toJson(QJsonDocument::Compact));
+        if (error.isEmpty() || !records.isEmpty())
+            json = QString::fromUtf8(QJsonDocument(records).toJson(QJsonDocument::Compact));
         emitOnGuiThread(self, [json, error](IndigoService *s) { emit s->rdfBatchParsed(json, error); });
     });
 }
@@ -1001,6 +1006,9 @@ void IndigoService::parseIndigoBatchFile(const QUrl &fileUrl, const QString &for
                 if (item < 0) {
                     error = QString("Read error in %1 file after %2 record(s): %3")
                                 .arg(format).arg(count).arg(QString::fromUtf8(indigoGetLastError()));
+                } else if (count >= limit && indigoHasNext(reader) > 0) {
+                    error = QString("This %1 file holds more than %2 records. Only the first %2 were loaded.")
+                                .arg(format).arg(limit);
                 }
                 indigoFree(reader);
             } else {
@@ -1012,18 +1020,24 @@ void IndigoService::parseIndigoBatchFile(const QUrl &fileUrl, const QString &for
             error = "Unknown exception while parsing batch file.";
         }
         indigoReleaseSessionId(sid);
+        // As in parseRdfBatch: partial results are returned with the error text as a note.
         QString json;
-        if (error.isEmpty()) json = QString::fromUtf8(QJsonDocument(records).toJson(QJsonDocument::Compact));
+        if (error.isEmpty() || !records.isEmpty())
+            json = QString::fromUtf8(QJsonDocument(records).toJson(QJsonDocument::Compact));
         emitOnGuiThread(self, [json, error](IndigoService *s) { emit s->indigoBatchParsed(json, error); });
     });
 }
 
-void IndigoService::exportBatchToFile(const QStringList &molfiles, const QUrl &fileUrl, const QString &format) {
+void IndigoService::exportBatchToFile(const QStringList &molfiles, const QUrl &fileUrl, const QString &format,
+                                      const QString &propsJson) {
     if (molfiles.isEmpty()) { emit renderFinished(false, "No structures to export."); return; }
     QString path = fileUrl.toLocalFile();
     if (path.isEmpty()) { emit renderFinished(false, "Invalid file path."); return; }
+    // SDF data fields are written only when there is one entry per record.
+    QJsonArray props = QJsonDocument::fromJson(propsJson.toUtf8()).array();
+    if (format != "sdf" || props.size() != molfiles.size()) props = QJsonArray();
     QPointer<IndigoService> self = this;
-    (void)QtConcurrent::run([self, molfiles, path, format]() {
+    (void)QtConcurrent::run([self, molfiles, path, format, props]() {
         bool ok = false;
         QString error;
         unsigned long long sid = indigoAllocSessionId();
@@ -1049,6 +1063,14 @@ void IndigoService::exportBatchToFile(const QStringList &molfiles, const QUrl &f
                         const char* existingName = indigoName(obj);
                         if (!existingName || existingName[0] == '\0') {
                             indigoSetName(obj, QString("Record %1").arg(recordNum).toUtf8().constData());
+                        }
+                        if (!props.isEmpty()) {
+                            const QJsonObject fields = props.at(recordNum - 1).toObject();
+                            for (auto it = fields.constBegin(); it != fields.constEnd(); ++it) {
+                                if (it.key().isEmpty()) continue;
+                                indigoSetProperty(obj, it.key().toUtf8().constData(),
+                                                  it.value().toString().toUtf8().constData());
+                            }
                         }
                         if (indigoAppend(saver, obj) >= 0) written++;
                         indigoFree(obj);

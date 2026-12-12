@@ -238,9 +238,14 @@ ApplicationWindow {
         fileIO.remove(appData + "/recovery/autosave_" + rid + ".ket")
     }
 
+    // Recent files are stored joined by "|", which is a legal character in a file
+    // name. Store it percent-encoded so one such file is not split into two entries.
+    function recentFileKey(fileUrl) {
+        return fileUrl.toString().replace(/\|/g, "%7C")
+    }
     function addRecentFile(fileUrl) {
         if (!fileUrl) return
-        var path = fileUrl.toString()
+        var path = recentFileKey(fileUrl)
         if (path === "") return
         var files = uiSettings.recentFilesJoined ? uiSettings.recentFilesJoined.split("|") : []
         var idx = files.indexOf(path)
@@ -251,7 +256,7 @@ ApplicationWindow {
     }
     function removeRecentFile(fileUrl) {
         var files = uiSettings.recentFilesJoined ? uiSettings.recentFilesJoined.split("|") : []
-        var idx = files.indexOf(fileUrl.toString())
+        var idx = files.indexOf(recentFileKey(fileUrl))
         if (idx === -1) return
         files.splice(idx, 1)
         uiSettings.recentFilesJoined = files.join("|")
@@ -435,6 +440,14 @@ ApplicationWindow {
         return !!canvas
     }
 
+    // A batch file that loaded in part (record limit, or a read error part-way)
+    // still opens; this says what was left out.
+    function showBatchNote(what, note) {
+        if (!note) return
+        messageDialogsGroup.noticeDialog.text = what + ": " + note
+        messageDialogsGroup.noticeDialog.open()
+    }
+
     // Mark clean only after the write succeeds.
     function finishPlainSave(data) {
         const ok = !!data && fileIO.write(window.pendingSaveUrl, data)
@@ -488,12 +501,54 @@ ApplicationWindow {
                     messageDialogsGroup.workerErrorDialog.open()
                 }
             } else {
-                pendingSaveUrl = path
-                activeSketch.requestStructure(fmt, "save")
+                requestPlainSave(path, fmt)
             }
         } else {
             fileDialogsGroup.saveDialog.open()
         }
+    }
+
+    // MOL, SDF and RXN files hold only the chemistry. Lists what a save in one of
+    // them would leave out, for example "2 text labels, 1 image"; "" when nothing.
+    function lossySaveSummary(fmt) {
+        if (fmt !== "mol" && fmt !== "sdf" && fmt !== "rxn") return ""
+        const p = activeSketch ? activeSketch.primitives : null
+        const parts = []
+        function add(n, one, many) { if (n > 0) parts.push(n + " " + (n === 1 ? one : many)) }
+        if (p) {
+            add(p.texts ? p.texts.length : 0, "text label", "text labels")
+            add(p.images ? p.images.length : 0, "image", "images")
+            add(p.brackets ? p.brackets.length : 0, "bracket", "brackets")
+        }
+        add(propPanel && propPanel.sdfProps ? Object.keys(propPanel.sdfProps).length : 0,
+            "SDF data field", "SDF data fields")
+        return parts.join(", ")
+    }
+    // used by dialogs/FileDialogs.qml and dialogs/MessageDialogs.qml
+    property url _lossySaveUrl
+    property string _lossySaveFmt: ""
+    // docId -> "fmt:what is lost" the user already agreed to save without.
+    property var _lossySaveAccepted: ({})
+    // Writes a MOL, SDF, RXN or KET file. Asks first when the format would drop content.
+    function requestPlainSave(fileUrl, fmt) {
+        if (!activeSketch) { cancelAfterSave(); return }
+        const lost = lossySaveSummary(fmt)
+        // Ask once per document for the same loss, not on every Ctrl+S.
+        if (lost === "" || _lossySaveAccepted[DocumentManager.activeDocId] === fmt + ":" + lost) {
+            writePlainSave(fileUrl, fmt)
+            return
+        }
+        _lossySaveUrl = fileUrl
+        _lossySaveFmt = fmt
+        messageDialogsGroup.lossySaveDialog.lostText = lost
+        messageDialogsGroup.lossySaveDialog.formatName = fmt.toUpperCase()
+        messageDialogsGroup.lossySaveDialog.open()
+    }
+    function writePlainSave(fileUrl, fmt) {
+        if (!activeSketch) { cancelAfterSave(); return }
+        // finishPlainSave records the file name once the write succeeds.
+        pendingSaveUrl = fileUrl
+        activeSketch.requestStructure(fmt, "save")
     }
 
     // Dialog ids below are declared deep in this file's own scope, which is
@@ -725,6 +780,8 @@ ApplicationWindow {
     color: Theme.background
 
     property bool _forceQuit: false
+    // used by dialogs/MessageDialogs.qml
+    property int _quitDirtyCount: 0
 
     onClosing: function(close_event) {
         if (window._forceQuit) return
@@ -740,6 +797,13 @@ ApplicationWindow {
             window._pendingCloseDocId = -1
             // Show the dirty tab the prompt's Save will act on.
             DocumentManager.activeDocId = item.modelData
+            // Discard drops every unsaved tab, so the prompt states how many there are.
+            var dirtyCount = 0
+            for (var k = 0; k < canvasRepeater.count; k++) {
+                var c = canvasRepeater.itemAt(k)
+                if (c && c.isDirty) dirtyCount++
+            }
+            window._quitDirtyCount = dirtyCount
             messageDialogsGroup.unsavedChangesDialog.open()
         } else {
             // Clean exit. Only remove the autosave files for documents that
@@ -921,6 +985,7 @@ ApplicationWindow {
                 if (recordsJson && activeSketch) {
                     if (!window.batchTargetIsActive()) { window.isProcessing = false; return }
                     activeSketch.sendCommand("deserializeRdfBatch", [recordsJson])
+                    window.showBatchNote("Open RDF", error)
                 } else {
                     window.isProcessing = false
                     messageDialogsGroup.workerErrorDialog.errorText = "Open RDF: " + (error || "unknown error")
@@ -932,6 +997,7 @@ ApplicationWindow {
                 if (recordsJson && activeSketch) {
                     if (!window.batchTargetIsActive()) { window.isProcessing = false; return }
                     activeSketch.sendCommand("deserializeIndigoBatch", [recordsJson])
+                    window.showBatchNote("Open batch file", error)
                 } else {
                     window.isProcessing = false
                     messageDialogsGroup.workerErrorDialog.errorText = "Open batch file: " + (error || "unknown error")
@@ -1254,6 +1320,7 @@ ApplicationWindow {
                             fileDialogsGroup.batchGridSaveDialog.open();
                         } else if (window._pendingBatchAction === "export_file") {
                             window._pendingBatchGridMolfiles = parsed.molfiles;
+                            window._pendingBatchPropsJson = parsed.props ? JSON.stringify(parsed.props) : "";
                             fileDialogsGroup.batchFileSaveDialog.open();
                         } else if (window._pendingBatchAction === "align") {
                             window.tagAsync("batchAlign");
@@ -2004,6 +2071,12 @@ ApplicationWindow {
                                             d[modelData] = isDirty
                                             window.dirtyDocs = d
                                         }
+                                        onImageSaveFailed: function(fileUrl) {
+                                            messageDialogsGroup.workerErrorDialog.errorText =
+                                                "The canvas image could not be written to " + fileUrl + "."
+                                            messageDialogsGroup.workerErrorDialog.severe = false
+                                            messageDialogsGroup.workerErrorDialog.open()
+                                        }
                                         Component.onCompleted: {
                                             if (modelData === DocumentManager.activeDocId) window.activeCanvas = canvasInstance
                                         }
@@ -2461,6 +2534,8 @@ ApplicationWindow {
     property string _pendingBatchAction: "scaffold"
     property var _pendingBatchLabels: []
     property var _pendingBatchGridMolfiles: []
+    // used by dialogs/FileDialogs.qml: SDF data fields for Export Batch to File
+    property string _pendingBatchPropsJson: ""
     property string pendingSimilarityRefMolfile: ""
     property var _rgroupPerMoleculeResults: []
     property var _rgroupResultsDocId: -1

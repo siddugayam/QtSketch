@@ -32,7 +32,9 @@ public:
     Q_INVOKABLE void exportBatchGridToFile(const QStringList &molfiles, const QUrl &fileUrl, const QString &format);
     Q_INVOKABLE void parseRdfBatch(const QUrl &fileUrl);
     Q_INVOKABLE void parseIndigoBatchFile(const QUrl &fileUrl, const QString &format);
-    Q_INVOKABLE void exportBatchToFile(const QStringList &molfiles, const QUrl &fileUrl, const QString &format);
+    // propsJson: optional JSON array, one object of SDF data fields per molfile.
+    Q_INVOKABLE void exportBatchToFile(const QStringList &molfiles, const QUrl &fileUrl, const QString &format,
+                                       const QString &propsJson = QString());
     Q_INVOKABLE void autoMapReaction(const QString &molfile);
     Q_INVOKABLE void clearReactionMapping(const QString &molfile);
     Q_INVOKABLE void correctReactingCenters(const QString &molfile);

@@ -255,16 +255,24 @@ void V8Process::sendCommand(const QString& cmd, const QVariantList& args) {
             // "all" lifts the 500-record working cap (used by Export Batch to File).
             const bool all = !args.isEmpty() && args[0].toString() == QLatin1String("all");
             int limit = all ? m_sdfBatch.recordCount() : std::min(m_sdfBatch.recordCount(), 500);
-            QJsonArray molfilesArr, labelsArr;
+            QJsonArray molfilesArr, labelsArr, propsArr;
             for (int i = 0; i < limit; ++i) {
                 QString mf = m_sdfBatch.molfileAt(i);
                 if (mf.isEmpty()) continue; // matches the real per-record skip-on-failure
                 molfilesArr.append(mf);
                 labelsArr.append(m_sdfBatch.labelAt(i));
+                if (all) {
+                    // SDF data fields, one object per record, for Export Batch to File.
+                    QJsonObject fields;
+                    const QHash<QString, QString> props = m_sdfBatch.propsAt(i);
+                    for (auto it = props.constBegin(); it != props.constEnd(); ++it) fields[it.key()] = it.value();
+                    propsArr.append(fields);
+                }
             }
             QJsonObject root;
             root["molfiles"] = molfilesArr;
             root["labels"] = labelsArr;
+            if (all) root["props"] = propsArr;
             emit structureReady(QStringLiteral("sdf_batch_molfiles"),
                                  QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Compact)));
             return;

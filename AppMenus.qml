@@ -28,7 +28,7 @@ AppMenuBar {
         Repeater {
             model: root.win.uiSettings.recentFilesJoined ? root.win.uiSettings.recentFilesJoined.split("|") : []
             MenuItemRow {
-                text: modelData.substring(modelData.lastIndexOf("/") + 1) || modelData
+                text: (modelData.substring(modelData.lastIndexOf("/") + 1) || modelData).replace(/%7C/g, "|")
                 iconSource: "open.svg"
                 onTriggered: root.win.loadFromFile(Qt.url(modelData))
             }

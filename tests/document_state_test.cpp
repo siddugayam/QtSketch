@@ -5043,6 +5043,27 @@ static void test_round2BugSweepRegressions() {
     bioRxnDoc.undo();
     CHECK(bioRxnDoc.biopolymerState().hasBiopolymerData(),
           "undo of replaceWithReaction restores prior biopolymerState");
+
+    // A selection that holds only a bond moves with both of its atoms (arrow-key
+    // nudge and dragging a single bond), and the move is one undo step.
+    {
+        DocumentState doc;
+        const AtomId a = doc.molecule().addAtom(QStringLiteral("C"), 0, 0);
+        const AtomId b = doc.molecule().addAtom(QStringLiteral("C"), 1, 0);
+        const AtomId c = doc.molecule().addAtom(QStringLiteral("C"), 2, 0);
+        const BondId ab = doc.molecule().addBond(a, b, 1);
+        doc.molecule().addBond(b, c, 1);
+        doc.selectBond(ab);
+        doc.moveSelectionLive(0, 3);
+        doc.commitMove();
+        double x = 0, y = 0;
+        CHECK(doc.molecule().atomPos(a, x, y) && x == 0 && y == 3, "bond-only move shifts the first atom");
+        CHECK(doc.molecule().atomPos(b, x, y) && x == 1 && y == 3, "bond-only move shifts the second atom");
+        CHECK(doc.molecule().atomPos(c, x, y) && x == 2 && y == 0, "bond-only move leaves other atoms");
+        doc.undo();
+        CHECK(doc.molecule().atomPos(a, x, y) && y == 0 && doc.molecule().atomPos(b, x, y) && y == 0,
+              "bond-only move is undone in one step");
+    }
 }
 
 int main() {
