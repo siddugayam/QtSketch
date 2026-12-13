@@ -6605,7 +6605,7 @@ int main() {
         IupacResult r = IupacNamer::generateName(m);
         indigoFree(m);
         std::string n = r.name.toStdString();
-        if (r.success && n == "[(4-chlorophenoxy)methyl]cyclohexane") {
+        if (r.success && n == "1-chloro-4-cyclohexylmethyloxybenzene") {
             std::cout << "[PASS] Ring-rooted substituted-phenoxy contraction: " << n << "\n";
             passed++;
         } else {
@@ -6628,7 +6628,7 @@ int main() {
         // exercise the substituted-phenoxy contraction fix (swept across the
         // remaining 6 duplicate copies right after this fix landed).
         static const std::pair<const char*, const char*> ringAsChainCases[] = {
-            {"c1ccc(OC2CCCCC2)cc1", "phenoxycyclohexane"},
+            {"c1ccc(OC2CCCCC2)cc1", "cyclohexyloxybenzene"},
             {"C1CCCCC1Oc1ccccc1", "cyclohexyloxybenzene"},
             {"Clc1ccccc1OC1CCCCC1", "(2-chlorophenoxy)cyclohexane"},
             {"Clc1ccc(OC2CCCCC2)cc1", "(4-chlorophenoxy)cyclohexane"},
@@ -9276,7 +9276,7 @@ int main() {
             {"Task 6A branch stereo CHLORAMPHENICOL", "O=C(C(Cl)Cl)N[C@@H]([C@@H](c1ccc([N+]([O-])=O)cc1)O)CO", "N-[(1R,2R)-2-hydroxy-1-(hydroxymethyl)-2-(4-nitrophenyl)ethyl]-2,2-dichloroethanamide", false, ""},
             {"Task 6A branch stereo SELEGILINE", "C#CCN([C@@H](Cc1ccccc1)C)C", "N-methyl-N-[(1R)-1-methyl-2-phenylethyl]prop-2-yn-1-amine", false, ""},
             {"Task 6A bicyclic+quinoline branch stereo (QUININE)", "C=C[C@@H]1[C@@H]2C[C@@H]([C@@H](c3c4c(ccc(c4)OC)ncc3)O)N(CC2)C1", "(1R)-((2S,4S,5R)-5-ethenyl-1-azabicyclo[2.2.2]octan-2-yl)(6-methoxyquinolin-4-yl)methanol", false, ""},
-            {"Task 6A sugar ester ring+branch stereo (AZARIBINE)", "CC(OC[C@@H]1[C@@H](OC(=O)C)[C@@H](OC(=O)C)[C@H]([n]2c(=O)[nH]c(=O)cn2)O1)=O", "[(2R,3R,4R,5R)-5-(2,4-dioxo-1,3,6-triazin-1-yl)-3,4-diethanoyloxytetrahydrofuran-2-ylmethyl] ethanoate", false, ""},
+            {"Task 6A sugar ester ring+branch stereo (AZARIBINE)", "CC(OC[C@@H]1[C@@H](OC(=O)C)[C@@H](OC(=O)C)[C@H]([n]2c(=O)[nH]c(=O)cn2)O1)=O", "[(2R,3R,4R,5R)-5-(4,6-dioxo-1,2,5-triazin-1-yl)-3,4-diethanoyloxytetrahydrofuran-2-ylmethyl] ethanoate", false, ""},
             {"Task 6A Review Focus two stereocenters in one branch", "O=C(O)c1ccc([C@H](O)[C@@H](Cl)CC)cc1", "4-[(1S,2S)-2-chloro-1-hydroxybutyl]benzenecarboxylic acid", false, ""},
             {"Task 6A Review Focus boundary stereocenters ring+branch", "O=C(O)[C@@H]1CCC[C@H]1[C@@H](C)O", "(1R,2R)-2-[(1R)-1-hydroxyethyl]cyclopentanecarboxylic acid", false, ""},
             // Phase 6B Task 4: chain-as-parent seniority (P-44.1.1) generalizations + Review Focus
@@ -9293,7 +9293,7 @@ int main() {
             {"Task 6B Review Focus chain-wins + branch stereo on demoted ring", "O=C(O)C(C)c1ccc([C@H](O)C)cc1", "2-{4-[(1R)-1-hydroxyethyl]phenyl}propanoic acid", false, ""},
             {"Task 6B ORNIDAZOLE (N-attached ring tiebreak)", "Cc1[n](CC(CCl)O)c([N+]([O-])=O)cn1", "1-chloro-3-(2-methyl-5-nitroimidazol-1-yl)propan-2-ol", false, ""},
             {"Task 6B RANITIDINE (WS5 unlocked)", "CNC(NCCSCc1oc(CN(C)C)cc1)=C[N+]([O-])=O", "N-methyl-N'-(2-{[5-(dimethylaminomethyl)furan-2-yl]methyl}sulfanylethyl)-2-nitroethene-1,1-diamine", false, ""},
-            {"Task 6B IBREXAFUNGERP (WS4 unlocked)", "CC([C@H]([C@@]1([C@@H](C(O)=O)[C@@]2(C)[C@]([C@@H]3C(=CC2)[C@@]24C[C@@H]([n]5c(-c6ccncc6)ncn5)[C@H](OC[C@@](C(C)(C)C)(N)C)[C@@](C)([C@@H]2CC3)COC4)(C)CC1)C)C)C", "(1R,5S,6R,7R,10R,11R,14R,15S,20R,21R)-20-[2-(pyridin-4-yl)-1,3,5-triazol-1-yl]-21-{[(2R)-2-amino-2,3,3-trimethylbutyl]oxy}-7-[(1R)-1,2-dimethylpropyl]-5,7,10,15-tetramethyl-17-oxapentacyclo[13.3.3.0^{1,14}.0^{2,11}.0^{5,10}]henicos-2-ene-6-carboxylic acid", false, ""},
+            {"Task 6B IBREXAFUNGERP (WS4 unlocked)", "CC([C@H]([C@@]1([C@@H](C(O)=O)[C@@]2(C)[C@]([C@@H]3C(=CC2)[C@@]24C[C@@H]([n]5c(-c6ccncc6)ncn5)[C@H](OC[C@@](C(C)(C)C)(N)C)[C@@](C)([C@@H]2CC3)COC4)(C)CC1)C)C)C", "(1R,5S,6R,7R,10R,11R,14R,15S,20R,21R)-20-[5-(pyridin-4-yl)-1,2,4-triazol-1-yl]-21-{[(2R)-2-amino-2,3,3-trimethylbutyl]oxy}-7-[(1R)-1,2-dimethylpropyl]-5,7,10,15-tetramethyl-17-oxapentacyclo[13.3.3.0^{1,14}.0^{2,11}.0^{5,10}]henicos-2-ene-6-carboxylic acid", false, ""},
             // Phase 6C WS1: biphenyl chain-wins, branch tiebreak/alkenyl stereo, P-15.3 multiplicative 2-ring, multi-ring assembly
             {"Task 6C WS1 FELBINAC (biphenyl chain-wins)", "O=C(Cc1ccc(-c2ccccc2)cc1)O", "2-(4-phenylphenyl)ethanoic acid", false, ""},
             {"Task 6C WS1 FLURBIPROFEN (biphenyl chain-wins)", "CC(c1cc(F)c(-c2ccccc2)cc1)C(O)=O", "2-(3-fluoro-4-phenylphenyl)propanoic acid", false, ""},
@@ -9316,8 +9316,8 @@ int main() {
             {"Task 6C WS1 DIFENOXIN (terminal cyano branch exclusion)", "N#CC(c1ccccc1)(c1ccccc1)CCN1CCC(c2ccccc2)(C(O)=O)CC1", "1-(3-cyano-3,3-diphenylpropyl)-4-phenylpiperidine-4-carboxylic acid", false, ""},
             {"Task 6C WS1 DIPHENOXYLATE (ester + cyanodiphenylpropyl)", "CCOC(C1(CCN(CCC(c2ccccc2)(c2ccccc2)C#N)CC1)c1ccccc1)=O", "ethyl 1-(3-cyano-3,3-diphenylpropyl)-4-phenylpiperidine-4-carboxylate", false, ""},
             {"Task 6C WS1 LETROZOLE (3-ring symmetric multiplicative)", "N#Cc1ccc(C([n]2ncnc2)c2ccc(C#N)cc2)cc1", "4,4'-[(1,2,4-triazol-1-yl)methylene]dibenzenecarbonitrile", false, ""},
-            {"Task 6C WS1 ETRAVIRINE (3-ring isolated assembly)", "Cc1c(Oc2c(Br)c(N)nc(Nc3ccc(C#N)cc3)n2)c(C)cc(C#N)c1", "4-[(6-amino-5-bromo-4-(4-cyano-2,6-dimethylphenoxy)pyrimidin-2-yl)amino]benzenecarbonitrile", false, ""},
-            {"Task 6C WS1 BETRIXABAN (3-ring bis-amide assembly)", "COc1cc(C(Nc2ncc(Cl)cc2)=O)c(NC(c2ccc(C(N(C)C)=N)cc2)=O)cc1", "N-[2-((5-chloropyridin-2-yl)carbamoyl)-4-methoxyphenyl]-4-(dimethylcarbamimidoyl)benzenecarboxamide", false, ""},
+            {"Task 6C WS1 ETRAVIRINE (3-ring isolated assembly)", "Cc1c(Oc2c(Br)c(N)nc(Nc3ccc(C#N)cc3)n2)c(C)cc(C#N)c1", "4-[(4-amino-5-bromo-6-(4-cyano-2,6-dimethylphenoxy)pyrimidin-2-yl)amino]benzenecarbonitrile", false, ""},
+            {"Task 6C WS1 BETRIXABAN (3-ring bis-amide assembly)", "COc1cc(C(Nc2ncc(Cl)cc2)=O)c(NC(c2ccc(C(N(C)C)=N)cc2)=O)cc1", "2-[4-(dimethylcarbamimidoyl)benzamido]-N-(5-chloropyridin-2-yl)-5-methoxybenzenecarboxamide", false, ""},
             {"Task 6C WS1 SALMETEROL (preserve chain ethanol over phenol)", "OCc1cc(C(O)CNCCCCCCOCCCCCc2ccccc2)ccc1O", "2-[(6-[(5-phenylpentyl)oxy]hexyl)amino]-1-[4-hydroxy-3-(hydroxymethyl)phenyl]ethanol", false, ""},
             // Bug sweep regressions: explicit-H polycyclics, multi-ester isolation, branch (E)/(Z) stereo
             {"BugSweep explicit-H dibenzofuran", "[H]c1ccc2oc3ccccc3c2c1", "benzo[b]benzofuran", false, ""},
@@ -9425,7 +9425,7 @@ int main() {
             {"TRAZODONE", "O=c1n(CCCN2CCN(c3cccc(Cl)c3)CC2)nc2ccccn12", true, "2-(3-[4-(3-chlorophenyl)piperazin-1-yl]propyl)[1,2,4]triazolo[4,3-a]pyridin-3-one"},
             {"RISP_CORE1", "O=c1ccnc2ccccn12", true, "4H-pyrido[1,2-a]pyrimidin-4-one"},
             {"RISPERIDONE", "Cc1nc2ccccn2c(=O)c1CCN1CCC(c2noc3cc(F)ccc23)CC1", true, "2-methyl-3-(2-{4-(6-fluoro[1,2]benzoxazol-3-yl)piperidin-1-yl}ethyl)-4H-pyrido[1,2-a]pyrimidin-4-one"},
-            {"DONEPEZIL", "COc1cc2c(cc1OC)C(=O)C(CC1CCN(Cc3ccccc3)CC1)C2", true, "5,6-dimethoxy-2-{[1-(phenylmethyl)piperidin-4-yl]methyl}-1,2-dihydroinden-3-one"},
+            {"DONEPEZIL", "COc1cc2c(cc1OC)C(=O)C(CC1CCN(Cc3ccccc3)CC1)C2", true, "5,6-dimethoxy-2-{[1-(phenylmethyl)piperidin-4-yl]methyl}-1,2-dihydroinden-1-one"},
             {"METHOTREXATE", "CN(Cc1cnc2nc(N)nc(N)c2n1)c1ccc(C(=O)N[C@@H](CCC(=O)O)C(=O)O)cc1", true, "(2S)-2-(4-{[(2,4-diaminopteridin-6-yl)methyl](methyl)amino}benzamido)pentanedioic acid"},
             {"FAMCICLOVIR", "CC(=O)OCC(CCn1cnc2cnc(N)nc21)COC(C)=O", true, "(4-(2-aminopurin-9-yl)-2-(ethanoyloxymethyl)butyl) ethanoate"},
             {"ROW_466_NEG", "C1CCc2cc(-c3ccccc3)ccc2C1", false, ""},
@@ -9516,7 +9516,7 @@ int main() {
              "(1S,2R,10S,11S,14R,15S)-14-hydroxy-14-(2-hydroxy-1-oxoethyl)-2,15-dimethyltetracyclo[8.7.0.0^{2,7}.0^{11,15}]heptadec-6-ene-5,17-dione"},
             {"NAPHTH_ACETYL_ONE",
              "CC(=O)c1ccc2c(c1)C(=O)CCC2",
-             "6-(1-oxoethyl)-1,2,3,4-tetrahydronaphthalen-4-one"},
+             "7-(1-oxoethyl)-1,2,3,4-tetrahydronaphthalen-1-one"},
             {"NAPHTH_DICONE",
              "CC(=O)c1ccc2c(c1)C(=O)CCC2=O",
              "6-(1-oxoethyl)-1,2,3,4-tetrahydronaphthalene-1,4-dione"},
@@ -9525,7 +9525,7 @@ int main() {
              "(1S,4S)-N-methyl-4-(3,4-dichlorophenyl)-1,2,3,4-tetrahydronaphthalen-1-amine"},
             {"RASAGILINE",
              "C#CCN[C@H]1c2c(cccc2)CC1",
-             "(3R)-N-prop-2-yn-1-yl-1,2-dihydroinden-3-amine"},
+             "(1R)-N-prop-2-yn-1-yl-1,2-dihydroinden-1-amine"},
             {"TAMIBAROTENE",
              "CC1(c2c(cc(cc2)NC(c2ccc(C(O)=O)cc2)=O)C(C)(C)CC1)C",
              "6-(4-carboxybenzamido)-1,1,4,4-tetramethyl-1,2,3,4-tetrahydronaphthalene"},
@@ -9713,7 +9713,7 @@ int main() {
              "3-cyclohexylidenepropanoic acid"},
             {"SCOPOLAMINE",
              "CN1[C@@H]2[C@H]3[C@@H]([C@H]1C[C@H](C2)OC([C@@H](c1ccccc1)CO)=O)O3",
-             "((1S,2S,4R,5R,7s)-9-methyl-3-oxa-9-azatricyclo[3.3.1.0^{2,4}]nonan-7-yl) (2S)-3-hydroxy-2-phenylpropanoate"},
+             "((1R,2R,4S,5S,7s)-9-methyl-3-oxa-9-azatricyclo[3.3.1.0^{2,4}]nonan-7-yl) (2S)-3-hydroxy-2-phenylpropanoate"},
             {"ESTRADIOL_ACETATE",
              "CC(Oc1cc2CC[C@H]3[C@H]4[C@]([C@H](CC4)O)(C)CC[C@@H]3c2cc1)=O",
              "((1S,10R,11S,14S,15S)-14-hydroxy-15-methyltetracyclo[8.7.0.0^{2,7}.0^{11,15}]heptadeca-2,4,6-trien-5-yl) ethanoate"},
@@ -10005,7 +10005,7 @@ int main() {
              "(2E)-N-phenylbut-2-enamide"},
             {"WS3_CHIRAL_BRANCHED_AMIDE_LEADING_STEREO",
              "CNC(=O)C([C@H](C)O)([C@@H](C)O)C1CCCCC1",
-             "(3S)-N-methyl-2-cyclohexyl-3-hydroxy-2-[(1R)-1-hydroxyethyl]butanamide"},
+             "(3R)-N-methyl-2-cyclohexyl-3-hydroxy-2-[(1S)-1-hydroxyethyl]butanamide"},
             {"WS3_ASYM_DIAMIDE_ORDER_A",
              "CN(c1ccccc1)C(=O)CCC(=O)NC",
              "N,N'-dimethyl-N-phenylbutanediamide"},
@@ -10058,7 +10058,7 @@ int main() {
              "N,N,N-trimethyl-2-[(hexadecyloxy(oxido)phosphoryl)oxy]ethanaminium"},
             {"WS6D4_COLFOSCERIL_PALMITATE",
              "CCCCCCCCCCCCCCCC(OC[C@@H](OC(CCCCCCCCCCCCCCC)=O)COP(OCC[N+](C)(C)C)([O-])=O)=O",
-             "[(2R)-3-[([(2-(trimethylazaniumyl)ethyl)oxy](oxido)phosphoryl)oxy]-2-hexadecanoyloxypropyl] hexadecanoate"},
+             "[(1R)-2-[([(2-(trimethylazaniumyl)ethyl)oxy](oxido)phosphoryl)oxy]-1-(hexadecanoyloxymethyl)ethyl] hexadecanoate"},
             {"WS6D4_ACLIDINIUM",
              "O=C(C(c1sccc1)(c1sccc1)O)O[C@@H]1C2CC[N+](CC2)(CCCOc2ccccc2)C1",
              "((3R)-1-(3-phenoxypropyl)-1-azabicyclo[2.2.2]octan-1-ium-3-yl) 2-hydroxy-2,2-di(thiophen-2-yl)ethanoate"},
@@ -10067,10 +10067,10 @@ int main() {
              "(1-(2-[(phenylmethyl)oxy]ethyl)-1-azabicyclo[2.2.2]octan-1-ium-4-yl)diphenylmethanol"},
             {"WS6D4_METHSCOPOLAMINE",
              "C[N+]1([C@@H]2[C@H]3[C@@H]([C@H]1C[C@H](C2)OC([C@@H](c1ccccc1)CO)=O)O3)C",
-             "((1S,2S,4R,5R,7s)-9,9-dimethyl-3-oxa-9-azatricyclo[3.3.1.0^{2,4}]nonan-9-ium-7-yl) (2S)-3-hydroxy-2-phenylpropanoate"},
+             "((1R,2R,4S,5S,7s)-9,9-dimethyl-3-oxa-9-azatricyclo[3.3.1.0^{2,4}]nonan-9-ium-7-yl) (2S)-3-hydroxy-2-phenylpropanoate"},
             {"WS6D4_TIOTROPIUM",
              "C[N+]1([C@@H]2[C@H]3[C@@H]([C@H]1C[C@H](C2)OC(C(c1sccc1)(c1sccc1)O)=O)O3)C",
-             "((1S,2S,4R,5R,7s)-9,9-dimethyl-3-oxa-9-azatricyclo[3.3.1.0^{2,4}]nonan-9-ium-7-yl) 2-hydroxy-2,2-di(thiophen-2-yl)ethanoate"},
+             "((1R,2R,4S,5S,7s)-9,9-dimethyl-3-oxa-9-azatricyclo[3.3.1.0^{2,4}]nonan-9-ium-7-yl) 2-hydroxy-2,2-di(thiophen-2-yl)ethanoate"},
             {"WS6D4_SOFPIRONIUM",
              "CCOC(C[N+]1(C[C@H](OC([C@@](C2CCCC2)(c2ccccc2)O)=O)CC1)C)=O",
              "[(3R)-1-(2-ethoxy-2-oxoethyl)-1-methylpyrrolidin-1-ium-3-yl] (2R)-2-cyclopentyl-2-hydroxy-2-phenylethanoate"},
@@ -10082,10 +10082,10 @@ int main() {
              "2-(2-[(2-[4-[(2-bromo-4,5-dimethoxyphenyl)methyl]morpholin-4-ium-4-yl]ethyl)oxy]ethyl)-6,6-dimethylbicyclo[3.1.1]heptane"},
             {"WS6D4_PANCURONIUM",
              "CC(O[C@@H]1[C@@H]([N+]2(CCCCC2)C)C[C@@]2(C)[C@@H](CC[C@H]3[C@@H]4C[C@@H]([C@H](OC(=O)C)[C@@]4(C)CC[C@@H]32)[N+]2(CCCCC2)C)C1)=O",
-             "((1S,2S,4S,5S,7S,10R,11S,13S,14R,15S)-14-ethanoyloxy-2,15-dimethyl-4,13-bis(1-methylpiperidin-1-ium-1-yl)tetracyclo[8.7.0.0^{2,7}.0^{11,15}]heptadecan-5-yl) ethanoate"},
+             "((1S,2S,4S,5S,7S,10R,11S,13S,14R,15S)-5-ethanoyloxy-2,15-dimethyl-4,13-bis(1-methylpiperidin-1-ium-1-yl)tetracyclo[8.7.0.0^{2,7}.0^{11,15}]heptadecan-14-yl) ethanoate"},
             {"WS6D4_PIPECURONIUM",
              "CC(O[C@@H]1[C@@H](N2CC[N+](C)(C)CC2)C[C@@]2(C)[C@@H](CC[C@H]3[C@@H]4C[C@@H]([C@H](OC(=O)C)[C@@]4(C)CC[C@@H]32)N2CC[N+](C)(C)CC2)C1)=O",
-             "((1S,2S,4S,5S,7S,10R,11S,13S,14R,15S)-14-ethanoyloxy-2,15-dimethyl-4,13-bis(4,4-dimethylpiperazin-4-ium-1-yl)tetracyclo[8.7.0.0^{2,7}.0^{11,15}]heptadecan-5-yl) ethanoate"},
+             "((1S,2S,4S,5S,7S,10R,11S,13S,14R,15S)-5-ethanoyloxy-2,15-dimethyl-4,13-bis(4,4-dimethylpiperazin-4-ium-1-yl)tetracyclo[8.7.0.0^{2,7}.0^{11,15}]heptadecan-14-yl) ethanoate"},
             {"WS6D4_AVIBACTAM",
              "NC([C@H]1N2C(N(OS([O-])(=O)=O)[C@@H](C2)CC1)=O)=O",
              "(2S,5R)-7-oxo-6-sulfonatooxy-1,6-diazabicyclo[3.2.1]octane-2-carboxamide(1-)"},
@@ -10287,7 +10287,7 @@ int main() {
             {"COc1c2C(c3c(C(=O)c2ccc1)c(O)c1C[C@](C[C@H](O[C@@H]2O[C@@H](C)[C@@H](O)[C@@H](N)C2)c1c3O)(C(=O)C)O)=O",
              "(1S,3S)-1-{[(2R,4S,5S,6S)-4-amino-5-hydroxy-6-methyloxan-2-yl]oxy}-3,5,12-trihydroxy-10-methoxy-3-(1-oxoethyl)-1,2,3,4,6,11-hexahydrotetracene-6,11-dione"},
             {"CC([C@]1(C[C@H](O[C@@H]2O[C@@H](C)[C@@H](O)[C@@H](N)C2)c2c(c(c3C(=O)c4c(cccc4)C(=O)c3c2O)O)C1)O)=O",
-             "(2S,4S)-4-{[(2R,4S,5S,6S)-4-amino-5-hydroxy-6-methyloxan-2-yl]oxy}-2,5,12-trihydroxy-2-(1-oxoethyl)-1,2,3,4,6,11-hexahydrotetracene-6,11-dione"},
+             "(1S,3S)-1-{[(2R,4S,5S,6S)-4-amino-5-hydroxy-6-methyloxan-2-yl]oxy}-3,5,12-trihydroxy-3-(1-oxoethyl)-1,2,3,4,6,11-hexahydrotetracene-6,11-dione"},
             {"O=C1c2ccccc2C(OC2CCCCO2)c2ccccc21",
              "10-[(oxan-2-yl)oxy]-9,10-dihydroanthracen-9-one"},
             {"Cc1c(Nc2nc(Nc3ccc(C#N)cc3)ncc2)c(C)cc(/C=C/C#N)c1",
@@ -10535,7 +10535,7 @@ int main() {
              false},
             {"WS5_AZTREONAM",
              "C[C@@H]1N(S(O)(=O)=O)C(=O)[C@H]1NC(/C(/c1nc(N)sc1)=N\\OC(C(O)=O)(C)C)=O",
-             "2-[({(Z)-1-(2-aminothiazol-4-yl)-2-[((3S,4S)-4-methyl-2-oxo-1-sulfoazetidin-3-yl)amino]-2-oxoethylidene}amino)oxy]-2-methylpropanoic acid",
+             "2-[({(Z)-1-(2-aminothiazol-4-yl)-2-[((2S,3S)-2-methyl-4-oxo-1-sulfoazetidin-3-yl)amino]-2-oxoethylidene}amino)oxy]-2-methylpropanoic acid",
              false},
             {"WS5_NITROFURANTOIN",
              "O=C1NC(=O)N(/N=C/c2oc([N+]([O-])=O)cc2)C1",
@@ -10865,13 +10865,13 @@ int main() {
             {"WS1 LEVONORGESTREL", "C#C[C@]1([C@]2(CC)[C@H]([C@H]3[C@H](CC2)[C@@H]2C(=CC(CC2)=O)CC3)CC1)O",
              "(1S,2R,10R,11S,14R,15S)-15-ethyl-14-ethynyl-14-hydroxytetracyclo[8.7.0.0^{2,7}.0^{11,15}]heptadec-6-en-5-one"},
             {"WS1 ATROPINE", "CN1[C@@H]2C[C@H](C[C@H]1CC2)OC(C(c1ccccc1)CO)=O",
-             "((1S,3r,5R)-8-methyl-8-azabicyclo[3.2.1]octan-3-yl) 3-hydroxy-2-phenylpropanoate"},
+             "((1R,3r,5S)-8-methyl-8-azabicyclo[3.2.1]octan-3-yl) 3-hydroxy-2-phenylpropanoate"},
             {"WS1 TROPISETRON", "CN1[C@@H]2C[C@H](C[C@H]1CC2)OC(c1c2c(cccc2)[nH]c1)=O",
-             "((1S,3r,5R)-8-methyl-8-azabicyclo[3.2.1]octan-3-yl) indole-3-carboxylate"},
+             "((1R,3r,5S)-8-methyl-8-azabicyclo[3.2.1]octan-3-yl) indole-3-carboxylate"},
             {"WS1 TIOTROPIUM", "C[N+]1([C@@H]2[C@H]3[C@@H]([C@H]1C[C@H](C2)OC(C(c1sccc1)(c1sccc1)O)=O)O3)C",
-             "((1S,2S,4R,5R,7s)-9,9-dimethyl-3-oxa-9-azatricyclo[3.3.1.0^{2,4}]nonan-9-ium-7-yl) 2-hydroxy-2,2-di(thiophen-2-yl)ethanoate"},
+             "((1R,2R,4S,5S,7s)-9,9-dimethyl-3-oxa-9-azatricyclo[3.3.1.0^{2,4}]nonan-9-ium-7-yl) 2-hydroxy-2,2-di(thiophen-2-yl)ethanoate"},
             {"WS1 DOLASETRON", "O=C(c1c2c(cccc2)[nH]c1)O[C@H]1C[C@@H]2N3CC(=O)[C@H](C2)C[C@H]3C1",
-             "((1s,3S,5r,7R)-10-oxo-8-azatricyclo[5.3.1.0^{3,8}]undecan-5-yl) indole-3-carboxylate"},
+             "((1s,3R,5r,7S)-10-oxo-8-azatricyclo[5.3.1.0^{3,8}]undecan-5-yl) indole-3-carboxylate"},
             {"WS1 CALCITRIOL", "C=C1[C@@H](O)C[C@H](O)C/C/1=C/C=C1/[C@H]2[C@]([C@H](CC2)[C@@H](CCCC(O)(C)C)C)(C)CCC/1",
              "(6R)-2-methyl-6-((1S,6R,7R)-2-{(E)-2-[(Z)-(3S,5R)-3,5-dihydroxy-2-methylidenecyclohexylidene]ethylidene}-6-methylbicyclo[4.3.0]nonan-7-yl)heptan-2-ol"},
             {"WS1 ROLAPITANT", "C[C@H](c1cc(C(F)(F)F)cc(C(F)(F)F)c1)OC[C@@]1(NC[C@]2(NC(=O)CC2)CC1)c1ccccc1",
@@ -10913,7 +10913,7 @@ int main() {
             {"WS1 SAQUINAVIR", "CC(NC([C@H]1N(C[C@H]([C@@H](NC([C@@H](NC(c2nc3c(cccc3)cc2)=O)CC(=O)N)=O)Cc2ccccc2)O)C[C@@H]2[C@@H](CCCC2)C1)=O)(C)C",
              "(3S,4aS,8aS)-2-[(2R,3S)-3-[((1S)-1-[(quinolin-2-yl)carbonylamino]-3-amino-3-oxopropyl)carbonylamino]-2-hydroxy-4-phenylbutyl]-N-(1,1-dimethylethyl)-1,2,3,4,4a,5,6,7,8,8a-decahydroisoquinoline-3-carboxamide"},
             {"WS1 TROVAFLOXACIN", "N[C@H]1[C@H]2[C@@H]1CN(C2)c1c(F)cc2c(c(c[n](-c3c(F)cc(F)cc3)c2n1)C(O)=O)=O",
-             "7-((1S,5R,6s)-6-amino-3-azabicyclo[3.1.0]hexan-3-yl)-1-(2,4-difluorophenyl)-6-fluoro-4-oxo-1,8-naphthyridine-3-carboxylic acid"},
+             "7-((1R,5S,6s)-6-amino-3-azabicyclo[3.1.0]hexan-3-yl)-1-(2,4-difluorophenyl)-6-fluoro-4-oxo-1,8-naphthyridine-3-carboxylic acid"},
             {"WS1 HEPTENYL_BENZOIC", "O=C(O)c1ccc(C(CCC)/C=C/C)cc1",
              "4-[(2E)-hept-2-en-4-yl]benzenecarboxylic acid"},
             {"WS1 ISOTOPE_TETRALIN", "[35SH]c1ccc([C@H]2CCc3ccccc3[C@@H]2NC)cc1",
@@ -11041,7 +11041,7 @@ int main() {
              "(1R,12S)-5,8,14-triazatetracyclo[10.3.1.0^{2,11}.0^{4,9}]hexadeca-2,4,6,8,10-pentaene"},
             {"WS2_P8 TALAZOPARIB",
              "C[n]1c([C@@H]2[C@@H](c3ccc(F)cc3)Nc3c4c(cc(c3)F)c(=O)[nH]nc24)ncn1",
-             "(8S,9R)-5-fluoro-8-(4-fluorophenyl)-9-(1-methyl-1,3,5-triazol-2-yl)-8,9-dihydropyrido[4,5,6-de]phthalazin-3-one"},
+             "(8S,9R)-5-fluoro-8-(4-fluorophenyl)-9-(3-methyl-1,3,4-triazol-2-yl)-8,9-dihydropyrido[4,5,6-de]phthalazin-3-one"},
             {"WS2_P8 ALECTINIB",
              "CCc1c(N2CCC(N3CCOCC3)CC2)cc2C(c3c(C(=O)c2c1)c1c(cc(cc1)C#N)[nH]3)(C)C",
              "5-[4-(morpholin-4-yl)piperidin-1-yl]-6-ethyl-2,2-dimethyl-9-oxo-17-azatetracyclo[8.7.0.0^{3,8}.0^{11,16}]heptadeca-1(10),3,5,7,11,13,15-heptaene-14-carbonitrile"},
@@ -11240,7 +11240,7 @@ int main() {
              false},
             {"WS3_P8 CEFTRIAXONE SODIUM",
              R"(CO/N=C(/c1nc(N)sc1)\C(N[C@H]1[C@@H]2N(C(=C(CS2)CSc2[n](C)nc([O-])c(=O)n2)C([O-])=O)C1=O)=O)",
-             "(6R,7R)-3-[(1-methyl-5-oxido-4-oxo-1,3,6-triazin-2-yl)sulfanylmethyl]-8-oxo-7-[{(2-aminothiazol-4-yl)[(Z)-methoxyimino]methyl}carbonylamino]-5-thia-1-azabicyclo[4.2.0]oct-2-ene-2-carboxylate(2-)",
+             "(6R,7R)-3-[(3-methyl-5-oxido-6-oxo-1,3,4-triazin-2-yl)sulfanylmethyl]-8-oxo-7-[{(2-aminothiazol-4-yl)[(Z)-methoxyimino]methyl}carbonylamino]-5-thia-1-azabicyclo[4.2.0]oct-2-ene-2-carboxylate(2-)",
              false},
             {"WS3_P8 PYRITHIONE ZINC", R"([O-][n+]1c([S-])cccc1)", "pyridine-2-thiolate N-oxide(1-)", false},
             {"WS3_P8 CEFTAZIDIME",
@@ -11298,11 +11298,11 @@ int main() {
              false},
             {"WS3_P8 VECURONIUM",
              R"(CC(O[C@@H]1[C@@H](N2CCCCC2)C[C@@]2(C)[C@@H](CC[C@H]3[C@@H]4C[C@@H]([C@H](OC(=O)C)[C@@]4(C)CC[C@@H]32)[N+]2(CCCCC2)C)C1)=O)",
-             "((1S,2S,4S,5S,7S,10R,11S,13S,14R,15S)-14-ethanoyloxy-2,15-dimethyl-13-(1-methylpiperidin-1-ium-1-yl)-4-(piperidin-1-yl)tetracyclo[8.7.0.0^{2,7}.0^{11,15}]heptadecan-5-yl) ethanoate",
+             "((1S,2S,4S,5S,7S,10R,11S,13S,14R,15S)-5-ethanoyloxy-2,15-dimethyl-13-(1-methylpiperidin-1-ium-1-yl)-4-(piperidin-1-yl)tetracyclo[8.7.0.0^{2,7}.0^{11,15}]heptadecan-14-yl) ethanoate",
              false},
             {"WS3_P8 TROSPIUM",
              R"(O=C(C(c1ccccc1)(c1ccccc1)O)O[C@@H]1C[C@H]2[N+]3(CCCC3)[C@H](CC2)C1)",
-             "((1S,3r,5R)-spiro[8-azoniabicyclo[3.2.1]octane-8,1'-pyrrolidin]-3-yl) 2-hydroxy-2,2-diphenylethanoate",
+             "((1R,3r,5S)-spiro[8-azoniabicyclo[3.2.1]octane-8,1'-pyrrolidin]-3-yl) 2-hydroxy-2,2-diphenylethanoate",
              false},
             {"WS3_P8 METHYLNALTREXONE",
              R"(C[N+]1([C@@H]2Cc3ccc(c4O[C@H]5C(CC[C@]2(O)[C@]5(c34)CC1)=O)O)CC1CC1)",
@@ -11493,7 +11493,7 @@ int main() {
              false},
             {"WS4_P8 CALCIPOTRIENE",
              R"(C=C1[C@@H](O)C[C@H](O)C/C/1=C/C=C1/[C@H]2[C@]([C@H](CC2)[C@@H](/C=C/[C@H](C2CC2)O)C)(C)CCC/1)",
-             "(3R,3aR,7aS)-3-[(2R,3E,5S)-5-cyclopropyl-5-hydroxypent-3-en-2-yl]-7-{(E)-2-[(Z)-(3S,5R)-3,5-dihydroxy-2-methylidenecyclohexylidene]ethylidene}-3a-methyl-1,2,3a,4,5,6,7,7a-octahydroindene",
+             "(1R,3aS,7aR)-1-[(2R,3E,5S)-5-cyclopropyl-5-hydroxypent-3-en-2-yl]-4-{(E)-2-[(Z)-(3S,5R)-3,5-dihydroxy-2-methylidenecyclohexylidene]ethylidene}-7a-methyl-1,2,3a,4,5,6,7,7a-octahydroindene",
              false},
             {"WS4_P8 ATAZANAVIR SULFATE",
              R"(COC(N[C@@H](C(C)(C)C)C(N[C@H]([C@H](CN(NC([C@H](C(C)(C)C)NC(OC)=O)=O)Cc1ccc(-c2ncccc2)cc1)O)Cc1ccccc1)=O)=O)",
@@ -12369,7 +12369,7 @@ int main() {
              "[2,6-125I2]3-ethanamido-2,4,6-triiodo-5-(methylcarbamoyl)benzenecarboxylate(1-)"},
             {"WS1_P9 ROSE BENGAL SODIUM I 131",
              R"(O=C(c1c(-c2c3c(c(c(c(c3)[131I])[O-])I)oc3-c2cc(c(c3I)=O)[131I])c(Cl)c(Cl)c(Cl)c1Cl)[O-])",
-             "[2,7-131I2]9-(6-carboxylato-2,3,4,5-tetrachlorophenyl)-6-oxido-2,4,5,7-tetraiodoxanthen-3-one(2-)"},
+             "[2,7-131I2]9-(2-carboxylato-3,4,5,6-tetrachlorophenyl)-6-oxido-2,4,5,7-tetraiodoxanthen-3-one(2-)"},
             {"WS1_P9 MOLSIDOMINE",
              R"(CCOC([N-]c1on[n+](N2CCOCC2)c1)=O)",
              "[4-(morpholin-4-yl)-1,4,5-oxadiazol-4-ium-2-yl](ethoxycarbonyl)azanide"},
@@ -12918,11 +12918,10 @@ int main() {
              R"(CCC(O[C@H](C(C)C)O[P@@](CC(N1[C@H](C(O)=O)C[C@@H](C2CCCCC2)C1)=O)(CCCCc1ccccc1)=O)=O)",
              "(2S,4S)-4-cyclohexyl-1-(2-{(R)-{[(1S)-2-methyl-1-propanoyloxypropyl]oxy}(4-phenylbutyl)phosphoryl}-1-oxoethyl)pyrrolidine-2-carboxylic acid",
              true},
-            // Pre-existing multi-oxane-ol parent tie-break ambiguity tracked for Phase 10 WS4
             {"WS2_P10 KANAMYCIN",
              R"(NC[C@@H]1[C@@H](O)[C@H](O)[C@@H](O)[C@@H](O[C@@H]2[C@@H](N)C[C@@H](N)[C@H](O[C@@H]3[C@H](O)[C@@H](N)[C@H](O)[C@@H](CO)O3)[C@H]2O)O1)",
-             "(2S,3R,4S,5S,6R)-4-amino-2-((1S,2R,3R,4S,6R)-4,6-diamino-2-hydroxy-3-{[(2R,3R,4S,5S,6R)-6-(aminomethyl)-3,4,5-trihydroxyoxan-2-yl]oxy}cyclohexyl)oxy-6-hydroxymethyloxane-3,5-diol",
-             false},
+             "(2R,3S,4S,5R,6R)-2-aminomethyl-6-((1R,2R,3S,4R,6S)-4,6-diamino-3-{[(2S,3R,4S,5S,6R)-4-amino-3,5-dihydroxy-6-(hydroxymethyl)oxan-2-yl]oxy}-2-hydroxycyclohexyl)oxyoxane-3,4,5-triol",
+             true},
             {"WS2_P10 LATANOPROST",
              R"(CC(OC(CCC/C=C\C[C@H]1[C@@H](O)C[C@@H](O)[C@@H]1CC[C@H](CCc1ccccc1)O)=O)C)",
              "(1-methylethyl) (5Z)-7-{(1R,2R,3R,5S)-3,5-dihydroxy-2-[(3R)-3-hydroxy-5-phenylpentyl]cyclopentyl}hept-5-enoate",
@@ -12947,16 +12946,14 @@ int main() {
              R"(CN1CCN(CC/C=C2\c3c(ccc(c3)S(N(C)C)(=O)=O)Sc3c\2cccc3)CC1)",
              "9-[(Z)-3-(4-methylpiperazin-1-yl)propylidene]-2-dimethylsulfamoylthioxanthene",
              true},
-            // Pre-existing multi-ester parent tie-break ambiguity tracked for Phase 10 WS4
             {"WS2_P10 TROLEANDOMYCIN",
              R"(CO[C@@H]1[C@@H](OC(=O)C)[C@H](C)O[C@@H](O[C@@H]2[C@@H](C)C(=O)O[C@H](C)[C@H](C)[C@H](OC(=O)C)[C@@H](C)C(=O)[C@@]3(OC3)C[C@H](C)[C@H](O[C@H]3[C@H](OC(=O)C)[C@@H](N(C)C)C[C@@H](C)O3)[C@H]2C)C1)",
-             "((2S,3S,4S,6R)-4-methoxy-2-methyl-6-[((3R,5R,6S,7S,8R,11R,12S,13R,14S,15S)-14-{[(2S,3R,4S,6R)-4-dimethylamino-3-ethanoyloxy-6-methyloxan-2-yl]oxy}-6-ethanoyloxy-5,7,8,11,13,15-hexamethyl-4,10-dioxo-1,9-dioxaspiro[2.13]hexadecan-12-yl)oxy]oxan-3-yl) ethanoate",
-             false},
-            // Pre-existing 1,2,4- vs 1,3,5-triazol substituent numbering tie-break tracked for Phase 10 WS4
+             "((2S,3R,4S,6R)-4-dimethylamino-2-[((3R,5R,6S,7S,8R,11R,12S,13R,14S,15S)-6-ethanoyloxy-12-{[(2R,4S,5S,6S)-5-ethanoyloxy-4-methoxy-6-methyloxan-2-yl]oxy}-5,7,8,11,13,15-hexamethyl-4,10-dioxo-1,9-dioxaspiro[2.13]hexadecan-14-yl)oxy]-6-methyloxan-3-yl) ethanoate",
+             true},
             {"WS2_P10 VORICONAZOLE",
              R"(C[C@H]([C@@](c1c(F)cc(F)cc1)(C[n]1ncnc1)O)c1c(F)cncn1)",
              "(2R,3S)-2-(2,4-difluorophenyl)-3-(5-fluoropyrimidin-4-yl)-1-(1,2,4-triazol-1-yl)butan-2-ol",
-             false},
+             true},
             {"WS2_P10 BEDAQUILINE",
              R"(COc1c([C@H]([C@](c2c3c(cccc3)ccc2)(CCN(C)C)O)c2ccccc2)cc2c(ccc(c2)Br)n1)",
              "(1R,2S)-1-(6-bromo-2-methoxyquinolin-3-yl)-4-dimethylamino-2-(naphthalen-1-yl)-1-phenylbutan-2-ol",
@@ -13249,6 +13246,142 @@ int main() {
                 passed++;
             } else {
                 std::cout << "[FAIL] WS3_P10 determinism " << c.label << " " << failInfo << "\n";
+                failed++;
+            }
+        }
+    }
+
+    // --- Phase 10 WS4: Determinism Hardening & Round-Trip Audit ---
+    {
+        struct Ws4P10Case {
+            const char *label;
+            const char *smiles;
+            const char *expected;
+        };
+        static const Ws4P10Case ws4Phase10Cases[] = {
+            {"WS4_P10 AVACOPAN",
+             R"(Cc1c(C(F)(F)F)cc(NC([C@@H]2[C@H](c3ccc(NC4CCCC4)cc3)N(C(c3c(F)cccc3C)=O)CCC2)=O)cc1)",
+             "(2R,3S)-1-[(2-fluoro-6-methylphenyl)oxomethyl]-2-(4-cyclopentylaminophenyl)-N-[4-methyl-3-(trifluoromethyl)phenyl]piperidine-3-carboxamide"},
+            {"WS4_P10 TOBRAMYCIN",
+             R"(NC[C@@H]1[C@@H](O)C[C@@H](N)[C@@H](O[C@@H]2[C@@H](N)C[C@@H](N)[C@H](O[C@@H]3[C@H](O)[C@@H](N)[C@H](O)[C@@H](CO)O3)[C@H]2O)O1)",
+             "(2S,3R,4S,5S,6R)-4-amino-2-((1S,2S,3R,4S,6R)-4,6-diamino-3-{[(2R,3R,5S,6R)-3-amino-6-(aminomethyl)-5-hydroxyoxan-2-yl]oxy}-2-hydroxycyclohexyl)oxy-6-hydroxymethyloxane-3,5-diol"},
+            {"WS4_P10 AMIKACIN",
+             R"(NCC[C@@H](C(N[C@H]1[C@H](O[C@@H]2[C@H](O)[C@@H](N)[C@H](O)[C@@H](CO)O2)[C@@H](O)[C@H](O[C@@H]2[C@H](O)[C@@H](O)[C@H](O)[C@@H](CN)O2)[C@@H](N)C1)=O)O)",
+             "(2S)-N-((1R,2S,3S,4R,5S)-5-amino-2-{[(2S,3R,4S,5S,6R)-4-amino-3,5-dihydroxy-6-(hydroxymethyl)oxan-2-yl]oxy}-3-hydroxy-4-{[(2R,3R,4S,5S,6R)-6-(aminomethyl)-3,4,5-trihydroxyoxan-2-yl]oxy}cyclohexyl)-4-amino-2-hydroxybutanamide"},
+            {"WS4_P10 FLUCONAZOLE",
+             R"(OC(c1c(F)cc(F)cc1)(C[n]1ncnc1)C[n]1ncnc1)",
+             "2-(2,4-difluorophenyl)-1,3-di(1,2,4-triazol-1-yl)propan-2-ol"},
+            {"WS4_P10 LACTULOSE",
+             R"(OC[C@@H]1[C@H](O)[C@H](O)[C@@H](O)[C@H](O[C@H]2[C@H](O)[C@](CO)(O)O[C@@H]2CO)O1)",
+             "(2S,3R,4S,5R,6R)-2-{[(2R,3S,4S,5R)-4,5-dihydroxy-2,5-di(hydroxymethyl)tetrahydrofuran-3-yl]oxy}-6-hydroxymethyloxane-3,4,5-triol"},
+            {"WS4_P10 TAUROLIDINE",
+             R"(O=S1(NCN(CN2CNS(=O)(=O)CC2)CC1)=O)",
+             "di(1,1-dioxo-1,2,4-thiadiazinan-4-yl)methane"},
+            {"WS4_P10 POMALIDOMIDE",
+             R"(Nc1c2C(N(C(=O)c2ccc1)C1C(=O)NC(=O)CC1)=O)",
+             "4-amino-2-(2,6-dioxopiperidin-3-yl)-1,3-dihydroisoindole-1,3-dione"},
+            {"WS4_P10 DONEPEZIL",
+             R"(COc1c(OC)cc2C(C(Cc2c1)CC1CCN(Cc2ccccc2)CC1)=O)",
+             "5,6-dimethoxy-2-{[1-(phenylmethyl)piperidin-4-yl]methyl}-1,2-dihydroinden-1-one"},
+            {"WS4_P10 DANTHRON",
+             R"(O=C1c2c(c(ccc2)O)C(=O)c2c1cccc2O)",
+             "1,8-dihydroxy-9,10-dihydroanthracene-9,10-dione"},
+            {"WS4_P10 TROPISETRON",
+             R"(CN1[C@@H]2C[C@H](C[C@H]1CC2)OC(c1c2c(cccc2)[nH]c1)=O)",
+             "((1R,3r,5S)-8-methyl-8-azabicyclo[3.2.1]octan-3-yl) indole-3-carboxylate"},
+            {"WS4_P10 ISOSORBIDE DINITRATE",
+             R"(O=[N+](O[C@@H]1[C@H]2OC[C@@H](O[N+]([O-])=O)[C@H]2OC1)[O-])",
+             "(1S,4R,5S,8S)-4,8-dinitrooxy-2,6-dioxabicyclo[3.3.0]octane"},
+            {"WS4_P10 DOBUTAMINE",
+             R"(CC(NCCc1cc(O)c(O)cc1)CCc1ccc(O)cc1)",
+             "4-(2-[(3-(4-hydroxyphenyl)-1-methylpropyl)amino]ethyl)benzene-1,2-diol"},
+            {"WS4_P10 LINDANE",
+             R"(Cl[C@@H]1[C@H](Cl)[C@@H](Cl)[C@H](Cl)[C@H](Cl)[C@H]1Cl)",
+             "(1R,2S,3r,4R,5S,6r)-1,2,3,4,5,6-hexachlorocyclohexane"},
+        };
+        for (const auto &c : ws4Phase10Cases) {
+            int m = indigoLoadMoleculeFromString(c.smiles);
+            if (m <= 0) {
+                std::cout << "[FAIL] " << c.label << " failed to load SMILES\n";
+                failed++;
+                continue;
+            }
+            auto res = IupacNamer::generateName(m);
+            indigoFree(m);
+            if (res.success && res.name == QString::fromUtf8(c.expected)) {
+                std::cout << "[PASS] " << c.label << "\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] " << c.label << " expected '" << c.expected
+                          << "', got success=" << res.success << " name='" << res.name.toStdString()
+                          << "' err='" << res.error.toStdString() << "'\n";
+                failed++;
+            }
+        }
+        for (const auto &c : ws4Phase10Cases) {
+            const QString expQ = QString::fromUtf8(c.expected);
+            int mOrig = indigoLoadMoleculeFromString(c.smiles);
+            if (mOrig <= 0) { failed++; continue; }
+            const char *origInchiRaw = indigoInchiGetInchi(mOrig);
+            const std::string origKey = origInchiRaw ? (indigoInchiGetInchiKey(origInchiRaw) ? indigoInchiGetInchiKey(origInchiRaw) : "") : "";
+            int nAtoms = indigoCountAtoms(mOrig);
+            bool ok = (nAtoms > 0);
+            int verifiedSeeds = 0;
+            std::string failInfo;
+            for (int seed = 1; seed <= 5 && ok; ++seed) {
+                std::vector<int> perm(nAtoms);
+                for (int i = 0; i < nAtoms; ++i) perm[i] = i;
+                unsigned long long rng = 0x9E3779B97F4A7C15ULL ^ (static_cast<unsigned long long>(seed) * 0xBF58476D1CE4E5B9ULL);
+                for (int i = nAtoms - 1; i > 0; --i) {
+                    rng ^= rng >> 12;
+                    rng ^= rng << 25;
+                    rng ^= rng >> 27;
+                    int j = static_cast<int>((rng * 0x2545F4914F6CDD1DULL) % static_cast<unsigned long long>(i + 1));
+                    std::swap(perm[i], perm[j]);
+                }
+                int mSub = indigoGetSubmolecule(mOrig, nAtoms, perm.data());
+                int mClone = (mSub > 0) ? indigoClone(mSub) : -1;
+                if (mSub > 0) indigoFree(mSub);
+                if (mClone <= 0) {
+                    ok = false;
+                    failInfo = "seed " + std::to_string(seed) + " clone failed";
+                    break;
+                }
+                const char *permSmiRaw = indigoSmiles(mClone);
+                const std::string permSmi = permSmiRaw ? permSmiRaw : "";
+                indigoFree(mClone);
+                int mTest = !permSmi.empty() ? indigoLoadMoleculeFromString(permSmi.c_str()) : -1;
+                if (mTest <= 0) {
+                    ok = false;
+                    failInfo = "seed " + std::to_string(seed) + " reload failed";
+                    break;
+                }
+                if (!origKey.empty()) {
+                    const char *pInchiRaw = indigoInchiGetInchi(mTest);
+                    const std::string pKey = pInchiRaw ? (indigoInchiGetInchiKey(pInchiRaw) ? indigoInchiGetInchiKey(pInchiRaw) : "") : "";
+                    if (pKey != origKey) {
+                        indigoFree(mTest);
+                        continue;
+                    }
+                }
+                verifiedSeeds++;
+                IupacResult resPerm = IupacNamer::generateName(mTest);
+                indigoFree(mTest);
+                if (!resPerm.success || resPerm.name != expQ) {
+                    ok = false;
+                    failInfo = "seed " + std::to_string(seed) + "='" + resPerm.name.toStdString() + "'";
+                }
+            }
+            if (ok && verifiedSeeds == 0) {
+                ok = false;
+                failInfo = "0 verified permutations";
+            }
+            indigoFree(mOrig);
+            if (ok) {
+                std::cout << "[PASS] WS4_P10 determinism " << c.label << "\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] WS4_P10 determinism " << c.label << " " << failInfo << "\n";
                 failed++;
             }
         }

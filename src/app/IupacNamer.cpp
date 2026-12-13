@@ -676,6 +676,42 @@ buildAlphabeticalLocantKey(const std::vector<std::pair<QString, int>> &named) {
     return out;
 }
 
+static std::vector<std::pair<QString, std::vector<int>>>
+buildConstitutionalAlphabeticalLocantKey(const std::vector<std::pair<QString, int>> &named) {
+    std::map<QString, std::vector<int>> grouped;
+    for (const auto &ns : named) {
+        grouped[alphabetizationKey(ns.first).toLower()].push_back(ns.second);
+    }
+    std::vector<std::pair<QString, std::vector<int>>> out;
+    out.reserve(grouped.size());
+    for (auto &kv : grouped) {
+        std::sort(kv.second.begin(), kv.second.end());
+        out.push_back(std::move(kv));
+    }
+    return out;
+}
+
+static int stereoDescriptorRank(QChar ch) {
+    if (ch == QChar('R')) return 0;
+    if (ch == QChar('S')) return 1;
+    if (ch == QChar('r')) return 2;
+    if (ch == QChar('s')) return 3;
+    return 4;
+}
+
+static std::vector<std::pair<int, int>>
+buildAtomListStereoKey(const std::vector<int> &atoms, const std::map<int, QChar> &stereoByGraphId) {
+    std::vector<std::pair<int, int>> out;
+    if (stereoByGraphId.empty()) return out;
+    for (int i = 0; i < static_cast<int>(atoms.size()); ++i) {
+        auto it = stereoByGraphId.find(atoms[i]);
+        if (it != stereoByGraphId.end()) {
+            out.push_back({i + 1, stereoDescriptorRank(it->second)});
+        }
+    }
+    return out;
+}
+
 // P-22.2.2.1.3 citation-order seniority rank for Hantzsch-Widman naming.
 // Lower rank = more senior (gets locant 1 preference).
 // Order: O > S > Se > Te > N > P > As > Sb > Bi > Si > Ge > Sn > Pb > B
@@ -4875,6 +4911,13 @@ QString nameRingAsSubstituent(const Graph &g, const std::set<int> &ringNodes, in
 
         // For GENERAL_HETEROCYCLE, build the HW name from this candidate's ring chain
         if (rType == RingType::GENERAL_HETEROCYCLE) {
+            for (int i = 0; i < ringSize; ++i) {
+                int z = g.nodes[cand[i]].atomicNumber;
+                if (z != 6) {
+                    cs.heteroatomLocants.push_back(i + 1);
+                    cs.heteroatomSeniorityAtLocants.push_back(hwSeniorityRank(z));
+                }
+            }
             QString bareName = buildGeneralHeterocycleName(g, cand, ringSize, ringFullySaturatedSub);
 
             if (ringFullySaturatedSub) {
@@ -5068,6 +5111,17 @@ QString nameRingAsSubstituent(const Graph &g, const std::set<int> &ringNodes, in
 
     if (validScores.empty()) return "";
 
+    auto buildRingStereoKey = [&](const CandidateScore &cs) {
+        std::vector<std::pair<int, int>> out;
+        for (int i = 0; i < static_cast<int>(cs.ringChain.size()); ++i) {
+            auto it = stereoByGraphId.find(cs.ringChain[i]);
+            if (it != stereoByGraphId.end()) {
+                out.push_back({i + 1, stereoDescriptorRank(it->second)});
+            }
+        }
+        return out;
+    };
+
     auto bestIt = std::min_element(validScores.begin(), validScores.end(),
         [&](const CandidateScore &a, const CandidateScore &b) {
             if (rType == RingType::LARGE_HETEROCYCLE) {
@@ -5077,19 +5131,38 @@ QString nameRingAsSubstituent(const Graph &g, const std::set<int> &ringNodes, in
                 if (a.doubleBondLocants != b.doubleBondLocants) return a.doubleBondLocants < b.doubleBondLocants;
                 if (a.tripleBondLocants != b.tripleBondLocants) return a.tripleBondLocants < b.tripleBondLocants;
                 if (a.sortedSubLocants != b.sortedSubLocants) return a.sortedSubLocants < b.sortedSubLocants;
+                if (!a.namedSubstituents.empty() || !b.namedSubstituents.empty()) {
+                    auto aKey = buildAlphabeticalLocantKey(a.namedSubstituents);
+                    auto bKey = buildAlphabeticalLocantKey(b.namedSubstituents);
+                    if (aKey != bKey) return aKey < bKey;
+                }
+                if (!stereoByGraphId.empty()) {
+                    auto aSt = buildRingStereoKey(a);
+                    auto bSt = buildRingStereoKey(b);
+                    if (aSt != bSt) return aSt < bSt;
+                }
                 return false;
             }
             if (a.attachLocant != b.attachLocant) return a.attachLocant < b.attachLocant;
+            if (rType == RingType::GENERAL_HETEROCYCLE) {
+                if (a.heteroatomLocants != b.heteroatomLocants) return a.heteroatomLocants < b.heteroatomLocants;
+                if (a.heteroatomSeniorityAtLocants != b.heteroatomSeniorityAtLocants) return a.heteroatomSeniorityAtLocants < b.heteroatomSeniorityAtLocants;
+            }
             if (a.indicatedH != b.indicatedH) return a.indicatedH < b.indicatedH;
             if (a.hydroLocants != b.hydroLocants) return a.hydroLocants < b.hydroLocants;
             if (rType == RingType::CYCLOALKENE && a.doubleBondLocants != b.doubleBondLocants) {
                 return a.doubleBondLocants < b.doubleBondLocants;
             }
             if (a.sortedSubLocants != b.sortedSubLocants) return a.sortedSubLocants < b.sortedSubLocants;
-            if (rType == RingType::CYCLOALKENE && (!a.namedSubstituents.empty() || !b.namedSubstituents.empty())) {
+            if (!a.namedSubstituents.empty() || !b.namedSubstituents.empty()) {
                 auto aKey = buildAlphabeticalLocantKey(a.namedSubstituents);
                 auto bKey = buildAlphabeticalLocantKey(b.namedSubstituents);
                 if (aKey != bKey) return aKey < bKey;
+            }
+            if (!stereoByGraphId.empty()) {
+                auto aSt = buildRingStereoKey(a);
+                auto bSt = buildRingStereoKey(b);
+                if (aSt != bSt) return aSt < bSt;
             }
             return false;
         });
@@ -5860,6 +5933,36 @@ struct PolycyclicEvalResult {
     std::vector<NumberingCand> allCands;
 
 };
+
+static NumberingCand pickCanonicalVonBaeyerCand(
+    const std::vector<NumberingCand> &cands,
+    const std::map<int, QChar> &stereoByGraphId)
+{
+    auto buildCandStereoKey = [&](const NumberingCand &c) {
+        std::vector<std::pair<int, int>> out;
+        if (stereoByGraphId.empty()) return out;
+        for (const auto &kv : c.locantOf) {
+            auto it = stereoByGraphId.find(kv.first);
+            if (it != stereoByGraphId.end()) {
+                out.push_back({kv.second, stereoDescriptorRank(it->second)});
+            }
+        }
+        std::sort(out.begin(), out.end());
+        return out;
+    };
+    return *std::min_element(cands.begin(), cands.end(),
+        [&](const NumberingCand &a, const NumberingCand &b) {
+            auto aAlpha = buildAlphabeticalLocantKey(a.namedSubs);
+            auto bAlpha = buildAlphabeticalLocantKey(b.namedSubs);
+            if (aAlpha != bAlpha) return aAlpha < bAlpha;
+            if (!stereoByGraphId.empty()) {
+                auto aSt = buildCandStereoKey(a);
+                auto bSt = buildCandStereoKey(b);
+                if (aSt != bSt) return aSt < bSt;
+            }
+            return false;
+        });
+}
 
 
 
@@ -9575,17 +9678,55 @@ QString nameRingSystemAsSubstituent(
     }
 
     // Step 2: Pick the best candidate using the comparator
+    if (candidates.size() > 1 && ensureStereoFn && molHasStereoOrCisTrans(mol)) {
+        ensureStereoFn();
+    }
+    auto buildFusedSubStereoKey = [&](const RingSystemNameResult &cand) {
+        std::vector<std::pair<QString, int>> out;
+        if (stereoByGraphId.empty()) return out;
+        for (const auto &kv : cand.locantMap) {
+            auto it = stereoByGraphId.find(kv.first);
+            if (it != stereoByGraphId.end()) {
+                out.push_back({kv.second, stereoDescriptorRank(it->second)});
+            }
+        }
+        std::sort(out.begin(), out.end(), [](const auto &x, const auto &y) {
+            if (x.first != y.first) return locantLess(x.first, y.first);
+            return x.second < y.second;
+        });
+        return out;
+    };
+    auto fusedStereoKeyLess = [](const std::vector<std::pair<QString, int>> &a,
+                                 const std::vector<std::pair<QString, int>> &b) {
+        const size_t n = std::min(a.size(), b.size());
+        for (size_t i = 0; i < n; ++i) {
+            if (a[i].first != b[i].first) return locantLess(a[i].first, b[i].first);
+            if (a[i].second != b[i].second) return a[i].second < b[i].second;
+        }
+        return a.size() < b.size();
+    };
     RingSystemNameResult *bestCandidate = nullptr;
     RingSubstituentCandidateScore bestScore;
+    std::vector<std::pair<QString, int>> bestStereoKey;
 
     for (auto &candidate : candidates) {
         RingSubstituentCandidateScore score;
         if (!rankRingSubstituentCandidate(candidate, rootAtom, extraBranches, score)) {
             continue;
         }
-        if (bestCandidate == nullptr || score < bestScore) {
+        auto candStereoKey = buildFusedSubStereoKey(candidate);
+        bool better = (bestCandidate == nullptr) || (score < bestScore);
+        if (!better && score == bestScore) {
+            if (candStereoKey != bestStereoKey) {
+                better = fusedStereoKeyLess(candStereoKey, bestStereoKey);
+            } else if (candidate.baseName != bestCandidate->baseName) {
+                better = candidate.baseName < bestCandidate->baseName;
+            }
+        }
+        if (better) {
             bestCandidate = &candidate;
             bestScore = score;
+            bestStereoKey = std::move(candStereoKey);
         }
     }
     
@@ -12130,26 +12271,26 @@ QString nameAcyclicChainParentWithSubstituents(
     if (directedSignatures.empty()) return "";
 
     auto bestIt = std::min_element(directedSignatures.begin(), directedSignatures.end(),
-        [](const PathSignature &a, const PathSignature &b) {
+        [&](const PathSignature &a, const PathSignature &b) {
             if (a.principalLocants != b.principalLocants) return a.principalLocants < b.principalLocants;
             if (a.doubleBondLocants != b.doubleBondLocants) return a.doubleBondLocants < b.doubleBondLocants;
             if (a.tripleBondLocants != b.tripleBondLocants) return a.tripleBondLocants < b.tripleBondLocants;
             if (a.substituentLocants != b.substituentLocants) return a.substituentLocants < b.substituentLocants;
 
-            auto firstAlpha = [](const std::vector<std::pair<QString,int>> &named) {
-                return std::min_element(named.begin(), named.end(),
-                    [](const auto &x, const auto &y) { return alphabetizationKey(x.first).toLower() < alphabetizationKey(y.first).toLower(); });
-            };
-            if (!a.namedSubstituents.empty()) {
-                QString alphaName = firstAlpha(a.namedSubstituents)->first;
-                auto findLocant = [&](const std::vector<std::pair<QString,int>> &named) {
-                    int best = INT_MAX;
-                    for (const auto &ns : named) if (ns.first == alphaName) best = std::min(best, ns.second);
-                    return best;
-                };
-                int aLoc = findLocant(a.namedSubstituents);
-                int bLoc = findLocant(b.namedSubstituents);
-                if (aLoc != bLoc) return aLoc < bLoc;
+            if (!a.namedSubstituents.empty() || !b.namedSubstituents.empty()) {
+                auto aConst = buildConstitutionalAlphabeticalLocantKey(a.namedSubstituents);
+                auto bConst = buildConstitutionalAlphabeticalLocantKey(b.namedSubstituents);
+                if (aConst != bConst) return aConst < bConst;
+            }
+            if (!stereoByGraphId.empty()) {
+                auto aSt = buildAtomListStereoKey(a.parentChain, stereoByGraphId);
+                auto bSt = buildAtomListStereoKey(b.parentChain, stereoByGraphId);
+                if (aSt != bSt) return aSt < bSt;
+            }
+            if (!a.namedSubstituents.empty() || !b.namedSubstituents.empty()) {
+                auto aKey = buildAlphabeticalLocantKey(a.namedSubstituents);
+                auto bKey = buildAlphabeticalLocantKey(b.namedSubstituents);
+                if (aKey != bKey) return aKey < bKey;
             }
             return false;
         });
@@ -34133,6 +34274,49 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
         return {hasHeteroOrExoDbl || (bestRank < 99), bestRank};
     };
 
+    auto countPrincipalGroupSites = [&](const std::set<int> &candRing, int targetRank) -> int {
+        if (targetRank >= 99) return 0;
+        std::set<int> matchedAnchors;
+        auto checkAndInsert = [&](int anchor, GroupType gt) {
+            if (gt != GroupType::NONE && groupSeniorityRank(gt) == targetRank) {
+                matchedAnchors.insert(anchor);
+            }
+        };
+        for (int node : candRing) {
+            if (carbonSulfonicAcid.count(node)) checkAndInsert(node, GroupType::SULFONIC_ACID);
+            if (carbonSulfinicAcid.count(node)) checkAndInsert(node, GroupType::SULFINIC_ACID);
+            if (carbonPhosphonicAcid.count(node)) checkAndInsert(node, GroupType::PHOSPHONIC_ACID);
+            if (carbonPhosphinicAcid.count(node)) checkAndInsert(node, GroupType::PHOSPHINIC_ACID);
+            if (carbonArsonicAcid.count(node)) checkAndInsert(node, GroupType::ARSONIC_ACID);
+            if (carbonArsinicAcid.count(node)) checkAndInsert(node, GroupType::ARSINIC_ACID);
+            if (carbonStibonicAcid.count(node)) checkAndInsert(node, GroupType::STIBONIC_ACID);
+            if (carbonStibinicAcid.count(node)) checkAndInsert(node, GroupType::STIBINIC_ACID);
+            if (carbonBoronicAcid.count(node)) checkAndInsert(node, GroupType::BORONIC_ACID);
+            if (carbonBorinicAcid.count(node)) checkAndInsert(node, GroupType::BORINIC_ACID);
+            if (carbonSulfonamide.count(node)) checkAndInsert(node, GroupType::SULFONAMIDE);
+            if (carbonSulfinamide.count(node)) checkAndInsert(node, GroupType::SULFINAMIDE);
+            if (carbonSulfonylHalide.count(node)) checkAndInsert(node, GroupType::SULFONYL_HALIDE);
+            if (carbonSulfinylHalide.count(node)) checkAndInsert(node, GroupType::SULFINYL_HALIDE);
+            if (carbonPhosphonicDihalide.count(node)) checkAndInsert(node, GroupType::PHOSPHONIC_DIHALIDE);
+            if (carbonArsonicDihalide.count(node)) checkAndInsert(node, GroupType::ARSONIC_DIHALIDE);
+            if (carbonThiol.count(node)) checkAndInsert(node, GroupType::THIOL);
+            if (carbonSelenol.count(node)) checkAndInsert(node, GroupType::SELENOL);
+            if (carbonTellurol.count(node)) checkAndInsert(node, GroupType::TELLUROL);
+            if (carbonPhosphine.count(node)) checkAndInsert(node, GroupType::PHOSPHINE);
+            auto it = carbonGroup.find(node);
+            if (it != carbonGroup.end()) checkAndInsert(node, it->second);
+            for (int nei : g.nodes[node].neighbors) {
+                if (!candRing.count(nei)) {
+                    auto itN = carbonGroup.find(nei);
+                    if (itN != carbonGroup.end() && isExocyclicPrincipalCarbonOnRing(g, nei, itN->second, candRing)) {
+                        checkAndInsert(nei, itN->second);
+                    }
+                }
+            }
+        }
+        return static_cast<int>(matchedAnchors.size());
+    };
+
     auto carbonHasPrincipalGroup = [&](int cNode, bool ignoreRingNeighbors = false) -> bool {
         if (g.nodes[cNode].atomicNumber != 6) return false;
 
@@ -36192,8 +36376,11 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
         ringSignatures.push_back(sig);
     }
 
+    if (ringSignatures.size() > 1 && molHasStereoOrCisTrans(mol)) {
+        ensureStereo();
+    }
     auto bestIt = std::min_element(ringSignatures.begin(), ringSignatures.end(),
-        [](const RingSignature &a, const RingSignature &b) {
+        [&](const RingSignature &a, const RingSignature &b) {
             if (a.heteroatomLocants != b.heteroatomLocants) return a.heteroatomLocants < b.heteroatomLocants;
             if (a.heteroatomSeniorityAtLocants != b.heteroatomSeniorityAtLocants) return a.heteroatomSeniorityAtLocants < b.heteroatomSeniorityAtLocants;
             if (a.principalLocants != b.principalLocants) return a.principalLocants < b.principalLocants;
@@ -36214,6 +36401,11 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                 if (aKey != bKey) return aKey < bKey;
             }
             if (a.multAttachLocant != b.multAttachLocant) return a.multAttachLocant < b.multAttachLocant;
+            if (!stereoByGraphId.empty()) {
+                auto aSt = buildAtomListStereoKey(a.ringChain, stereoByGraphId);
+                auto bSt = buildAtomListStereoKey(b.ringChain, stereoByGraphId);
+                if (aSt != bSt) return aSt < bSt;
+            }
             return false;
         });
 
@@ -37130,20 +37322,10 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                 if (a.principalLocants != b.principalLocants) return a.principalLocants < b.principalLocants;
                 if (a.substituentLocants != b.substituentLocants) return a.substituentLocants < b.substituentLocants;
 
-                auto firstAlpha = [](const std::vector<std::pair<QString,int>> &named) {
-                    return std::min_element(named.begin(), named.end(),
-                        [](const auto &x, const auto &y) { return alphabetizationKey(x.first).toLower() < alphabetizationKey(y.first).toLower(); });
-                };
-                if (!a.namedSubstituents.empty()) {
-                    QString alphaName = firstAlpha(a.namedSubstituents)->first;
-                    auto findLocant = [&](const std::vector<std::pair<QString,int>> &named) {
-                        int best = INT_MAX;
-                        for (const auto &ns : named) if (ns.first == alphaName) best = std::min(best, ns.second);
-                        return best;
-                    };
-                    int aLoc = findLocant(a.namedSubstituents);
-                    int bLoc = findLocant(b.namedSubstituents);
-                    if (aLoc != bLoc) return aLoc < bLoc;
+                if (!a.namedSubstituents.empty() || !b.namedSubstituents.empty()) {
+                    auto aKey = buildAlphabeticalLocantKey(a.namedSubstituents);
+                    auto bKey = buildAlphabeticalLocantKey(b.namedSubstituents);
+                    if (aKey != bKey) return aKey < bKey;
                 }
                 return false;
             });
@@ -38211,9 +38393,59 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                 };
                 int bestEc = esterCarbons[0];
                 int bestSc = scoreEster(bestEc);
+                std::vector<int> tiedEsters{bestEc};
                 for (size_t idx = 1; idx < esterCarbons.size(); ++idx) {
-                    int s = scoreEster(esterCarbons[idx]);
-                    if (s > bestSc) { bestSc = s; bestEc = esterCarbons[idx]; }
+                    int ec = esterCarbons[idx];
+                    int s = scoreEster(ec);
+                    if (s > bestSc) {
+                        bestSc = s;
+                        bestEc = ec;
+                        tiedEsters = {ec};
+                    } else if (s == bestSc) {
+                        tiedEsters.push_back(ec);
+                    }
+                }
+                if (tiedEsters.size() > 1) {
+                    ensureStereo();
+                    auto acylSig = [&](int ec) {
+                        std::vector<std::tuple<int, int, int>> sig;
+                        int sO = esterOxygen[ec];
+                        int dO = -1;
+                        for (size_t k = 0; k < g.nodes[ec].neighbors.size(); ++k) {
+                            int nei = g.nodes[ec].neighbors[k];
+                            if (g.nodes[ec].bondOrders[k] == 2 && g.nodes[nei].atomicNumber == 8) {
+                                dO = nei;
+                                break;
+                            }
+                        }
+                        std::set<int> vis{ec};
+                        std::vector<std::pair<int, int>> q{{ec, 0}};
+                        for (size_t qi = 0; qi < q.size(); ++qi) {
+                            int u = q[qi].first;
+                            int dist = q[qi].second;
+                            sig.push_back({dist, g.nodes[u].atomicNumber, static_cast<int>(g.nodes[u].neighbors.size())});
+                            if (dist >= 6) continue;
+                            for (int v : g.nodes[u].neighbors) {
+                                if (v == sO || v == dO) continue;
+                                if (vis.insert(v).second) q.push_back({v, dist + 1});
+                            }
+                        }
+                        std::sort(sig.begin(), sig.end());
+                        return sig;
+                    };
+                    using EsterTieKey = std::tuple<int, QString, QString, std::vector<std::tuple<int, int, int>>>;
+                    bool haveKey = false;
+                    EsterTieKey bestKey;
+                    for (int ec : tiedEsters) {
+                        QString alkName = nameEsterOAlkylGroup(
+                            g, esterAlkylRoot[ec], esterOxygen[ec], allSSSRRings, {}, indigoToGraphIdx, mol, stereoByGraphId);
+                        EsterTieKey k(alkName.isEmpty() ? 1 : 0, alphabetizationKey(alkName).toLower(), alkName, acylSig(ec));
+                        if (!haveKey || k < bestKey) {
+                            haveKey = true;
+                            bestKey = k;
+                            bestEc = ec;
+                        }
+                    }
                 }
                 for (int ec : esterCarbons) {
                     if (ec != bestEc) {
@@ -38525,28 +38757,31 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
             }
         }
 
+        if (directedSignatures.size() > 1 && molHasStereoOrCisTrans(mol)) {
+            ensureStereo();
+        }
         auto bestIt = std::min_element(directedSignatures.begin(), directedSignatures.end(),
-            [](const PathSignature &a, const PathSignature &b) {
+            [&](const PathSignature &a, const PathSignature &b) {
                 if (a.touchesDemotedRing != b.touchesDemotedRing) return !a.touchesDemotedRing;
                 if (a.principalLocants != b.principalLocants) return a.principalLocants < b.principalLocants;
                 if (a.doubleBondLocants != b.doubleBondLocants) return a.doubleBondLocants < b.doubleBondLocants;
                 if (a.tripleBondLocants != b.tripleBondLocants) return a.tripleBondLocants < b.tripleBondLocants;
                 if (a.substituentLocants != b.substituentLocants) return a.substituentLocants < b.substituentLocants;
 
-                auto firstAlpha = [](const std::vector<std::pair<QString,int>> &named) {
-                    return std::min_element(named.begin(), named.end(),
-                        [](const auto &x, const auto &y) { return alphabetizationKey(x.first).toLower() < alphabetizationKey(y.first).toLower(); });
-                };
-                if (!a.namedSubstituents.empty()) {
-                    QString alphaName = firstAlpha(a.namedSubstituents)->first;
-                    auto findLocant = [&](const std::vector<std::pair<QString,int>> &named) {
-                        int best = INT_MAX;
-                        for (const auto &ns : named) if (ns.first == alphaName) best = std::min(best, ns.second);
-                        return best;
-                    };
-                    int aLoc = findLocant(a.namedSubstituents);
-                    int bLoc = findLocant(b.namedSubstituents);
-                    if (aLoc != bLoc) return aLoc < bLoc;
+                if (!a.namedSubstituents.empty() || !b.namedSubstituents.empty()) {
+                    auto aConst = buildConstitutionalAlphabeticalLocantKey(a.namedSubstituents);
+                    auto bConst = buildConstitutionalAlphabeticalLocantKey(b.namedSubstituents);
+                    if (aConst != bConst) return aConst < bConst;
+                }
+                if (!stereoByGraphId.empty()) {
+                    auto aSt = buildAtomListStereoKey(a.parentChain, stereoByGraphId);
+                    auto bSt = buildAtomListStereoKey(b.parentChain, stereoByGraphId);
+                    if (aSt != bSt) return aSt < bSt;
+                }
+                if (!a.namedSubstituents.empty() || !b.namedSubstituents.empty()) {
+                    auto aKey = buildAlphabeticalLocantKey(a.namedSubstituents);
+                    auto bKey = buildAlphabeticalLocantKey(b.namedSubstituents);
+                    if (aKey != bKey) return aKey < bKey;
                 }
                 return false;
             });
@@ -40096,7 +40331,8 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                             return {false, "", "Unsupported bicyclic ring size."};
                         }
                         
-                        NumberingCand best = evalRes.bestCands[0];
+                        if (evalRes.bestCands.size() > 1 && molHasStereoOrCisTrans(mol)) ensureStereo();
+                        NumberingCand best = pickCanonicalVonBaeyerCand(evalRes.bestCands, stereoByGraphId);
 
 
                                     // --- Substituent prefix (PrefixGroup convention) ---
@@ -40355,7 +40591,8 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
         if (polycyclicSkeletonValid && validPreconditions) {
             PolycyclicEvalResult evalRes = evaluatePolycyclicVonBaeyerSystem(g, ringUnionNodes, ringSubstituents);
             if (evalRes.valid && !evalRes.bestCands.empty()) {
-                NumberingCand best = evalRes.bestCands[0];
+                if (evalRes.bestCands.size() > 1 && molHasStereoOrCisTrans(mol)) ensureStereo();
+                NumberingCand best = pickCanonicalVonBaeyerCand(evalRes.bestCands, stereoByGraphId);
 
                 std::map<QString, std::vector<int>> prefixLocantsMap;
                 for (const auto &ns : best.namedSubs)
@@ -42371,6 +42608,7 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
             std::vector<QString> pLocs;
             std::vector<QString> allSubLocs;
             std::vector<QString> alphaSubLocs;
+            std::vector<std::pair<QString, int>> stereoKey;
             QString fullName;
             std::map<int, QString> locMap;
             std::set<int> handledStereo;
@@ -42390,15 +42628,39 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                                          {nullptr, nullptr, nullptr, &candHandledStereo, &candHandledBonds, &subBondCIP, &pLocs, &allSubLocs, &alphaSubLocs})) {
                 continue;
             }
-            RetainedScore s{std::move(pLocs), std::move(allSubLocs), std::move(alphaSubLocs), fullName, seedLocMap,
-                            std::move(candHandledStereo), std::move(candHandledBonds)};
+            std::vector<std::pair<QString, int>> candStereoKey;
+            if (!stereoByGraphId.empty()) {
+                for (const auto &kv : stereoByGraphId) {
+                    if (prep.handledStereoIds.count(kv.first) || candHandledStereo.count(kv.first)) continue;
+                    auto itLoc = seedLocMap.find(kv.first);
+                    if (itLoc != seedLocMap.end() && !itLoc->second.isEmpty()) {
+                        candStereoKey.push_back({itLoc->second, stereoDescriptorRank(kv.second)});
+                    }
+                }
+                std::sort(candStereoKey.begin(), candStereoKey.end(), [](const auto &x, const auto &y) {
+                    if (x.first != y.first) return locantLess(x.first, y.first);
+                    return x.second < y.second;
+                });
+            }
+            RetainedScore s{std::move(pLocs), std::move(allSubLocs), std::move(alphaSubLocs), std::move(candStereoKey),
+                            fullName, seedLocMap, std::move(candHandledStereo), std::move(candHandledBonds)};
             auto vecLocLess = [&](const std::vector<QString> &a, const std::vector<QString> &b) {
                 return std::lexicographical_compare(a.begin(), a.end(), b.begin(), b.end(), locantLess);
+            };
+            auto stereoKeyLess = [](const std::vector<std::pair<QString, int>> &a,
+                                    const std::vector<std::pair<QString, int>> &b) {
+                const size_t n = std::min(a.size(), b.size());
+                for (size_t i = 0; i < n; ++i) {
+                    if (a[i].first != b[i].first) return locantLess(a[i].first, b[i].first);
+                    if (a[i].second != b[i].second) return a[i].second < b[i].second;
+                }
+                return a.size() < b.size();
             };
             auto betterThan = [&](const RetainedScore &a, const RetainedScore &b) {
                 if (a.pLocs != b.pLocs) return vecLocLess(a.pLocs, b.pLocs);
                 if (a.allSubLocs != b.allSubLocs) return vecLocLess(a.allSubLocs, b.allSubLocs);
                 if (a.alphaSubLocs != b.alphaSubLocs) return vecLocLess(a.alphaSubLocs, b.alphaSubLocs);
+                if (a.stereoKey != b.stereoKey) return stereoKeyLess(a.stereoKey, b.stereoKey);
                 return a.fullName < b.fullName;
             };
             if (!bestScore || betterThan(s, *bestScore)) {
@@ -45881,7 +46143,8 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                                                         evalRes = evaluateBicyclicSystem(g, realComponentGraphUnion, bicycloSubs, principalCarbons);
                                                     }
                                                     if (heteroOk && evalRes.valid && !evalRes.bestCands.empty()) {
-                                                        const auto &bestCand = evalRes.bestCands[0];
+                                                        if (evalRes.bestCands.size() > 1 && molHasStereoOrCisTrans(mol)) ensureStereo();
+                                                        const NumberingCand bestCand = pickCanonicalVonBaeyerCand(evalRes.bestCands, stereoByGraphId);
                                                         std::vector<int> pLocants;
                                                         bool suffixOk = true;
                                                         for (int pc : principalCarbons) {
@@ -46854,6 +47117,9 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                         : -1;
                 std::sort(rankedCandidates.begin(), rankedCandidates.end(), [&](const auto &a, const auto &b) {
                     if (a.first != b.first) return a.first < b.first;
+                    int aCnt = countPrincipalGroupSites(graphRings[a.second], a.first);
+                    int bCnt = countPrincipalGroupSites(graphRings[b.second], b.first);
+                    if (aCnt != bCnt) return aCnt > bCnt;
                     int cmp = compareRingSeniority(g, graphRings[a.second], graphRings[b.second]);
                     if (cmp != 0) return cmp > 0;
                     if (demotedMonoIdx >= 0) {
@@ -46866,6 +47132,8 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                 int topRank = rankedCandidates[0].first;
                 // First try P-15.3 symmetric multiplicative pairing among tied top-ranked rings
                 // (e.g. LETROZOLE: 2 benzonitriles bridged by (1,2,4-triazol-1-yl)methylene).
+                bool haveBestMult = false;
+                IupacResult bestMultRes;
                 if (topRank < 99) {
                     std::vector<int> topIndices;
                     for (const auto &rc : rankedCandidates) {
@@ -46874,21 +47142,53 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                     for (size_t i = 0; i < topIndices.size(); ++i) {
                         for (size_t j = i + 1; j < topIndices.size(); ++j) {
                             IupacResult multRes = tryNameSymmetricMultiplicativePair(graphRings[topIndices[i]], graphRings[topIndices[j]]);
-                            if (multRes.success) return multRes;
+                            if (multRes.success && (!haveBestMult || multRes.name < bestMultRes.name)) {
+                                bestMultRes = multRes;
+                                haveBestMult = true;
+                            }
                         }
                     }
                 }
+                if (haveBestMult) return bestMultRes;
+                auto sameTier = [&](const std::pair<int, int> &a, const std::pair<int, int> &b) {
+                    if (a.first != b.first) return false;
+                    if (countPrincipalGroupSites(graphRings[a.second], a.first) !=
+                        countPrincipalGroupSites(graphRings[b.second], b.first)) return false;
+                    if (compareRingSeniority(g, graphRings[a.second], graphRings[b.second]) != 0) return false;
+                    if (demotedMonoIdx >= 0) {
+                        bool aDem = graphRings[a.second].count(demotedMonoIdx) > 0;
+                        bool bDem = graphRings[b.second].count(demotedMonoIdx) > 0;
+                        if (aDem != bDem) return false;
+                    }
+                    return true;
+                };
                 int triedCount = 0;
-                for (const auto &rc : rankedCandidates) {
+                bool foundWinningTier = false;
+                size_t winTierStart = 0;
+                IupacResult bestMonoRes;
+                bool haveBestMono = false;
+                for (size_t idx = 0; idx < rankedCandidates.size(); ++idx) {
+                    const auto &rc = rankedCandidates[idx];
                     if (rc.first != topRank || triedCount >= 4) break;
+                    if (foundWinningTier && !sameTier(rankedCandidates[winTierStart], rc)) break;
                     ++triedCount;
                     phase2ForcedHandledStereoIds.clear();
                     phase2ForcedRingSubstituentNames.clear();
                     phase2ForcedRingNodeSet = graphRings[rc.second];
                     IupacResult res = namePhase2Monocyclic();
                     phase2ForcedRingNodeSet.clear();
-                    if (res.success) return res;
+                    if (res.success) {
+                        if (!foundWinningTier) {
+                            foundWinningTier = true;
+                            winTierStart = idx;
+                            bestMonoRes = res;
+                            haveBestMono = true;
+                        } else if (res.name < bestMonoRes.name) {
+                            bestMonoRes = res;
+                        }
+                    }
                 }
+                if (haveBestMono) return bestMonoRes;
             }
         }
         if (!allDisjoint) {
@@ -47059,8 +47359,17 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
         }
         return {false, "", deferredSection5Error.isEmpty() ? "Fused, bridged, spiro, or multiple ring systems are not supported in Phase 2." : deferredSection5Error};
                 } else if (ring1Eligible && ring2Eligible) {
-                    // Compare P-44.1.1 senior principal group rank first (e.g. -COOH beats bare heterocycle), then P-44.2.1.
-                    int cmp = (sr1.second != sr2.second) ? ((sr1.second < sr2.second) ? 1 : -1) : compareRingSeniority(g, ring1Nodes, ring2Nodes);
+                    // Compare P-44.1.1 senior principal group rank first (e.g. -COOH beats bare heterocycle),
+                    // then principal-group site count, then P-44.2.1.
+                    int cmp = 0;
+                    if (sr1.second != sr2.second) {
+                        cmp = (sr1.second < sr2.second) ? 1 : -1;
+                    } else {
+                        int cnt1 = countPrincipalGroupSites(ring1Nodes, sr1.second);
+                        int cnt2 = countPrincipalGroupSites(ring2Nodes, sr2.second);
+                        if (cnt1 != cnt2) cmp = (cnt1 > cnt2) ? 1 : -1;
+                        else cmp = compareRingSeniority(g, ring1Nodes, ring2Nodes);
+                    }
                     if (cmp == 1) {
                         // ring1 wins as parent, ring2 becomes substituent
                         // Relaxed plainness check: use nameRingAsSubstituent's internal validity
@@ -47296,21 +47605,41 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                 if (sr1d.second != sr2d.second) {
                     cmp = (sr1d.second < sr2d.second) ? 1 : -1;
                 } else {
-                    cmp = compareRingSeniority(g, ring1Nodes, ring2Nodes);
+                    int cnt1d = countPrincipalGroupSites(ring1Nodes, sr1d.second);
+                    int cnt2d = countPrincipalGroupSites(ring2Nodes, sr2d.second);
+                    if (cnt1d != cnt2d) cmp = (cnt1d > cnt2d) ? 1 : -1;
+                    else cmp = compareRingSeniority(g, ring1Nodes, ring2Nodes);
                 }
                 std::vector<const std::set<int> *> candRings =
                     (cmp < 0) ? std::vector<const std::set<int> *>{&ring2Nodes, &ring1Nodes}
                               : std::vector<const std::set<int> *>{&ring1Nodes, &ring2Nodes};
-                for (const std::set<int> *candRing : candRings) {
-                    phase2ForcedHandledStereoIds.clear();
-                    phase2ForcedRingSubstituentNames.clear();
-                    phase2ForcedRingNodeSet = *candRing;
-                    IupacResult res = namePhase2Monocyclic();
-                    if (res.success) {
-                        return res;
+                if (cmp == 0) {
+                    IupacResult bestRes;
+                    bool haveRes = false;
+                    for (const std::set<int> *candRing : candRings) {
+                        phase2ForcedHandledStereoIds.clear();
+                        phase2ForcedRingSubstituentNames.clear();
+                        phase2ForcedRingNodeSet = *candRing;
+                        IupacResult res = namePhase2Monocyclic();
+                        phase2ForcedRingNodeSet.clear();
+                        if (res.success && (!haveRes || res.name < bestRes.name)) {
+                            bestRes = res;
+                            haveRes = true;
+                        }
+                    }
+                    if (haveRes) return bestRes;
+                } else {
+                    for (const std::set<int> *candRing : candRings) {
+                        phase2ForcedHandledStereoIds.clear();
+                        phase2ForcedRingSubstituentNames.clear();
+                        phase2ForcedRingNodeSet = *candRing;
+                        IupacResult res = namePhase2Monocyclic();
+                        phase2ForcedRingNodeSet.clear();
+                        if (res.success) {
+                            return res;
+                        }
                     }
                 }
-                phase2ForcedRingNodeSet.clear();
             }
             return {false, "", "Fused, bridged, spiro, or multiple ring systems are not supported in Phase 2."};
         }
