@@ -311,7 +311,7 @@ std::map<int, QString> computePeripheralNumberingGeneral(
         int lastNonBhLoc = 0;
         int numBhSince = 0;
         for (int atom : candRotated) {
-            if (atomRingCount[atom] == 1) {
+            if (atomRingCount[atom] == 1 || g.nodes[atom].atomicNumber != 6) {
                 numBhSince = 0;
                 locantMap[atom] = QString::number(loc);
                 lastNonBhLoc = loc;
@@ -382,9 +382,9 @@ std::map<int, QString> computePeripheralNumberingGeneral(
             }
         }
 
-        // Collect fusion carbon locants (atoms with ringCount >= 2)
+        // Collect fusion carbon locants (atoms with ringCount >= 2 and Z == 6)
         for (int atom : allAtomsInSystem) {
-            if (atomRingCount[atom] >= 2) {
+            if (atomRingCount[atom] >= 2 && g.nodes[atom].atomicNumber == 6) {
                 auto it = cand.locantMap.find(atom);
                 if (it != cand.locantMap.end()) {
                     bool hasLetter = false;

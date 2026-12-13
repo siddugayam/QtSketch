@@ -1,0 +1,65 @@
+# Phase 11: Universal IUPAC-2013 Naming Closure Plan
+
+## Baseline (`v139` — Phase 10 Exit, Commit `b8a61f72`)
+
+- **FDA Batch Coverage:** `3,268 / 3,311` (`98.70%`), `LOST: 0`
+- **OPSIN 2.8.0 + RDKit InChIKey Audit (`N = 3,268`):**
+  - `EXACT_INCHIKEY`: `2,836` (`86.78%`)
+  - `CONN_MATCH_STEREO_DIFF`: `1` (`0.03%`) — pinned Golden Row 710 (`SULINDAC`)
+  - `FORMULA_MATCH_CONN_DIFF`: `12` (`0.37%`)
+  - `FORMULA_DIFF`: `8` (`0.24%`)
+  - `OPSIN_PARSE_FAIL`: `411` (`12.58%`, comprising `249` anionic `(1-)`/`(2-)` suffixes, `44` pseudoasymmetric `r`/`s`, `26` isotope prefixes, `72` `FUSED_NUM_BRACKET`, `18` `OTHER_PARSE_FAIL`, `1` `VON_BAEYER_SYNTAX`, `1` `CATION_IUM_SYNTAX`)
+  - `RDKIT_PARSE_ERR`: `0`
+- **Full-Corpus 3-Seed FDA Determinism (`9,672` rows across `3,224` drugs):** `3,173 / 3,224` (`98.42%`, `51` mismatches)
+- **Golden Test (`IUPAC_GOLDEN_DETERMINISM=1`):** `809 / 809` (`0` pin mismatches, `3,121` seeds verified, `0` known failures)
+- **Unit Tests:** `2,614 / 2,614` (`0` failed)
+- **CTest Suite:** `30 / 30` (`100%`)
+
+---
+
+## Workstreams
+
+### WS1 (`v140`): Remaining Connectivity, Formula & Non-Fused Grammar Closure
+- **Target:** `+15` `EXACT_INCHIKEY` (`2,836 -> 2,851`, `87.24%`), `0` regressions, `809 / 809` golden pins preserved.
+- **Scope:**
+  - **WS1.1:** Digit-prefixed `-sulfonyl` parenthesization in `nameSubstituentSubtree` and monoanionic `(hydroxy(oxido)phosphoryl)oxy` hydrogen-phosphate ester naming (`DALFOPRISTIN`, `FOSNETUPITANT`).
+  - **WS1.2:** Monocyclic heteroaromatic `<locant>-oxide` (`MINOXIDIL`, `ACIPIMOX`) and substituent-ring `<loc>-oxido...-<loc>-ium-<attach>-yl` (`ARIMOCLOMOL` x2, `OPICAPONE`), preserving Golden Rows 693 & 694 (`N,N-dimethylmethanamine N-oxide`, `7-chloro-2-methylamino-5-phenyl-3H-1,4-benzodiazepine N-oxide`).
+  - **WS1.3:** Peri-fusion heteroatom unlettered integer locants (P-25.3.3.1.2) and odd-parity oxo indicated-H (`OFLOXACIN` / `LEVOFLOXACIN` x3).
+  - **WS1.4:** 2-ring peripheral numbering fusion-carbon locant tie-break (P-25.3.3.1.2; `DORZOLAMIDE` x2).
+  - **WS1.5:** Exocyclic imine-ring amide (`-2(3H)-ylidene`; `METHAZOLAMIDE`).
+  - **WS1.6:** `GENERAL_HETEROCYCLE` substituent heteroatom-priority numbering (P-14.4 > P-29.3.2.2) and aromatic-marked oxo-heterocycle hydro prefixes (`DORAVIRINE`, `RESMETIROM`, plus true IUPAC numbering on `OPICAPONE`, `TALAZOPARIB`, `DEUCRAVACITINIB`, `LESINURAD`, `NALDEMEDINE`, `FEZOLINETANT`).
+
+### WS2: Retained 2-Ring Base & `dibenzo` Fusion Alignment
+- **Target:** `~50–65` `EXACT_INCHIKEY` gains + `~18` determinism fixes.
+- **Scope:** `dibenzo[b,f]`/`dibenzo[b,e]`/`dibenzo[a,d]`/`dibenzo[b,d]` and retained 2-ring base (`chromene`/`indole`/`benzothiazole`) IUPAC-2013 fusion alignment while guarding the 13 `benzo[1,2-` golden pins.
+
+### WS3: Tricyclic Benzodiazepine, Saturated Fusion Prefixes & Determinism Hardening
+- **Target:** `>= 99.5%` 3-seed FDA determinism invariance.
+- **Scope:** Tricyclic benzodiazepine & peri-fused retained ring closure (`TALAZOPARIB`, `CLOFAZIMINE`, `CONIVAPTAN`, `FLUMAZENIL`/`MIDAZOLAM`/`ALPRAZOLAM`/`TRIAZOLAM`/`ESTAZOLAM`/`BROTIZOLAM`/`REMIMAZOLAM`/`NEVIRAPINE`), saturated fusion prefix conversion (`piperidino`/`pyrrolidino` -> `pyrido`/`pyrrolo` + `hydro`: `VALBENAZINE`, `PHYSOSTIGMINE`, `IRINOTECAN`, `TOPOTECAN`, `ENSIFENTRINE`), and remaining determinism hardening (`NATEGLINIDE`/`CARIPRAZINE` CIP `r/R`, `IRBESARTAN` `spiro[4.4]`, `PHENOLPHTHALEIN`/`OLAPARIB`/`PENTETIC ACID`/`TRIENTINE`).
+
+### WS4: Phase 11 Release Gate
+- **Target:** `>= 90%` OPSIN `EXACT_INCHIKEY`, `>= 99.5%` 3-seed FDA determinism, `809 / 809` golden pins, `30 / 30` CTest.
+
+---
+
+## Verified WS1 (`v140`) Scorecard
+
+- **FDA Batch Coverage:** `3,268 / 3,311` (`98.70%`), `LOST: 0`
+- **OPSIN 2.8.0 + RDKit InChIKey Audit (`N = 3,268`, vs `v139`):**
+  - `EXACT_INCHIKEY`: **`2,851`** (`87.24%`) — **`+15` exact gains**, **`0` regressions**:
+    - `OFLOXACIN`, `LEVOFLOXACIN ANHYDROUS`, `LEVOFLOXACIN` (x3: peri-fusion integer heteroatom locants + `7H-` odd-parity oxo indicated-H)
+    - `DORZOLAMIDE`, `DORZOLAMIDE HYDROCHLORIDE` (x2: 2-ring fusion-carbon locant tie-break)
+    - `MINOXIDIL`, `ACIPIMOX`, `ARIMOCLOMOL`, `ARIMOCLOMOL CITRATE`, `OPICAPONE` (x5: monocyclic `<locant>-oxide` + substituent `1-oxidopyridin-1-ium-3-yl`)
+    - `METHAZOLAMIDE` (exocyclic `N=c` amide `1,3,4-thiadiazol-2(3H)-ylidene`)
+    - `DORAVIRINE`, `RESMETIROM` (oxo-triazole dihydro & oxo-triazine tetrahydro + heteroatom-priority numbering)
+    - `DALFOPRISTIN` (`(2-diethylaminoethanesulfonyl)` parenthesization)
+    - `FOSNETUPITANT` (`[hydroxy(oxido)phosphoryl]oxymethyl` + `{...}` bracket-upgrade regex support)
+  - `CONN_MATCH_STEREO_DIFF`: `1` (`0.03%`) — pinned Golden Row 710 (`SULINDAC`)
+  - `FORMULA_MATCH_CONN_DIFF`: `6` (`0.18%`)
+  - `FORMULA_DIFF`: `4` (`0.12%`)
+  - `OPSIN_PARSE_FAIL`: `406` (`12.42%`)
+  - `RDKIT_PARSE_ERR`: `0`
+- **Golden Test (`IUPAC_GOLDEN_DETERMINISM=1`):** **`809 passed, 0 failed, 0 pin mismatches`**, **`3,121` seeds verified** (`924` skipped, `0` known pre-existing failures)
+- **Unit Tests (`iupac_namer_test.exe`):** **`2,638 passed, 0 failed`** (includes `17` updated IUPAC-2013 expectations + `12` exact + `12` 5-seed determinism `WS1_P11` tests)
+- **Full CTest Suite:** **`30 / 30` passed (`100%`)**
+- **Hygiene:** `tests/data/iupac/golden/baseline.csv` untouched; `0` hardcoded drug names, ChEMBL IDs, or SMILES in `268` added non-comment lines of `src/app/`
