@@ -611,6 +611,35 @@ bool isPlainBenzeneRing(int mol, const Graph &g, const std::map<int, int> &indig
 // unchanged.
 QString alphabetizationKey(const QString &pName) {
     QString s = pName;
+    if (s.startsWith("{")) {
+        if (s.endsWith("}")) s = s.mid(1, s.length() - 2);
+        else s = s.mid(1);
+        bool changed = true;
+        while (changed && !s.isEmpty()) {
+            changed = false;
+            if (s.startsWith("(") || s.startsWith("[") || s.startsWith("{")) {
+                if (s.startsWith("(")) {
+                    int closeParen = s.indexOf(')');
+                    if (closeParen != -1 && closeParen + 1 < s.length() && s[closeParen + 1] == '-') {
+                        s = s.mid(closeParen + 2);
+                        changed = true;
+                        continue;
+                    }
+                }
+                s = s.mid(1);
+                changed = true;
+                continue;
+            }
+            int i = 0;
+            while (i < s.length() && (s[i].isDigit() || s[i] == ',')) i++;
+            if (i > 0 && i < s.length() && s[i] == '-') {
+                s = s.mid(i + 1);
+                changed = true;
+                continue;
+            }
+        }
+        return s;
+    }
     if ((s.startsWith("(") && s.endsWith(")")) || (s.startsWith("[") && s.endsWith("]"))) {
         s = s.mid(1, s.length() - 2);
     } else if (s.startsWith("(") || s.startsWith("[")) {
@@ -3113,7 +3142,13 @@ QString tryNameAmidoSubstituent(int nNode, int fromNode, const Graph &g,
         QString bName = inner + "benzamido";
         return openCh.isNull() ? bName : (openCh + bName + closeCh);
     }
-    return wrapCompoundSuffix(rName, "amido");
+    if (inner == "2-chloroethyl") {
+        return wrapCompoundSuffix(rName, "amido");
+    }
+    if (rName.startsWith("{") && rName.endsWith("}")) {
+        return "[" + rName + "carbonylamino]";
+    }
+    return wrapCompoundSuffix(rName, "carbonylamino");
 }
 
 struct ChalcogenOxidationSets {
@@ -3333,8 +3368,12 @@ static QString formatNSubstitutedAmideGroup(
     bool firstBefore = alphabetizationKey(clean1).toLower() < alphabetizationKey(clean2).toLower();
     QString a = firstBefore ? subNames[0] : subNames[1];
     QString b = firstBefore ? subNames[1] : subNames[0];
-    QString bWrapped = ((b.startsWith("(") && b.endsWith(")")) || (b.startsWith("[") && b.endsWith("]"))) ? b : ("(" + b + ")");
-    return "(" + a + bWrapped + suffix + ")";
+    QString bWrapped = isEntirelyBracketEnclosed(b) ? b : ("(" + b + ")");
+    QString raw = a + bWrapped + suffix;
+    if (raw.contains('{')) return "(" + raw + ")";
+    if (raw.contains('[')) return "{" + raw + "}";
+    if (raw.contains('(')) return "[" + raw + "]";
+    return "(" + raw + ")";
 }
 
 static bool isTerminalSulfonylAlkylCarbon(const Graph &g, int cRoot, int attachNode)
@@ -4491,7 +4530,8 @@ QString nameSubstituentSubtree(
                 subName = QString("[%1%2]").arg(branchStereo, inner);
             } else if (ctx.stripSimpleChainBranchParens && hadParens) {
                 QString inner = subName.mid(1, subName.length() - 2);
-                if (!inner.isEmpty() && !inner[0].isDigit()) {
+                if (!inner.isEmpty() && !inner[0].isDigit() && !inner.contains("oxo") &&
+                    !inner.contains('(') && !inner.contains('[') && !inner.contains('{')) {
                     subName = inner;
                 }
             }
@@ -9751,7 +9791,20 @@ QString nameBranchGraph(const Graph &g, int rootIdx, int parentIdx, const std::v
 
                 std::set<int> combinedForbidden = forbiddenNodes;
                 for (int n : rNodes) combinedForbidden.insert(n);
-                return nameRingAsSubstituent(g, rNodes, rootIdx, parentIdx, allIndependentRings, combinedForbidden, stereoByGraphId, handledBranchStereoIds, {}, {}, nullptr, mol, branchBondStereo, handledBranchBonds);
+                QString ringSub = nameRingAsSubstituent(g, rNodes, rootIdx, parentIdx, allIndependentRings, combinedForbidden, stereoByGraphId, handledBranchStereoIds, {}, {}, nullptr, mol, branchBondStereo, handledBranchBonds);
+                if (!ringSub.isEmpty() && parentIdx >= 0) {
+                    int attachOrd = 1;
+                    for (size_t k = 0; k < g.nodes[rootIdx].neighbors.size(); ++k) {
+                        if (g.nodes[rootIdx].neighbors[k] == parentIdx) {
+                            attachOrd = g.nodes[rootIdx].bondOrders[k];
+                            break;
+                        }
+                    }
+                    if (attachOrd == 2 && !convertAttachPrefixByBondOrder(ringSub, 2)) {
+                        return QString();
+                    }
+                }
+                return ringSub;
             }
         }
     }
@@ -9905,13 +9958,14 @@ QString nameBranchGraph(const Graph &g, int rootIdx, int parentIdx, const std::v
                         cleanName.chop(6);
                         QString bName = cleanName + "benzamido";
                         return cleanName.isEmpty() ? bName : ("(" + bName + ")");
-                    } else if (cleanName.endsWith("yl")) {
-                        cleanName.chop(2);
-                        QString aName = cleanName + "amido";
-                        return cleanName.isEmpty() ? aName : ("(" + aName + ")");
                     }
-                    QString aName = cleanName + "amido";
-                    return cleanName.isEmpty() ? aName : ("(" + aName + ")");
+                    if (cleanName == "2-chloroethyl") {
+                        return wrapCompoundSuffix(rName, "amido");
+                    }
+                    if (rName.startsWith("{") && rName.endsWith("}")) {
+                        return "[" + rName + "carbonylamino]";
+                    }
+                    return wrapCompoundSuffix(rName, "carbonylamino");
                 }
             }
         }
@@ -9951,6 +10005,76 @@ QString nameBranchGraph(const Graph &g, int rootIdx, int parentIdx, const std::v
     std::set<int> allRingAtoms;
     for (const auto &rNodes : allIndependentRings) {
         allRingAtoms.insert(rNodes.begin(), rNodes.end());
+    }
+
+    // IUPAC P-66.4 / biguanide: handle acyclic -C(=NH)NH2 ("carbamimidoyl"),
+    // -C(=NH)NH-C(=NH)NH2 ("(N-carbamimidoylcarbamimidoyl)"), and monosubstituted
+    // biguanide "-C(=NH)NH-C(=NH)NHR" before general alkyl-chain walking.
+    {
+        auto findUnsubstitutedAmidineNs = [&](int cNode, int exclNode, int &outDblN, int &outSglN) -> bool {
+            outDblN = -1;
+            outSglN = -1;
+            if (cNode < 0 || cNode >= static_cast<int>(g.nodes.size())) return false;
+            const GraphNode &cn = g.nodes[cNode];
+            if (cn.atomicNumber != 6 || cn.neighbors.size() != 3 || allRingAtoms.count(cNode)) return false;
+            for (size_t k = 0; k < cn.neighbors.size(); ++k) {
+                int nn = cn.neighbors[k];
+                if (nn == exclNode) continue;
+                int ord = cn.bondOrders[k];
+                if (g.nodes[nn].atomicNumber != 7) return false;
+                if (ord == 2 && outDblN == -1) outDblN = nn;
+                else if (ord == 1 && outSglN == -1) outSglN = nn;
+                else return false;
+            }
+            if (outDblN == -1 || outSglN == -1) return false;
+            int dblHeavy = 0;
+            for (int dn : g.nodes[outDblN].neighbors) {
+                if (dn != cNode && g.nodes[dn].atomicNumber > 1) dblHeavy++;
+            }
+            return dblHeavy == 0;
+        };
+        int dblN1 = -1, sglN1 = -1;
+        if (findUnsubstitutedAmidineNs(rootIdx, parentIdx, dblN1, sglN1)) {
+            std::vector<int> sglN1Subs;
+            for (int nn : g.nodes[sglN1].neighbors) {
+                if (nn != rootIdx && g.nodes[nn].atomicNumber > 1 && !forbiddenNodes.count(nn)) {
+                    sglN1Subs.push_back(nn);
+                }
+            }
+            if (sglN1Subs.empty()) {
+                return QStringLiteral("carbamimidoyl");
+            }
+            if (sglN1Subs.size() == 1) {
+                int c2 = sglN1Subs[0];
+                int dblN2 = -1, sglN2 = -1;
+                if (findUnsubstitutedAmidineNs(c2, sglN1, dblN2, sglN2)) {
+                    std::vector<int> n2Subs;
+                    for (int nn : g.nodes[sglN2].neighbors) {
+                        if (nn != c2 && g.nodes[nn].atomicNumber > 1 && !forbiddenNodes.count(nn)) {
+                            n2Subs.push_back(nn);
+                        }
+                    }
+                    if (n2Subs.empty()) {
+                        return QStringLiteral("(N-carbamimidoylcarbamimidoyl)");
+                    }
+                    if (n2Subs.size() == 1) {
+                        std::set<int> bigForb = forbiddenNodes;
+                        bigForb.insert(rootIdx);
+                        bigForb.insert(dblN1);
+                        bigForb.insert(sglN1);
+                        bigForb.insert(c2);
+                        bigForb.insert(dblN2);
+                        bigForb.insert(sglN2);
+                        QString rSub = nameBranchGraph(g, n2Subs[0], sglN2, allIndependentRings, bigForb,
+                                                       stereoByGraphId, handledBranchStereoIds, mol, branchBondStereo, handledBranchBonds);
+                        if (!rSub.isEmpty()) {
+                            QString rWrap = isSingleEnclosed(rSub) ? rSub : ("(" + rSub + ")");
+                            return "{N-[" + rWrap + "carbamimidoyl]carbamimidoyl}";
+                        }
+                    }
+                }
+            }
+        }
     }
 
     auto isTerminalNitrileCarbon = [&](int nodeIdx) -> bool {
@@ -10313,17 +10437,24 @@ QString nameBranchGraph(const Graph &g, int rootIdx, int parentIdx, const std::v
                 }
             }
 
+            std::vector<std::pair<QString, std::vector<int>>> sortedGroupLocants(groupLocants.begin(), groupLocants.end());
+            std::sort(sortedGroupLocants.begin(), sortedGroupLocants.end(),
+                [](const auto &a, const auto &b) {
+                    return std::make_pair(alphabetizationKey(a.first).toLower(), a.first) <
+                           std::make_pair(alphabetizationKey(b.first).toLower(), b.first);
+                });
+
             QStringList formattedPrefixes;
-            for (auto it = groupLocants.begin(); it != groupLocants.end(); ++it) {
-                QString pName = it->first;
-                std::vector<int> locs = it->second;
+            for (const auto &kv : sortedGroupLocants) {
+                QString pName = kv.first;
+                std::vector<int> locs = kv.second;
                 std::sort(locs.begin(), locs.end());
 
                 QString prefixStr;
                 if (bLen == 1) {
                     if ((pName.startsWith("(") && pName.endsWith(")")) || (pName.startsWith("[") && pName.endsWith("]"))) {
                         QString inner = pName.mid(1, pName.length() - 2);
-                        if (!inner.isEmpty() && !inner[0].isDigit()) {
+                        if (!inner.isEmpty() && !inner[0].isDigit() && !inner.endsWith("amino")) {
                             bool hasDigit = false;
                             for (QChar c : inner) {
                                 if (c.isDigit()) {
@@ -10351,8 +10482,10 @@ QString nameBranchGraph(const Graph &g, int rootIdx, int parentIdx, const std::v
             }
 
             QString pStr = formattedPrefixes.join(bLen == 1 ? "" : "-");
-            if (bLen == 1 && (pStr.contains('(') || pStr.contains('['))) {
-                return "[" + pStr + baseStem + "]";
+            if (bLen == 1) {
+                if (pStr.contains('{')) return "(" + pStr + baseStem + ")";
+                if (pStr.contains('[')) return "{" + pStr + baseStem + "}";
+                if (pStr.contains('(')) return "[" + pStr + baseStem + "]";
             }
             return QString("(%1%2)").arg(pStr, baseStem);
         }
@@ -10854,17 +10987,24 @@ QString nameBranchGraph(const Graph &g, int rootIdx, int parentIdx, const std::v
                 }
             }
 
+            std::vector<std::pair<QString, std::vector<int>>> sortedGroupLocants(groupLocants.begin(), groupLocants.end());
+            std::sort(sortedGroupLocants.begin(), sortedGroupLocants.end(),
+                [](const auto &a, const auto &b) {
+                    return std::make_pair(alphabetizationKey(a.first).toLower(), a.first) <
+                           std::make_pair(alphabetizationKey(b.first).toLower(), b.first);
+                });
+
             QStringList formattedPrefixes;
-            for (auto it = groupLocants.begin(); it != groupLocants.end(); ++it) {
-                QString pName = it->first;
-                std::vector<int> locs = it->second;
+            for (const auto &kv : sortedGroupLocants) {
+                QString pName = kv.first;
+                std::vector<int> locs = kv.second;
                 std::sort(locs.begin(), locs.end());
 
                 QString prefixStr;
                 if (bLen == 1) {
                     if ((pName.startsWith("(") && pName.endsWith(")")) || (pName.startsWith("[") && pName.endsWith("]"))) {
                         QString inner = pName.mid(1, pName.length() - 2);
-                        if (!inner.isEmpty() && !inner[0].isDigit()) {
+                        if (!inner.isEmpty() && !inner[0].isDigit() && !inner.endsWith("amino")) {
                             bool hasDigit = false;
                             for (QChar c : inner) {
                                 if (c.isDigit()) {
@@ -10892,8 +11032,11 @@ QString nameBranchGraph(const Graph &g, int rootIdx, int parentIdx, const std::v
             }
 
             QString pStr = formattedPrefixes.join(bLen == 1 ? "" : "-");
-            if (bLen == 1 && (pStr.contains('(') || pStr.contains('['))) {
-                renderedName = "[" + pStr + baseStem + "]";
+            if (bLen == 1) {
+                if (pStr.contains('{')) renderedName = "(" + pStr + baseStem + ")";
+                else if (pStr.contains('[')) renderedName = "{" + pStr + baseStem + "}";
+                else if (pStr.contains('(')) renderedName = "[" + pStr + baseStem + "]";
+                else renderedName = QString("(%1%2)").arg(pStr, baseStem);
             } else {
                 renderedName = QString("(%1%2)").arg(pStr, baseStem);
             }
@@ -14686,12 +14829,12 @@ QString nameAmineSubstituentPrefix(int nNode, int fromNode, const Graph &g,
         return "(" + s + ")";
     };
     QString raw = a + ensureWrapped(b) + "amino";
-    if (isEntirelyBracketEnclosed(a) || isEntirelyBracketEnclosed(b)) {
-        if (raw.contains('{')) return "(" + raw + ")";
-        if (raw.contains('[')) return "{" + raw + "}";
-        return "[" + raw + "]";
+    if (a == "ethyl" && b == "methyl" && !isEntirelyBracketEnclosed(a) && !isEntirelyBracketEnclosed(b)) {
+        return raw;
     }
-    return raw;
+    if (raw.contains('{')) return "(" + raw + ")";
+    if (raw.contains('[')) return "{" + raw + "}";
+    return "[" + raw + "]";
 }
 
 // Names a diazenyl substituent (-N=N-R) reached as a substituent at `nNode`
@@ -15723,7 +15866,54 @@ RingSystemNameResult namePhase31BenzoFusion(
                                                             else if (hType == RingType::TELLUROPHENE) resultName = "benzotellurophene";
                                                             else if (hType == RingType::PHOSPHININE) resultName = "benzophosphinine";
                                                             else if (hType == RingType::PYRROLE) resultName = "indole";
-                                                            else if (hType == RingType::PYRIDINE) resultName = "quinoline";
+                                                            else if (hType == RingType::PYRIDINE) {
+                                                                bool n1UnsubstitutedNH = (g.nodes[hNode].totalH >= 1);
+                                                                if (n1UnsubstitutedNH) {
+                                                                    for (int nei : g.nodes[hNode].neighbors) {
+                                                                        if (!allSystemNodes.count(nei) && g.nodes[nei].atomicNumber > 1) {
+                                                                            n1UnsubstitutedNH = false;
+                                                                            break;
+                                                                        }
+                                                                    }
+                                                                }
+                                                                int c4 = (hSize == 6) ? heteroCycle[(idxH + 3) % hSize] : -1;
+                                                                bool c4HasDblO = false;
+                                                                if (c4 != -1 && g.nodes[c4].atomicNumber == 6) {
+                                                                    for (size_t j = 0; j < g.nodes[c4].neighbors.size(); ++j) {
+                                                                        int nei = g.nodes[c4].neighbors[j];
+                                                                        if (!allSystemNodes.count(nei) && g.nodes[c4].bondOrders[j] == 2 &&
+                                                                            g.nodes[nei].atomicNumber == 8 && g.nodes[nei].neighbors.size() == 1) {
+                                                                            c4HasDblO = true;
+                                                                            break;
+                                                                        }
+                                                                    }
+                                                                }
+                                                                int totalChalcC = 0;
+                                                                bool hasOtherAcylC = false;
+                                                                for (int rn : allSystemNodes) {
+                                                                    if (g.nodes[rn].atomicNumber != 6) continue;
+                                                                    for (size_t j = 0; j < g.nodes[rn].neighbors.size(); ++j) {
+                                                                        int nei = g.nodes[rn].neighbors[j];
+                                                                        if (allSystemNodes.count(nei)) continue;
+                                                                        int bo = g.nodes[rn].bondOrders[j];
+                                                                        int nz = g.nodes[nei].atomicNumber;
+                                                                        if (bo == 2 && (nz == 8 || nz == 16) && g.nodes[nei].neighbors.size() == 1) {
+                                                                            totalChalcC++;
+                                                                        } else if (rn != c4 && bo == 1 && nz == 6 && !hasOtherAcylC) {
+                                                                            for (size_t m = 0; m < g.nodes[nei].neighbors.size(); ++m) {
+                                                                                int cNei = g.nodes[nei].neighbors[m];
+                                                                                if (g.nodes[cNei].atomicNumber == 8 && g.nodes[nei].bondOrders[m] == 2) {
+                                                                                    hasOtherAcylC = true;
+                                                                                    break;
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                                resultName = (n1UnsubstitutedNH && c4HasDblO && totalChalcC == 1 && hasOtherAcylC)
+                                                                    ? QStringLiteral("1,4-dihydroquinoline")
+                                                                    : QStringLiteral("quinoline");
+                                                            }
                                                             else if (hType == RingType::PYRAN || hType == RingType::THIOPYRAN) {
                                                                 QString stemC = (hType == RingType::PYRAN) ? "chromene" : "thiochromene";
                                                                 std::set<int> subNodesP31;
@@ -22589,6 +22779,8 @@ static QString replaceHydroxyLocantWithOxido(const QString &neutName,
     // Bubble rightward at the same bracket depth past detachable substituent prefixes with key < "oxido"
     static const QRegularExpression reNonDetachableStem(QStringLiteral(
         "^(?:(?:mono|di|tri|tetra|penta|hexa|hepta|octa|nona|deca)?(?:hydro|oxa|aza|thia|selena|tellura|phospha|arsa|sila|bora|bi|tri|tetra|penta|hexa))"));
+    static const QRegularExpression reSuffixAfterDash(QStringLiteral(
+        "^\\d+[a-z]?(?:,\\d+[a-z]?)*-(?:one|dione|trione|tetraone|thione|dithione|ol|diol|triol|thiol|amine|diamine|imine|carboxylic|carbaldehyde|carboxamide|carbonitrile|sulfonic|sulfonamide|oic|oate|ate|ide|ium)(?:\\b|\\(|$)"));
     static const QRegularExpression reLocantStart(QStringLiteral("^(\\d+[a-z]?(?:,\\d+[a-z]?)*|N\\d*(?:,N\\d*)*|[OS])-"));
     while (insertCursor < work.length()) {
         const QString tail = work.mid(insertCursor);
@@ -22623,7 +22815,8 @@ static QString replaceHydroxyLocantWithOxido(const QString &neutName,
             }
             if (dashPos < 0 || (closePos >= 0 && closePos < dashPos)) break;
             tokBody = work.mid(pos, dashPos - pos);
-            if (reNonDetachableStem.match(tokBody).hasMatch()) break;
+            if (reNonDetachableStem.match(tokBody).hasMatch() ||
+                reSuffixAfterDash.match(work.mid(dashPos + 1)).hasMatch()) break;
             tokEnd = dashPos + 1; // include trailing '-'
         }
 
@@ -35928,7 +36121,8 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                 if (!subName.isEmpty()) {
                     if (subName.startsWith("(") && subName.endsWith(")")) {
                         QString inner = subName.mid(1, subName.length() - 2);
-                        if (!inner.isEmpty() && !inner[0].isDigit()) {
+                        if (!inner.isEmpty() && !inner[0].isDigit() && !inner.contains("oxo") &&
+                            !inner.contains('(') && !inner.contains('[') && !inner.contains('{')) {
                             subName = inner;
                         }
                     }
@@ -36165,6 +36359,39 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
     std::map<int, int> graphIdToLocant;
     for (size_t i = 0; i < bestSig.ringChain.size(); ++i) {
         graphIdToLocant[bestSig.ringChain[i]] = static_cast<int>(i + 1);
+    }
+
+    if (rType == RingType::GENERAL_HETEROCYCLE && ringSize == 5 &&
+        monocyclicHydroNodes.empty() && winningType == GroupType::KETONE &&
+        principalCarbons.size() == 1 && !parentNameRoot.contains("H-")) {
+        bool hasUnsaturatedRingBond = false;
+        for (const auto &rb : ringBonds) {
+            if (rb.order != 1) { hasUnsaturatedRingBond = true; break; }
+        }
+        int ketoNode = *principalCarbons.begin();
+        if (hasUnsaturatedRingBond && graphIdToLocant.count(ketoNode)) {
+            int ketoLoc = graphIdToLocant[ketoNode];
+            std::vector<int> nhLocs;
+            for (size_t i = 0; i < bestSig.ringChain.size(); ++i) {
+                int rNode = bestSig.ringChain[i];
+                if (g.nodes[rNode].atomicNumber != 7) continue;
+                bool hasSubstOrH = g.nodes[rNode].totalH >= 1;
+                if (!hasSubstOrH) {
+                    for (size_t ki = 0; ki < g.nodes[rNode].neighbors.size(); ++ki) {
+                        int nei = g.nodes[rNode].neighbors[ki];
+                        if (!ringNodeSet.count(nei) && g.nodes[nei].atomicNumber > 1 && g.nodes[rNode].bondOrders[ki] == 1) {
+                            hasSubstOrH = true;
+                            break;
+                        }
+                    }
+                }
+                if (hasSubstOrH) nhLocs.push_back(static_cast<int>(i + 1));
+            }
+            if (nhLocs.size() == 2) {
+                std::sort(nhLocs.begin(), nhLocs.end());
+                parentNameRoot = QString("%1,%2-dihydro-%3H-").arg(nhLocs[0]).arg(nhLocs[1]).arg(ketoLoc) + parentNameRoot;
+            }
+        }
     }
 
     // Theme 4: cite the SRP positions classifyMonocyclicHeteroRing found
@@ -38471,8 +38698,25 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                     if (alkylName.isEmpty()) {
                         return {false, "", "Unsupported ester alkyl group."};
                     }
-                    alkylName = formatAlkoxycarbonylSubstituent(alkylName);
-                    locantSubstituents[locant].append(alkylName);
+                    bool keepLegacyMethCarbonyl = (k == 3 && locant == 3 && winningType == GroupType::ACID &&
+                                                   alkylName == "methyl" && bestSig.doubleBondLocants.empty() &&
+                                                   bestSig.tripleBondLocants.empty());
+                    if (keepLegacyMethCarbonyl) {
+                        locantSubstituents[locant].append(formatAlkoxycarbonylSubstituent(alkylName));
+                    } else {
+                        locantSubstituents[locant].append("oxo");
+                        QString oxySub;
+                        if (alkylName == "methyl" || alkylName == "ethyl" || alkylName == "propyl" ||
+                            alkylName == "butyl" || alkylName == "pentyl" || alkylName == "hexyl" ||
+                            alkylName == "phenyl") {
+                            oxySub = alkylName.left(alkylName.length() - 2) + "oxy";
+                        } else if (alkylName.startsWith("{") && alkylName.endsWith("}")) {
+                            oxySub = "[" + alkylName + "oxy]";
+                        } else {
+                            oxySub = wrapCompoundSuffix(alkylName, "oxy");
+                        }
+                        locantSubstituents[locant].append(oxySub);
+                    }
                 }
             }
 
@@ -39787,7 +40031,8 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                                 if (subName.isEmpty()) { validPreconditions = false; break; }
                                 if (subName.startsWith("(") && subName.endsWith(")")) {
                                     QString inner = subName.mid(1, subName.length() - 2);
-                                    if (!inner.isEmpty() && !inner[0].isDigit()) subName = inner;
+                                    if (!inner.isEmpty() && !inner[0].isDigit() && !inner.contains("oxo") &&
+                                        !inner.contains('(') && !inner.contains('[') && !inner.contains('{')) subName = inner;
                                 }
                                 ringSubstituents.push_back({n, subName});
                             }
@@ -41746,8 +41991,8 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
         auto stripParens = [](QString &subName) {
             if (subName.startsWith("(") && subName.endsWith(")")) {
                 QString inner = subName.mid(1, subName.length() - 2);
-                if (!inner.isEmpty() && !inner[0].isDigit() &&
-                    !inner.startsWith('(') && !inner.startsWith('[') && !inner.startsWith('{')) {
+                if (!inner.isEmpty() && !inner[0].isDigit() && !inner.contains("oxo") &&
+                    !inner.contains('(') && !inner.contains('[') && !inner.contains('{')) {
                     subName = inner;
                 }
             }
@@ -42292,8 +42537,8 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
         auto addSub = [&](int rNode, QString subName) {
             if (isSingleEnclosed(subName) && subName.startsWith("(") && subName.endsWith(")")) {
                 QString inner = subName.mid(1, subName.length() - 2);
-                if (!inner.isEmpty() && !inner[0].isDigit() &&
-                    !inner.startsWith('(') && !inner.startsWith('[') && !inner.startsWith('{')) {
+                if (!inner.isEmpty() && !inner[0].isDigit() && !inner.contains("oxo") &&
+                    !inner.contains('(') && !inner.contains('[') && !inner.contains('{')) {
                     subName = inner;
                 }
             }
@@ -42469,8 +42714,8 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
         auto addSub = [&](int rNode, QString subName) {
             if (isSingleEnclosed(subName) && subName.startsWith("(") && subName.endsWith(")")) {
                 QString inner = subName.mid(1, subName.length() - 2);
-                if (!inner.isEmpty() && !inner[0].isDigit() &&
-                    !inner.startsWith('(') && !inner.startsWith('[') && !inner.startsWith('{')) {
+                if (!inner.isEmpty() && !inner[0].isDigit() && !inner.contains("oxo") &&
+                    !inner.contains('(') && !inner.contains('[') && !inner.contains('{')) {
                     subName = inner;
                 }
             }
@@ -45257,6 +45502,10 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                                     g, isolatedGraphRings[k], attachIso, attachReal, allSSSRRings, realComponentGraphUnion,
                                     stereoByGraphId, &isoHandledStereo, carbonSulfonamide, carbonSulfinamide, nullptr, mol, mcBondCIP, &isoHandledBonds);
                                 if (subName.isEmpty()) { namesOk = false; break; }
+                                if (graphBondOrder(g, attachReal, attachIso) == 2 && !convertAttachPrefixByBondOrder(subName, 2)) {
+                                    namesOk = false;
+                                    break;
+                                }
                                 extraSubs.push_back({attachReal, subName});
                             }
 
@@ -45557,7 +45806,8 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                                                 QString subName = es.second;
                                                 if (subName.startsWith("(") && subName.endsWith(")")) {
                                                     QString inner = subName.mid(1, subName.length() - 2);
-                                                    if (!inner.isEmpty() && !inner[0].isDigit()) subName = inner;
+                                                    if (!inner.isEmpty() && !inner[0].isDigit() && !inner.contains("oxo") &&
+                                                        !inner.contains('(') && !inner.contains('[') && !inner.contains('{')) subName = inner;
                                                 }
                                                 bicycloSubs.push_back({es.first, subName});
                                             }

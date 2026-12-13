@@ -348,6 +348,132 @@ static bool locantLess(const QString &a, const QString &b);
 // "Hydro-prefix locant is letter-suffixed; bridgehead saturation is not yet
 // supported." rejection convention used elsewhere in this engine
 // (IupacNamer.cpp's P-31 hydro-prefix mechanism).
+// Refines tautomer hydro-locants and indicated-H for retained heterocycles
+// (e.g., 2H-indazole, purin-6-one/thione 1,9/1,7/3,7-dihydro-6H-, and
+// 4-oxo-1,4-dihydroquinoline).
+static void refineRetainedTautomerAndIndicatedH(
+    int mol,
+    const std::set<int> &ringAtoms,
+    const RetainedRingSystem &sys,
+    const std::map<int, int> &atomMap,
+    QStringList &hydroLocants,
+    QString &indicatedH) {
+    if (sys.name != "indazole" && sys.name != "purine" && sys.name != "quinoline") return;
+
+    struct AtomInfo {
+        int z = 0;
+        int totalH = 0;
+        int exoHeavy = 0;
+        bool hasExoDblO = false;
+        bool hasExoDblS = false;
+        bool hasExoAcylC = false;
+        QString locant;
+    };
+    std::map<int, int> realAtomToQPos;
+    for (const auto &kv : atomMap) realAtomToQPos[kv.second] = kv.first;
+
+    std::map<int, AtomInfo> infoByAtom;
+    std::map<QString, int> locToAtom;
+    int aIt = indigoIterateAtoms(mol);
+    if (aIt >= 0) {
+        int a = 0;
+        while ((a = indigoNext(aIt)) > 0) {
+            int idx = indigoIndex(a);
+            if (ringAtoms.count(idx) && realAtomToQPos.count(idx)) {
+                AtomInfo info;
+                info.z = indigoAtomicNumber(a);
+                info.totalH = std::max(0, indigoCountImplicitHydrogens(a));
+                int qPos = realAtomToQPos[idx];
+                if (qPos >= 0 && qPos < static_cast<int>(sys.peripheralLocants.size())) {
+                    info.locant = sys.peripheralLocants[qPos];
+                    locToAtom[info.locant] = idx;
+                }
+                int nIt = indigoIterateNeighbors(a);
+                if (nIt >= 0) {
+                    int nei = 0;
+                    while ((nei = indigoNext(nIt)) > 0) {
+                        int nIdx = indigoIndex(nei);
+                        int nz = indigoAtomicNumber(nei);
+                        int b = indigoBond(nei);
+                        int ord = (b >= 0) ? indigoBondOrder(b) : 0;
+                        if (b >= 0) indigoFree(b);
+                        if (!ringAtoms.count(nIdx)) {
+                            if (nz == 1) {
+                                info.totalH++;
+                            } else if (nz > 1) {
+                                info.exoHeavy++;
+                                if (ord == 2 && nz == 8) info.hasExoDblO = true;
+                                else if (ord == 2 && nz == 16) info.hasExoDblS = true;
+                                else if (ord == 1 && nz == 6 && !info.hasExoAcylC) {
+                                    int cIt = indigoIterateNeighbors(nei);
+                                    if (cIt >= 0) {
+                                        int cn = 0;
+                                        while ((cn = indigoNext(cIt)) > 0) {
+                                            int cb = indigoBond(cn);
+                                            int cord = (cb >= 0) ? indigoBondOrder(cb) : 0;
+                                            if (cb >= 0) indigoFree(cb);
+                                            if (indigoAtomicNumber(cn) == 8 && cord == 2) {
+                                                info.hasExoAcylC = true;
+                                            }
+                                            indigoFree(cn);
+                                        }
+                                        indigoFree(cIt);
+                                    }
+                                }
+                            }
+                        }
+                        indigoFree(nei);
+                    }
+                    indigoFree(nIt);
+                }
+                infoByAtom[idx] = info;
+            }
+            indigoFree(a);
+        }
+        indigoFree(aIt);
+    }
+
+    if (sys.name == "indazole") {
+        if (locToAtom.count("1") && locToAtom.count("2")) {
+            const AtomInfo &a1 = infoByAtom[locToAtom["1"]];
+            const AtomInfo &a2 = infoByAtom[locToAtom["2"]];
+            if ((a2.exoHeavy > 0 || a2.totalH > 0) && a1.exoHeavy == 0 && a1.totalH == 0) {
+                indicatedH = QStringLiteral("2");
+            }
+        }
+    } else if (sys.name == "purine" && hydroLocants.isEmpty()) {
+        QStringList chalcLocs;
+        QStringList nhLocs;
+        for (const auto &kv : infoByAtom) {
+            const AtomInfo &ai = kv.second;
+            if (ai.locant.isEmpty()) continue;
+            if (ai.z == 6 && (ai.hasExoDblO || ai.hasExoDblS)) chalcLocs.append(ai.locant);
+            if (ai.z == 7 && (ai.exoHeavy > 0 || ai.totalH > 0)) nhLocs.append(ai.locant);
+        }
+        if (chalcLocs.size() == 1 && nhLocs.size() == 2 && !nhLocs.contains(chalcLocs[0])) {
+            std::sort(nhLocs.begin(), nhLocs.end(), locantLess);
+            hydroLocants = nhLocs;
+            indicatedH = chalcLocs[0];
+        }
+    } else if (sys.name == "quinoline" && hydroLocants.isEmpty()) {
+        if (locToAtom.count("1") && locToAtom.count("4")) {
+            const AtomInfo &n1 = infoByAtom[locToAtom["1"]];
+            const AtomInfo &c4 = infoByAtom[locToAtom["4"]];
+            int totalChalcC = 0;
+            bool hasOtherAcylC = false;
+            for (const auto &kv : infoByAtom) {
+                const AtomInfo &ai = kv.second;
+                if (ai.z == 6 && (ai.hasExoDblO || ai.hasExoDblS)) totalChalcC++;
+                if (ai.locant != "4" && ai.z == 6 && ai.hasExoAcylC) hasOtherAcylC = true;
+            }
+            if (n1.z == 7 && n1.exoHeavy == 0 && n1.totalH > 0 &&
+                c4.z == 6 && c4.hasExoDblO && totalChalcC == 1 && hasOtherAcylC) {
+                hydroLocants = QStringList{QStringLiteral("1"), QStringLiteral("4")};
+            }
+        }
+    }
+}
+
 bool skeletonMatchRetainedSystem(int mol, const std::set<int> &ringAtoms,
                                           const RetainedRingSystem &sys,
                                           SkeletonMatchResult &outResult) {
@@ -560,6 +686,9 @@ bool skeletonMatchRetainedSystem(int mol, const std::set<int> &ringAtoms,
             outResult.atomMap = bestAtomMap;
             outResult.hydroLocants = bestHydroLocants;
             outResult.indicatedHydrogenLocant = sys.indicatedHydrogenLocant;
+            if (sys.name == "indazole") {
+                refineRetainedTautomerAndIndicatedH(mol, ringAtoms, sys, outResult.atomMap, outResult.hydroLocants, outResult.indicatedHydrogenLocant);
+            }
 
             // Blue Book P-31.1.4.2 / P-58.2 added-hydrogen migration: when a
             // registry entry has a single fixed indicated hydrogen (e.g.
@@ -1155,6 +1284,7 @@ std::optional<RingSystemNameResult> tryRetainedBaseDecomposition(
                 matchedAtomMap = atomMap;
                 matchedHydroLocants.clear();
                 matchedIndicatedH = sys.indicatedHydrogenLocant;
+                refineRetainedTautomerAndIndicatedH(mol, allRingAtoms, sys, matchedAtomMap, matchedHydroLocants, matchedIndicatedH);
                 break;
             } else {
                 SkeletonMatchResult skel;
@@ -1296,6 +1426,8 @@ std::optional<RingSystemNameResult> tryRetainedBaseDecomposition(
                     cand.startIdx = start;
                     cand.system = &sys;
                     cand.atomMap = atomMap;
+                    cand.indicatedHydrogenLocant = sys.indicatedHydrogenLocant;
+                    refineRetainedTautomerAndIndicatedH(mol, ringAtoms, sys, cand.atomMap, cand.hydroLocants, cand.indicatedHydrogenLocant);
                     bestCandidates.push_back(cand);
                 } else {
                     // Part 3 (skeleton-only / partial-hydrogenation follow-on
