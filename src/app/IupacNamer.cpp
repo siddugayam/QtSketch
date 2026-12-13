@@ -2969,18 +2969,7 @@ static bool nameHasStereoDescriptor(const QString &name) {
 
 static bool cloneHasEffectiveCipCenter(int clone) {
     if (indigoCountStereocenters(clone) <= 0) return false;
-    indigoLayout(clone);
-    if (indigoAddCIPStereoDescriptors(clone) < 0) return true;
-    int stIter = indigoIterateStereocenters(clone);
-    if (stIter < 0) return false;
-    bool found = false;
-    for (int a = indigoNext(stIter); a > 0; a = indigoNext(stIter)) {
-        const int cip = indigoStereocenterCIPDescriptor(a);
-        indigoFree(a);
-        if (cip >= 2 && cip <= 5) { found = true; break; }
-    }
-    indigoFree(stIter);
-    return found;
+    return !computeAtomCIP(clone).empty();
 }
 
 static bool molHasEffectiveCipStereo(int mol) {
@@ -17092,31 +17081,10 @@ static void computeStereoMapsForFused(
     std::map<std::pair<int, int>, QChar> &outBondStereo)
 {
     if (mol < 0 || !molHasStereoOrCisTrans(mol)) return;
-    if (indigoAddCIPStereoDescriptors(mol) < 0) {
-        for (const auto &kv : computeFallbackAtomCIP(mol)) {
-            auto gIt = indigoToGraphIdx.find(kv.first);
-            if (gIt != indigoToGraphIdx.end()) {
-                outStereoByGraphId[gIt->second] = kv.second;
-            }
-        }
-    } else {
-        int stereoIter = indigoIterateStereocenters(mol);
-        if (stereoIter >= 0) {
-            int atom = 0;
-            while ((atom = indigoNext(stereoIter)) != 0) {
-                if (atom == -1) break;
-                int idx = indigoIndex(atom);
-                int cip = indigoStereocenterCIPDescriptor(atom);
-                if (indigoToGraphIdx.count(idx)) {
-                    int gid = indigoToGraphIdx.at(idx);
-                    if (cip == 2) outStereoByGraphId[gid] = 's';
-                    else if (cip == 3) outStereoByGraphId[gid] = 'r';
-                    else if (cip == 4) outStereoByGraphId[gid] = 'S';
-                    else if (cip == 5) outStereoByGraphId[gid] = 'R';
-                }
-                indigoFree(atom);
-            }
-            indigoFree(stereoIter);
+    for (const auto &kv : computeAtomCIP(mol)) {
+        auto gIt = indigoToGraphIdx.find(kv.first);
+        if (gIt != indigoToGraphIdx.end()) {
+            outStereoByGraphId[gIt->second] = kv.second;
         }
     }
     std::map<int, int> dummyLocs;
@@ -25541,28 +25509,8 @@ static bool tryNameQuaternaryOrAziniumSubstituentViaProxy(int mol, IupacResult &
                                     if (molHasStereoOrCisTrans(mol)) {
                                         std::map<int, int> indToG;
                                         for (const auto &nd : locG.nodes) indToG[nd.indigoIdx] = nd.id;
-                                        if (indigoAddCIPStereoDescriptors(mol) < 0) {
-                                            for (const auto &kv : computeFallbackAtomCIP(mol)) {
-                                                if (indToG.count(kv.first)) qStereo[indToG[kv.first]] = kv.second;
-                                            }
-                                        } else {
-                                            int stIt = indigoIterateStereocenters(mol);
-                                            if (stIt >= 0) {
-                                                int ah = 0;
-                                                while ((ah = indigoNext(stIt)) != 0) {
-                                                    if (ah == -1) break;
-                                                    int idx = indigoIndex(ah);
-                                                    int cip = indigoStereocenterCIPDescriptor(ah);
-                                                    QChar cch;
-                                                    if (cip == 2) cch = 's';
-                                                    else if (cip == 3) cch = 'r';
-                                                    else if (cip == 4) cch = 'S';
-                                                    else if (cip == 5) cch = 'R';
-                                                    if (!cch.isNull() && indToG.count(idx)) qStereo[indToG[idx]] = cch;
-                                                    indigoFree(ah);
-                                                }
-                                                indigoFree(stIt);
-                                            }
+                                        for (const auto &kv : computeAtomCIP(mol)) {
+                                            if (indToG.count(kv.first)) qStereo[indToG[kv.first]] = kv.second;
                                         }
                                     }
                                     std::set<int> expectedQStereo;
@@ -29976,81 +29924,10 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
     auto ensureStereo = [&]() {
         if (stereoComputed) return;
         stereoComputed = true;
-        // Indigo's built-in CIP assignment is atom-order-sensitive on large (>= 8-ring)
-        // polycyclic cages with a degree-4 center whose >= 4 neighbors lie in one
-        // connected component of G \ {u} (bridged-spiro centers). Route directly to
-        // our deterministic graph/coord CIP solver.
-        bool useFallbackCipForPolyCage = false;
-        if (indigoCountSSSR(mol) >= 8) {
-            const int nNodes = static_cast<int>(g.nodes.size());
-            std::vector<int> compId(nNodes, -1);
-            std::vector<int> q;
-            q.reserve(nNodes);
-            for (int u = 0; u < nNodes && !useFallbackCipForPolyCage; ++u) {
-                const auto &uNeis = g.nodes[u].neighbors;
-                if (uNeis.size() < 4) continue;
-                std::fill(compId.begin(), compId.end(), -1);
-                compId[u] = -2;
-                for (int startNei : uNeis) {
-                    if (compId[startNei] != -1) continue;
-                    q.clear();
-                    compId[startNei] = startNei;
-                    q.push_back(startNei);
-                    for (size_t qi = 0; qi < q.size(); ++qi) {
-                        int cur = q[qi];
-                        for (int nxt : g.nodes[cur].neighbors) {
-                            if (compId[nxt] == -1) {
-                                compId[nxt] = startNei;
-                                q.push_back(nxt);
-                            }
-                        }
-                    }
-                    int neiInComp = 0;
-                    for (int nei : uNeis) {
-                        if (compId[nei] == startNei) ++neiInComp;
-                    }
-                    if (neiInComp >= 4) {
-                        useFallbackCipForPolyCage = true;
-                        break;
-                    }
-                }
+        for (const auto &kv : computeAtomCIP(mol)) {
+            if (indigoToGraphIdx.count(kv.first)) {
+                stereoByGraphId[indigoToGraphIdx[kv.first]] = kv.second;
             }
-        }
-        if (useFallbackCipForPolyCage || indigoAddCIPStereoDescriptors(mol) < 0) {
-            for (const auto &kv : computeFallbackAtomCIP(mol)) {
-                if (indigoToGraphIdx.count(kv.first)) {
-                    stereoByGraphId[indigoToGraphIdx[kv.first]] = kv.second;
-                }
-            }
-            return;
-        }
-        int stereoIter = indigoIterateStereocenters(mol);
-        if (stereoIter >= 0) {
-            int atom = 0;
-            while ((atom = indigoNext(stereoIter)) != 0) {
-                if (atom == -1) break;
-                int idx = indigoIndex(atom);
-                int cip = indigoStereocenterCIPDescriptor(atom);
-                if (cip == 2) {
-                    if (indigoToGraphIdx.count(idx)) {
-                        stereoByGraphId[indigoToGraphIdx[idx]] = 's';
-                    }
-                } else if (cip == 3) {
-                    if (indigoToGraphIdx.count(idx)) {
-                        stereoByGraphId[indigoToGraphIdx[idx]] = 'r';
-                    }
-                } else if (cip == 4) {
-                    if (indigoToGraphIdx.count(idx)) {
-                        stereoByGraphId[indigoToGraphIdx[idx]] = 'S';
-                    }
-                } else if (cip == 5) {
-                    if (indigoToGraphIdx.count(idx)) {
-                        stereoByGraphId[indigoToGraphIdx[idx]] = 'R';
-                    }
-                }
-                indigoFree(atom);
-            }
-            indigoFree(stereoIter);
         }
     };
     bool bondCipComputed = false;
@@ -36697,6 +36574,7 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
         }
     }
 
+    fullName = stereoRes.prefix + fullName;
     if (winningType == GroupType::ESTER && !preMonoEsterPrefix.isEmpty()) {
         fullName = preMonoEsterPrefix + " " + fullName;
     }
@@ -36708,7 +36586,6 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
         }
     }
 
-    fullName = stereoRes.prefix + fullName;
     return {true, fullName, ""};
     };
 
@@ -42976,6 +42853,22 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                         }
                     }
                     if (!spStereoOk) continue;
+                    for (const auto &bkv : bondCIP) {
+                        if (prepSp.handledBonds.count(bkv.first)) continue;
+                        int bu = bkv.first.first;
+                        int bv = bkv.first.second;
+                        if (n1.count(bu) && n1.count(bv) && ca.locantMap.count(bu) && ca.locantMap.count(bv)) {
+                            QString lu = ca.locantMap.at(bu);
+                            QString lv = ca.locantMap.at(bv);
+                            QString lowLoc = locantLess(lu, lv) ? lu : lv;
+                            spStereoPairs.push_back({lowLoc, bkv.second});
+                        } else if (n2.count(bu) && n2.count(bv) && cb.locantMap.count(bu) && cb.locantMap.count(bv)) {
+                            QString lu = cb.locantMap.at(bu);
+                            QString lv = cb.locantMap.at(bv);
+                            QString lowLoc = locantLess(lu, lv) ? lu : lv;
+                            spStereoPairs.push_back({lowLoc + "'", bkv.second});
+                        }
+                    }
                     QString stereoPfx;
                     if (!spStereoPairs.empty()) {
                         std::sort(spStereoPairs.begin(), spStereoPairs.end(), [&](const auto &a, const auto &b) {

@@ -20,6 +20,7 @@ struct CipAtomInfo {
     int z = 0;
     int isotope = 0;
     int implicitH = 0;
+    int charge = 0;
     double x = 0.0;
     double y = 0.0;
     std::vector<int> neighbors;
@@ -43,7 +44,7 @@ struct CipMolGraph {
     std::map<std::pair<int, int>, int> bondStereoMap;
 };
 
-static bool extractCipMolGraph(int mol, CipMolGraph &out) {
+static bool extractCipMolGraph(int mol, CipMolGraph &out, bool needCoords = true) {
     if (mol < 0) return false;
     int aIter = indigoIterateAtoms(mol);
     if (aIter < 0) return false;
@@ -60,6 +61,8 @@ static bool extractCipMolGraph(int mol, CipMolGraph &out) {
         if (info.isotope < 0) info.isotope = 0;
         const int ih = indigoCountImplicitHydrogens(a);
         info.implicitH = (ih > 0) ? ih : 0;
+        int chg = 0;
+        if (indigoGetCharge(a, &chg) > 0) info.charge = chg;
         if (const float *xyz = indigoXYZ(a)) {
             info.x = xyz[0];
             info.y = xyz[1];
@@ -72,30 +75,6 @@ static bool extractCipMolGraph(int mol, CipMolGraph &out) {
     }
     indigoFree(aIter);
     if (out.atoms.empty()) return false;
-
-    int layoutClone = -1;
-    if (!hasAnyCoords && out.atoms.size() >= 2) {
-        layoutClone = indigoClone(mol);
-        if (layoutClone >= 0) {
-            indigoLayout(layoutClone);
-            int lIter = indigoIterateAtoms(layoutClone);
-            if (lIter >= 0) {
-                for (int a = indigoNext(lIter); a > 0; a = indigoNext(lIter)) {
-                    const int idx = indigoIndex(a);
-                    auto it = out.indigoToDense.find(idx);
-                    if (it != out.indigoToDense.end()) {
-                        if (const float *xyz = indigoXYZ(a)) {
-                            out.atoms[it->second].x = xyz[0];
-                            out.atoms[it->second].y = xyz[1];
-                        }
-                    }
-                    indigoFree(a);
-                }
-                indigoFree(lIter);
-            }
-            indigoFree(layoutClone);
-        }
-    }
 
     int bIter = indigoIterateBonds(mol);
     if (bIter >= 0) {
@@ -127,15 +106,19 @@ static bool extractCipMolGraph(int mol, CipMolGraph &out) {
     for (auto &atom : out.atoms) {
         int aromCount = 0;
         int aromZSum = 0;
+        bool hasExocyclicMultiple = false;
         for (size_t k = 0; k < atom.neighbors.size(); ++k) {
             if (atom.bondOrders[k] == 4) {
                 aromCount++;
                 aromZSum += out.atoms[atom.neighbors[k]].z;
+            } else if (atom.bondOrders[k] >= 2) {
+                hasExocyclicMultiple = true;
             }
         }
-        if (aromCount >= 2 &&
+        if (aromCount >= 2 && !hasExocyclicMultiple &&
             (atom.z == 6 || atom.z == 15 ||
-             (atom.z == 7 && atom.implicitH == 0 && atom.neighbors.size() == 2))) {
+             (atom.z == 7 && ((atom.implicitH == 0 && atom.neighbors.size() == 2) ||
+                              (atom.charge > 0 && atom.neighbors.size() == 3))))) {
             atom.aromAvgZScaled = static_cast<int>(std::llround((2.0 * aromZSum) / aromCount));
         }
     }
@@ -161,6 +144,44 @@ static bool extractCipMolGraph(int mol, CipMolGraph &out) {
             }
         }
         indigoFree(rIter);
+    }
+
+    if (needCoords && !hasAnyCoords && out.atoms.size() >= 2) {
+        bool hasStereogenicDoubleBond = false;
+        for (const auto &b : out.bonds) {
+            if (b.order != 2) continue;
+            if (b.stereo != INDIGO_CIS && b.stereo != INDIGO_TRANS) continue;
+            bool inSmall = false;
+            for (const auto &r : out.smallRings) {
+                if (r.count(b.u) && r.count(b.v)) { inSmall = true; break; }
+            }
+            if (!inSmall) {
+                hasStereogenicDoubleBond = true;
+                break;
+            }
+        }
+        if (hasStereogenicDoubleBond) {
+            int layoutClone = indigoClone(mol);
+            if (layoutClone >= 0) {
+                indigoLayout(layoutClone);
+                int lIter = indigoIterateAtoms(layoutClone);
+                if (lIter >= 0) {
+                    for (int a = indigoNext(lIter); a > 0; a = indigoNext(lIter)) {
+                        const int idx = indigoIndex(a);
+                        auto it = out.indigoToDense.find(idx);
+                        if (it != out.indigoToDense.end()) {
+                            if (const float *xyz = indigoXYZ(a)) {
+                                out.atoms[it->second].x = xyz[0];
+                                out.atoms[it->second].y = xyz[1];
+                            }
+                        }
+                        indigoFree(a);
+                    }
+                    indigoFree(lIter);
+                }
+                indigoFree(layoutClone);
+            }
+        }
     }
     return true;
 }
@@ -209,7 +230,7 @@ static SphereNode makeInitialSphereNode(
     SphereNode node;
     node.parentRank = 0;
     if (ligandDense < 0) {
-        node.zScaled = 2; // implicit H: Z = 1 -> 2 * 1
+        node.zScaled = (cg.atoms[rootDense].implicitH > 0) ? 2 : 0; // implicit H: Z=1 (2), lone pair: Z=0 (0)
         node.isotope = 0;
         node.isReal = 0;
         return node;
@@ -250,6 +271,25 @@ static SphereNode makeInitialSphereNode(
     return node;
 }
 
+// IUPAC-2013 P-92.1.4.2.1: hypervalent P(=O), P(=S), S(=O), As(=O), Se(=O) double
+// bonds represent semipolar/dative X+-O- / X+-S- bonds and are NOT expanded with
+// duplicate atoms in the hierarchical CIP digraph.
+static bool isDativeChalcogenDoubleBond(const CipMolGraph &cg, int a, int b, int order) {
+    if (order != 2 || a < 0 || b < 0) return false;
+    auto isHyperCenter = [&](int idx) {
+        const auto &at = cg.atoms[idx];
+        if (at.z != 15 && at.z != 16 && at.z != 33 && at.z != 34) return false;
+        int boSum = at.implicitH;
+        for (int bo : at.bondOrders) boSum += (bo == 4 ? 1 : bo);
+        return (at.z == 15 || at.z == 33) ? (boSum >= 5) : (boSum >= 4);
+    };
+    auto isTerminalChalc = [&](int idx) {
+        const auto &at = cg.atoms[idx];
+        return (at.z == 8 || at.z == 16) && at.neighbors.size() == 1 && at.implicitH == 0;
+    };
+    return (isHyperCenter(a) && isTerminalChalc(b)) || (isHyperCenter(b) && isTerminalChalc(a));
+}
+
 static void expandSphereNode(
     const CipMolGraph &cg,
     const SphereNode &pNode,
@@ -274,7 +314,7 @@ static void expandSphereNode(
         const int v = uInfo.neighbors[k];
         const int order = uInfo.bondOrders[k];
         if (v == pNode.parentDense) {
-            if (order == 2 || order == 3) {
+            if ((order == 2 || order == 3) && !isDativeChalcogenDoubleBond(cg, u, v, order)) {
                 for (int r = 0; r < order - 1; ++r) {
                     makeDup(2 * cg.atoms[v].z, cg.atoms[v].isotope);
                 }
@@ -300,7 +340,8 @@ static void expandSphereNode(
                 outChildren.push_back(std::move(realChild));
             }
         } else {
-            const int dupCount = inAncestors ? order : std::max(0, order - 1);
+            const int effOrder = isDativeChalcogenDoubleBond(cg, u, v, order) ? 1 : order;
+            const int dupCount = inAncestors ? effOrder : std::max(0, effOrder - 1);
             if (!inAncestors) {
                 SphereNode realChild;
                 realChild.parentRank = pNode.assignedRank;
@@ -591,10 +632,10 @@ static void runFallbackCipPerception(
         pb.indU = cg.atoms[b.u].indigoIdx;
         pb.indV = cg.atoms[b.v].indigoIdx;
         for (int nb : cg.atoms[b.u].neighbors) {
-            if (nb != b.v && cg.atoms[nb].z > 1) pb.uNeis.push_back(nb);
+            if (nb != b.v && (cg.atoms[nb].z > 1 || cg.atoms[nb].isotope > 0)) pb.uNeis.push_back(nb);
         }
         for (int nb : cg.atoms[b.v].neighbors) {
-            if (nb != b.u && cg.atoms[nb].z > 1) pb.vNeis.push_back(nb);
+            if (nb != b.u && (cg.atoms[nb].z > 1 || cg.atoms[nb].isotope > 0)) pb.vNeis.push_back(nb);
         }
         if (!pb.uNeis.empty() && !pb.vNeis.empty() && pb.uNeis.size() <= 2 && pb.vNeis.size() <= 2) {
             dblBonds.push_back(std::move(pb));
@@ -740,6 +781,55 @@ std::map<std::pair<int,int>, QChar> computeFallbackBondCIP(int mol) {
     return bonds;
 }
 
+std::map<int, QChar> computeAtomCIP(int mol) {
+    std::map<int, QChar> result;
+    if (mol < 0) return result;
+
+    std::set<int> absIndices;
+    {
+        int stIter = indigoIterateStereocenters(mol);
+        if (stIter >= 0) {
+            for (int a = indigoNext(stIter); a > 0; a = indigoNext(stIter)) {
+                if (indigoStereocenterType(a) == INDIGO_ABS) {
+                    absIndices.insert(indigoIndex(a));
+                }
+                indigoFree(a);
+            }
+            indigoFree(stIter);
+        }
+    }
+    if (absIndices.empty()) return result;
+
+    result = computeFallbackAtomCIP(mol);
+    bool allResolved = true;
+    for (int idx : absIndices) {
+        if (!result.count(idx)) {
+            allResolved = false;
+            break;
+        }
+    }
+    if (allResolved) return result;
+
+    if (indigoAddCIPStereoDescriptors(mol) >= 0) {
+        int stIter = indigoIterateStereocenters(mol);
+        if (stIter >= 0) {
+            for (int a = indigoNext(stIter); a > 0; a = indigoNext(stIter)) {
+                int idx = indigoIndex(a);
+                if (!result.count(idx)) {
+                    int cip = indigoStereocenterCIPDescriptor(a);
+                    if (cip == 2) result[idx] = 's';
+                    else if (cip == 3) result[idx] = 'r';
+                    else if (cip == 4) result[idx] = 'S';
+                    else if (cip == 5) result[idx] = 'R';
+                }
+                indigoFree(a);
+            }
+            indigoFree(stIter);
+        }
+    }
+    return result;
+}
+
 // Compute E/Z CIP bond descriptors component-by-component so cross-component
 // S-groups (which cause indigoJson(mol) to merge disconnected components into
 // a single KET "molecule" node) never drop or shift bond atom indices.
@@ -810,32 +900,100 @@ std::map<std::pair<int,int>, QChar> computeIndigoBondCIP(int mol) {
         const char* ketStr = indigoJson(sub);
         const QByteArray ketBytes = ketStr ? QByteArray(ketStr) : QByteArray();
         indigoSetOptionBool("json-saving-add-stereo-desc", prevOpt);
-        indigoFree(sub);
-        if (ketBytes.isEmpty()) continue;
 
-        const QJsonObject ketRoot = QJsonDocument::fromJson(ketBytes).object();
-        const QJsonArray nodes = ketRoot.value("root").toObject().value("nodes").toArray();
-        for (const QJsonValue &nodeVal : nodes) {
-            const QString ref = nodeVal.toObject().value("$ref").toString();
-            const QJsonObject molObj = ketRoot.value(ref).toObject();
-            if (molObj.value("type").toString() != QLatin1String("molecule")) continue;
-            if (molObj.value("atoms").toArray().size() != compAtoms.size()) continue;
-            const QJsonArray bonds = molObj.value("bonds").toArray();
-            for (const QJsonValue &bondVal : bonds) {
-                const QJsonObject bondObj = bondVal.toObject();
-                const QString label = bondObj.value("cip").toString();
-                if (label != QLatin1String("E") && label != QLatin1String("Z")) continue;
-                const QJsonArray bondAtoms = bondObj.value("atoms").toArray();
-                if (bondAtoms.size() != 2) continue;
-                const int l1 = bondAtoms.at(0).toInt(-1);
-                const int l2 = bondAtoms.at(1).toInt(-1);
-                if (l1 < 0 || l2 < 0 || l1 >= compAtoms.size() || l2 >= compAtoms.size()) continue;
-                const int a1 = compAtoms.at(l1);
-                const int a2 = compAtoms.at(l2);
-                result[{std::min(a1, a2), std::max(a1, a2)}] = (label == QLatin1String("Z")) ? QChar('Z') : QChar('E');
+        if (!ketBytes.isEmpty()) {
+            const QJsonObject ketRoot = QJsonDocument::fromJson(ketBytes).object();
+            const QJsonArray nodes = ketRoot.value("root").toObject().value("nodes").toArray();
+            for (const QJsonValue &nodeVal : nodes) {
+                const QString ref = nodeVal.toObject().value("$ref").toString();
+                const QJsonObject molObj = ketRoot.value(ref).toObject();
+                if (molObj.value("type").toString() != QLatin1String("molecule")) continue;
+                if (molObj.value("atoms").toArray().size() != compAtoms.size()) continue;
+                const QJsonArray bonds = molObj.value("bonds").toArray();
+                for (const QJsonValue &bondVal : bonds) {
+                    const QJsonObject bondObj = bondVal.toObject();
+                    const QString label = bondObj.value("cip").toString();
+                    if (label != QLatin1String("E") && label != QLatin1String("Z")) continue;
+                    const QJsonArray bondAtoms = bondObj.value("atoms").toArray();
+                    if (bondAtoms.size() != 2) continue;
+                    const int l1 = bondAtoms.at(0).toInt(-1);
+                    const int l2 = bondAtoms.at(1).toInt(-1);
+                    if (l1 < 0 || l2 < 0 || l1 >= compAtoms.size() || l2 >= compAtoms.size()) continue;
+                    const int a1 = compAtoms.at(l1);
+                    const int a2 = compAtoms.at(l2);
+                    result[{std::min(a1, a2), std::max(a1, a2)}] = (label == QLatin1String("Z")) ? QChar('Z') : QChar('E');
+                }
+                break;
             }
-            break;
         }
+
+        // Override Indigo's buggy aromatic duplicate-atom CIP assignment on exocyclic C=C
+        // bonds bearing two aromatic neighbors at one terminus (e.g. thioxanthene/dibenzo[b,e]thiepin derivatives).
+        CipMolGraph subGraph;
+        std::set<std::pair<int, int>> biAromExocyclicBonds;
+        if (extractCipMolGraph(sub, subGraph, false)) {
+            std::set<std::pair<int, int>> allRingEdges;
+            const int rIt = indigoIterateSSSR(sub);
+            if (rIt >= 0) {
+                for (int r = indigoNext(rIt); r > 0; r = indigoNext(rIt)) {
+                    std::set<int> rDense;
+                    const int raIt = indigoIterateAtoms(r);
+                    if (raIt >= 0) {
+                        for (int a = indigoNext(raIt); a > 0; a = indigoNext(raIt)) {
+                            const int idx = indigoIndex(a);
+                            if (subGraph.indigoToDense.count(idx)) rDense.insert(subGraph.indigoToDense[idx]);
+                            indigoFree(a);
+                        }
+                        indigoFree(raIt);
+                    }
+                    indigoFree(r);
+                    for (int u : rDense) {
+                        for (int v : subGraph.atoms[u].neighbors) {
+                            if (u < v && rDense.count(v)) allRingEdges.insert({u, v});
+                        }
+                    }
+                }
+                indigoFree(rIt);
+            }
+            auto isAromAtom = [&](int d) {
+                int aromCnt = 0;
+                for (int ord : subGraph.atoms[d].bondOrders) {
+                    if (ord == 4) ++aromCnt;
+                }
+                return aromCnt >= 2;
+            };
+            for (const auto &b : subGraph.bonds) {
+                if (b.order != 2 || (b.stereo != INDIGO_CIS && b.stereo != INDIGO_TRANS)) continue;
+                if (subGraph.atoms[b.u].z != 6 || subGraph.atoms[b.v].z != 6) continue;
+                if (allRingEdges.count({std::min(b.u, b.v), std::max(b.u, b.v)})) continue;
+                auto hasTwoAromNeis = [&](int ep, int oth) {
+                    int cnt = 0;
+                    for (int nb : subGraph.atoms[ep].neighbors) {
+                        if (nb != oth && isAromAtom(nb)) ++cnt;
+                    }
+                    return cnt == 2;
+                };
+                if (hasTwoAromNeis(b.u, b.v) || hasTwoAromNeis(b.v, b.u)) {
+                    const int iu = subGraph.atoms[b.u].indigoIdx;
+                    const int iv = subGraph.atoms[b.v].indigoIdx;
+                    biAromExocyclicBonds.insert({std::min(iu, iv), std::max(iu, iv)});
+                }
+            }
+        }
+        if (!biAromExocyclicBonds.empty()) {
+            const std::map<std::pair<int, int>, QChar> fb = computeFallbackBondCIP(sub);
+            for (const auto &entry : fb) {
+                if (!biAromExocyclicBonds.count(entry.first)) continue;
+                const int l1 = entry.first.first;
+                const int l2 = entry.first.second;
+                if (l1 >= 0 && l2 >= 0 && l1 < compAtoms.size() && l2 < compAtoms.size()) {
+                    const int a1 = compAtoms.at(l1);
+                    const int a2 = compAtoms.at(l2);
+                    result[{std::min(a1, a2), std::max(a1, a2)}] = entry.second;
+                }
+            }
+        }
+        indigoFree(sub);
     }
     return result;
 }
