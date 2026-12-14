@@ -1,4 +1,9 @@
 #include "NameAssembly.h"
+#include <QRegularExpression>
+#include <QStringList>
+#include <algorithm>
+#include <utility>
+#include <vector>
 
 // Chain length root prefixes C1..C100 (IUPAC P-21.2.1 / P-14.2.1)
 QString chainRoot(int len) {
@@ -43,4 +48,265 @@ QString multiPrefix(int count) {
 bool isVowel(QChar c) {
     c = c.toLower();
     return (c == 'a' || c == 'e' || c == 'i' || c == 'o' || c == 'u');
+}
+
+// Alphabetization key for substituent-citation sorting and numbering-tiebreak scoring.
+// Strips wrapping brackets a substituent name may carry (from compound-substituent or
+// stereo-prefix wrapping), then a leading stereo-descriptor parenthetical like "(1R)-", then
+// a leading locant-digit(s)-hyphen sequence like "1-", down to the true alphabetic root --
+// e.g. "[(1R)-1-chloroethyl]" -> "chloroethyl". Plain names like "bromo" pass through
+// unchanged.
+QString alphabetizationKey(const QString &pName) {
+    QString s = pName;
+    if (s.startsWith("{")) {
+        if (s.endsWith("}")) s = s.mid(1, s.length() - 2);
+        else s = s.mid(1);
+        bool changed = true;
+        while (changed && !s.isEmpty()) {
+            changed = false;
+            if (s.startsWith("(") || s.startsWith("[") || s.startsWith("{")) {
+                if (s.startsWith("(")) {
+                    int closeParen = s.indexOf(')');
+                    if (closeParen != -1 && closeParen + 1 < s.length() && s[closeParen + 1] == '-') {
+                        s = s.mid(closeParen + 2);
+                        changed = true;
+                        continue;
+                    }
+                }
+                s = s.mid(1);
+                changed = true;
+                continue;
+            }
+            int i = 0;
+            while (i < s.length() && (s[i].isDigit() || s[i] == ',')) i++;
+            if (i > 0 && i < s.length() && s[i] == '-') {
+                s = s.mid(i + 1);
+                changed = true;
+                continue;
+            }
+        }
+        return s;
+    }
+    if ((s.startsWith("(") && s.endsWith(")")) || (s.startsWith("[") && s.endsWith("]"))) {
+        s = s.mid(1, s.length() - 2);
+    } else if (s.startsWith("(") || s.startsWith("[")) {
+        s = s.mid(1);
+    }
+    if (s.startsWith("(")) {
+        int closeParen = s.indexOf(')');
+        if (closeParen != -1 && closeParen + 1 < s.length() && s[closeParen + 1] == '-') {
+            s = s.mid(closeParen + 2);
+        }
+    }
+    int i = 0;
+    while (i < s.length() && (s[i].isDigit() || s[i] == ',')) i++;
+    if (i > 0 && i < s.length() && s[i] == '-') {
+        s = s.mid(i + 1);
+    }
+    return s;
+}
+
+
+bool hasBalancedDelimiters(const QString &s) {
+    QString stack;
+    for (QChar ch : s) {
+        if (ch == '(' || ch == '[' || ch == '{') {
+            stack.append(ch);
+        } else if (ch == ')' || ch == ']' || ch == '}') {
+            if (stack.isEmpty()) return false;
+            QChar top = stack.back();
+            if ((ch == ')' && top != '(') || (ch == ']' && top != '[') || (ch == '}' && top != '{')) {
+                return false;
+            }
+            stack.chop(1);
+        }
+    }
+    return stack.isEmpty();
+}
+
+QString upgradeNestedDelimiters(const QString &inner) {
+    // Re-normalize enclosure hierarchy inside a newly wrapped sub-expression if needed:
+    // keep simple outer wrapping clean without breaking existing well-formed strings.
+    return inner;
+}
+
+QString wrapComplexTokenForInsertion(const QString &tok) {
+    if (!tok.contains('-') && !tok.contains('(') && !tok.contains('[') && !tok.contains('{') && !tok.contains(',')) {
+        return tok;
+    }
+    if (tok.length() >= 2) {
+        auto isFullOuter = [&](QChar o, QChar c) {
+            if (tok.front() != o || tok.back() != c) return false;
+            int d = 0;
+            for (int i = 0; i < tok.length(); ++i) {
+                if (tok[i] == '(' || tok[i] == '[' || tok[i] == '{') d++;
+                else if (tok[i] == ')' || tok[i] == ']' || tok[i] == '}') {
+                    d--;
+                    if (d == 0 && i < tok.length() - 1) return false;
+                }
+            }
+            return d == 0;
+        };
+        if (isFullOuter('(', ')') || isFullOuter('[', ']') || isFullOuter('{', '}')) return tok;
+    }
+    if (tok.contains('[')) return "{" + tok + "}";
+    if (tok.contains('(')) return "[" + tok + "]";
+    return "(" + tok + ")";
+}
+
+
+QString multPrefixForCount(int k) {
+    switch (k) {
+        case 1: return QString();
+        case 2: return QStringLiteral("di");
+        case 3: return QStringLiteral("tri");
+        case 4: return QStringLiteral("tetra");
+        case 5: return QStringLiteral("penta");
+        case 6: return QStringLiteral("hexa");
+        case 7: return QStringLiteral("hepta");
+        case 8: return QStringLiteral("octa");
+        default: return QString();
+    }
+}
+
+
+QString insertSubstituentSortedInSpan(const QString &baseName,
+                                                int spanStart,
+                                                int spanEnd,
+                                                const QString &newLocSubTok,
+                                                const QString &removeExactTok,
+                                                const QString &extraReplaceTok) {
+    if (spanStart < 0 || spanEnd < spanStart || spanEnd > baseName.length()) return QString();
+    const QString span = baseName.mid(spanStart, spanEnd - spanStart);
+    std::vector<QString> tokens;
+    int i = 0;
+    while (i < span.length()) {
+        int j = i;
+        int brDepth = 0;
+        // Advance past locant- prefix
+        while (j < span.length() && span[j] != '-' && brDepth == 0) {
+            j++;
+        }
+        if (j < span.length() && span[j] == '-') j++;
+        while (j < span.length()) {
+            QChar c = span[j];
+            if (c == '(' || c == '[' || c == '{') brDepth++;
+            else if (c == ')' || c == ']' || c == '}') brDepth = std::max(0, brDepth - 1);
+            else if (c == '-' && brDepth == 0) {
+                break;
+            }
+            j++;
+        }
+        QString tok = span.mid(i, j - i);
+        if (!tok.isEmpty()) tokens.push_back(tok);
+        i = (j < span.length() && span[j] == '-') ? (j + 1) : j;
+    }
+
+    if (!removeExactTok.isEmpty()) {
+        auto it = std::find(tokens.begin(), tokens.end(), removeExactTok);
+        if (it == tokens.end()) return QString();
+        tokens.erase(it);
+    }
+    if (!newLocSubTok.isEmpty()) tokens.push_back(newLocSubTok);
+    if (!extraReplaceTok.isEmpty()) tokens.push_back(extraReplaceTok);
+
+    std::sort(tokens.begin(), tokens.end(), [](const QString &a, const QString &b) {
+        auto subSortKey = [](const QString &tok) -> QString {
+            QString s = tok;
+            static const QRegularExpression reLeadLoc(QStringLiteral(
+                "^((?:\\d+[a-z]?|N\\d*)(?:,(?:\\d+[a-z]?|N\\d*))*)\\-"));
+            auto lm = reLeadLoc.match(s);
+            bool multiLoc = false;
+            if (lm.hasMatch()) {
+                multiLoc = lm.captured(1).contains(',');
+                s = s.mid(lm.capturedLength());
+            }
+            if (multiLoc) {
+                static const QRegularExpression reMult(QStringLiteral(
+                    "^(?:di|tri|tetra|penta|hexa|hepta|octa|bis|tris|tetrakis)"));
+                auto mm = reMult.match(s);
+                if (mm.hasMatch()) s = s.mid(mm.capturedLength());
+            }
+            if ((s.startsWith('(') && s.endsWith(')')) ||
+                (s.startsWith('[') && s.endsWith(']')) ||
+                (s.startsWith('{') && s.endsWith('}'))) {
+                s = s.mid(1, s.length() - 2);
+            }
+            static const QRegularExpression reInnerLoc(QStringLiteral("^\\d+[a-z]?(?:,\\d+[a-z]?)*-"));
+            auto im = reInnerLoc.match(s);
+            if (im.hasMatch()) s = s.mid(im.capturedLength());
+            return alphabetizationKey(s).toLower();
+        };
+        const QString ka = subSortKey(a);
+        const QString kb = subSortKey(b);
+        if (ka != kb) return ka < kb;
+        return a < b;
+    });
+
+    const bool needTrailDash = (spanEnd < baseName.length() &&
+                                !baseName[spanEnd].isLetter() &&
+                                baseName[spanEnd] != '-' &&
+                                baseName[spanEnd] != ')' &&
+                                baseName[spanEnd] != ']' &&
+                                baseName[spanEnd] != '}' &&
+                                baseName[spanEnd] != ' ');
+    QString rebuilt = tokens.empty()
+                          ? QString()
+                          : (QStringList(tokens.begin(), tokens.end()).join('-') + (needTrailDash ? QStringLiteral("-") : QString()));
+    return baseName.left(spanStart) + rebuilt + baseName.mid(spanEnd);
+}
+
+
+QString replaceAndUpgradeEnclosingBrackets(const QString &src,
+                                                    int repStart,
+                                                    int repLen,
+                                                    const QString &replacement) {
+    QString work = src;
+    work.replace(repStart, repLen, replacement);
+    if (!replacement.contains('(')) {
+        return hasBalancedDelimiters(work) ? work : QString();
+    }
+    // Walk outward from repStart: if immediately enclosed by (...), upgrade that pair to [...];
+    // if that creates [...] inside [...], upgrade the enclosing [...] to {...}.
+    std::vector<int> openStack;
+    std::vector<std::pair<int, int>> enclosingPairs;
+    for (int i = 0; i < work.length(); ++i) {
+        QChar c = work[i];
+        if (c == '(' || c == '[' || c == '{') {
+            openStack.push_back(i);
+        } else if (c == ')' || c == ']' || c == '}') {
+            if (openStack.empty()) return QString();
+            int op = openStack.back();
+            openStack.pop_back();
+            if (op < repStart && i >= repStart + replacement.length()) {
+                enclosingPairs.emplace_back(op, i);
+            }
+        }
+    }
+    if (!openStack.empty()) return QString();
+
+    for (const auto &pr : enclosingPairs) {
+        const int op = pr.first;
+        const int cl = pr.second;
+        if (work[op] == '(' && work[cl] == ')') {
+            bool hasInnerParen = false;
+            for (int k = op + 1; k < cl; ++k) {
+                if (work[k] == '(' || work[k] == ')') { hasInnerParen = true; break; }
+            }
+            if (hasInnerParen) {
+                work[op] = '[';
+                work[cl] = ']';
+            }
+        } else if (work[op] == '[' && work[cl] == ']') {
+            bool hasInnerBracket = false;
+            for (int k = op + 1; k < cl; ++k) {
+                if (work[k] == '[' || work[k] == ']') { hasInnerBracket = true; break; }
+            }
+            if (hasInnerBracket) {
+                work[op] = '{';
+                work[cl] = '}';
+            }
+        }
+    }
+    return hasBalancedDelimiters(work) ? work : QString();
 }

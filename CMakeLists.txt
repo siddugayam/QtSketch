@@ -100,6 +100,8 @@ set(IUPAC_NAMING_SOURCES
     src/app/SystemLocant.h
     src/app/FusionConstruction.h src/app/FusionConstruction.cpp
     src/app/NameAssembly.h src/app/NameAssembly.cpp
+    src/app/IupacIsotopeNamer.h src/app/IupacIsotopeNamer.cpp
+    src/app/IupacChargedNamer.h src/app/IupacChargedNamer.cpp
     src/app/retained/HydrocarbonFamily.h src/app/retained/HydrocarbonFamily.cpp
     src/app/retained/QuinolineFamily.h src/app/retained/QuinolineFamily.cpp
     src/app/retained/IndoleFamily.h src/app/retained/IndoleFamily.cpp
@@ -391,50 +393,42 @@ add_custom_command(TARGET sketch POST_BUILD
         ${CMAKE_CURRENT_SOURCE_DIR}/indigo/data/molecules/basic/monomer_library.ket
 )
 
-qt_add_executable(iupac_namer_test tests/iupac_namer_test.cpp ${IUPAC_NAMING_SOURCES} src/app/BondStereoPerception.h src/app/BondStereoPerception.cpp)
-target_include_directories(iupac_namer_test PRIVATE
+# Shared unoptimized static library for IUPAC tests and CLI drivers so
+# IupacNamer.cpp and its helper modules compile once instead of 7x during dev/test builds.
+# The shipped app target (sketch) continues linking iupac_naming (-O2) below.
+add_library(iupac_naming_dev STATIC
+    ${IUPAC_NAMING_SOURCES}
+    src/app/BondStereoPerception.h
+    src/app/BondStereoPerception.cpp
+)
+target_include_directories(iupac_naming_dev PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src
     ${CMAKE_CURRENT_SOURCE_DIR}/src/app
     ${CMAKE_CURRENT_SOURCE_DIR}/indigo/api/c/indigo
     ${CMAKE_CURRENT_SOURCE_DIR}/indigo/api/c/indigo-inchi
 )
-target_link_libraries(iupac_namer_test PRIVATE Qt6::Core ${INDIGO_LIB} ${INDIGO_INCHI_LIB})
+target_link_libraries(iupac_naming_dev PUBLIC Qt6::Core ${INDIGO_LIB} ${INDIGO_INCHI_LIB})
+
+qt_add_executable(iupac_namer_test tests/iupac_namer_test.cpp)
+target_link_libraries(iupac_namer_test PRIVATE iupac_naming_dev)
 
 enable_testing()
 add_test(NAME iupac_namer_test COMMAND iupac_namer_test)
 
 # Golden-data regression test (Task A/B)
-qt_add_executable(iupac_golden_test tests/iupac_golden_test.cpp tools/iupac/AtomOrderRandomizer.h tools/iupac/AtomOrderRandomizer.cpp ${IUPAC_NAMING_SOURCES} src/app/BondStereoPerception.h src/app/BondStereoPerception.cpp)
+qt_add_executable(iupac_golden_test tests/iupac_golden_test.cpp tools/iupac/AtomOrderRandomizer.h tools/iupac/AtomOrderRandomizer.cpp)
 target_compile_definitions(iupac_golden_test PRIVATE SKETCH_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
-target_include_directories(iupac_golden_test PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/src
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/app
-    ${CMAKE_CURRENT_SOURCE_DIR}/tools/iupac
-    ${CMAKE_CURRENT_SOURCE_DIR}/indigo/api/c/indigo
-    ${CMAKE_CURRENT_SOURCE_DIR}/indigo/api/c/indigo-inchi
-)
-target_link_libraries(iupac_golden_test PRIVATE Qt6::Core ${INDIGO_LIB} ${INDIGO_INCHI_LIB})
+target_include_directories(iupac_golden_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tools/iupac)
+target_link_libraries(iupac_golden_test PRIVATE iupac_naming_dev)
 add_test(NAME iupac_golden_test COMMAND iupac_golden_test)
 
 # Atom order randomization tool (Task A/B)
-qt_add_executable(randomize_atom_order tools/iupac/randomize_atom_order.cpp tools/iupac/AtomOrderRandomizer.h tools/iupac/AtomOrderRandomizer.cpp ${IUPAC_NAMING_SOURCES} src/app/BondStereoPerception.h src/app/BondStereoPerception.cpp)
-target_include_directories(randomize_atom_order PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/src
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/app
-    ${CMAKE_CURRENT_SOURCE_DIR}/tools/iupac
-    ${CMAKE_CURRENT_SOURCE_DIR}/indigo/api/c/indigo
-    ${CMAKE_CURRENT_SOURCE_DIR}/indigo/api/c/indigo-inchi
-)
-target_link_libraries(randomize_atom_order PRIVATE Qt6::Core ${INDIGO_LIB} ${INDIGO_INCHI_LIB})
+qt_add_executable(randomize_atom_order tools/iupac/randomize_atom_order.cpp tools/iupac/AtomOrderRandomizer.h tools/iupac/AtomOrderRandomizer.cpp)
+target_include_directories(randomize_atom_order PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tools/iupac)
+target_link_libraries(randomize_atom_order PRIVATE iupac_naming_dev)
 
-qt_add_executable(smiles_driver_v72 tools/iupac/smiles_driver.cpp ${IUPAC_NAMING_SOURCES} src/app/BondStereoPerception.h src/app/BondStereoPerception.cpp)
-target_include_directories(smiles_driver_v72 PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/src
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/app
-    ${CMAKE_CURRENT_SOURCE_DIR}/indigo/api/c/indigo
-    ${CMAKE_CURRENT_SOURCE_DIR}/indigo/api/c/indigo-inchi
-)
-target_link_libraries(smiles_driver_v72 PRIVATE Qt6::Core ${INDIGO_LIB} ${INDIGO_INCHI_LIB})
+qt_add_executable(smiles_driver_v72 tools/iupac/smiles_driver.cpp)
+target_link_libraries(smiles_driver_v72 PRIVATE iupac_naming_dev)
 
 qt_add_executable(fused_ring_orientation_test tests/fused_ring_orientation_test.cpp src/app/FusedRingOrientation.h src/app/FusedRingOrientation.cpp src/app/FusedSystemTopology.h src/app/FusedSystemTopology.cpp)
 target_include_directories(fused_ring_orientation_test PRIVATE
@@ -487,34 +481,16 @@ target_include_directories(system_locant_test PRIVATE
 target_link_libraries(system_locant_test PRIVATE Qt6::Core)
 add_test(NAME system_locant_test COMMAND system_locant_test)
 
-qt_add_executable(fusion_construction_test tests/fusion_construction_test.cpp ${IUPAC_NAMING_SOURCES} src/app/BondStereoPerception.h src/app/BondStereoPerception.cpp)
-target_include_directories(fusion_construction_test PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/src
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/app
-    ${CMAKE_CURRENT_SOURCE_DIR}/indigo/api/c/indigo
-    ${CMAKE_CURRENT_SOURCE_DIR}/indigo/api/c/indigo-inchi
-)
-target_link_libraries(fusion_construction_test PRIVATE Qt6::Core ${INDIGO_LIB} ${INDIGO_INCHI_LIB})
+qt_add_executable(fusion_construction_test tests/fusion_construction_test.cpp)
+target_link_libraries(fusion_construction_test PRIVATE iupac_naming_dev)
 add_test(NAME fusion_construction_test COMMAND fusion_construction_test)
 
-qt_add_executable(retained_ring_registry_test tests/retained_ring_registry_test.cpp ${IUPAC_NAMING_SOURCES} src/app/BondStereoPerception.h src/app/BondStereoPerception.cpp)
-target_include_directories(retained_ring_registry_test PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/src
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/app
-    ${CMAKE_CURRENT_SOURCE_DIR}/indigo/api/c/indigo
-    ${CMAKE_CURRENT_SOURCE_DIR}/indigo/api/c/indigo-inchi
-)
-target_link_libraries(retained_ring_registry_test PRIVATE Qt6::Core ${INDIGO_LIB} ${INDIGO_INCHI_LIB})
+qt_add_executable(retained_ring_registry_test tests/retained_ring_registry_test.cpp)
+target_link_libraries(retained_ring_registry_test PRIVATE iupac_naming_dev)
 add_test(NAME retained_ring_registry_test COMMAND retained_ring_registry_test)
 
-qt_add_executable(retained_ring_matcher_test tests/retained_ring_matcher_test.cpp ${IUPAC_NAMING_SOURCES} src/app/BondStereoPerception.h src/app/BondStereoPerception.cpp)
-target_include_directories(retained_ring_matcher_test PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/src
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/app
-    ${CMAKE_CURRENT_SOURCE_DIR}/indigo/api/c/indigo
-    ${CMAKE_CURRENT_SOURCE_DIR}/indigo/api/c/indigo-inchi
-)
-target_link_libraries(retained_ring_matcher_test PRIVATE Qt6::Core ${INDIGO_LIB} ${INDIGO_INCHI_LIB})
+qt_add_executable(retained_ring_matcher_test tests/retained_ring_matcher_test.cpp)
+target_link_libraries(retained_ring_matcher_test PRIVATE iupac_naming_dev)
 add_test(NAME retained_ring_matcher_test COMMAND retained_ring_matcher_test)
 
 add_library(iupac_naming STATIC ${IUPAC_NAMING_SOURCES})

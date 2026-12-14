@@ -1,4 +1,8 @@
 #include "IupacNamer.h"
+#include "GraphTypes.h"
+#include "NameAssembly.h"
+#include "IupacIsotopeNamer.h"
+#include "IupacChargedNamer.h"
 #include "BondStereoPerception.h"
 #include "NamingTypes.h"
 #include "FusedRingOrientation.h"
@@ -13,25 +17,6 @@
 #include <set>
 #include <cmath>
 #include <chrono>
-
-struct GraphNode {
-    int id;
-    int indigoIdx;
-    int atomicNumber;
-    int totalH;
-    std::vector<int> neighbors;
-    std::vector<int> bondOrders;
-};
-
-struct GraphBond {
-    int u, v;
-    int order;
-};
-
-struct Graph {
-    std::vector<GraphNode> nodes;
-    std::vector<GraphBond> bonds;
-};
 
 std::map<int, QString> computePeripheralNumbering(
     const Graph &g,
@@ -14417,6 +14402,50 @@ int main() {
                 failed++;
             }
         }
+    }
+
+    // WS1_P13: Direct module-boundary tests for NameAssembly, IupacIsotopeNamer, and IupacChargedNamer
+    {
+        auto checkEq = [&](const char *label, const QString &got, const QString &exp) {
+            if (got == exp) {
+                std::cout << "[PASS] WS1_P13 " << label << "\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] WS1_P13 " << label << " got='" << got.toStdString()
+                          << "' exp='" << exp.toStdString() << "'\n";
+                failed++;
+            }
+        };
+        auto checkBool = [&](const char *label, bool got, bool exp) {
+            if (got == exp) {
+                std::cout << "[PASS] WS1_P13 " << label << "\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] WS1_P13 " << label << " got=" << got << " exp=" << exp << "\n";
+                failed++;
+            }
+        };
+
+        checkEq("alphabetizationKey", alphabetizationKey("[(1R)-1-chloroethyl]"), "chloroethyl");
+        checkBool("hasBalancedDelimiters balanced", hasBalancedDelimiters("2-[4-(2-fluoroethyl)phenyl]"), true);
+        checkBool("hasBalancedDelimiters unbalanced", hasBalancedDelimiters("2-[4-(2-fluoroethyl)phenyl"), false);
+        checkEq("wrapComplexTokenForInsertion", wrapComplexTokenForInsertion("2-fluoroethyl"), "(2-fluoroethyl)");
+        checkEq("multPrefixForCount 3", multPrefixForCount(3), "tri");
+        checkEq("replaceAndUpgradeEnclosingBrackets",
+                replaceAndUpgradeEnclosingBrackets("(2-methylpropyl)", 3, 6, "(2-fluoroethyl)"),
+                "[2-(2-fluoroethyl)propyl]");
+        checkEq("insertSubstituentSortedInSpan",
+                insertSubstituentSortedInSpan("4-methylbenzoic acid", 0, 8, "2-chloro"),
+                "2-chloro-4-methylbenzoic acid");
+        checkEq("isotopeElementSymbol F", isotopeElementSymbol(9), "F");
+        checkEq("isotopeElementSymbol I", isotopeElementSymbol(53), "I");
+        checkEq("isoMultiPrefix 2", isoMultiPrefix(2), "bis");
+        checkEq("insertUniqueHeteroatomIsotopeDescriptor",
+                insertUniqueHeteroatomIsotopeDescriptor("2-fluoroethane", 9, "[18F]"),
+                "2-[18F]fluoroethane");
+        checkEq("neutralAcidOrAlcoholToAnionName benzoic",
+                neutralAcidOrAlcoholToAnionName("benzoic acid", 1),
+                "benzoate");
     }
 
     std::cout << "\nSummary: " << passed << " passed, " << failed << " failed.\n";
