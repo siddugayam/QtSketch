@@ -1220,6 +1220,20 @@ bool EditableMolecule::setAtomAttachmentOrder(AtomId id, int order) {
     return true;
 }
 
+// Indigo keeps a hydrogen count per atom and does not drop it when a neighbour is turned
+// into an atom list. A hydrogen atom that becomes a list would still be counted on the atom
+// next to it. Setting each neighbour's charge to its present value makes Indigo count again.
+static void recountNeighbourHydrogens(int atom) {
+    const int neighbours = indigoIterateNeighbors(atom);
+    int neighbour;
+    while (neighbours >= 0 && (neighbour = indigoNext(neighbours)) > 0) {
+        int charge = 0;
+        if (indigoGetCharge(neighbour, &charge) > 0) indigoSetCharge(neighbour, charge);
+        indigoFree(neighbour);
+    }
+    if (neighbours >= 0) indigoFree(neighbours);
+}
+
 bool EditableMolecule::setAtomQueryList(AtomId id, const QString& labelsCsv, bool notList) {
     if (m_mol < 0 || !m_atomIdx.contains(id)) return false;
     activateSession();
@@ -1263,6 +1277,7 @@ bool EditableMolecule::setAtomQueryList(AtomId id, const QString& labelsCsv, boo
     indigoSetIsotope(a, oldIsotope);
     indigoSetRadical(a, oldRadical);
     if (hadValence) indigoSetExplicitValence(a, oldValence);
+    recountNeighbourHydrogens(a);
     indigoFree(a);
 
     AtomQueryList list;
@@ -1290,6 +1305,7 @@ bool EditableMolecule::setAtomQueryListFromNumbers(AtomId id, const QList<int>& 
     indigoSetIsotope(a, oldIsotope);
     indigoSetRadical(a, oldRadical);
     if (hadValence) indigoSetExplicitValence(a, oldValence);
+    recountNeighbourHydrogens(a);
     indigoFree(a);
 
     AtomQueryList list;

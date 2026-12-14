@@ -176,6 +176,33 @@ static void test_realignEmptyVsEmpty() {
     CHECK(batch.recordCount() == 0, "still empty");
 }
 
+// RDF, CML and CDX files can hold reactions. A reaction record must stay in the batch.
+static void test_reactionRecords() {
+    std::printf("--- Test 11: reaction records are kept ---\n");
+    const unsigned long long own = indigoAllocSessionId();
+    indigoSetSessionId(own);
+    const int rxn = indigoLoadReactionFromString("CC(=O)O.OCC>>CC(=O)OCC.O");
+    indigoLayout(rxn);
+    const QString rxnfile = QString::fromUtf8(indigoRxnfile(rxn));
+    const int mol = indigoLoadMoleculeFromString("c1ccccc1");
+    indigoLayout(mol);
+    const QString molfile = QString::fromUtf8(indigoMolfile(mol));
+    indigoReleaseSessionId(own);
+
+    SdfBatch batch;
+    CHECK(batch.loadFromMolfileList({rxnfile, molfile, rxnfile}), "list with reactions loads");
+    CHECK(batch.recordCount() == 3, "two reaction records and one molecule are kept");
+    CHECK(batch.molfileAt(0).startsWith(QLatin1String("$RXN")), "a reaction record keeps its reaction text");
+    CHECK(batch.labelAt(0) == QLatin1String("Reaction 1"), "an unnamed reaction is labelled by its position");
+    CHECK(batch.thumbnailAt(0).atoms.size() == 14, "the thumbnail shows the 14 atoms of all four molecules");
+    CHECK(!batch.molfileAt(1).startsWith(QLatin1String("$RXN")) && batch.thumbnailAt(1).atoms.size() == 6,
+          "a molecule next to reactions is unchanged");
+    CHECK(!batch.loadFromMolfileList({QStringLiteral("$RXN\n\nnot a reaction\n")}) || batch.recordCount() == 0,
+          "an unreadable reaction record is skipped");
+    CHECK(!batch.loadFromMolfileList({QStringLiteral("$RXN\n\n\n\n  0  0\n")}) || batch.recordCount() == 0,
+          "a reaction record without molecules is skipped");
+}
+
 int main() {
     unsigned long long session = indigoAllocSessionId();
     indigoSetSessionId(session);
@@ -190,6 +217,7 @@ int main() {
     test_thumbnailCapAppliesToThumbnailsOnly();
     test_realign();
     test_realignEmptyVsEmpty();
+    test_reactionRecords();
 
     indigoReleaseSessionId(session);
     std::printf("Summary: %d passed, %d failed.\n", g_pass, g_fail);

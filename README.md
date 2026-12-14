@@ -9,7 +9,7 @@
 [![C++20](https://img.shields.io/badge/C%2B%2B-20-00599C?logo=cplusplus&logoColor=white)](https://isocpp.org/)
 [![Indigo](https://img.shields.io/badge/Indigo-1.45.0-007ACC)](https://github.com/epam/Indigo)
 [![Imago OCR](https://img.shields.io/badge/Imago-Structure%20OCR-5C2D91)](https://github.com/epam/Imago)
-[![CTest](https://img.shields.io/badge/CTest-29%2F29%20passing-brightgreen)](#-tests)
+[![CTest](https://img.shields.io/badge/CTest-30%2F30%20passing-brightgreen)](#-tests)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 
 ---
@@ -42,7 +42,7 @@
 
 | Platform | Toolchain | Indigo | Imago OCR | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| 🍎 **macOS `arm64`** | Homebrew Qt 6, Xcode CLT | EPAM `epam.indigo` 1.45.0 wheel | ✅ `packaging/macos/build_imago.sh` | Prebuilt `.dmg` in [`releases/`](releases/), native macOS window chrome, `29/29` tests pass |
+| 🍎 **macOS `arm64`** | Homebrew Qt 6, Xcode CLT | EPAM `epam.indigo` 1.45.0 wheel | ✅ `packaging/macos/build_imago.sh` | Prebuilt `.dmg` in [`releases/`](releases/), native macOS window chrome, `30/30` tests pass |
 | 🐧 **Linux `x86_64`, `arm64`** | System Qt 6.6+ or Qt 6.8 (`aqtinstall`), native or Docker | EPAM `epam.indigo` 1.45.0 wheel | ✅ `packaging/linux/build_imago.sh` | One-step `./install_and_build.sh`, Docker `.AppImage`, and GitHub Actions CI |
 | 🪟 **Windows `x64`** *(MinGW)* | Qt 6.6+ MinGW 64-bit kit | MinGW build in `indigo/` | ✅ `imago/lib/imago.dll` | Primary Windows development & release toolchain |
 | 🪟 **Windows `x64`** *(MSVC)* | Qt 6.6+ MSVC kit | EPAM `indigo-libs-windows-x86_64` | ➖ Optional (`QTSKETCH_WITH_IMAGO=OFF`) | CMake MSVC configuration supported |
@@ -51,7 +51,7 @@
 
 ## ⚡ Quick Setup and Build (macOS and Linux)
 
-[`install_and_build.sh`](install_and_build.sh) installs missing OS packages, fetches Indigo (with SHA-256 verification), compiles Imago from source, builds QtSketch, runs all 30 registered CTest tests, and packages a self-contained `.dmg` (macOS) or `.AppImage` (Linux):
+[`install_and_build.sh`](install_and_build.sh) installs missing OS packages, fetches Indigo (with SHA-256 verification), compiles Imago from source, builds QtSketch, runs all 31 registered CTest tests, and packages a self-contained `.dmg` (macOS) or `.AppImage` (Linux):
 
 ```bash
 ./install_and_build.sh
@@ -172,7 +172,7 @@ If you switch generators or toolchains, delete `build\CMakeCache.txt` and `build
 
 ## 🧪 Tests
 
-**30 automated CTest tests** (29 C++ test executables plus a Python UI static check, registered when Python 3 is found) are registered with CMake and built alongside the app:
+**31 automated CTest tests** (30 C++ test executables plus a Python UI static check, registered when Python 3 is found) are registered with CMake and built alongside the app:
 
 ```bash
 QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
@@ -200,7 +200,7 @@ QtSketch/
 ├── templates/             Chemical ring & functional-group template library
 ├── assets/, icons/,       Monomer library (monomer_library.ket), 250+ SVG icons, icon font
 │   fonts/
-├── tests/                 29 CTest executables and IUPAC Blue Book golden datasets
+├── tests/                 30 CTest executables and IUPAC Blue Book golden datasets
 ├── install_and_build.sh   One-command OS setup, build, test, and .dmg/.AppImage packager
 ├── releases/              Prebuilt macOS Apple Silicon .dmg installer and SHA-256 checksum
 ├── packaging/

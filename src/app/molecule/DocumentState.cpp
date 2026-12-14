@@ -1880,11 +1880,15 @@ void DocumentState::moveSelectionLive(double dx, double dy) {
         m_moveGestureActive = true;
         m_dragAtomIds.clear();
         for (AtomId id : selectedAtomsWithGroupMembers()) m_dragAtomIds.append(id);
-        // A selected bond moves with both of its atoms, so a selection that holds
-        // only bonds can be moved too.
+        // A selected bond with neither atom selected moves with both of its atoms, so a
+        // bond can be moved on its own or beside other atoms. A bond with one atom
+        // selected does not pull the other atom along: a rectangle selection picks up
+        // bonds that cross its edge, and their far atoms must stay.
+        const QSet<AtomId> selectedAtoms(m_dragAtomIds.cbegin(), m_dragAtomIds.cend());
         for (BondId bid : m_selection.bonds) {
             AtomId a = -1, b = -1;
             if (!m_molecule.bondEndpoints(bid, a, b)) continue;
+            if (selectedAtoms.contains(a) || selectedAtoms.contains(b)) continue;
             if (!m_dragAtomIds.contains(a)) m_dragAtomIds.append(a);
             if (!m_dragAtomIds.contains(b)) m_dragAtomIds.append(b);
         }

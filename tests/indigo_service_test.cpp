@@ -1,8 +1,16 @@
-// Sequence, FASTA, HELM and IDT import through IndigoService, down to the atoms that arrive.
+// Sequence, FASTA, HELM and IDT import, and batch files, through IndigoService.
 #include <algorithm>
 #include <cstdio>
 #include <functional>
+#include <cmath>
 #include <QEventLoop>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QPointF>
+#include <QTemporaryDir>
+#include <QUrl>
 #include <QGuiApplication>
 #include <QTimer>
 #include "app/IndigoService.h"
@@ -48,6 +56,121 @@ static QString import(const std::function<void(IndigoService&)>& start, bool* sp
     indigoFree(formula);
     indigoFree(mol);
     return text;
+}
+
+// Records and note from a batch file, as the main window receives them.
+static QJsonArray batch(const std::function<void(IndigoService&)>& start, QString* note) {
+    IndigoService& service = *g_service;
+    QString json;
+    *note = QStringLiteral("no answer");
+    QEventLoop loop;
+    auto done = [&](const QString& j, const QString& e) { json = j; *note = e; loop.quit(); };
+    QObject::connect(&service, &IndigoService::indigoBatchParsed, &loop, done);
+    QObject::connect(&service, &IndigoService::rdfBatchParsed, &loop, done);
+    QTimer::singleShot(60000, &loop, &QEventLoop::quit);
+    QTimer::singleShot(0, &loop, [&]() { start(service); });
+    loop.exec();
+    return QJsonDocument::fromJson(json.toUtf8()).array();
+}
+
+static QString writeFile(const QTemporaryDir& dir, const char* name, const QByteArray& bytes) {
+    const QString path = dir.filePath(QString::fromLatin1(name));
+    QFile f(path);
+    if (f.open(QIODevice::WriteOnly)) f.write(bytes);
+    return path;
+}
+
+// Mean bond length, and the angle of the first bond in degrees, of a molfile record.
+static QPair<double, double> bondLengthAndAngle(const QString& molfile) {
+    const int mol = indigoLoadMoleculeFromString(molfile.toUtf8().constData());
+    if (mol < 0) return {-1, 0};
+    double sum = 0, angle = 0;
+    int count = 0;
+    const int bonds = indigoIterateBonds(mol);
+    int bond;
+    while ((bond = indigoNext(bonds)) > 0) {
+        const int a = indigoSource(bond), b = indigoDestination(bond);
+        const QPointF pa(indigoXYZ(a)[0], indigoXYZ(a)[1]), pb(indigoXYZ(b)[0], indigoXYZ(b)[1]);
+        if (count == 0) angle = std::atan2(pb.y() - pa.y(), pb.x() - pa.x()) * 180.0 / M_PI;
+        sum += std::hypot(pb.x() - pa.x(), pb.y() - pa.y());
+        ++count;
+        indigoFree(a); indigoFree(b); indigoFree(bond);
+    }
+    indigoFree(bonds);
+    indigoFree(mol);
+    return {count ? sum / count : 0, angle};
+}
+
+// Position of the first atom in a molfile record.
+static QPointF firstAtom(const QString& molfile) {
+    const int mol = indigoLoadMoleculeFromString(molfile.toUtf8().constData());
+    if (mol < 0) return QPointF(1e9, 1e9);
+    const int atom = indigoGetAtom(mol, 0);
+    const float* xyz = indigoXYZ(atom);
+    const QPointF p(xyz[0], xyz[1]);
+    indigoFree(atom);
+    indigoFree(mol);
+    return p;
+}
+
+static void testBatchFiles() {
+    QTemporaryDir dir;
+    QString note;
+
+    // A SMILES file with two lines Indigo cannot read.
+    const QString smi = writeFile(dir, "b.smi", "CCO ethanol\nC1CC bad\nc1ccccc1 benzene\nXx(=O nonsense\nCCN\n");
+    QJsonArray records = batch([&](IndigoService& s) { s.parseIndigoBatchFile(QUrl::fromLocalFile(smi), "smiles"); }, &note);
+    std::printf("  smiles note: %s\n", note.toUtf8().constData());
+    CHECK(records.size() == 3, "the three readable SMILES lines are loaded");
+    CHECK(note.contains("2 of 5 records could not be read"), "the two unreadable lines are counted in a note");
+    const QPointF e0 = firstAtom(records.at(0).toObject().value("molfile").toString());
+    const QPointF e1 = firstAtom(records.at(2).toObject().value("molfile").toString());
+    CHECK(e0 != QPointF(0, 0) || e1 != QPointF(0, 0), "SMILES records are still laid out");
+    const QString good = writeFile(dir, "g.smi", "CCO\nCCN\n");
+    records = batch([&](IndigoService& s) { s.parseIndigoBatchFile(QUrl::fromLocalFile(good), "smiles"); }, &note);
+    CHECK(records.size() == 2 && note.isEmpty(), "a clean SMILES file loads with no note");
+
+    // A CML record that was drawn keeps its shape and turn, at the standard bond length.
+    // The test drawing is a layout turned by 90 degrees and doubled in size.
+    int mol = indigoLoadMoleculeFromString("C[C@H](N)C(=O)O");
+    indigoLayout(mol);
+    const QPair<double, double> laidOut = bondLengthAndAngle(QString::fromUtf8(indigoMolfile(mol)));
+    int atoms = indigoIterateAtoms(mol), atom;
+    while ((atom = indigoNext(atoms)) > 0) {
+        const float* p = indigoXYZ(atom);
+        indigoSetXYZ(atom, -p[1] * 2 + 7, p[0] * 2 - 3, 0);
+        indigoFree(atom);
+    }
+    indigoFree(atoms);
+    const QPair<double, double> drawn = bondLengthAndAngle(QString::fromUtf8(indigoMolfile(mol)));
+    const QString cml = writeFile(dir, "c.cml", indigoCml(mol));
+    const QString cdx = dir.filePath("c.cdx");
+    indigoSaveCdxToFile(mol, cdx.toUtf8().constData());
+    indigoFree(mol);
+    auto turn = [](double a, double b) { double d = std::fmod(std::abs(a - b), 360.0); return d > 180 ? 360 - d : d; };
+    for (const char* format : {"cml", "cdx"}) {
+        const QString path = QLatin1String(format) == QLatin1String("cml") ? cml : cdx;
+        records = batch([&](IndigoService& s) { s.parseIndigoBatchFile(QUrl::fromLocalFile(path), format); }, &note);
+        const QPair<double, double> got = records.isEmpty() ? qMakePair(-1.0, 0.0)
+            : bondLengthAndAngle(records.at(0).toObject().value("molfile").toString());
+        std::printf("  %s: drawn bond %.2f at %.0f deg, layout would give %.0f deg, loaded bond %.2f at %.0f deg\n",
+                    format, drawn.first, drawn.second, laidOut.second, got.first, got.second);
+        CHECK(records.size() == 1 && turn(got.second, drawn.second) < 1.0 && turn(got.second, laidOut.second) > 45.0,
+              QLatin1String(format) == QLatin1String("cml") ? "a drawn CML record keeps its orientation"
+                                                             : "a drawn CDX record keeps its orientation");
+        CHECK(std::abs(got.first - 1.0) < 0.02, QLatin1String(format) == QLatin1String("cml")
+              ? "a drawn CML record opens at the standard bond length" : "a drawn CDX record opens at the standard bond length");
+    }
+
+    // An RDF file of reactions gives reaction records.
+    const int rxn = indigoLoadReactionFromString("CC(=O)O.OCC>>CC(=O)OCC.O");
+    indigoLayout(rxn);
+    const QByteArray rxnfile = indigoRxnfile(rxn);
+    indigoFree(rxn);
+    const QString rdf = writeFile(dir, "a.rdf", "$RDFILE 1\n$DATM 12/14/26\n$RFMT\n" + rxnfile + "$RFMT\n" + rxnfile);
+    records = batch([&](IndigoService& s) { s.parseRdfBatch(QUrl::fromLocalFile(rdf)); }, &note);
+    CHECK(records.size() == 2 && records.at(0).toObject().value("molfile").toString().startsWith("$RXN") && note.isEmpty(),
+          "an RDF file of reactions gives reaction records");
 }
 
 int main(int argc, char** argv) {
@@ -100,6 +223,8 @@ int main(int argc, char** argv) {
     CHECK(sugarCenters(dnaSmiles) == qMakePair(8, 4), "all four sugars of ACGT are natural");
     got = import([](IndigoService& s) { s.loadBioSequence("", "DNA"); });
     CHECK(got.contains("empty"), "an empty sequence is refused with a message");
+
+    testBatchFiles();
 
     std::printf("\nSummary: %d passed, %d failed.\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

@@ -5064,6 +5064,48 @@ static void test_round2BugSweepRegressions() {
         CHECK(doc.molecule().atomPos(a, x, y) && y == 0 && doc.molecule().atomPos(b, x, y) && y == 0,
               "bond-only move is undone in one step");
     }
+
+    // A rectangle around two atoms also selects the bond that crosses its edge.
+    // Moving that selection must leave the unselected atom of the crossing bond.
+    {
+        DocumentState doc;
+        const AtomId a = doc.molecule().addAtom(QStringLiteral("C"), 0, 0);
+        const AtomId b = doc.molecule().addAtom(QStringLiteral("C"), 10, 0);
+        const AtomId c = doc.molecule().addAtom(QStringLiteral("C"), 20, 0);
+        doc.molecule().addBond(a, b, 1);
+        const BondId bc = doc.molecule().addBond(b, c, 1);
+        doc.selectByRect(-5, -5, 15, 5);
+        CHECK(doc.selection().atoms.size() == 2 && doc.selection().bonds.contains(bc),
+              "rectangle selects two atoms and the crossing bond");
+        doc.moveSelectionLive(0, 3);
+        doc.commitMove();
+        double x = 0, y = 0;
+        CHECK(doc.molecule().atomPos(a, x, y) && y == 3 && doc.molecule().atomPos(b, x, y) && y == 3,
+              "mixed selection moves the selected atoms");
+        CHECK(doc.molecule().atomPos(c, x, y) && x == 20 && y == 0,
+              "mixed selection leaves the unselected atom of a crossing bond");
+    }
+
+    // An atom and a separate bond selected together: the bond still moves with both atoms.
+    {
+        DocumentState doc;
+        const AtomId lone = doc.molecule().addAtom(QStringLiteral("N"), -5, 0);
+        const AtomId a = doc.molecule().addAtom(QStringLiteral("C"), 0, 0);
+        const AtomId b = doc.molecule().addAtom(QStringLiteral("C"), 1, 0);
+        const AtomId c = doc.molecule().addAtom(QStringLiteral("C"), 2, 0);
+        const BondId ab = doc.molecule().addBond(a, b, 1);
+        doc.molecule().addBond(b, c, 1);
+        doc.selectAtom(lone);
+        doc.addBondToSelection(ab);
+        CHECK(doc.selection().atoms.size() == 1 && doc.selection().bonds.contains(ab), "one atom and one separate bond are selected");
+        doc.moveSelectionLive(0, 3);
+        doc.commitMove();
+        double x = 0, y = 0;
+        CHECK(doc.molecule().atomPos(lone, x, y) && y == 3 && doc.molecule().atomPos(a, x, y) && y == 3
+                  && doc.molecule().atomPos(b, x, y) && y == 3,
+              "a separately selected bond moves with the selected atom");
+        CHECK(doc.molecule().atomPos(c, x, y) && y == 0, "the atom beyond that bond stays");
+    }
 }
 
 // Sweep 7 (12 Dec 2026): flips, contracted groups, undo of hydrogen counts and wedges, clipboard.

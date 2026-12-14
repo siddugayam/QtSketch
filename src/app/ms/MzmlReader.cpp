@@ -89,6 +89,7 @@ bool parseBinaryDataArrayElement(QXmlStreamReader& xml,
     MzmlFloatPrecision precision = MzmlFloatPrecision::Unknown;
     MzmlCompressionMode compression = MzmlCompressionMode::Unknown;
     QString suppArrayName;
+    QString numpressAccession;
 
     for (const MzmlCvParam& cv : bdaCvs) {
         if (cv.accession == QLatin1String("MS:1000514")) role = ArrayRole::Mz;
@@ -115,8 +116,8 @@ bool parseBinaryDataArrayElement(QXmlStreamReader& xml,
         else if (cv.accession == QLatin1String("MS:1002312") || cv.accession == QLatin1String("MS:1002313") ||
                  cv.accession == QLatin1String("MS:1002314") || cv.accession == QLatin1String("MS:1002746") ||
                  cv.accession == QLatin1String("MS:1002747") || cv.accession == QLatin1String("MS:1002748")) {
-            errorOut = QStringLiteral("Unsupported MS-Numpress encoding (%1) in spectrum '%2'").arg(cv.accession, specId);
-            return false;
+            // Decided after the loop: the array role may come later in the list.
+            if (numpressAccession.isEmpty()) numpressAccession = cv.accession;
         } else if (cv.name.contains(QLatin1String("compression"), Qt::CaseInsensitive)) {
             compression = MzmlCompressionMode::Unsupported;
         }
@@ -126,6 +127,16 @@ bool parseBinaryDataArrayElement(QXmlStreamReader& xml,
     if (role == ArrayRole::Unknown) {
         warnings.append(QStringLiteral("mzML: spectrum '%1' has a binaryDataArray without a recognized array-type CV; the array was skipped.").arg(specId));
         return true;
+    }
+    // MS-Numpress is not decoded. That is fatal for m/z and intensity only.
+    if (role == ArrayRole::Supplementary && !numpressAccession.isEmpty()) {
+        warnings.append(QStringLiteral("mzML: spectrum '%1' supplementary array '%2' uses MS-Numpress encoding (%3), which is not supported; the array was skipped.")
+                            .arg(specId, suppArrayName, numpressAccession));
+        return true;
+    }
+    if (!numpressAccession.isEmpty()) {
+        errorOut = QStringLiteral("Unsupported MS-Numpress encoding (%1) in spectrum '%2'").arg(numpressAccession, specId);
+        return false;
     }
     if (role == ArrayRole::Supplementary &&
         (!sawBinaryTag || compression == MzmlCompressionMode::Unsupported)) {

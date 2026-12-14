@@ -81,7 +81,45 @@ SdfBatch::BatchRecord SdfBatch::ingestFromHandle(int handle, int indexForLabel, 
     return rec;
 }
 
+// RDF, CML and CDX files can hold reactions. A reaction record keeps its reaction file text,
+// so it opens as a reaction; its thumbnail shows all of its molecules side by side.
+std::optional<SdfBatch::BatchRecord> SdfBatch::ingestReactionText(const QString& text, int indexForLabel, bool computeThumbnail) const {
+    activateSession();
+    const int reaction = loadReactionTolerant(text.toUtf8().constData());
+    if (reaction < 0) return std::nullopt;
+    // A reaction without molecules cannot be opened, so it is not listed.
+    if (indigoCountMolecules(reaction) <= 0) { indigoFree(reaction); return std::nullopt; }
+    BatchRecord rec;
+    rec.molfileText = text;
+    const char* name = indigoName(reaction);
+    const QString qname = name ? QString::fromUtf8(name).trimmed() : QString();
+    rec.label = !qname.isEmpty() ? qname : (QStringLiteral("Reaction ") + QString::number(indexForLabel + 1));
+    QString merged;
+    if (computeThumbnail) {
+        const int all = indigoCreateMolecule();
+        const int parts = indigoIterateMolecules(reaction);
+        int part;
+        while (all >= 0 && parts >= 0 && (part = indigoNext(parts)) > 0) {
+            const int mapping = indigoMerge(all, part);
+            if (mapping >= 0) indigoFree(mapping);
+            indigoFree(part);
+        }
+        if (parts >= 0) indigoFree(parts);
+        if (all >= 0) {
+            const char* mf = indigoMolfile(all);
+            if (mf) merged = QString::fromUtf8(mf);
+            indigoFree(all);
+        }
+    }
+    indigoFree(reaction);
+    // buildThumbnail may leave another session active (see ingestFromText).
+    if (!merged.isEmpty()) rec.thumbnail = buildThumbnail(merged);
+    activateSession();
+    return rec;
+}
+
 std::optional<SdfBatch::BatchRecord> SdfBatch::ingestFromText(const QString& text, int indexForLabel, bool computeThumbnail) const {
+    if (text.trimmed().startsWith(QLatin1String("$RXN"))) return ingestReactionText(text, indexForLabel, computeThumbnail);
     activateSession();
     int handle = loadMoleculeTolerant(text.toUtf8().constData());
     if (handle < 0) return std::nullopt;

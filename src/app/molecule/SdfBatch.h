@@ -89,6 +89,7 @@ private:
     // ingestFromHandle (withProps=false -- this path never has SDF tags) then frees the parse
     // handle. Returns std::nullopt on a parse failure.
     std::optional<BatchRecord> ingestFromText(const QString& text, int indexForLabel, bool computeThumbnail) const;
+    std::optional<BatchRecord> ingestReactionText(const QString& text, int indexForLabel, bool computeThumbnail) const;
 };
 
 #endif // SDFBATCH_H

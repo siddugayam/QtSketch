@@ -726,6 +726,32 @@ int main(int argc, char** argv) {
               "equilibrium arrow bounds include the head at the tail end");
         CHECK(openAngle.modelBounds().right() > 3.0, "open-angle arrow bounds include its head");
 
+        // A retrosynthetic arrow too short for a crossbar, far from the origin: the
+        // bounds must stay near the arrow and not reach back to (0,0).
+        {
+            RenderPrimitives p;
+            RxnArrowPrim a; a.id = 0; a.p1x = 100.0; a.p1y = 100.0; a.p2x = 100.0001; a.p2y = 100.0;
+            a.mode = QStringLiteral("retrosynthetic");
+            p.rxnArrows.append(a);
+            RenderScene tiny;
+            CHECK(tiny.build(p, style, page) && tiny.modelBounds().left() > 90.0 && tiny.modelBounds().top() > 90.0,
+                  "a very short retrosynthetic arrow does not stretch the bounds to the origin");
+        }
+
+        // An italic annotation builds and exports. Its width is measured with the italic
+        // face; whether that differs from the upright face depends on the font, so the
+        // width itself is not asserted here.
+        {
+            RenderPrimitives p;
+            TextPrim t; t.id = 0; t.x = 10.0; t.y = 10.0; t.content = QString(60, QLatin1Char('W')); t.bold = false; t.italic = true;
+            p.texts.append(t);
+            RenderScene italic;
+            PngExporter png;
+            const QString path = dir.filePath("italic.png");
+            CHECK(italic.build(p, style, page) && png.exportToFile(italic, path) && !QImage(path).isNull(),
+                  "an italic text annotation builds and exports");
+        }
+
         PngExporter bgPng;
         QVariantMap opts;
         opts["backgroundColor"] = QStringLiteral("not-a-colour");

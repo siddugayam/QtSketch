@@ -263,8 +263,14 @@ bool RenderScene::build(const RenderPrimitives& prims,
         // Left/top anchored, one line per '\n' at 1.25x the font size (matches LabelLayer.qml).
         const QStringList lines = text.content.split(QLatin1Char('\n'));
         double maxWidthPt = 0.0;
+        // Measured with the face that paintTexts uses, so a wide italic line is not clipped.
+        QFont italicFont = text.bold ? m_boldFont : m_regularFont;
+        italicFont.setItalic(true);
+        const QFontMetricsF italicMetrics(italicFont, &pointDevice);
         for (const QString& line : lines) {
-            maxWidthPt = std::max(maxWidthPt, measureText(line, text.bold).width());
+            const double widthPt = text.italic ? italicMetrics.size(Qt::TextSingleLine, line).width()
+                                               : measureText(line, text.bold).width();
+            maxWidthPt = std::max(maxWidthPt, widthPt);
         }
         const double lineStepPt = m_regularFont.pointSizeF() * 1.25;
         const double heightPt = (lines.size() - 1) * lineStepPt + m_regularFontMetrics.height();
@@ -306,9 +312,12 @@ bool RenderScene::build(const RenderPrimitives& prims,
             if (curved) includePoint(ctrl.x(), ctrl.y());
             if (isEquilibriumMode(arrow.mode)) includeHead(p1, p2);
             if (arrow.mode == QStringLiteral("retrosynthetic")) {
+                // A very short arrow has no crossbar; its null line would add (0,0).
                 const QLineF bar = retroCrossbar(p1, p2, kArrowheadSize * 0.625);
-                includePoint(bar.x1(), bar.y1());
-                includePoint(bar.x2(), bar.y2());
+                if (!bar.isNull()) {
+                    includePoint(bar.x1(), bar.y1());
+                    includePoint(bar.x2(), bar.y2());
+                }
             }
         }
         // Conditions text above and below the midpoint (2 pt gap each side).
@@ -942,7 +951,8 @@ void RenderScene::paintRxnArrows(QPainter* painter, double ptToModel) const {
         } else {
             drawArrowhead(painter, p2, p1, arrowheadSize);
             if (mode == QStringLiteral("retrosynthetic")) {
-                painter->drawLine(retroCrossbar(p1, p2, arrowheadSize * 0.625));
+                const QLineF bar = retroCrossbar(p1, p2, arrowheadSize * 0.625);
+                if (!bar.isNull()) painter->drawLine(bar);
             }
         }
         

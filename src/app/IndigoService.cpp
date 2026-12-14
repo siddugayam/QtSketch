@@ -917,6 +917,17 @@ void IndigoService::exportBatchGridToFile(const QStringList &molfiles, const QUr
     });
 }
 
+// The note for batch records that Indigo could not turn into a structure. It is added
+// to any note already set (record limit, read error).
+static QString skippedRecordsNote(int skipped, int read, const QString &firstError, const QString &other) {
+    QString note = skipped == 1
+        ? QString("1 of %1 records could not be read and was left out").arg(read)
+        : QString("%1 of %2 records could not be read and were left out").arg(skipped).arg(read);
+    if (!firstError.isEmpty()) note += QString(" (first error: %1)").arg(firstError);
+    note += ".";
+    return other.isEmpty() ? note : other + " " + note;
+}
+
 void IndigoService::parseRdfBatch(const QUrl &fileUrl) {
     QString path = fileUrl.toLocalFile();
     if (path.isEmpty()) { emit rdfBatchParsed("", "Invalid file path."); return; }
@@ -931,10 +942,16 @@ void IndigoService::parseRdfBatch(const QUrl &fileUrl) {
             if (reader >= 0) {
                 int item = 0;
                 int count = 0;
+                int skipped = 0;
+                QString firstSkipError;
                 const int limit = 500;  // same cap the SDF batch path already uses
                 while (count < limit && (item = indigoNext(reader)) > 0) {
                     bool isRxn = indigoCountReactants(item) >= 0;
                     const char* text = isRxn ? indigoRxnfile(item) : indigoMolfile(item);
+                    if (!text) {
+                        // Indigo reads a record only when it is used, so a bad one fails here.
+                        if (skipped++ == 0) firstSkipError = QString::fromUtf8(indigoGetLastError());
+                    }
                     if (text) {
                         QJsonObject rec;
                         // Copy immediately via QString::fromUtf8 - text is a pointer into an
@@ -955,6 +972,7 @@ void IndigoService::parseRdfBatch(const QUrl &fileUrl) {
                 } else if (count >= limit && indigoHasNext(reader) > 0) {
                     error = QString("This RDF file holds more than %1 records. Only the first %1 were loaded.").arg(limit);
                 }
+                if (skipped > 0) error = skippedRecordsNote(skipped, count, firstSkipError, error);
                 indigoFree(reader);
             } else {
                 error = QString("Failed to open RDF file: %1").arg(indigoGetLastError());
@@ -974,6 +992,53 @@ void IndigoService::parseRdfBatch(const QUrl &fileUrl) {
     });
 }
 
+// Scales a drawn molecule about its centre so that its mean bond length is 1, the length
+// indigoLayout gives. Indigo reads CDX at 30 points per unit, so a ChemDraw drawing with
+// 14.4 point bonds would otherwise open at half size.
+static void scaleToUnitBondLength(int mol) {
+    struct Pos { int index; double x, y; };
+    QList<Pos> pos;
+    double cx = 0, cy = 0;
+    const int atoms = indigoIterateAtoms(mol);
+    int atom;
+    while (atoms >= 0 && (atom = indigoNext(atoms)) > 0) {
+        if (const float* xyz = indigoXYZ(atom)) {
+            pos.append({indigoIndex(atom), xyz[0], xyz[1]});
+            cx += xyz[0]; cy += xyz[1];
+        }
+        indigoFree(atom);
+    }
+    if (atoms >= 0) indigoFree(atoms);
+    if (pos.size() < 2) return;
+    cx /= pos.size(); cy /= pos.size();
+    QHash<int, int> at;
+    for (int i = 0; i < pos.size(); ++i) at.insert(pos[i].index, i);
+
+    double sum = 0;
+    int count = 0;
+    const int bonds = indigoIterateBonds(mol);
+    int bond;
+    while (bonds >= 0 && (bond = indigoNext(bonds)) > 0) {
+        const int source = indigoSource(bond), destination = indigoDestination(bond);
+        const int i = source >= 0 ? at.value(indigoIndex(source), -1) : -1;
+        const int j = destination >= 0 ? at.value(indigoIndex(destination), -1) : -1;
+        if (i >= 0 && j >= 0) { sum += std::hypot(pos[i].x - pos[j].x, pos[i].y - pos[j].y); ++count; }
+        if (source >= 0) indigoFree(source);
+        if (destination >= 0) indigoFree(destination);
+        indigoFree(bond);
+    }
+    if (bonds >= 0) indigoFree(bonds);
+    const double mean = count > 0 ? sum / count : 0;
+    if (mean < 1e-6 || std::abs(mean - 1.0) < 0.02) return;
+    const double k = 1.0 / mean;
+    for (const Pos& p : pos) {
+        const int a = indigoGetAtom(mol, p.index);
+        if (a < 0) continue;
+        indigoSetXYZ(a, float(cx + (p.x - cx) * k), float(cy + (p.y - cy) * k), 0);
+        indigoFree(a);
+    }
+}
+
 void IndigoService::parseIndigoBatchFile(const QUrl &fileUrl, const QString &format) {
     QString path = fileUrl.toLocalFile();
     if (path.isEmpty()) { emit indigoBatchParsed("", "Invalid file path."); return; }
@@ -991,15 +1056,28 @@ void IndigoService::parseIndigoBatchFile(const QUrl &fileUrl, const QString &for
             if (reader >= 0) {
                 int item = 0;
                 int count = 0;
+                int skipped = 0;
+                QString firstSkipError;
                 const int limit = 500;
                 while (count < limit && (item = indigoNext(reader)) > 0) {
                     // SMILES (and some CDX/CML sources) carry no 2D coordinates - indigoLayout()
                     // must run before serializing, or every atom collapses onto (0,0) and the
                     // batch picker's thumbnail renders as a blank point (same bug class as the
                     // indigoExtractCommonScaffold collapse fixed earlier for scaffold detection).
-                    if (indigoLayout(item) < 0) qWarning() << "Indigo: batch record layout failed:" << indigoGetLastError();
+                    // A CML or CDX molecule that was drawn keeps its drawing: layout runs only
+                    // where there are no 2D coordinates to keep. A reaction is always laid
+                    // out, because the canvas arranges its molecules again when it opens.
                     bool isRxn = indigoCountReactants(item) >= 0;
+                    const bool layout = format == "smiles" || isRxn || needs2dLayout(item);
+                    if (layout) {
+                        if (indigoLayout(item) < 0) qWarning() << "Indigo: batch record layout failed:" << indigoGetLastError();
+                    } else {
+                        scaleToUnitBondLength(item);
+                    }
                     const char* text = isRxn ? indigoRxnfile(item) : indigoMolfile(item);
+                    if (!text) {
+                        if (skipped++ == 0) firstSkipError = QString::fromUtf8(indigoGetLastError());
+                    }
                     if (text) {
                         QJsonObject rec;
                         rec["molfile"] = QString::fromUtf8(text);
@@ -1017,6 +1095,7 @@ void IndigoService::parseIndigoBatchFile(const QUrl &fileUrl, const QString &for
                     error = QString("This %1 file holds more than %2 records. Only the first %2 were loaded.")
                                 .arg(format).arg(limit);
                 }
+                if (skipped > 0) error = skippedRecordsNote(skipped, count, firstSkipError, error);
                 indigoFree(reader);
             } else {
                 error = QString("Failed to open %1 file: %2").arg(format, QString::fromUtf8(indigoGetLastError()));

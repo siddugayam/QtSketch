@@ -314,6 +314,25 @@ static void test_mzmlStrictRejections() {
                   anyContainsWarning(badSuppRes.warnings, QStringLiteral("signal to noise array")),
               "corrupt supplementary binaryDataArray is skipped with a warning; m/z and intensity still import");
     }
+    // MS-Numpress on an extra array is skipped with a warning; on m/z it stays fatal (case 1).
+    {
+        const QByteArray numpressSuppXml = QByteArrayLiteral(
+            "<?xml version=\"1.0\"?><mzML><run><spectrumList count=\"1\">"
+            "<spectrum index=\"0\" id=\"scan=1\" defaultArrayLength=\"1\">"
+            "<cvParam accession=\"MS:1000511\" value=\"1\"/>"
+            "<binaryDataArrayList count=\"3\">"
+            "<binaryDataArray><cvParam accession=\"MS:1000523\"/><cvParam accession=\"MS:1000576\"/>"
+            "<cvParam accession=\"MS:1000514\"/><binary>") + makeRawFloatBytes({100.0}, true, false) + QByteArrayLiteral("</binary></binaryDataArray>"
+            "<binaryDataArray><cvParam accession=\"MS:1000523\"/><cvParam accession=\"MS:1000576\"/>"
+            "<cvParam accession=\"MS:1000515\"/><binary>") + makeRawFloatBytes({500.0}, true, false) + QByteArrayLiteral("</binary></binaryDataArray>"
+            "<binaryDataArray><cvParam accession=\"MS:1002314\" name=\"MS-Numpress short logged float compression\"/>"
+            "<cvParam accession=\"MS:1000517\" name=\"signal to noise array\"/><binary>AAAA</binary></binaryDataArray>"
+            "</binaryDataArrayList></spectrum></spectrumList></run></mzML>");
+        const auto r = ms::MzmlReader::readBytes(numpressSuppXml);
+        CHECK(r.ok && r.experiment.spectra.size() == 1 && r.experiment.spectra[0].peaks.size() == 1 &&
+                  anyContainsWarning(r.warnings, QStringLiteral("MS-Numpress")),
+              "MS-Numpress on a supplementary array is skipped with a warning; the spectrum still imports");
+    }
     // Corrupt primary array stays strict (see badB64Xml above); unknown-role array is skipped.
     const QByteArray unknownRoleXml = QByteArrayLiteral(
         "<?xml version=\"1.0\"?><mzML><run><spectrumList count=\"1\">"
@@ -1277,6 +1296,38 @@ static void test_importExportRobustness() {
                   pep.experiment.spectra[1].precursors[0].hasChargeState &&
                   pep.experiment.spectra[1].precursors[0].chargeState == 2,
               "PEPMASS with charge 0 imports with the charge unknown");
+        // A global CHARGE must not replace an explicit unknown charge in PEPMASS.
+        const auto pepGlobal = ms::MgfReader::readBytes(QByteArrayLiteral(
+            "CHARGE=2+\n"
+            "BEGIN IONS\nPEPMASS=445.12 1000 0\n100 10\nEND IONS\n"
+            "BEGIN IONS\nPEPMASS=445.12 1000\n100 10\nEND IONS\n"
+            "BEGIN IONS\nPEPMASS=445.12 1000 0\nCHARGE=3+\n100 10\nEND IONS\n"
+            "BEGIN IONS\nCHARGE=3+\nPEPMASS=445.12 1000 0\n100 10\nEND IONS\n"));
+        CHECK(pepGlobal.ok && pepGlobal.experiment.spectra.size() == 4 &&
+                  !pepGlobal.experiment.spectra[0].precursors[0].hasChargeState &&
+                  pepGlobal.experiment.spectra[1].precursors[0].chargeState == 2 &&
+                  pepGlobal.experiment.spectra[2].precursors[0].chargeState == 3 &&
+                  pepGlobal.experiment.spectra[3].precursors[0].chargeState == 3,
+              "PEPMASS charge 0 stays unknown under a global CHARGE; a CHARGE line in the block applies in either order");
+        // A charge without a sign in a negative-mode file is negative.
+        const auto neg = ms::MgfReader::readBytes(QByteArrayLiteral(
+            "CHARGE=2-\n"
+            "BEGIN IONS\nPEPMASS=300.1 500 3\n100 10\nEND IONS\n"
+            "BEGIN IONS\nPEPMASS=300.1\nCHARGE=1\n100 10\nEND IONS\n"
+            "BEGIN IONS\nPEPMASS=300.1 500 3+\n100 10\nEND IONS\n"
+            "CHARGE=0\n"
+            "BEGIN IONS\nPEPMASS=300.1 500 3\nCHARGE=2-\n100 10\nEND IONS\n"
+            "BEGIN IONS\nPEPMASS=300.1 500 3\n100 10\nEND IONS\n"));
+        CHECK(neg.ok && neg.experiment.spectra.size() == 5 &&
+                  neg.experiment.spectra[3].precursors[0].chargeState == -3 &&
+                  neg.experiment.spectra[4].precursors[0].chargeState == 3 &&
+                  neg.experiment.spectra[4].polarity == ms::MSPolarity::Unknown &&
+                  neg.experiment.spectra[0].precursors[0].chargeState == -3 &&
+                  neg.experiment.spectra[0].polarity == ms::MSPolarity::Negative &&
+                  neg.experiment.spectra[1].precursors[0].chargeState == -1 &&
+                  neg.experiment.spectra[2].precursors[0].chargeState == 3 &&
+                  neg.experiment.spectra[2].polarity == ms::MSPolarity::Positive,
+              "an unsigned charge follows a negative global CHARGE; a signed one overrides it");
         CHECK(sp[2].hasRetentionTime && std::abs(sp[2].retentionTimeSeconds - 0.0015) < 1e-12,
               "RTINSECONDS=1.5e-3 parses as an exponent, not a range");
     }

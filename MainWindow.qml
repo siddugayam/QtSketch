@@ -523,6 +523,9 @@ ApplicationWindow {
     // them would leave out, for example "2 text labels, 1 image"; "" when nothing.
     function lossySaveSummary(fmt) {
         if (fmt !== "mol" && fmt !== "sdf" && fmt !== "rxn") return ""
+        // The property panel fills its copy of the SDF fields about 0.6 s after a tab
+        // switch or a record load. Ask the document now, so a quick save still warns.
+        if (activeSketch) activeSketch.sendCommand("getSdfProps", [])
         const p = activeSketch ? activeSketch.primitives : null
         const parts = []
         function add(n, one, many) { if (n > 0) parts.push(n + " " + (n === 1 ? one : many)) }
@@ -530,6 +533,16 @@ ApplicationWindow {
             add(p.texts ? p.texts.length : 0, "text label", "text labels")
             add(p.images ? p.images.length : 0, "image", "images")
             add(p.brackets ? p.brackets.length : 0, "bracket", "brackets")
+            // A MOL or SDF file has no arrows or plus signs. An RXN file holds one
+            // reaction, so it keeps one arrow and no multitail arrow.
+            const arrows = p.rxnArrows ? p.rxnArrows.length : 0
+            if (fmt === "rxn") {
+                add(arrows - 1, "extra reaction arrow", "extra reaction arrows")
+            } else {
+                add(arrows, "reaction arrow", "reaction arrows")
+                add(p.rxnPluses ? p.rxnPluses.length : 0, "plus sign", "plus signs")
+            }
+            add(p.multitailArrows ? p.multitailArrows.length : 0, "multitail arrow", "multitail arrows")
         }
         add(propPanel && propPanel.sdfProps ? Object.keys(propPanel.sdfProps).length : 0,
             "SDF data field", "SDF data fields")

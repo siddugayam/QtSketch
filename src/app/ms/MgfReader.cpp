@@ -103,6 +103,11 @@ MSIOResult MgfReader::parseDevice(QIODevice* device,
     MSPolarity defaultPolarity = MSPolarity::Unknown;
     MSSpectrum curSpec;
     MSPrecursorInfo precursorDefaults;
+    // Per block: whether a CHARGE line was seen, and which charges came without a sign.
+    // Signs are settled at END IONS, so the order of the lines does not matter.
+    bool blockChargeSeen = false;
+    bool defaultsUnsigned = false;
+    std::vector<bool> precursorUnsigned;
     qint64 nextPeakId = 1;
     qint64 lineNum = 0;
     int multiChargeCount = 0;
@@ -139,6 +144,9 @@ MSIOResult MgfReader::parseDevice(QIODevice* device,
                 precursorDefaults = MSPrecursorInfo{};
                 precursorDefaults.hasChargeState = defaultCharge != 0;
                 precursorDefaults.chargeState = defaultCharge;
+                blockChargeSeen = false;
+                defaultsUnsigned = false;
+                precursorUnsigned.clear();
                 continue;
             }
 
@@ -182,6 +190,15 @@ MSIOResult MgfReader::parseDevice(QIODevice* device,
                  precursorDefaults.hasCollisionEnergy)) {
                 curSpec.precursors.push_back(precursorDefaults);
             }
+            // A charge without a sign takes the sign of a negative-mode spectrum.
+            if (curSpec.polarity == MSPolarity::Negative) {
+                if (defaultsUnsigned && precursorDefaults.chargeState > 0)
+                    precursorDefaults.chargeState = -precursorDefaults.chargeState;
+                for (size_t i = 0; i < curSpec.precursors.size() && i < precursorUnsigned.size(); ++i) {
+                    MSPrecursorInfo& prec = curSpec.precursors[i];
+                    if (precursorUnsigned[i] && prec.hasChargeState && prec.chargeState > 0) prec.chargeState = -prec.chargeState;
+                }
+            }
             for (MSPrecursorInfo& prec : curSpec.precursors) {
                 if (!prec.hasChargeState) {
                     prec.hasChargeState = precursorDefaults.hasChargeState;
@@ -220,6 +237,7 @@ MSIOResult MgfReader::parseDevice(QIODevice* device,
                     return res;
                 }
                 MSPrecursorInfo curPrec;
+                bool unsignedCharge = false;
                 curPrec.hasSelectedIonMz = true;
                 curPrec.selectedIonMz = pmz;
                 curPrec.hasIsolationTargetMz = true;
@@ -235,9 +253,15 @@ MSIOResult MgfReader::parseDevice(QIODevice* device,
                 }
                 if (parts.size() >= 3 && isUnknownMgfCharge(QString::fromUtf8(parts[2]))) {
                     // Charge 0 means unknown, as for CHARGE=0; leave hasChargeState false.
+                    // The file-level CHARGE must not fill it in again at END IONS. A CHARGE
+                    // line inside this block still applies, before or after this line.
                     ++unknownChargeCount;
                     curPrec.hasChargeState = false;
                     curPrec.chargeState = 0;
+                    if (!blockChargeSeen) {
+                        precursorDefaults.hasChargeState = false;
+                        precursorDefaults.chargeState = 0;
+                    }
                 } else if (parts.size() >= 3) {
                     int z = 0;
                     MSPolarity pol = MSPolarity::Unknown;
@@ -246,15 +270,19 @@ MSIOResult MgfReader::parseDevice(QIODevice* device,
                         res.error = QStringLiteral("MGF line %1: invalid PEPMASS charge '%2'").arg(lineNum).arg(val);
                         return res;
                     }
+                    unsignedCharge = pol == MSPolarity::Unknown;
                     curPrec.hasChargeState = true;
                     curPrec.chargeState = z;
                     if (firstOnly) ++multiChargeCount;
                     if (pol != MSPolarity::Unknown) curSpec.polarity = pol;
                 }
                 curSpec.precursors.push_back(std::move(curPrec));
+                precursorUnsigned.push_back(unsignedCharge);
             } else if (key == QLatin1String("CHARGE") && isUnknownMgfCharge(val)) {
                 // Charge 0 or empty means unknown; leave hasChargeState false.
                 ++unknownChargeCount;
+                blockChargeSeen = true;
+                defaultsUnsigned = false;
                 precursorDefaults.hasChargeState = false;
                 precursorDefaults.chargeState = 0;
                 curSpec.polarity = MSPolarity::Unknown;
@@ -267,6 +295,8 @@ MSIOResult MgfReader::parseDevice(QIODevice* device,
                     return res;
                 }
                 if (firstOnly) ++multiChargeCount;
+                blockChargeSeen = true;
+                defaultsUnsigned = pol == MSPolarity::Unknown;
                 precursorDefaults.hasChargeState = true;
                 precursorDefaults.chargeState = z;
                 if (pol != MSPolarity::Unknown) curSpec.polarity = pol;

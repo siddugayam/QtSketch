@@ -1,6 +1,6 @@
 # Known issues and how to reproduce them
 
-Last updated 12 December 2026, after the fifth, sixth and seventh bug sweeps.
+Last updated 14 December 2026, after the fifth to eighth bug sweeps.
 
 The items below were found during the sweeps and not fixed, because each needs a design decision or a larger change than a bug-fix pull request should carry. Where they are known, an item gives the place in the code, the steps that show the fault, and what a fix would involve.
 
@@ -34,6 +34,7 @@ How each item was confirmed is stated on the item:
 - Where: `src/v8_process.cpp`, `getSdfBatchMolfiles` (limit of 500 unless called with `"all"`), and `MainWindow.qml`, the `sdfRecordPicker` handlers.
 - Steps: open an SDF file with 600 records. Run Find Common Scaffold, R-group decomposition, Rank by Similarity, or Export as Image Grid. Each uses records 1 to 500. Records that cannot be read, and reaction records, are skipped without a count.
 - Export Batch to File and Align to Scaffold already use every record.
+- Since the change of 14 December 2026 a reaction record of an RDF, CML or CDX file is kept in the batch and opens as a reaction. Before, it was dropped when the file was opened. The analysis tools named above still skip reaction records.
 - A fix needs: a decision between lifting the limit for these tools (memory and time grow with the file) and stating the limit in the result message.
 
 ### 1.4 RDF, SMILES, CML and CDX batches are cut to 500 records
@@ -46,6 +47,13 @@ How each item was confirmed is stated on the item:
 ### 1.5 Recent-file list holds five entries joined by `|`
 
 - Since the change of 12 December 2026 a `|` in a file name is stored as `%7C`, so the entry is no longer split. A list-valued setting would be cleaner and needs a one-time migration of the stored value (`MainWindow.qml`, `uiSettings.recentFilesJoined`).
+
+### 1.6 A SMILES file that starts with a byte-order mark loses its first line
+
+- Confirmed by: running the code.
+- Where: `src/app/IndigoService.cpp`, `parseIndigoBatchFile`. Indigo reads the file by its path, and the three bytes of the mark become part of the first SMILES.
+- Steps: save a `.smi` file from Windows Notepad as "UTF-8 with BOM" and open it. The first line is left out. Since the change of 14 December 2026 a note says that one record could not be read.
+- A fix needs: reading the file into memory, dropping the mark, and passing the text to Indigo with `indigoReadBuffer`.
 
 ## 2. Document and canvas
 
@@ -98,6 +106,22 @@ How each item was confirmed is stated on the item:
 - Steps: set isotope 13 on a carbon, turn the atom into a list such as N,O, save and reopen. The isotope is gone, because a list atom in a molfile has none. An explicit valence is lost in the same way.
 - A fix needs: clearing the isotope and the valence when the list is set, so that the canvas shows what the file will hold.
 
+### 2.8 Copy as Image copies what the window shows
+
+- Confirmed by: code reading.
+- Where: `ChemCanvas.qml`, `_grabClean` and `copyAsImage`. The image is a grab of the canvas item. The grid, the selection frame and the tool overlay are hidden for the grab. The blue colour of selected atoms and bonds (`MoleculeLayer.qml`, `LabelLayer.qml`) and the red of a bond with a stereo warning are not.
+- Steps (a): draw a molecule, press Ctrl+A, choose Copy as Image and paste into a document. The structure is blue.
+- Steps (b): zoom in until part of the structure is outside the window, then copy. The image holds only the visible part, at screen resolution.
+- A fix needs: a decision between hiding the selection for the grab and building the image with `RenderScene`, as Export does. The second gives the whole drawing, but the picture then follows the export drawing code (see 2.4 and 2.9).
+
+### 2.9 Other differences between an export and the canvas
+
+All confirmed by code reading, in `src/app/render/RenderScene.cpp`. None was compared in exported files by eye.
+
+- **Text above or below a slanted arrow** (`paintRxnArrows`). The export places the text 2 points above or below the middle of the arrow. On an arrow that is not horizontal the line runs through the text. The canvas moves the text sideways from the line (`MoleculeLayer.qml`, the arrow text block).
+- **Double bonds** (`paintBonds`, `computeDoubleBondOffset`). The export draws the second line at full length, 0.15 units from the first. The canvas shortens it by 15% at each end and uses the spacing of the style sheet (about 0.18 of a bond length).
+- **Atom-map numbers, R/S labels and attachment-point marks** (`paintAtoms`). The canvas shows them (`LabelLayer.qml`). An export leaves them out, so a mapped reaction is exported without its map numbers. Decide which of the three an export should show.
+
 ## 3. Chemical names
 
 Rows marked "by reading" were judged wrong by reading the name. The last row is a design choice. Every other row was confirmed by round trip. To reproduce a row, load the SMILES in the app and generate the IUPAC name. "Pinned" means the current output is recorded in `tests/iupac_namer_test.cpp`, so a fix must update that test. The round-trip scripts and result tables are kept outside the repository and can be sent on request.
@@ -130,6 +154,7 @@ All confirmed by code reading.
 - **Activation methods outside the built-in list are dropped on import.** Import an mzML file whose precursor uses an activation term the reader does not list, export it, and compare the `<activation>` elements.
 - **No option for 64-bit intensities on export** (`MSFacade.cpp`, `exportMzmlToUrl`). Intensities are written as 32-bit floats. Writing 64-bit whenever 32-bit loses precision was tried and taken back, because most measured values lose a little precision at 32 bits and the rule would have switched most exports (the share was not measured).
 - **MGF, MSP and DTA imports record an isolation window** whose target is the precursor m/z, although these formats do not state one (`MgfReader.cpp`, `MspReader.cpp`, `DtaReader.cpp`). An exported mzML then carries a window the source file never gave. Decide whether to leave the window out.
+- **One negative intensity stops the whole import** (`MzmlReader.cpp`, `MgfReader.cpp`, `MspReader.cpp`, `DtaReader.cpp`). A file with a negative intensity or m/z value is refused with "contains negative m/z or intensity value". A test asserts this, and the mzML writer refuses such values too. Profile data after baseline subtraction can hold small negative intensities. Decide whether those files should open, with the values kept or set to zero and a note shown.
 - Test coverage gap, not a fault: the test data hold no file written by OpenMS or Pyteomics.
 
 ## 5. Biopolymer classes

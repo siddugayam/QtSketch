@@ -245,7 +245,12 @@ void V8Process::sendCommand(const QString& cmd, const QVariantList& args) {
             int index = args[0].toInt();
             QString mf = m_sdfBatch.molfileAt(index);
             if (mf.isEmpty()) return; // matches the real code's silent no-response early return
-            m_docState->deserializeMol(mf);
+            // A reaction record (RDF, CML, CDX) opens as a reaction, with its arrow.
+            if (mf.trimmed().startsWith(QLatin1String("$RXN"))) {
+                m_docState->replaceWithReaction(mf);
+            } else {
+                m_docState->deserializeMol(mf);
+            }
             m_sdfProps = m_sdfBatch.propsAt(index);
             applyLocalState();
             emit structureReady(QStringLiteral("sdf_batch_load"), QString());
@@ -595,6 +600,9 @@ bool V8Process::replaceWithReaction(const QString& text) {
     return true;
 }
 bool V8Process::loadStructure(const QString& format, const QString& data, bool centerOnPage, bool preserveExtensions) {
+    // SDF data fields belong to the record they came with. A new structure has none;
+    // a result for the same structure (layout, aromatize and the like) keeps them.
+    if (!preserveExtensions) m_sdfProps.clear();
     if (data.trimmed().startsWith(QStringLiteral("$RXN"))) {
         const bool ok = preserveExtensions ? m_docState->applyReactionResult(data)
                                            : m_docState->replaceWithReaction(data);
