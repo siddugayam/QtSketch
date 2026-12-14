@@ -11,6 +11,11 @@
 #include <QSysInfo>
 
 #ifdef Q_OS_WIN
+// Keep windows.h from defining min/max macros: this file is part of a unity build,
+// so the macros would break std::min/std::max in every source compiled after it.
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <windows.h>
 #include <psapi.h>
 #endif
