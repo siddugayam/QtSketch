@@ -195,6 +195,12 @@ std::vector<FusedRingOrientationResult> computeAllPreferredOrientations(const Fu
     // reflection (flip y), times 2 more for a 180-degree rotation -- a small,
     // chemically-meaningful candidate set (not continuous/arbitrary rotation
     // search), generalizing the old code's 12 discrete hex symmetries.
+    bool hasSevenPlusRing = false;
+    for (int s : input.ringSizes) {
+        if (s >= 7) { hasSevenPlusRing = true; break; }
+    }
+    const double rowTol = (hasSevenPlusRing && num_rings >= 4) ? 0.50 : 0.10;
+
     std::vector<double> candidateRotations;
     auto addRotations = [&](const std::vector<FusedRingEdge> &edges) {
         for (const auto &edge : edges) {
@@ -207,6 +213,27 @@ std::vector<FusedRingOrientationResult> computeAllPreferredOrientations(const Fu
     };
     addRotations(input.fusions);
     addRotations(input.closingFusions);
+    if (hasSevenPlusRing && num_rings >= 4) {
+        for (int k = 0; k < num_rings; ++k) {
+            if (input.ringSizes[k] < 7 || adj[k].size() < 2) continue;
+            for (size_t a = 0; a < adj[k].size(); ++a) {
+                for (size_t b = a + 1; b < adj[k].size(); ++b) {
+                    int ni = adj[k][a].neighbor;
+                    int nj = adj[k][b].neighbor;
+                    if (ni == nj) continue;
+                    double v1x = placed[ni].x - placed[k].x, v1y = placed[ni].y - placed[k].y;
+                    double v2x = placed[nj].x - placed[k].x, v2y = placed[nj].y - placed[k].y;
+                    double len1 = std::hypot(v1x, v1y), len2 = std::hypot(v2x, v2y);
+                    if (len1 > 1e-6 && len2 > 1e-6 &&
+                        (v1x * v2x + v1y * v2y) < -0.70710678 * len1 * len2) {
+                        double axis = std::atan2(placed[nj].y - placed[ni].y, placed[nj].x - placed[ni].x);
+                        candidateRotations.push_back(-axis);
+                        candidateRotations.push_back(-axis + PI);
+                    }
+                }
+            }
+        }
+    }
     if (candidateRotations.empty()) candidateRotations.push_back(0.0);
 
     struct CandidateResult {
@@ -239,7 +266,7 @@ std::vector<FusedRingOrientationResult> computeAllPreferredOrientations(const Fu
             double block_y = 0.0;
             for (size_t i = 0; i < sortedByY.size(); ) {
                 size_t j = i;
-                while (j < sortedByY.size() && std::abs(sortedByY[j].second - sortedByY[i].second) < 0.1) j++;
+                while (j < sortedByY.size() && std::abs(sortedByY[j].second - sortedByY[i].second) < rowTol) j++;
                 int blockSize = static_cast<int>(j - i);
                 if (blockSize > max_block_size) {
                     max_block_size = blockSize;
@@ -253,7 +280,7 @@ std::vector<FusedRingOrientationResult> computeAllPreferredOrientations(const Fu
             {
                 double sum = 0.0; int cnt = 0;
                 for (auto &p : cur_pos) {
-                    if (std::abs(p.second - y_main) < 0.1) { sum += p.first; cnt++; }
+                    if (std::abs(p.second - y_main) < rowTol) { sum += p.first; cnt++; }
                 }
                 if (cnt > 0) x_mid = sum / cnt;
             }
@@ -262,7 +289,7 @@ std::vector<FusedRingOrientationResult> computeAllPreferredOrientations(const Fu
             for (int i = 0; i < num_rings; i++) {
                 double y_rel = cur_pos[i].second - y_main;
                 double x_rel = cur_pos[i].first - x_mid;
-                bool above_axis = (y_rel > 0.1), below_axis = (y_rel < -0.1), bisect_h = (std::abs(y_rel) <= 0.1);
+                bool above_axis = (y_rel > rowTol), below_axis = (y_rel < -rowTol), bisect_h = (std::abs(y_rel) <= rowTol);
                 bool right_axis = (x_rel > 0.1), left_axis = (x_rel < -0.1), bisect_v = (std::abs(x_rel) <= 0.1);
 
                 if (above_axis && right_axis) ur += 1.0;
@@ -309,7 +336,7 @@ std::vector<FusedRingOrientationResult> computeAllPreferredOrientations(const Fu
         std::vector<int> non_main_rings;
         std::vector<int> row_bucket(num_rings, 0);
         for (int i = 0; i < num_rings; ++i) {
-            if (std::abs(c.pos[i].second - c.y_main) > 0.1) {
+            if (std::abs(c.pos[i].second - c.y_main) > rowTol) {
                 non_main_rings.push_back(i);
             }
         }
@@ -324,7 +351,7 @@ std::vector<FusedRingOrientationResult> computeAllPreferredOrientations(const Fu
             double y = c.pos[ri].second;
             if (idx == 0) {
                 bucket_anchor_y = y;
-            } else if (std::abs(y - bucket_anchor_y) > 0.1) {
+            } else if (std::abs(y - bucket_anchor_y) > rowTol) {
                 ++current_bucket;
                 bucket_anchor_y = y;
             }
