@@ -810,7 +810,158 @@ std::map<int, QChar> computeAtomCIP(int mol) {
     }
     if (allResolved) return result;
 
+    // Extract 6-membered rings and heavy adjacency for symmetric 1,4-cyclohexane r/s perception.
+    std::vector<std::set<int>> rings6;
+    {
+        int sIter = indigoIterateSSSR(mol);
+        if (sIter >= 0) {
+            int rSub = 0;
+            while ((rSub = indigoNext(sIter)) > 0) {
+                if (indigoCountAtoms(rSub) == 6) {
+                    std::set<int> rSet;
+                    int aIt = indigoIterateAtoms(rSub);
+                    if (aIt >= 0) {
+                        int ra = 0;
+                        while ((ra = indigoNext(aIt)) > 0) { rSet.insert(indigoIndex(ra)); indigoFree(ra); }
+                        indigoFree(aIt);
+                    }
+                    if (rSet.size() == 6) rings6.push_back(std::move(rSet));
+                }
+                indigoFree(rSub);
+            }
+            indigoFree(sIter);
+        }
+    }
+    int nAtoms = indigoCountAtoms(mol);
+    std::vector<int> atomZ(nAtoms, 0);
+    std::vector<int> heavyDeg(nAtoms, 0);
+    std::vector<std::vector<std::pair<int, int>>> adj(nAtoms);
+    if (!rings6.empty()) {
+        int aIt = indigoIterateAtoms(mol);
+        if (aIt >= 0) {
+            int a = 0;
+            while ((a = indigoNext(aIt)) > 0) {
+                int ai = indigoIndex(a);
+                if (ai >= 0 && ai < nAtoms) {
+                    atomZ[ai] = indigoAtomicNumber(a);
+                    int nIt = indigoIterateNeighbors(a);
+                    if (nIt >= 0) {
+                        int nb = 0;
+                        while ((nb = indigoNext(nIt)) > 0) {
+                            int ni = indigoIndex(nb);
+                            if (ni >= 0 && ni < nAtoms && indigoAtomicNumber(nb) > 1) {
+                                int b = indigoBond(nb);
+                                int ord = (b >= 0) ? indigoBondOrder(b) : 1;
+                                if (b >= 0) indigoFree(b);
+                                heavyDeg[ai]++;
+                                adj[ai].push_back({ni, ord});
+                            }
+                            indigoFree(nb);
+                        }
+                        indigoFree(nIt);
+                    }
+                }
+                indigoFree(a);
+            }
+            indigoFree(aIt);
+        }
+
+        // Deterministic geometric cis/trans -> r/s assignment for tertiary symmetric
+        // 1,4-disubstituted cyclohexanes (IUPAC P-93.5.1.1.2): trans = (1r,4r), cis = (1s,4s).
+        auto computePyrParity = [&](int atomIdx, int extAtom, int rNei1, int rNei2, int &outParity) -> bool {
+            int aH = indigoGetAtom(mol, atomIdx);
+            if (aH < 0) return false;
+            const int *rawPyr = indigoStereocenterPyramid(aH);
+            int pyr[4] = {-1, -1, -1, -1};
+            if (rawPyr) {
+                for (int k = 0; k < 4; ++k) pyr[k] = rawPyr[k];
+            }
+            indigoFree(aH);
+            if (!rawPyr) return false;
+            int targets[3] = {extAtom, rNei1, rNei2};
+            int pos[4] = {-1, -1, -1, -1};
+            for (int t = 0; t < 3; ++t) {
+                for (int k = 0; k < 4; ++k) {
+                    if (pyr[k] == targets[t]) { pos[t] = k; break; }
+                }
+                if (pos[t] < 0) return false;
+            }
+            if (pos[0] == pos[1] || pos[0] == pos[2] || pos[1] == pos[2]) return false;
+            pos[3] = 6 - pos[0] - pos[1] - pos[2];
+            int inv = 0;
+            for (int i = 0; i < 4; ++i) {
+                for (int j = i + 1; j < 4; ++j) {
+                    if (pos[i] > pos[j]) inv++;
+                }
+            }
+            outParity = inv % 2;
+            return true;
+        };
+
+        for (const auto &r : rings6) {
+            bool allSingleC = true;
+            for (int ra : r) {
+                if (ra < 0 || ra >= nAtoms || atomZ[ra] != 6) { allSingleC = false; break; }
+                for (const auto &e : adj[ra]) {
+                    if (r.count(e.first) && e.second != 1) { allSingleC = false; break; }
+                }
+                if (!allSingleC) break;
+            }
+            if (!allSingleC) continue;
+
+            for (int u : absIndices) {
+                if (!r.count(u) || result.count(u) || heavyDeg[u] != 3) continue;
+                std::vector<int> rNeisU;
+                int extU = -1;
+                for (const auto &e : adj[u]) {
+                    if (r.count(e.first)) rNeisU.push_back(e.first);
+                    else extU = e.first;
+                }
+                if (rNeisU.size() != 2 || extU < 0) continue;
+
+                auto stepCH2 = [&](int prev, int cur) -> int {
+                    if (heavyDeg[cur] != 2 || absIndices.count(cur)) return -1;
+                    for (const auto &e : adj[cur]) {
+                        if (r.count(e.first) && e.first != prev) return e.first;
+                    }
+                    return -1;
+                };
+                int a1 = rNeisU[0], a2 = rNeisU[1];
+                int b1 = stepCH2(u, a1), b2 = stepCH2(u, a2);
+                if (b1 < 0 || b2 < 0) continue;
+                int opp1 = stepCH2(a1, b1), opp2 = stepCH2(a2, b2);
+                if (opp1 < 0 || opp1 != opp2 || opp1 == u) continue;
+                int v = opp1;
+                if (!absIndices.count(v) || result.count(v) || heavyDeg[v] != 3) continue;
+
+                int extV = -1;
+                for (const auto &e : adj[v]) {
+                    if (!r.count(e.first)) { extV = e.first; break; }
+                }
+                if (extV < 0) continue;
+
+                int parU = 0, parV = 0;
+                if (computePyrParity(u, extU, a1, a2, parU) &&
+                    computePyrParity(v, extV, b1, b2, parV)) {
+                    QChar desc = (parU == parV) ? QLatin1Char('r') : QLatin1Char('s');
+                    result[u] = desc;
+                    result[v] = desc;
+                }
+            }
+        }
+
+        allResolved = true;
+        for (int idx : absIndices) {
+            if (!result.count(idx)) {
+                allResolved = false;
+                break;
+            }
+        }
+        if (allResolved) return result;
+    }
+
     if (indigoAddCIPStereoDescriptors(mol) >= 0) {
+        std::vector<int> indigoFilled;
         int stIter = indigoIterateStereocenters(mol);
         if (stIter >= 0) {
             for (int a = indigoNext(stIter); a > 0; a = indigoNext(stIter)) {
@@ -819,12 +970,52 @@ std::map<int, QChar> computeAtomCIP(int mol) {
                     int cip = indigoStereocenterCIPDescriptor(a);
                     if (cip == 2) result[idx] = 's';
                     else if (cip == 3) result[idx] = 'r';
-                    else if (cip == 4) result[idx] = 'S';
-                    else if (cip == 5) result[idx] = 'R';
+                    else if (cip == 4) { result[idx] = 'S'; indigoFilled.push_back(idx); }
+                    else if (cip == 5) { result[idx] = 'R'; indigoFilled.push_back(idx); }
                 }
                 indigoFree(a);
             }
             indigoFree(stIter);
+        }
+        // Normalize order-dependent uppercase R/S on symmetric 1,4-disubstituted
+        // cyclohexanes to pseudoasymmetric r/s (IUPAC P-93.5.1.1.2).
+        if (!indigoFilled.empty() && !rings6.empty()) {
+            for (int idx : indigoFilled) {
+                bool isSym14Cyclohexane = false;
+                for (const auto &r : rings6) {
+                    if (!r.count(idx)) continue;
+                    bool allSingleC = true;
+                    std::vector<int> ringNeis;
+                    for (int ra : r) {
+                        if (ra < 0 || ra >= nAtoms || atomZ[ra] != 6) { allSingleC = false; break; }
+                        for (const auto &e : adj[ra]) {
+                            if (r.count(e.first) && e.second != 1) { allSingleC = false; break; }
+                            if (ra == idx && r.count(e.first)) ringNeis.push_back(e.first);
+                        }
+                        if (!allSingleC) break;
+                    }
+                    if (!allSingleC || ringNeis.size() != 2) continue;
+                    auto stepCH2 = [&](int prev, int cur) -> int {
+                        if (heavyDeg[cur] != 2 || absIndices.count(cur)) return -1;
+                        for (const auto &e : adj[cur]) {
+                            if (r.count(e.first) && e.first != prev) return e.first;
+                        }
+                        return -1;
+                    };
+                    int v1 = stepCH2(idx, ringNeis[0]);
+                    int v2 = stepCH2(idx, ringNeis[1]);
+                    if (v1 < 0 || v2 < 0) continue;
+                    int opp1 = stepCH2(ringNeis[0], v1);
+                    int opp2 = stepCH2(ringNeis[1], v2);
+                    if (opp1 >= 0 && opp1 == opp2 && opp1 != idx && absIndices.count(opp1)) {
+                        isSym14Cyclohexane = true;
+                        break;
+                    }
+                }
+                if (isSym14Cyclohexane) {
+                    result[idx] = (result[idx] == 'R') ? QLatin1Char('r') : QLatin1Char('s');
+                }
+            }
         }
     }
     return result;

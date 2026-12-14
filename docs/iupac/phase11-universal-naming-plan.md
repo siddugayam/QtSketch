@@ -89,7 +89,7 @@
 
 ## Verified WS3 (`v142c`) Scorecard
 
-- **Commit Status:** Uncommitted & unpushed on `phase10-iupac` (over WS2 commit `53e6d733`)
+- **Commit Status:** Committed locally on `phase10-iupac` (`610348ff`, over WS2 commit `53e6d733`)
 - **FDA Batch Coverage:** `3,268 / 3,311` (`98.70%`), `LOST: 0`
 - **OPSIN 2.8.0 + RDKit InChIKey Audit (`N = 3,268`, vs `v141b`):**
   - `EXACT_INCHIKEY`: **`2,934`** (`89.78%`) — **`+33` exact gains**, **`0` regressions**:
@@ -108,3 +108,29 @@
 - **Unit Tests (`iupac_namer_test.exe`):** **`2,724 passed, 0 failed`** (`17` updated IUPAC-2013 expectations + `20` exact + `20` 5-seed determinism `WS3_P11` tests)
 - **Full CTest Suite:** **`30 / 30` passed (`100%`)** (`172.67 sec`)
 - **Hygiene:** `tests/data/iupac/golden/baseline.csv` untouched; `0` forbidden literals in `457` added non-comment lines of `src/app/`
+
+---
+
+## Verified WS4 (`v143`) Release Gate Scorecard
+
+- **Commit Status:** Uncommitted & unpushed on `phase10-iupac` (over WS3 commit `610348ff`)
+- **FDA Batch Coverage:** `3,268 / 3,311` (`98.70%`), `LOST: 0` (`CHANGED: 22` vs `v142c`)
+- **OPSIN 2.8.0 + RDKit InChIKey Audit (`N = 3,268`, vs `v142c`):**
+  - `EXACT_INCHIKEY`: **`2,943 / 3,268`** (**`90.06%`** — clears `>= 90.0%` Release Gate) — **`+9` exact gains**, **`0` regressions**:
+    - `MIANSERIN` (`2-methyl-1,2,3,4,10,14b-hexahydrodibenzo[c,f]pyrazino[1,2-a]azepine`): bridgehead trivalent `N` excluded from `hydroNodes` (`hexahydro` vs `heptahydro`)
+    - `ASENAPINE`, `ASENAPINE MALEATE` (x2: `5-chloro-2-methyl-2,3,3a,12b-tetrahydro-1H-dibenzo[2,3:6,7]oxepino[4,5-c]pyrrole`): branching `PYRROLIDINE -> PYRROLE` reclassification + odd-hydro `1H-` indicated-H + canonical citation-order tie-break
+    - `IRINOTECAN`, `IRINOTECAN HYDROCHLORIDE`, `TOPOTECAN`, `TOPOTECAN HYDROCHLORIDE` (x4: `benzo[5',6']pyrido[2',3':3,4]pyrrolo[1,2-a]pyridine-3,14-dione`): `N >= 4` `PYRROLIDINE -> PYRROLE` reclassification, predecessor-bridgehead start, and `d >= 3` terminal `benzo` own-locant omission
+    - `CLOFAZIMINE` (`3-[(1-methylethyl)imino]-2-[(4-chlorophenyl)amino]-5-(4-chlorophenyl)phenazine`): `phenazine` P-25.2.1 Table 2.8 regular peripheral numbering + quinonoid tautomer refinement
+    - `LENACAPAVIR`: exact bond-count check in `skeletonMatchRetainedSystem` blocking `5-5-3` tricyclic false match onto bicyclic `indazole`
+  - `CONN_MATCH_STEREO_DIFF`: `1` (`0.03%`) — pinned Golden Row 710 (`SULINDAC`)
+  - `FORMULA_MATCH_CONN_DIFF`: `2` (`0.06%`) — pinned Golden Row 694 (`CHLORDIAZEPOXIDE` x2)
+  - `FORMULA_DIFF`: **`0`** (`0.00%`)
+  - `OPSIN_PARSE_FAIL`: `322` (`9.85%`)
+  - `RDKIT_PARSE_ERR`: `0`
+- **Full-Corpus 3-Seed FDA Determinism (`9,672` rows across `3,224` valid named triples):** **`3,220 / 3,224`** (**`99.88%`**, `4` mismatches) — **`12` mismatches fixed vs `v142c`**, **`0` new mismatches**:
+  - Acyl/unsaturated principal-N & rootless carbamate/carbonate canonical `ChainTieKey` tie-breaks (`PENTETIC ACID`, `PENTETATE ZINC TRISODIUM`, `PENTETATE CALCIUM TRISODIUM`, `CARISOPRODOL`, `DEFEROXAMINE MESYLATE`, `TRIMETAZIDINE`, `TRIMETAZIDINE DIHYDROCHLORIDE`, `TRIENTINE HYDROCHLORIDE`, `SOMAPACITAN`, `NEOSTIGMINE`)
+  - Deterministic geometric pyramid-parity `r`/`s` on tertiary symmetric 1,4-disubstituted cyclohexanes (`NATEGLINIDE`, `CARIPRAZINE` — chemically exact `(1r,4r)` trans)
+- **Golden Test (`IUPAC_GOLDEN_DETERMINISM=1`):** **`809 passed, 0 failed, 0 pin mismatches`**, **`3,121` seeds verified** (`924` skipped, `0` known pre-existing failures)
+- **Unit Tests (`iupac_namer_test.exe`):** **`2,752 passed, 0 failed`** (`2` upgraded `IRINOTECAN`/`TOPOTECAN` OPSIN pins + `14` exact + `14` 5-seed determinism `WS4_P11` tests)
+- **Full CTest Suite:** **`30 / 30` passed (`100%`)** (`159.47 sec`)
+- **Hygiene:** `tests/data/iupac/golden/baseline.csv` untouched; `0` forbidden literals in `753` added non-comment lines of `src/app/`

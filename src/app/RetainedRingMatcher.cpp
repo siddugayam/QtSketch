@@ -358,7 +358,7 @@ static void refineRetainedTautomerAndIndicatedH(
     const std::map<int, int> &atomMap,
     QStringList &hydroLocants,
     QString &indicatedH) {
-    if (sys.name != "indazole" && sys.name != "purine" && sys.name != "quinoline") return;
+    if (sys.name != "indazole" && sys.name != "purine" && sys.name != "quinoline" && sys.name != "phenazine") return;
 
     struct AtomInfo {
         int z = 0;
@@ -366,6 +366,7 @@ static void refineRetainedTautomerAndIndicatedH(
         int exoHeavy = 0;
         bool hasExoDblO = false;
         bool hasExoDblS = false;
+        bool hasExoDblN = false;
         bool hasExoAcylC = false;
         QString locant;
     };
@@ -404,6 +405,7 @@ static void refineRetainedTautomerAndIndicatedH(
                                 info.exoHeavy++;
                                 if (ord == 2 && nz == 8) info.hasExoDblO = true;
                                 else if (ord == 2 && nz == 16) info.hasExoDblS = true;
+                                else if (ord == 2 && nz == 7) info.hasExoDblN = true;
                                 else if (ord == 1 && nz == 6 && !info.hasExoAcylC) {
                                     int cIt = indigoIterateNeighbors(nei);
                                     if (cIt >= 0) {
@@ -470,6 +472,24 @@ static void refineRetainedTautomerAndIndicatedH(
                 c4.z == 6 && c4.hasExoDblO && totalChalcC == 1 && hasOtherAcylC) {
                 hydroLocants = QStringList{QStringLiteral("1"), QStringLiteral("4")};
             }
+        }
+    } else if (sys.name == "phenazine" && hydroLocants.isEmpty()) {
+        QStringList mesoNH;
+        QStringList exoDblC;
+        for (const auto &kv : infoByAtom) {
+            const AtomInfo &ai = kv.second;
+            if (ai.locant.isEmpty()) continue;
+            if (ai.z == 7 && (ai.locant == "5" || ai.locant == "10") &&
+                (ai.exoHeavy > 0 || ai.totalH > 0)) {
+                mesoNH.append(ai.locant);
+            } else if (ai.z == 6 && !ai.locant.endsWith('a') &&
+                       (ai.hasExoDblN || ai.hasExoDblO || ai.hasExoDblS)) {
+                exoDblC.append(ai.locant);
+            }
+        }
+        if (mesoNH.size() == 1 && exoDblC.size() == 1) {
+            hydroLocants = QStringList{exoDblC[0], mesoNH[0]};
+            std::sort(hydroLocants.begin(), hydroLocants.end(), locantLess);
         }
     }
 }
@@ -562,18 +582,32 @@ bool skeletonMatchRetainedSystem(int mol, const std::set<int> &ringAtoms,
         return false;
     }
 
-    // Reject ring triple bonds (arynes/cycloalkynes) before any-bond SMARTS matching
+    int refBondCount = 0;
+    {
+        int rbIter = indigoIterateBonds(refMol);
+        if (rbIter > 0) {
+            int rb = 0;
+            while ((rb = indigoNext(rbIter)) > 0) { ++refBondCount; indigoFree(rb); }
+            indigoFree(rbIter);
+        }
+    }
+
+    // Reject ring triple bonds (arynes/cycloalkynes) and mismatched ring bond
+    // counts (e.g. a tricyclic 5-5-3 skeleton must not match a bicyclic 6-5 ref)
+    // before any-bond SMARTS matching.
     bool hasTripleRingBond = false;
+    int cloneBondCount = 0;
     int cbIter = indigoIterateBonds(clone);
     if (cbIter > 0) {
         int cb = 0;
         while ((cb = indigoNext(cbIter)) > 0) {
+            ++cloneBondCount;
             if (indigoBondOrder(cb) == 3) hasTripleRingBond = true;
             indigoFree(cb);
         }
         indigoFree(cbIter);
     }
-    if (hasTripleRingBond) {
+    if (hasTripleRingBond || cloneBondCount != refBondCount) {
         indigoFree(clone);
         indigoFree(sub);
         indigoFree(queryMol);
@@ -1495,6 +1529,32 @@ std::optional<RingSystemNameResult> tryRetainedBaseDecomposition(
                     cand.atomMap = atomMap;
                     cand.indicatedHydrogenLocant = sys.indicatedHydrogenLocant;
                     refineRetainedTautomerAndIndicatedH(mol, ringAtoms, sys, cand.atomMap, cand.hydroLocants, cand.indicatedHydrogenLocant);
+                    if (!cand.hydroLocants.isEmpty() && sys.name == "phenazine") {
+                        int autRef = indigoLoadMoleculeFromString(sys.referenceSmiles.toUtf8().constData());
+                        if (autRef >= 0) {
+                            indigoAromatize(autRef);
+                            auto auts = computeAutomorphisms(autRef, true);
+                            indigoFree(autRef);
+                            for (const auto &aut : auts) {
+                                if (static_cast<int>(aut.size()) != static_cast<int>(sys.peripheralLocants.size())) continue;
+                                std::map<int, int> altMap;
+                                for (const auto &kv : atomMap) {
+                                    altMap[aut[kv.first]] = kv.second;
+                                }
+                                QStringList altHydro;
+                                QString altIh = sys.indicatedHydrogenLocant;
+                                refineRetainedTautomerAndIndicatedH(mol, ringAtoms, sys, altMap, altHydro, altIh);
+                                if (!altHydro.isEmpty() &&
+                                    std::lexicographical_compare(altHydro.begin(), altHydro.end(),
+                                                                 cand.hydroLocants.begin(), cand.hydroLocants.end(),
+                                                                 locantLess)) {
+                                    cand.atomMap = std::move(altMap);
+                                    cand.hydroLocants = std::move(altHydro);
+                                    cand.indicatedHydrogenLocant = std::move(altIh);
+                                }
+                            }
+                        }
+                    }
                     bestCandidates.push_back(cand);
                 } else {
                     // Part 3 (skeleton-only / partial-hydrogenation follow-on

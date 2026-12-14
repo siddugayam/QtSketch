@@ -68,22 +68,22 @@ void registerTricyclicNFamily(std::vector<RetainedRingSystem> &registry) {
     registry.push_back(RetainedRingSystem{
         "phenazine",
         "c1ccc2nc3ccccc3nc2c1",
-        {"2","3","4","4a","10","10a","5","6","7","8","8a","9","9a","1"},
+        {"2","3","4","4a","5","5a","6","7","8","9","9a","10","10a","1"},
         {
-            {'a', {"1","2"}},   // 1-2 bond
-            {'b', {"2","3"}},   // 2-3 bond
-            {'c', {"3","4"}},   // 3-4 bond
-            {'d', {"4","4a"}},  // 4-4a bond
-            {'e', {"4a","10"}}, // 4a-10 bond
-            {'f', {"10","10a"}},// 10-10a bond
-            {'g', {"10a","5"}},  // 10a-5 bond
-            {'h', {"5","6"}},    // 5-6 bond
-            {'i', {"6","7"}},    // 6-7 bond
-            {'j', {"7","8"}},    // 7-8 bond
-            {'k', {"8","8a"}},   // 8-8a bond
-            {'l', {"8a","9"}},   // 8a-9 bond
-            {'m', {"9","9a"}},   // 9-9a bond
-            {'n', {"9a","1"}},   // 9a-1 bond (closing the cycle)
+            {'a', {"1","2"}},    // 1-2 bond
+            {'b', {"2","3"}},    // 2-3 bond
+            {'c', {"3","4"}},    // 3-4 bond
+            {'d', {"4","4a"}},   // 4-4a bond
+            {'e', {"4a","5"}},   // 4a-5 bond
+            {'f', {"5","5a"}},   // 5-5a bond
+            {'g', {"5a","6"}},   // 5a-6 bond
+            {'h', {"6","7"}},    // 6-7 bond
+            {'i', {"7","8"}},    // 7-8 bond
+            {'j', {"8","9"}},    // 8-9 bond
+            {'k', {"9","9a"}},   // 9-9a bond
+            {'l', {"9a","10"}},  // 9a-10 bond
+            {'m', {"10","10a"}}, // 10-10a bond
+            {'n', {"10a","1"}},  // 10a-1 bond (closing the cycle)
         },
         8, // Appendix 2 seniority rank
     });
