@@ -51,3 +51,25 @@
 - **Unit Tests (`iupac_namer_test`):** `2,768 passed, 0 failed` (`+16` `WS1_P12` exact + 5-seed determinism cases)
 - **CTest Suite:** `30 / 30` (`100%`, `213.81 sec`)
 - **Hygiene & Git:** `220` added non-comment lines in `src/app/`, `0` hardcoded drug names/ChEMBL IDs/SMILES; `HEAD` at `5d110e82` (Phase 11 WS4 committed locally, unpushed), WS1 left uncommitted and unpushed.
+
+---
+
+## Verified WS2 (`v145`) Scorecard (Uncommitted on `phase10-iupac`)
+
+- **FDA Batch Coverage (`fda_input.tsv`):** `3,268 / 3,311` (`98.70%`), `GAINED: 0`, `LOST: 0`, `CHANGED_NAMES: 65` (only WS2 anion targets)
+- **Unmodified OPSIN 2.8.0 + RDKit InChIKey Audit (`N = 3,268`):**
+  - `EXACT_INCHIKEY`: **`2,945 / 3,268`** (**`90.12%`**, `0` regressions)
+  - `CONN_MATCH_STEREO_DIFF`: `1` (`0.03%`) — pinned Golden Row 710 (`SULINDAC`)
+  - `FORMULA_MATCH_CONN_DIFF`: `2` (`0.06%`) — pinned Golden Row 694 (`CHLORDIAZEPOXIDE` x2)
+  - `FORMULA_DIFF`: **`0`** (`0.00%`)
+  - `OPSIN_PARSE_FAIL`: `320` (`9.79%`)
+  - `RDKIT_PARSE_ERR`: `0`
+- **Stripped-`(n-)` Anion OPSIN 2.8.0 + RDKit Audit (`N = 249`):**
+  - `EXACT_INCHIKEY`: **`245 / 249`** (**`98.39%` overall**, **`245 / 245` = `100.00%`** of all non-isotope anions, up from `180 / 249` at `v143c`/`v144`)
+  - `PARSE_FAIL`: `4` (exclusively the `4` isotope anions reserved for WS3; **`0` non-isotope `PARSE_FAIL`**)
+  - `FORMULA_DIFF`: **`0`**, `PROT_OR_CHARGE_DIFF`: **`0`**
+- **Full-Corpus 3-Seed FDA Determinism (`9,672` rows across `3,224` valid named triples):** **`3,224 / 3,224`** (**`100.00%`**, **`0` mismatches**, `0` new mismatches)
+- **Golden Test (`IUPAC_GOLDEN_DETERMINISM=1`):** `809 passed, 0 failed, 0 pin mismatches` (`3,121` seeds verified, `924` skipped, `0` known pre-existing failures; `tests/data/iupac/golden/baseline.csv` untouched)
+- **Unit Tests (`iupac_namer_test`):** `2,808 passed, 0 failed` (`+40` `WS2_P12` exact + 5-seed determinism cases across all 4 anion families; `13` upgraded Phase 7/8 pins updated)
+- **CTest Suite:** `30 / 30` (`100%`, `165.19 sec`)
+- **Hygiene & Git:** `753` added non-comment lines in `src/app/`, `0` hardcoded drug names/ChEMBL IDs/SMILES; `HEAD` at `5f3a84b0` (Phase 12 WS1 committed locally, unpushed), WS2 left uncommitted and unpushed.
