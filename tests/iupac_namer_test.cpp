@@ -14566,6 +14566,121 @@ int main() {
         }
     }
 
+    // WS3_P13: Beyond-FDA chemistry expansion (17 exact + 17 5-seed determinism = 34 tests)
+    {
+        struct Ws3Case {
+            const char *label;
+            const char *smi;
+            const char *expected;
+        };
+        const Ws3Case cases[] = {
+            {"CYANO_ACID", "O=C(O)CC#N", "2-cyanoethanoic acid"},
+            {"CYANO_ESTER", "CCOC(=O)CC#N", "ethyl 2-cyanoethanoate"},
+            {"CYANO_PROP_ESTER", "CCOC(=O)CCC#N", "ethyl 3-cyanopropanoate"},
+            {"DBT_DIOXIDE", "O=S1(=O)c2ccccc2-c2ccccc21", "5,5-dioxodibenzo[b,d]thiophene"},
+            {"BMIM_CL_N1", "CCCCn1cc[n+](C)c1.[Cl-]", "1-butyl-3-methyl-1H-imidazol-3-ium chloride"},
+            {"BMIM_CL_RES", "CCCC[n+]1ccn(C)c1.[Cl-]", "1-butyl-3-methyl-1H-imidazol-3-ium chloride"},
+            {"TOSYLATE_SALT", "Cc1ccc(S(=O)(=O)[O-])cc1.CC[NH3+]", "ethanaminium 4-methylbenzene-1-sulfonate"},
+            {"MESYLATE_SALT", "CS(=O)(=O)[O-].c1ccc(C[NH3+])cc1", "phenylmethanaminium methanesulfonate"},
+            {"TRIFLATE_NA", "[Na+].O=S(=O)([O-])C(F)(F)F", "sodium trifluoromethanesulfonate"},
+            {"PHENOXIDE_K", "[K+].[O-]c1ccc(Cl)cc1", "potassium 4-chlorophenolate"},
+            {"CITRATE_TRI_NA", "[Na+].[Na+].[Na+].O=C([O-])CC(O)(C(=O)[O-])CC(=O)[O-]", "trisodium 3-carboxylato-3-hydroxypentanedioate"},
+            {"TAURINE_ZWIT", "[NH3+]CCS(=O)(=O)[O-]", "2-azaniumylethanesulfonate"},
+            {"PROLINE_ZWIT", "O=C([O-])[C@@H]1CCC[NH2+]1", "(2S)-pyrrolidin-1-ium-2-carboxylate"},
+            {"ALA_ZWIT", "C[C@H]([NH3+])C(=O)[O-]", "(2S)-2-azaniumylpropanoate"},
+            {"TPP", "c1ccc(P(c2ccccc2)c2ccccc2)cc1", "triphenylphosphane"},
+            {"TPPO", "O=P(c1ccccc1)(c1ccccc1)c1ccccc1", "triphenylphosphane oxide"},
+            {"D6_IPA", "[2H]C([2H])([2H])C(N)C([2H])([2H])[2H]", "[1,1,1,3,3,3-2H6]propan-2-amine"},
+        };
+
+        for (const auto &c : cases) {
+            int m = indigoLoadMoleculeFromString(c.smi);
+            IupacResult r = (m > 0) ? IupacNamer::generateName(m) : IupacResult{};
+            if (m > 0) indigoFree(m);
+            const QString expQ = QString::fromUtf8(c.expected);
+            if (r.success && r.name == expQ) {
+                std::cout << "[PASS] WS3_P13 exact " << c.label << "\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] WS3_P13 exact " << c.label << " got='" << r.name.toStdString()
+                          << "' err='" << r.error.toStdString() << "' exp='" << c.expected << "'\n";
+                failed++;
+            }
+        }
+
+        for (const auto &c : cases) {
+            const int mOrig = indigoLoadMoleculeFromString(c.smi);
+            if (mOrig <= 0) {
+                std::cout << "[FAIL] WS3_P13 determinism " << c.label << " load failed\n";
+                failed++;
+                continue;
+            }
+            const int nAtoms = indigoCountAtoms(mOrig);
+            const char *origInchiRaw = indigoInchiGetInchi(mOrig);
+            const std::string origKey = origInchiRaw ? (indigoInchiGetInchiKey(origInchiRaw) ? indigoInchiGetInchiKey(origInchiRaw) : "") : "";
+            const QString expQ = QString::fromUtf8(c.expected);
+            bool ok = true;
+            std::string failInfo;
+            int verifiedSeeds = 0;
+            for (int seed = 1; seed <= 5 && ok; ++seed) {
+                std::vector<int> perm(nAtoms);
+                for (int i = 0; i < nAtoms; ++i) perm[i] = i;
+                unsigned long long rng = 0x9E3779B97F4A7C15ULL ^ (static_cast<unsigned long long>(seed) * 0xBF58476D1CE4E5B9ULL);
+                for (int i = nAtoms - 1; i > 0; --i) {
+                    rng ^= rng >> 12;
+                    rng ^= rng << 25;
+                    rng ^= rng >> 27;
+                    int j = static_cast<int>((rng * 0x2545F4914F6CDD1DULL) % static_cast<unsigned long long>(i + 1));
+                    std::swap(perm[i], perm[j]);
+                }
+                int mSub = indigoGetSubmolecule(mOrig, nAtoms, perm.data());
+                int mClone = (mSub > 0) ? indigoClone(mSub) : -1;
+                if (mSub > 0) indigoFree(mSub);
+                if (mClone <= 0) {
+                    ok = false;
+                    failInfo = "seed " + std::to_string(seed) + " clone failed";
+                    break;
+                }
+                const char *permSmiRaw = indigoSmiles(mClone);
+                const std::string permSmi = permSmiRaw ? permSmiRaw : "";
+                indigoFree(mClone);
+                int mTest = !permSmi.empty() ? indigoLoadMoleculeFromString(permSmi.c_str()) : -1;
+                if (mTest <= 0) {
+                    ok = false;
+                    failInfo = "seed " + std::to_string(seed) + " reload failed";
+                    break;
+                }
+                if (!origKey.empty()) {
+                    const char *pInchiRaw = indigoInchiGetInchi(mTest);
+                    const std::string pKey = pInchiRaw ? (indigoInchiGetInchiKey(pInchiRaw) ? indigoInchiGetInchiKey(pInchiRaw) : "") : "";
+                    if (pKey != origKey) {
+                        indigoFree(mTest);
+                        continue;
+                    }
+                }
+                verifiedSeeds++;
+                IupacResult resPerm = IupacNamer::generateName(mTest);
+                indigoFree(mTest);
+                if (!resPerm.success || resPerm.name != expQ) {
+                    ok = false;
+                    failInfo = "seed " + std::to_string(seed) + "='" + resPerm.name.toStdString() + "'";
+                }
+            }
+            if (ok && verifiedSeeds == 0) {
+                ok = false;
+                failInfo = "0 verified permutations";
+            }
+            indigoFree(mOrig);
+            if (ok) {
+                std::cout << "[PASS] WS3_P13 determinism " << c.label << "\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] WS3_P13 determinism " << c.label << " " << failInfo << "\n";
+                failed++;
+            }
+        }
+    }
+
     std::cout << "\nSummary: " << passed << " passed, " << failed << " failed.\n";
     indigoInchiDispose(sid);
     indigoReleaseSessionId(sid);

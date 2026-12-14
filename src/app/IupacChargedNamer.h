@@ -80,3 +80,5 @@ bool tryNameRingNitrogenAnion(int mol, int nIdxOrig, IupacResult &outRes);
 bool tryNameAcyclicNitrogenAnion(int mol, int nIdxOrig, IupacResult &outRes);
 bool tryNameAlkoxideOrBisPhenolateAnion(int mol, IupacResult &outRes);
 bool tryNameHeteroAromaticAzinium(int mol, IupacResult &outRes);
+bool tryNameProtonatedAmineZwitterion(int mol, IupacResult &outRes);
+bool tryNameGeneralOrganicSalt(int mol, IupacResult &outRes);

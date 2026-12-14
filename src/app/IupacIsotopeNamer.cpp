@@ -415,6 +415,25 @@ QString tryFormatDeuteratedSubstituentName(
         }
     }
 
+    // Class D5: Symmetrical terminal hexadeuterated propane derivatives ([1,1,1,3,3,3-2H6]propan-2-*)
+    if (dListByParent.size() == 2 && dAtoms.size() == 6 &&
+        std::count(zOf.begin(), zOf.end(), 6) == 3) {
+        auto it = dListByParent.begin();
+        const int c1 = it->first;
+        const size_t n1 = it->second.size();
+        ++it;
+        const int c2 = it->first;
+        const size_t n2 = it->second.size();
+        if (n1 == 3 && n2 == 3 && zOf[c1] == 6 && zOf[c2] == 6 &&
+            heavyAdj[c1].size() == 1 && heavyAdj[c2].size() == 1 &&
+            heavyAdj[c1][0] == heavyAdj[c2][0] && zOf[heavyAdj[c1][0]] == 6) {
+            static const QRegularExpression reProp2(QStringLiteral("^(?:propan-2-(?:amine|ol|one|thiol)|propane)$"));
+            if (reProp2.match(baseName).hasMatch()) {
+                return QStringLiteral("[1,1,1,3,3,3-2H6]") + baseName;
+            }
+        }
+    }
+
     return QString();
 }
 

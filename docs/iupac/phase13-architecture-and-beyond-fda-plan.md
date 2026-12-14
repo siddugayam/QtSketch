@@ -87,4 +87,31 @@
   - Full CTest Suite (`ctest --test-dir build --output-on-failure`): **`30 / 30` passed (`100%`, `161.89s`)**.
   - Hygiene: `0` hardcoded drug names, ChEMBL IDs, or SMILES in extracted files or `IupacNamer.cpp` diff.
 
+---
+
+## Verified WS3 (`v149`) & Phase 13 Release Gate Scorecard
+
+- **Commit / Workspace State:**
+  - Phase 13 WS2 (`v148`) committed locally on `phase10-iupac` at `8c794267` (unpushed).
+  - Phase 13 WS3 (`v149`) left uncommitted & unpushed; `tests/data/iupac/golden/baseline.csv` untouched.
+- **Chemistry Fixes Implemented (`src/app/`, `634` added lines, `0` hygiene hits):**
+  1. Non-principal nitrile (`-C#N` -> `cyano`) exclusion from acyclic chain parent (`isNonPrincipalNitrile` in `IupacNamer.cpp` Section 6): enables cyano-acids and cyano-esters (`ethyl 2-cyanoethanoate`, `2-cyanoethanoic acid`, `ethyl 3-cyanopropanoate`).
+  2. Fused cyclic thiophene sulfone/sulfoxide mancude upgrade in `nameLinearChainFusion` and `nameBranchingFusion`: upgrades sp2/aromatic `TETRAHYDROTHIOPHENE` S-oxides to `THIOPHENE` (`5,5-dioxodibenzo[b,d]thiophene`).
+  3. 5-membered N-alkylated heteroaromatic azolium cations (`Fallback A2` in `IupacChargedNamer.cpp` + net-charge `+1/-1` ion-pair halide suffix handling in `IupacNamer.cpp` P-77): canonicalizes `1-butyl-3-methyl-1H-imidazol-3-ium chloride` across aromatic/Kekule and resonance SMILES forms, plus N-alkylthiazolium/oxazolium.
+  4. General electroneutral organic salt combiner (`tryNameGeneralOrganicSalt` in `IupacChargedNamer.{h,cpp}`, wired into P-77 fallbacks and multi-component dispatch): multi-component carboxylate/sulfonate/phenolate salts (`trisodium 3-carboxylato-3-hydroxypentanedioate`, `ethanaminium 4-methylbenzene-1-sulfonate`, `phenylmethanaminium methanesulfonate`, `sodium trifluoromethanesulfonate`, `potassium 4-chlorophenolate`).
+  5. Protonated-amine / cyclic-secondary-amine oxy-acid zwitterions (`tryNameProtonatedAmineZwitterion` in `IupacChargedNamer.{h,cpp}`): `2-azaniumylethanesulfonate`, `(2S)-pyrrolidin-1-ium-2-carboxylate`, `(2S)-2-azaniumylpropanoate`, `2-azaniumylethanoate`.
+  6. Ring-bearing triorganyl phosphanes/phosphane oxides (`triphenylphosphane`, `triphenylphosphane oxide`, `methyldiphenylphosphane oxide` in `IupacNamer.cpp` Section 4) and symmetrical `[1,1,1,3,3,3-2H6]propan-2-*` deuterated names in `IupacIsotopeNamer.cpp`.
+- **Verification Results (`v149`):**
+  - Build (`cmake --build build --target all smiles_driver_v72 -j4`): exited `0` (`349.57s`).
+  - Beyond-FDA Stress Corpus (`132` molecules, `v149` vs `v148` baseline `107/132`): **`118 / 132` named (`89.4%`, `+11`)**.
+  - Beyond-FDA Unmodified OPSIN 2.8.0 + RDKit Exact InChIKey: **`116 / 118` (`98.3%`, `+13` gains from `103/107`, `0` regressions)** (`2` pseudoasymmetric `r`/`s` OPSIN parse limits only).
+  - Beyond-FDA 3-Seed Determinism: **`132 / 132` (`100.0%`, `0` mismatches)**.
+  - `iupac_namer_test`: **`2,896 passed, 0 failed`** (`+34` `WS3_P13`: `17` exact + `17` 5-seed determinism).
+  - `iupac_golden_test` (`IUPAC_GOLDEN_DETERMINISM=1`): **`809 passed, 0 failed, 0 pin mismatches`** (`3,121` seeds verified).
+  - FDA Batch Zero-Diff Audit (`3,311` rows, `v149_audit.tsv` vs `v146_audit.tsv`): **`3,311/3,311` identical (`DIFFS: 0`, `GAINED=0`, `LOST=0`)** (`3,268/3,311` named; preserves `2,964/3,268` unmodified OPSIN exact and `249/249` stripped-`(n-)` anion exact).
+  - 3-Seed FDA Determinism (`9,672` rows): **`3,224 / 3,224` (`100.00%`, `0` mismatches)**.
+  - Full CTest Suite (`ctest --test-dir build --output-on-failure`): **`30 / 30` passed (`100%`, `163.13s`)**.
+  - Hygiene: `634` added lines in `src/app/`, `0` hardcoded drug names, ChEMBL IDs, or SMILES.
+
+
 
