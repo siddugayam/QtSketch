@@ -63,3 +63,24 @@
 - **Unit Tests (`iupac_namer_test.exe`):** **`2,638 passed, 0 failed`** (includes `17` updated IUPAC-2013 expectations + `12` exact + `12` 5-seed determinism `WS1_P11` tests)
 - **Full CTest Suite:** **`30 / 30` passed (`100%`)**
 - **Hygiene:** `tests/data/iupac/golden/baseline.csv` untouched; `0` hardcoded drug names, ChEMBL IDs, or SMILES in `268` added non-comment lines of `src/app/`
+
+---
+
+## Verified WS2 (`v141`) Scorecard
+
+- **Commit Status:** Uncommitted & unpushed on `phase10-iupac` (over WS1 commit `f9c76f77`)
+- **FDA Batch Coverage:** `3,268 / 3,311` (`98.70%`), `LOST: 0`
+- **OPSIN 2.8.0 + RDKit InChIKey Audit (`N = 3,268`, vs `v140`):**
+  - `EXACT_INCHIKEY`: **`2,901`** (`88.77%`) — **`+50` exact gains**, **`0` regressions**:
+    - `dibenzo[x,y]` IUPAC-2013 fusion (`1,2-` removed), `[7]annulene`, bracketed `[1,4]` root locants, end-ring peripheral numbering (`requireEndRingStart`), `fusionCarbonLocants` bridgehead tie-break, multi-bridgehead central-ring hydrogenation (`THIEPINE`, `OddRuns==2`), `CLOZAPINE` `5H-`, `CARPROFEN` `9H-carbazole` routing, linear `AMSACRINE` `acridin-9-yl` preservation vs angular `PARITAPREVIR` `dibenzo[b,d]pyridin-6-yl`: all `48` `dibenzo` FDA drugs hit `EXACT_INCHIKEY` (`IMIPRAMINE`, `CLOMIPRAMINE`, `DESIPRAMINE`, `TRIMIPRAMINE`, `LOFEPRAMINE`, `CARBAMAZEPINE`, `OXCARBAZEPINE`, `ESLICARBAZEPINE`, `NORTRIPTYLINE`, `AMITRIPTYLINE`, `CYPROHEPTADINE`, `PROTRIPTYLINE`, `CYCLOBENZAPRINE`, `AMINEPTINE`, `BUTRIPTYLINE`, `CLOZAPINE`, `DIBENZEPIN`, `LOXAPINE`, `AMOXAPINE`, `QUETIAPINE`, `DOXEPIN`, `OLOPATADINE`, `DOTHIEPIN`, `DRONABINOL`, `NABILONE`, `CHLORPROTHIXENE`, `CLOMACRAN`, `CARPROFEN`, `PARITAPREVIR`)
+    - Multi-bridgehead azepine hydrogenation also fixed `CONIVAPTAN` / `CONIVAPTAN HYDROCHLORIDE` (`+2` -> `1,4,5,6-tetrahydro`)
+  - `CONN_MATCH_STEREO_DIFF`: `1` (`0.03%`) — pinned Golden Row 710 (`SULINDAC`)
+  - `FORMULA_MATCH_CONN_DIFF`: `6` (`0.18%`)
+  - `FORMULA_DIFF`: `2` (`0.06%`)
+  - `OPSIN_PARSE_FAIL`: `358` (`10.95%`)
+  - `RDKIT_PARSE_ERR`: `0`
+- **Full-Corpus 3-Seed FDA Determinism (`9,672` rows across `3,223` valid named triples):** **`3,201 / 3,223` (`99.32%`, `22` mismatches)** — `-29` mismatches from `v139` (`51`); **`0` `dibenzo` mismatches**
+- **Golden Test (`IUPAC_GOLDEN_DETERMINISM=1`):** **`809 passed, 0 failed, 0 pin mismatches`**, **`3,121` seeds verified** (`924` skipped, `0` known pre-existing failures)
+- **Unit Tests (`iupac_namer_test.exe`):** **`2,684 passed, 0 failed`** (`14` updated IUPAC-2013 expectations + `23` exact + `23` 5-seed determinism `WS2_P11` tests)
+- **Full CTest Suite:** **`30 / 30` passed (`100%`)** (`182.35 sec`)
+- **Hygiene:** `tests/data/iupac/golden/baseline.csv` untouched; `0` forbidden literals in `222` added non-comment lines of `src/app/`
