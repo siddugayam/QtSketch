@@ -23,7 +23,8 @@ cmake --build build_win
 
 $env:PATH = "$qt\bin;$env:PATH"
 $env:QT_QPA_PLATFORM = "offscreen"
+$env:QT_QPA_FONTDIR = "$env:SystemRoot\Fonts"
 ctest --test-dir build_win --output-on-failure
 ```
 
-The build copies the Indigo and Qt DLLs next to `sketch.exe`. The Qt `bin` directory is added to `PATH` for the tests because `Qt6Test.dll` is used by some test programs but not by the app, so `windeployqt` does not copy it.
+The build copies the Indigo and Qt DLLs next to `sketch.exe`. The Qt `bin` directory is added to `PATH` for the tests because `Qt6Test.dll` is used by some test programs but not by the app, so `windeployqt` does not copy it. `QT_QPA_FONTDIR` is needed because Qt's offscreen platform plugin on Windows loads fonts only from that directory; without it the font list is empty and the font tests fail.

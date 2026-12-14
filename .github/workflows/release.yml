@@ -230,6 +230,8 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
+          # Qt's offscreen platform plugin on Windows only knows the fonts in this directory.
+          $env:QT_QPA_FONTDIR = Join-Path $env:SystemRoot 'Fonts'
           $env:PATH = "$(Join-Path $env:QT_ROOT "$env:QT_VER\msvc2022_64\bin");$env:PATH"
           ctest --test-dir build_win --output-on-failure -j $env:NUMBER_OF_PROCESSORS
 
