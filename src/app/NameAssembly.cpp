@@ -2,6 +2,7 @@
 #include <QRegularExpression>
 #include <QStringList>
 #include <algorithm>
+#include <map>
 #include <utility>
 #include <vector>
 
@@ -309,4 +310,57 @@ QString replaceAndUpgradeEnclosingBrackets(const QString &src,
         }
     }
     return hasBalancedDelimiters(work) ? work : QString();
+}
+
+// P-14.4(j): Group substituents by alphabetical sort key and collect ascending locants
+// so lowest-locant comparison resolves ties beyond the single first substituent.
+std::vector<std::pair<std::pair<QString, QString>, std::vector<int>>>
+buildAlphabeticalLocantKey(const std::vector<std::pair<QString, int>> &named) {
+    std::map<std::pair<QString, QString>, std::vector<int>> grouped;
+    for (const auto &ns : named) {
+        grouped[{alphabetizationKey(ns.first).toLower(), ns.first}].push_back(ns.second);
+    }
+    std::vector<std::pair<std::pair<QString, QString>, std::vector<int>>> out;
+    out.reserve(grouped.size());
+    for (auto &kv : grouped) {
+        std::sort(kv.second.begin(), kv.second.end());
+        out.push_back(std::move(kv));
+    }
+    return out;
+}
+
+std::vector<std::pair<QString, std::vector<int>>>
+buildConstitutionalAlphabeticalLocantKey(const std::vector<std::pair<QString, int>> &named) {
+    std::map<QString, std::vector<int>> grouped;
+    for (const auto &ns : named) {
+        grouped[alphabetizationKey(ns.first).toLower()].push_back(ns.second);
+    }
+    std::vector<std::pair<QString, std::vector<int>>> out;
+    out.reserve(grouped.size());
+    for (auto &kv : grouped) {
+        std::sort(kv.second.begin(), kv.second.end());
+        out.push_back(std::move(kv));
+    }
+    return out;
+}
+
+int stereoDescriptorRank(QChar ch) {
+    if (ch == QChar('R')) return 0;
+    if (ch == QChar('S')) return 1;
+    if (ch == QChar('r')) return 2;
+    if (ch == QChar('s')) return 3;
+    return 4;
+}
+
+std::vector<std::pair<int, int>>
+buildAtomListStereoKey(const std::vector<int> &atoms, const std::map<int, QChar> &stereoByGraphId) {
+    std::vector<std::pair<int, int>> out;
+    if (stereoByGraphId.empty()) return out;
+    for (int i = 0; i < static_cast<int>(atoms.size()); ++i) {
+        auto it = stereoByGraphId.find(atoms[i]);
+        if (it != stereoByGraphId.end()) {
+            out.push_back({i + 1, stereoDescriptorRank(it->second)});
+        }
+    }
+    return out;
 }

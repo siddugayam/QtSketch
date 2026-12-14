@@ -3,6 +3,8 @@
 #include "NameAssembly.h"
 #include "IupacIsotopeNamer.h"
 #include "IupacChargedNamer.h"
+#include "IupacVonBaeyerNamer.h"
+#include "IupacSpiroPeripheralNamer.h"
 #include "BondStereoPerception.h"
 #include "NamingTypes.h"
 #include "FusedRingOrientation.h"
@@ -17,17 +19,6 @@
 #include <set>
 #include <cmath>
 #include <chrono>
-
-std::map<int, QString> computePeripheralNumbering(
-    const Graph &g,
-    const std::set<int> &ring1Nodes,
-    const std::set<int> &ring2Nodes,
-    int bhA,
-    int bhB,
-    const std::set<int> &substituentBearingNodes = {},
-    bool preferIndicatedHydrogenLocant = false);
-
-std::map<int, QString> computePeripheralNumberingForMol(int mol);
 
 std::map<int, QString> computePeripheralNumberingGeneral(
     const Graph &g,
@@ -14446,6 +14437,133 @@ int main() {
         checkEq("neutralAcidOrAlcoholToAnionName benzoic",
                 neutralAcidOrAlcoholToAnionName("benzoic acid", 1),
                 "benzoate");
+    }
+
+    // WS2_P13: Direct module-boundary tests for NameAssembly (citation/stereo), IupacVonBaeyerNamer, IupacSpiroPeripheralNamer
+    {
+        auto checkBool = [&](const char *label, bool cond) {
+            if (cond) {
+                std::cout << "[PASS] WS2_P13 " << label << "\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] WS2_P13 " << label << "\n";
+                failed++;
+            }
+        };
+
+        checkBool("stereoDescriptorRank ordering",
+                  stereoDescriptorRank('R') < stereoDescriptorRank('S') &&
+                  stereoDescriptorRank('S') < stereoDescriptorRank('r') &&
+                  stereoDescriptorRank('r') < stereoDescriptorRank('s'));
+
+        {
+            auto grouped = buildAlphabeticalLocantKey({{"methyl", 4}, {"chloro", 2}, {"methyl", 1}});
+            bool ok = (grouped.size() == 2 &&
+                       grouped[0].first.first == "chloro" && grouped[0].second == std::vector<int>{2} &&
+                       grouped[1].first.first == "methyl" && grouped[1].second == std::vector<int>{1, 4});
+            checkBool("buildAlphabeticalLocantKey", ok);
+        }
+
+        {
+            std::vector<int> atoms = {5, 2, 7};
+            std::map<int, QChar> stereoMap = {{2, 'S'}, {7, 'R'}};
+            auto sk = buildAtomListStereoKey(atoms, stereoMap);
+            bool ok = (sk.size() == 2 && sk[0] == std::make_pair(2, 1) && sk[1] == std::make_pair(3, 0));
+            checkBool("buildAtomListStereoKey", ok);
+        }
+
+        checkBool("hwSeniorityRank O < S < N",
+                  hwSeniorityRank(8) < hwSeniorityRank(16) && hwSeniorityRank(16) < hwSeniorityRank(7));
+        checkBool("hwAPrefix O/N/S",
+                  hwAPrefix(8) == "oxa" && hwAPrefix(7) == "aza" && hwAPrefix(16) == "thia");
+        checkBool("buildSkeletalReplacementPrefix multi",
+                  buildSkeletalReplacementPrefix({{8, {2, 4}}, {7, {6}}}, false) == "2,4-dioxa-6-aza");
+        checkBool("buildSkeletalReplacementPrefix omitSingle",
+                  buildSkeletalReplacementPrefix({{8, {2}}}, true) == "oxa");
+
+        {
+            int m = indigoLoadMoleculeFromString("C1CC2CCC1C2");
+            std::map<int, int> i2g;
+            Graph g = buildGraphFromMol(m, i2g);
+            indigoFree(m);
+            std::set<int> allNodes;
+            for (const auto &n : g.nodes) allNodes.insert(n.id);
+            BicyclicEvalResult ev = evaluateBicyclicSystem(g, allNodes, {});
+            bool rej = false;
+            QString base = (ev.valid && !ev.bestCands.empty())
+                ? buildBicyclicBaseName(g, allNodes, ev, ev.bestCands[0], rej)
+                : QString();
+            checkBool("evaluateBicyclicSystem norbornane",
+                      ev.valid && !rej && ev.lengths == std::vector<int>{2, 2, 1} && base == "bicyclo[2.2.1]heptane");
+        }
+
+        {
+            int m = indigoLoadMoleculeFromString("C1C2CC3CC1CC(C2)C3");
+            std::map<int, int> i2g;
+            Graph g = buildGraphFromMol(m, i2g);
+            indigoFree(m);
+            std::set<int> cageNodes;
+            for (const auto &n : g.nodes) cageNodes.insert(n.id);
+            RetainedCageResult cage = evaluateRetainedCageSystem(g, cageNodes);
+            checkBool("evaluateRetainedCageSystem adamantane", cage.valid && cage.baseName == "adamantane");
+        }
+
+        {
+            int m = indigoLoadMoleculeFromString("C12C3C4C1C5C2C3C45");
+            std::map<int, int> i2g;
+            Graph g = buildGraphFromMol(m, i2g);
+            indigoFree(m);
+            std::set<int> cageNodes;
+            for (const auto &n : g.nodes) cageNodes.insert(n.id);
+            RetainedCageResult cage = evaluateRetainedCageSystem(g, cageNodes);
+            checkBool("evaluateRetainedCageSystem cubane", cage.valid && cage.baseName == "cubane");
+        }
+
+        {
+            int m = indigoLoadMoleculeFromString("C1CCCC12CCCCC2");
+            std::map<int, int> i2g;
+            Graph g = buildGraphFromMol(m, i2g);
+            std::vector<std::set<int>> rings;
+            int sssrIt = indigoIterateSSSR(m);
+            if (sssrIt >= 0) {
+                int rObj = 0;
+                while ((rObj = indigoNext(sssrIt)) != 0) {
+                    std::set<int> rSet;
+                    int aIt = indigoIterateAtoms(rObj);
+                    if (aIt >= 0) {
+                        int aH = 0;
+                        while ((aH = indigoNext(aIt)) != 0) {
+                            auto itG = i2g.find(indigoIndex(aH));
+                            if (itG != i2g.end()) rSet.insert(itG->second);
+                            indigoFree(aH);
+                        }
+                        indigoFree(aIt);
+                    }
+                    rings.push_back(std::move(rSet));
+                    indigoFree(rObj);
+                }
+                indigoFree(sssrIt);
+            }
+            indigoFree(m);
+            SpiroNumberingResult sp = (rings.size() == 2)
+                ? computeSpiroNumbering(g, rings[0], rings[1])
+                : SpiroNumberingResult{};
+            checkBool("computeSpiroNumbering spiro[4.5]decane", sp.success && sp.baseStemName == "spiro[4.5]decane");
+        }
+
+        {
+            int m = indigoLoadMoleculeFromString("c1ccc2ccccc2c1");
+            indigoAromatize(m);
+            auto locMap = computePeripheralNumberingForMol(m);
+            indigoFree(m);
+            bool has1 = false, has4a = false, has8a = false;
+            for (const auto &kv : locMap) {
+                if (kv.second == "1") has1 = true;
+                if (kv.second == "4a") has4a = true;
+                if (kv.second == "8a") has8a = true;
+            }
+            checkBool("computePeripheralNumberingForMol naphthalene", locMap.size() == 10 && has1 && has4a && has8a);
+        }
     }
 
     std::cout << "\nSummary: " << passed << " passed, " << failed << " failed.\n";

@@ -102,6 +102,8 @@ set(IUPAC_NAMING_SOURCES
     src/app/NameAssembly.h src/app/NameAssembly.cpp
     src/app/IupacIsotopeNamer.h src/app/IupacIsotopeNamer.cpp
     src/app/IupacChargedNamer.h src/app/IupacChargedNamer.cpp
+    src/app/IupacVonBaeyerNamer.h src/app/IupacVonBaeyerNamer.cpp
+    src/app/IupacSpiroPeripheralNamer.h src/app/IupacSpiroPeripheralNamer.cpp
     src/app/retained/HydrocarbonFamily.h src/app/retained/HydrocarbonFamily.cpp
     src/app/retained/QuinolineFamily.h src/app/retained/QuinolineFamily.cpp
     src/app/retained/IndoleFamily.h src/app/retained/IndoleFamily.cpp

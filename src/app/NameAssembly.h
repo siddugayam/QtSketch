@@ -98,6 +98,9 @@ here to point at the real current code instead.
 */
 
 #include <QString>
+#include <map>
+#include <utility>
+#include <vector>
 
 // Chain length root prefixes C1..C100
 QString chainRoot(int len);
@@ -126,3 +129,12 @@ QString replaceAndUpgradeEnclosingBrackets(const QString &src,
                                            int repStart,
                                            int repLen,
                                            const QString &replacement);
+
+// Citation sorting and stereo-tiebreak helpers (moved verbatim in Phase 13 WS2)
+std::vector<std::pair<std::pair<QString, QString>, std::vector<int>>>
+buildAlphabeticalLocantKey(const std::vector<std::pair<QString, int>> &named);
+std::vector<std::pair<QString, std::vector<int>>>
+buildConstitutionalAlphabeticalLocantKey(const std::vector<std::pair<QString, int>> &named);
+int stereoDescriptorRank(QChar ch);
+std::vector<std::pair<int, int>>
+buildAtomListStereoKey(const std::vector<int> &atoms, const std::map<int, QChar> &stereoByGraphId);

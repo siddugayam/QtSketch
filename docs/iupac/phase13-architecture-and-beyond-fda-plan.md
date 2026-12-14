@@ -66,3 +66,25 @@
   - Full CTest Suite (`ctest --test-dir build --output-on-failure`): **`30 / 30` passed (`100%`, `198.52s`)**.
   - Hygiene: `0` hardcoded drug names, ChEMBL IDs, or SMILES in `src/app/NameAssembly.{h,cpp}`, `src/app/IupacIsotopeNamer.{h,cpp}`, `src/app/IupacChargedNamer.{h,cpp}`.
 
+---
+
+## Verified WS2 (`v148`) Scorecard
+
+- **Commit / Workspace State:**
+  - Phase 13 WS1 (`v147`) committed locally on `phase10-iupac` at `ae2f559e` (unpushed).
+  - Phase 13 WS2 (`v148`) left uncommitted & unpushed; `tests/data/iupac/golden/baseline.csv` untouched.
+- **Line-Count Ledger:**
+  - `src/app/IupacNamer.cpp`: `47,731 -> 44,036` (`-3,695` net lines in WS2; `-7,242` cumulative across Phase 13; WS2 diff adds only `#include "IupacVonBaeyerNamer.h"` and `#include "IupacSpiroPeripheralNamer.h"`).
+  - `src/app/NameAssembly.{cpp,h}`: `366` / `140` lines (`+4` pure citation/stereo-tiebreak helpers moved verbatim).
+  - `src/app/IupacVonBaeyerNamer.{cpp,h}`: `2,407` / `123` lines (Hantzsch-Widman tables, skeletal replacement prefix, ring-substituent ranking, Von Baeyer bicyclic/polycyclic & retained-cage engines).
+  - `src/app/IupacSpiroPeripheralNamer.{cpp,h}`: `1,146` / `49` lines (`computePeripheralNumbering`, `computePeripheralNumbering3Ring`, `computePeripheralNumberingForMol`, `computeSpiroNumbering`).
+- **Build & Verification Results:**
+  - `cmake --build build --target all smiles_driver_v72 -j4`: exited `0` (`181.02s`).
+  - `iupac_namer_test`: **`2,862 passed, 0 failed`** (`+12` `WS2_P13` direct module-boundary unit tests).
+  - `iupac_golden_test` (`IUPAC_GOLDEN_DETERMINISM=1`): **`809 passed, 0 failed, 0 pin mismatches`** (`3,121` seeds verified).
+  - FDA Batch Zero-Diff Audit (`3,311` rows, `v148_audit.tsv` vs `v146_audit.tsv`): **`3,311/3,311` identical (`DIFFS: 0`)** (`3,268/3,311` named; preserves `2,964/3,268` unmodified OPSIN exact and `249/249` stripped-`(n-)` anion exact).
+  - 3-Seed FDA Determinism (`9,672` rows): **`3,224 / 3,224` (`100.00%`, `0` mismatches)**.
+  - Full CTest Suite (`ctest --test-dir build --output-on-failure`): **`30 / 30` passed (`100%`, `161.89s`)**.
+  - Hygiene: `0` hardcoded drug names, ChEMBL IDs, or SMILES in extracted files or `IupacNamer.cpp` diff.
+
+
