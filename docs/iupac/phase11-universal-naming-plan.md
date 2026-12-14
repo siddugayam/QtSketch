@@ -68,7 +68,7 @@
 
 ## Verified WS2 (`v141`) Scorecard
 
-- **Commit Status:** Uncommitted & unpushed on `phase10-iupac` (over WS1 commit `f9c76f77`)
+- **Commit Status:** Committed locally on `phase10-iupac` (`53e6d733`, over WS1 commit `f9c76f77`)
 - **FDA Batch Coverage:** `3,268 / 3,311` (`98.70%`), `LOST: 0`
 - **OPSIN 2.8.0 + RDKit InChIKey Audit (`N = 3,268`, vs `v140`):**
   - `EXACT_INCHIKEY`: **`2,901`** (`88.77%`) — **`+50` exact gains**, **`0` regressions**:
@@ -84,3 +84,27 @@
 - **Unit Tests (`iupac_namer_test.exe`):** **`2,684 passed, 0 failed`** (`14` updated IUPAC-2013 expectations + `23` exact + `23` 5-seed determinism `WS2_P11` tests)
 - **Full CTest Suite:** **`30 / 30` passed (`100%`)** (`182.35 sec`)
 - **Hygiene:** `tests/data/iupac/golden/baseline.csv` untouched; `0` forbidden literals in `222` added non-comment lines of `src/app/`
+
+---
+
+## Verified WS3 (`v142c`) Scorecard
+
+- **Commit Status:** Uncommitted & unpushed on `phase10-iupac` (over WS2 commit `53e6d733`)
+- **FDA Batch Coverage:** `3,268 / 3,311` (`98.70%`), `LOST: 0`
+- **OPSIN 2.8.0 + RDKit InChIKey Audit (`N = 3,268`, vs `v141b`):**
+  - `EXACT_INCHIKEY`: **`2,934`** (`89.78%`) — **`+33` exact gains**, **`0` regressions**:
+    - Benzodiazepine / triazolobenzodiazepine / thienotriazolodiazepine fusion + general peripheral numbering (`clockwisePerimeter` + `[1,4]` bracketing + `2',3'` priming + `internalDoubleNodes` boundary + `bheadsAll` NH exclusion): `FLUMAZENIL`, `NEVIRAPINE`, `TRIAZOLAM`, `MIDAZOLAM` (x2), `ALPRAZOLAM`, `BROTIZOLAM`, `ESTAZOLAM`, `REMIMAZOLAM` (x2), `OLANZAPINE`, `ALCAFTADINE`
+    - Saturated heterocycle reclassification (`PYRROLIDINE`/`PIPERIDINE`/`PYRIMIDINE` -> `PYRROLE`/`PYRIDINE`/`PYRIMIDINE` + hydro + sp3 bridgehead carbons + `hasFusionHeteroatomN` `benzo[x]` short-form): `PHYSOSTIGMINE` (x2), `ETODOLAC`, `ALOSETRON` (x2), `TETRABENAZINE`, `BENZQUINAMIDE` (x2), `VALBENAZINE` (x2), `ENSIFENTRINE`
+    - 5-ring-center bidirectional perimeter (`allowBothDirections`) & `requireEndRingStart` & keto-pyran `ihNodes` & `FURAN` `b.cType`: `QUIZARTINIB` (x2), `METHOXSALEN`, `TRIOXSALEN`, `AMLEXANOX`, `FLORTAUCIPIR`
+    - Peri-fusion bond-letter orientation + carbon-first even-parity NH `hydroNodesMC`: `TALAZOPARIB` (x2) (`RUCAPARIB` x2 preserved)
+    - Quaternary monocyclic `N`-locant validation & `)` predecessor handling: `DIPHEMANIL` (x2)
+  - `CONN_MATCH_STEREO_DIFF`: `1` (`0.03%`) — pinned Golden Row 710 (`SULINDAC`)
+  - `FORMULA_MATCH_CONN_DIFF`: `3` (`0.09%`) — `CHLORDIAZEPOXIDE` (x2), `CLOFAZIMINE`
+  - `FORMULA_DIFF`: **`0`** (`0.00%`)
+  - `OPSIN_PARSE_FAIL`: `330` (`10.10%`)
+  - `RDKIT_PARSE_ERR`: `0`
+- **Full-Corpus 3-Seed FDA Determinism (`9,672` rows across `3,224` valid named triples):** **`3,207 / 3,224` (`99.47%`, `17` mismatches)** — `-6` mismatches vs `v141` (`FIXED`: `PHENOLPHTHALEIN`, `IRBESARTAN HYDROCHLORIDE`, `PINAVERIUM` x2, `BUTENAFINE` x2; `NEW_MM: 0`)
+- **Golden Test (`IUPAC_GOLDEN_DETERMINISM=1`):** **`809 passed, 0 failed, 0 pin mismatches`**, **`3,121` seeds verified** (`924` skipped, `0` known pre-existing failures)
+- **Unit Tests (`iupac_namer_test.exe`):** **`2,724 passed, 0 failed`** (`17` updated IUPAC-2013 expectations + `20` exact + `20` 5-seed determinism `WS3_P11` tests)
+- **Full CTest Suite:** **`30 / 30` passed (`100%`)** (`172.67 sec`)
+- **Hygiene:** `tests/data/iupac/golden/baseline.csv` untouched; `0` forbidden literals in `457` added non-comment lines of `src/app/`

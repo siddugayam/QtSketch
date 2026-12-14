@@ -1411,6 +1411,45 @@ QString constructFusionName(const ComponentTree &tree, const Graph &g, int mol) 
         totalCombinations *= static_cast<uint64_t>(numOptions[i]);
     }
 
+    auto buildOrientedPeriPath = [&](const FusionJunction &fj, const ComponentNumbering &hostN, const ComponentNumbering &attN) -> std::vector<int> {
+        std::map<int, std::vector<int>> sAdj;
+        for (const auto &b : fj.sharedBonds) {
+            sAdj[b.first].push_back(b.second);
+            sAdj[b.second].push_back(b.first);
+        }
+        int startNode = -1;
+        for (const auto &kv : sAdj) {
+            if (kv.second.size() == 1) { startNode = kv.first; break; }
+        }
+        if (startNode == -1) return {};
+        std::vector<int> path;
+        int currNode = startNode, prevNode = -1;
+        while (currNode != -1) {
+            path.push_back(currNode);
+            int nextNode = -1;
+            for (int nei : sAdj[currNode]) {
+                if (nei != prevNode) { nextNode = nei; break; }
+            }
+            prevNode = currNode;
+            currNode = nextNode;
+        }
+        if (path.size() >= 2) {
+            auto bKeyFirst = std::make_pair(std::min(path[0], path[1]), std::max(path[0], path[1]));
+            auto bKeyLast = std::make_pair(std::min(path[path.size() - 2], path[path.size() - 1]),
+                                           std::max(path[path.size() - 2], path[path.size() - 1]));
+            if (hostN.bondLetters.count(bKeyFirst) && hostN.bondLetters.count(bKeyLast)) {
+                if (hostN.bondLetters.at(bKeyLast) < hostN.bondLetters.at(bKeyFirst)) {
+                    std::reverse(path.begin(), path.end());
+                }
+            } else {
+                QString firstLoc = attN.atomLocants.count(path.front()) ? attN.atomLocants.at(path.front()) : QString();
+                QString lastLoc = attN.atomLocants.count(path.back()) ? attN.atomLocants.at(path.back()) : QString();
+                if (locantLess(lastLoc, firstLoc)) std::reverse(path.begin(), path.end());
+            }
+        }
+        return path;
+    };
+
     Fr45Score bestScore;
     std::vector<int> bestConfig(tree.components.size(), 0);
     bool hasBest = false;
@@ -1488,46 +1527,22 @@ QString constructFusionName(const ComponentTree &tree, const Graph &g, int mol) 
                 QString periParentLetters;
                 QString periAttLocants;
                 if (j.sharedBonds.size() >= 2) {
-                    std::map<int, std::vector<int>> sAdj;
-                    for (const auto &b : j.sharedBonds) {
-                        sAdj[b.first].push_back(b.second);
-                        sAdj[b.second].push_back(b.first);
-                    }
-                    int startNode = -1;
-                    for (const auto &kv : sAdj) {
-                        if (kv.second.size() == 1) { startNode = kv.first; break; }
-                    }
-                    if (startNode != -1) {
-                        std::vector<int> path;
-                        int currNode = startNode, prevNode = -1;
-                        while (currNode != -1) {
-                            path.push_back(currNode);
-                            int nextNode = -1;
-                            for (int nei : sAdj[currNode]) {
-                                if (nei != prevNode) { nextNode = nei; break; }
-                            }
-                            prevNode = currNode;
-                            currNode = nextNode;
+                    std::vector<int> path = buildOrientedPeriPath(j, hostNum, attNum);
+                    if (path.size() >= 2) {
+                        QStringList aLocList;
+                        for (int pAtom : path) {
+                            if (attNum.atomLocants.count(pAtom)) aLocList.append(attNum.atomLocants.at(pAtom));
                         }
-                        if (path.size() >= 2) {
-                            QString firstLoc = attNum.atomLocants.count(path.front()) ? attNum.atomLocants.at(path.front()) : QString();
-                            QString lastLoc = attNum.atomLocants.count(path.back()) ? attNum.atomLocants.at(path.back()) : QString();
-                            if (locantLess(lastLoc, firstLoc)) std::reverse(path.begin(), path.end());
-                            QStringList aLocList;
-                            for (int pAtom : path) {
-                                if (attNum.atomLocants.count(pAtom)) aLocList.append(attNum.atomLocants.at(pAtom));
+                        periAttLocants = aLocList.join(",");
+                        size_t foundPeriBonds = 0;
+                        for (size_t pi = 0; pi + 1 < path.size(); ++pi) {
+                            auto bKey = std::make_pair(std::min(path[pi], path[pi + 1]), std::max(path[pi], path[pi + 1]));
+                            if (hostNum.bondLetters.count(bKey)) {
+                                periParentLetters += hostNum.bondLetters.at(bKey);
+                                foundPeriBonds++;
                             }
-                            periAttLocants = aLocList.join(",");
-                            size_t foundPeriBonds = 0;
-                            for (size_t pi = 0; pi + 1 < path.size(); ++pi) {
-                                auto bKey = std::make_pair(std::min(path[pi], path[pi + 1]), std::max(path[pi], path[pi + 1]));
-                                if (hostNum.bondLetters.count(bKey)) {
-                                    periParentLetters += hostNum.bondLetters.at(bKey);
-                                    foundPeriBonds++;
-                                }
-                            }
-                            if (foundPeriBonds != path.size() - 1) periParentLetters.clear();
                         }
+                        if (foundPeriBonds != path.size() - 1) periParentLetters.clear();
                     }
                 }
                 if (j.sharedBonds.size() >= 2 && !periParentLetters.isEmpty()) {
@@ -1723,52 +1738,19 @@ QString constructFusionName(const ComponentTree &tree, const Graph &g, int mol) 
         QString periParentLetters;
         QString periAttLocants;
         if (j.sharedBonds.size() >= 2) {
-            std::map<int, std::vector<int>> sAdj;
-            for (const auto &b : j.sharedBonds) {
-                sAdj[b.first].push_back(b.second);
-                sAdj[b.second].push_back(b.first);
-            }
-            int startNode = -1;
-            for (const auto &kv : sAdj) {
-                if (kv.second.size() == 1) {
-                    startNode = kv.first;
-                    break;
+            std::vector<int> path = buildOrientedPeriPath(j, hostNum, attNum);
+            if (path.size() >= 2) {
+                QStringList aLocList;
+                for (int pAtom : path) {
+                    if (attNum.atomLocants.count(pAtom)) {
+                        aLocList.append(addPrimesToLocant(attNum.atomLocants.at(pAtom), totalPrimes));
+                    }
                 }
-            }
-            if (startNode != -1) {
-                std::vector<int> path;
-                int currNode = startNode;
-                int prevNode = -1;
-                while (currNode != -1) {
-                    path.push_back(currNode);
-                    int nextNode = -1;
-                    for (int nei : sAdj[currNode]) {
-                        if (nei != prevNode) {
-                            nextNode = nei;
-                            break;
-                        }
-                    }
-                    prevNode = currNode;
-                    currNode = nextNode;
-                }
-                if (path.size() >= 2) {
-                    QString firstLoc = attNum.atomLocants.count(path.front()) ? attNum.atomLocants.at(path.front()) : QString();
-                    QString lastLoc = attNum.atomLocants.count(path.back()) ? attNum.atomLocants.at(path.back()) : QString();
-                    if (locantLess(lastLoc, firstLoc)) {
-                        std::reverse(path.begin(), path.end());
-                    }
-                    QStringList aLocList;
-                    for (int pAtom : path) {
-                        if (attNum.atomLocants.count(pAtom)) {
-                            aLocList.append(addPrimesToLocant(attNum.atomLocants.at(pAtom), totalPrimes));
-                        }
-                    }
-                    periAttLocants = aLocList.join(",");
-                    for (size_t pi = 0; pi + 1 < path.size(); ++pi) {
-                        auto bKey = std::make_pair(std::min(path[pi], path[pi + 1]), std::max(path[pi], path[pi + 1]));
-                        if (hostNum.bondLetters.count(bKey)) {
-                            periParentLetters += hostNum.bondLetters.at(bKey);
-                        }
+                periAttLocants = aLocList.join(",");
+                for (size_t pi = 0; pi + 1 < path.size(); ++pi) {
+                    auto bKey = std::make_pair(std::min(path[pi], path[pi + 1]), std::max(path[pi], path[pi + 1]));
+                    if (hostNum.bondLetters.count(bKey)) {
+                        periParentLetters += hostNum.bondLetters.at(bKey);
                     }
                 }
             }

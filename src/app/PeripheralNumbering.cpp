@@ -83,7 +83,8 @@ struct PerimeterWalkResult {
 static PerimeterWalkResult walkPeripheryClockwise(
     const Graph &g,
     const FusedRingSystemInput &input,
-    const FusedRingOrientationResult &orientation) {
+    const FusedRingOrientationResult &orientation,
+    bool clockwisePerimeter = false) {
     int numRings = static_cast<int>(input.ringSizes.size());
     if (numRings == 0 || orientation.ringPos.size() != static_cast<size_t>(numRings)) {
         return {};
@@ -234,7 +235,7 @@ static PerimeterWalkResult walkPeripheryClockwise(
         const Pt2D &b = pos[cycle[(i + 1) % cycle.size()]];
         signedArea += a.x * b.y - b.x * a.y;
     }
-    if (signedArea < 0.0) std::reverse(cycle.begin(), cycle.end());
+    if (clockwisePerimeter ? (signedArea > 0.0) : (signedArea < 0.0)) std::reverse(cycle.begin(), cycle.end());
 
     return {cycle};
 }
@@ -262,7 +263,9 @@ std::map<int, QString> computePeripheralNumberingGeneral(
     const std::set<int> &hydroLocantBearingNodes,
     std::vector<std::map<int, QString>> *tiedMapsOut,
     bool restrictStartToPredecessorBridgehead,
-    const std::set<int> &principalGroupBearingNodes) {
+    const std::set<int> &principalGroupBearingNodes,
+    bool clockwisePerimeter,
+    bool allowBothDirections) {
     std::map<int, QString> emptyMap;
     if (tiedMapsOut) tiedMapsOut->clear();
 
@@ -475,7 +478,7 @@ std::map<int, QString> computePeripheralNumberingGeneral(
     for (const auto &orientation : computeAllPreferredOrientations(input)) {
         if (!orientation.success) continue;
 
-        PerimeterWalkResult pw = walkPeripheryClockwise(g, input, orientation);
+        PerimeterWalkResult pw = walkPeripheryClockwise(g, input, orientation, clockwisePerimeter);
         const std::vector<int> &perimeter = pw.cycle;
         if (perimeter.empty()) continue;
 
@@ -560,24 +563,25 @@ std::map<int, QString> computePeripheralNumberingGeneral(
         // it already depended on and passed its own regression tests
         // against -- unchanged behavior, confirmed by this task's own full
         // suite re-run after this fix (see this task's own report).
-        std::vector<int> upperRingNonFusedIndices;
-        for (size_t i = 0; i < perimeter.size(); ++i) {
-            int atom = perimeter[i];
-            if (input.ringAtoms[upperRing].count(atom) && atomRingCount[atom] == 1) {
-                int prevAtom = perimeter[(i - 1 + perimeter.size()) % perimeter.size()];
-                int nextAtom = perimeter[(i + 1) % perimeter.size()];
-                bool prevBH = atomRingCount[prevAtom] >= 2;
-                bool nextBH = atomRingCount[nextAtom] >= 2;
-                bool qualifies = restrictStartToPredecessorBridgehead ? prevBH : (prevBH || nextBH);
-                if (qualifies) {
-                    upperRingNonFusedIndices.push_back(static_cast<int>(i));
+        auto addPerimeterCandidates = [&](const std::vector<int> &perm) {
+            for (size_t i = 0; i < perm.size(); ++i) {
+                int atom = perm[i];
+                if (input.ringAtoms[upperRing].count(atom) && atomRingCount[atom] == 1) {
+                    int prevAtom = perm[(i - 1 + perm.size()) % perm.size()];
+                    int nextAtom = perm[(i + 1) % perm.size()];
+                    bool prevBH = atomRingCount[prevAtom] >= 2;
+                    bool nextBH = atomRingCount[nextAtom] >= 2;
+                    bool qualifies = restrictStartToPredecessorBridgehead ? prevBH : (prevBH || nextBH);
+                    if (qualifies) {
+                        scoredCandidates.push_back(buildCandidate(perm, static_cast<int>(i), candidateIndex++));
+                    }
                 }
             }
-        }
-        if (upperRingNonFusedIndices.empty()) continue;
-
-        for (int idx : upperRingNonFusedIndices) {
-            scoredCandidates.push_back(buildCandidate(perimeter, idx, candidateIndex++));
+        };
+        addPerimeterCandidates(perimeter);
+        if (allowBothDirections) {
+            std::vector<int> revPerimeter(perimeter.rbegin(), perimeter.rend());
+            addPerimeterCandidates(revPerimeter);
         }
     }
 
