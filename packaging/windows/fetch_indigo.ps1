@@ -33,7 +33,7 @@ $wanted += $ImportLibs | ForEach-Object { Join-Path $LibDir "$_.lib" }
 $wanted += $Headers | ForEach-Object { Join-Path $Dest "api\c\$_" }
 $wanted += (Join-Path $Dest 'LICENSE'), (Join-Path $Dest 'LICENCE-InChI')
 if (-not $Force -and -not ($wanted | Where-Object { -not (Test-Path -LiteralPath $_ -PathType Leaf) })) {
-    Write-Host "Indigo $Ver (windows-x86_64) already present in $LibDir (pass -Force to re-download)"
+    Write-Output "Indigo $Ver (windows-x86_64) already present in $LibDir (pass -Force to re-download)"
     exit 0
 }
 
@@ -100,7 +100,7 @@ try {
         & $LibExe /nologo "/def:$def" /machine:x64 "/out:$(Join-Path $LibDir "$name.lib")" | Out-Host
         if ($LASTEXITCODE -ne 0) { throw "lib.exe failed for $name.lib" }
         Remove-Item -LiteralPath (Join-Path $LibDir "$name.exp") -ErrorAction SilentlyContinue
-        Write-Host "$name.lib: $($symbols.Count) symbols"
+        Write-Output "$name.lib: $($symbols.Count) symbols"
     }
 
     function Get-RawFile([string]$Url, [string]$Target) {

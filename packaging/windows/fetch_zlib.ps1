@@ -27,7 +27,7 @@ function Find-ZlibLib {
 }
 
 if (-not $Force -and (Test-Path -LiteralPath (Join-Path $Dest 'zlib.h')) -and (Find-ZlibLib)) {
-    Write-Host "zlib $Ver already built in $Build (pass -Force to rebuild)"
+    Write-Output "zlib $Ver already built in $Build (pass -Force to rebuild)"
     exit 0
 }
 
@@ -60,4 +60,4 @@ if ($LASTEXITCODE -ne 0) { throw 'zlib build failed' }
 
 $lib = Find-ZlibLib
 if (-not $lib) { throw "zlibstatic.lib was not produced under $Build" }
-Write-Host "zlib ${Ver}: $lib"
+Write-Output "zlib ${Ver}: $lib"
