@@ -14681,6 +14681,129 @@ int main() {
         }
     }
 
+    // Phase 14 WS1 (v150): Acyclic Phosphonium/Sulfonium, -SF5, Ring Dichalcogenides, Sulfoximines
+    {
+        struct Ws1P14Case {
+            const char *label;
+            const char *smiles;
+            const char *expected;
+        };
+        static const Ws1P14Case kWs1P14Cases[] = {
+            {"PROPYL_TRIPHENYL_PHOSPHONIUM_BR", "CCC[P+](c1ccccc1)(c1ccccc1)c1ccccc1.[Br-]", "triphenyl(propyl)phosphanium bromide"},
+            {"METHYL_TRIPHENYL_PHOSPHONIUM_I", "C[P+](c1ccccc1)(c1ccccc1)c1ccccc1.[I-]", "methyl(triphenyl)phosphanium iodide"},
+            {"TETRAPHENYL_PHOSPHONIUM_CL", "c1ccc([P+](c2ccccc2)(c2ccccc2)c2ccccc2)cc1.[Cl-]", "tetraphenylphosphanium chloride"},
+            {"CARBOXYMETHYL_DIMETHYLSULFONIUM_I", "C[S+](C)CC(=O)O.[I-]", "(carboxymethyl)dimethylsulfanium iodide"},
+            {"CARBOXYETHYL_DIMETHYLSULFONIUM_I", "C[S+](C)CCC(=O)O.[I-]", "(2-carboxyethyl)dimethylsulfanium iodide"},
+            {"TRIMETHYLSULFONIUM_I", "C[S+](C)C.[I-]", "trimethylsulfanium iodide"},
+            {"SF5_BENZENE", "FS(F)(F)(F)(F)c1ccccc1", "(pentafluoro-lambda6-sulfanyl)benzene"},
+            {"SF5_BENZOIC", "O=C(O)c1ccc(S(F)(F)(F)(F)F)cc1", "4-(pentafluoro-lambda6-sulfanyl)benzenecarboxylic acid"},
+            {"DIPHENYL_DISELENIDE", "c1ccc([Se][Se]c2ccccc2)cc1", "1,2-diphenyldiselane"},
+            {"DIPHENYL_DISULFIDE", "c1ccc(SSc2ccccc2)cc1", "1,2-diphenyldisulfane"},
+            {"BIS_TOLYL_DISELENIDE", "Cc1ccc([Se][Se]c2ccc(C)cc2)cc1", "1,2-bis(4-methylphenyl)diselane"},
+            {"FLUOROPHENYL_PHENYL_DISELENIDE", "c1ccc([Se][Se]c2ccc(F)cc2)cc1", "1-(4-fluorophenyl)-2-phenyldiselane"},
+            {"SULFOXIMINE_ME_PH", "CS(=O)(=N)c1ccccc1", "imino(methyl)(phenyl)-lambda6-sulfanone"},
+            {"SULFOXIMINE_DIPHENYL", "O=S(=N)(c1ccccc1)c1ccccc1", "iminodiphenyl-lambda6-sulfanone"},
+        };
+        for (const auto &c : kWs1P14Cases) {
+            int mol = indigoLoadMoleculeFromString(c.smiles);
+            IupacResult res = IupacNamer::generateName(mol);
+            indigoFree(mol);
+            QString expQ = QString::fromUtf8(c.expected);
+            if (res.success && res.name == expQ) {
+                std::cout << "[PASS] WS1_P14 " << c.label << ": " << res.name.toStdString() << "\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] WS1_P14 " << c.label
+                          << ": got success=" << (res.success ? "true" : "false")
+                          << " name='" << res.name.toStdString()
+                          << "' err='" << res.error.toStdString()
+                          << "' expected='" << expQ.toStdString() << "'\n";
+                failed++;
+            }
+        }
+        // Negative safety guard: chiral sulfoximine must refuse cleanly rather than dropping S stereochemistry
+        {
+            int mol = indigoLoadMoleculeFromString("C[S@](=O)(=N)c1ccccc1");
+            IupacResult res = IupacNamer::generateName(mol);
+            indigoFree(mol);
+            if (!res.success) {
+                std::cout << "[PASS] WS1_P14 CHIRAL_SULFOXIMINE_REFUSAL\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] WS1_P14 CHIRAL_SULFOXIMINE_REFUSAL: unexpectedly named '"
+                          << res.name.toStdString() << "'\n";
+                failed++;
+            }
+        }
+        // 5-seed determinism check on WS1_P14 cases
+        for (const auto &c : kWs1P14Cases) {
+            int mOrig = indigoLoadMoleculeFromString(c.smiles);
+            const int nAtoms = (mOrig > 0) ? indigoCountAtoms(mOrig) : 0;
+            const char *origInchiRaw = (mOrig > 0) ? indigoInchiGetInchi(mOrig) : nullptr;
+            const std::string origKey = origInchiRaw ? (indigoInchiGetInchiKey(origInchiRaw) ? indigoInchiGetInchiKey(origInchiRaw) : "") : "";
+            const QString expQ = QString::fromUtf8(c.expected);
+            bool ok = true;
+            std::string failInfo;
+            int verifiedSeeds = 0;
+            for (int seed = 1; seed <= 5 && ok; ++seed) {
+                std::vector<int> perm(nAtoms);
+                for (int i = 0; i < nAtoms; ++i) perm[i] = i;
+                unsigned long long rng = 0x9E3779B97F4A7C15ULL ^ (static_cast<unsigned long long>(seed) * 0xBF58476D1CE4E5B9ULL);
+                for (int i = nAtoms - 1; i > 0; --i) {
+                    rng ^= rng >> 12;
+                    rng ^= rng << 25;
+                    rng ^= rng >> 27;
+                    int j = static_cast<int>((rng * 0x2545F4914F6CDD1DULL) % static_cast<unsigned long long>(i + 1));
+                    std::swap(perm[i], perm[j]);
+                }
+                int mSub = indigoGetSubmolecule(mOrig, nAtoms, perm.data());
+                int mClone = (mSub > 0) ? indigoClone(mSub) : -1;
+                if (mSub > 0) indigoFree(mSub);
+                if (mClone <= 0) {
+                    ok = false;
+                    failInfo = "seed " + std::to_string(seed) + " clone failed";
+                    break;
+                }
+                const char *permSmiRaw = indigoSmiles(mClone);
+                const std::string permSmi = permSmiRaw ? permSmiRaw : "";
+                indigoFree(mClone);
+                int mTest = !permSmi.empty() ? indigoLoadMoleculeFromString(permSmi.c_str()) : -1;
+                if (mTest <= 0) {
+                    ok = false;
+                    failInfo = "seed " + std::to_string(seed) + " reload failed";
+                    break;
+                }
+                if (!origKey.empty()) {
+                    const char *pInchiRaw = indigoInchiGetInchi(mTest);
+                    const std::string pKey = pInchiRaw ? (indigoInchiGetInchiKey(pInchiRaw) ? indigoInchiGetInchiKey(pInchiRaw) : "") : "";
+                    if (pKey != origKey) {
+                        indigoFree(mTest);
+                        continue;
+                    }
+                }
+                verifiedSeeds++;
+                IupacResult resPerm = IupacNamer::generateName(mTest);
+                indigoFree(mTest);
+                if (!resPerm.success || resPerm.name != expQ) {
+                    ok = false;
+                    failInfo = "seed " + std::to_string(seed) + "='" + resPerm.name.toStdString() + "'";
+                }
+            }
+            if (ok && verifiedSeeds == 0) {
+                ok = false;
+                failInfo = "0 verified permutations";
+            }
+            indigoFree(mOrig);
+            if (ok) {
+                std::cout << "[PASS] WS1_P14 determinism " << c.label << "\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] WS1_P14 determinism " << c.label << " " << failInfo << "\n";
+                failed++;
+            }
+        }
+    }
+
     std::cout << "\nSummary: " << passed << " passed, " << failed << " failed.\n";
     indigoInchiDispose(sid);
     indigoReleaseSessionId(sid);
