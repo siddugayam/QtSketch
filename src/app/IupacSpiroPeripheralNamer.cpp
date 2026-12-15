@@ -1,7 +1,6 @@
 #include "IupacSpiroPeripheralNamer.h"
 #include "IupacVonBaeyerNamer.h"
 #include "NameAssembly.h"
-#include "indigo.h"
 #include <QStringList>
 #include <algorithm>
 #include <map>
@@ -565,128 +564,6 @@ std::map<int, QString> computePeripheralNumbering(
         });
 
     return bestIt->locantMap;
-}
-
-std::map<int, QString> computePeripheralNumberingForMol(int mol) {
-    std::map<int, QString> result;
-    if (mol <= 0) return result;
-
-    Graph g;
-    std::map<int, int> indigoToGraphIdx;
-    std::vector<int> heavyAtomIndices;
-
-    int atomIter = indigoIterateAtoms(mol);
-    if (atomIter < 0) return result;
-    int atomHandle = 0;
-    while ((atomHandle = indigoNext(atomIter)) != 0) {
-        int idx = indigoIndex(atomHandle);
-        int z = indigoAtomicNumber(atomHandle);
-        if (z > 1) {
-            heavyAtomIndices.push_back(idx);
-        }
-        indigoFree(atomHandle);
-    }
-    indigoFree(atomIter);
-
-    if (heavyAtomIndices.empty()) return result;
-
-    for (size_t i = 0; i < heavyAtomIndices.size(); ++i) {
-        int idx = heavyAtomIndices[i];
-        indigoToGraphIdx[idx] = static_cast<int>(i);
-
-        int aObj = indigoGetAtom(mol, idx);
-        int z = indigoAtomicNumber(aObj);
-        int implicitH = indigoCountImplicitHydrogens(aObj);
-        if (implicitH < 0) {
-            indigoCanonicalSmiles(mol);
-            implicitH = indigoCountImplicitHydrogens(aObj);
-            if (implicitH < 0) implicitH = 0;
-        }
-
-        GraphNode node;
-        node.id = static_cast<int>(i);
-        node.indigoIdx = idx;
-        node.atomicNumber = z;
-        node.totalH = implicitH;
-        g.nodes.push_back(node);
-        indigoFree(aObj);
-    }
-
-    int bondIter = indigoIterateBonds(mol);
-    if (bondIter >= 0) {
-        int bondHandle = 0;
-        while ((bondHandle = indigoNext(bondIter)) != 0) {
-            int srcHandle = indigoSource(bondHandle);
-            int dstHandle = indigoDestination(bondHandle);
-            int src = indigoIndex(srcHandle);
-            int dst = indigoIndex(dstHandle);
-            int order = indigoBondOrder(bondHandle);
-
-            if (indigoToGraphIdx.count(src) && indigoToGraphIdx.count(dst)) {
-                int u = indigoToGraphIdx[src];
-                int v = indigoToGraphIdx[dst];
-
-                g.nodes[u].neighbors.push_back(v);
-                g.nodes[u].bondOrders.push_back(order);
-                g.nodes[v].neighbors.push_back(u);
-                g.nodes[v].bondOrders.push_back(order);
-
-                GraphBond gb;
-                gb.u = u;
-                gb.v = v;
-                gb.order = order;
-                g.bonds.push_back(gb);
-            }
-            indigoFree(srcHandle);
-            indigoFree(dstHandle);
-            indigoFree(bondHandle);
-        }
-        indigoFree(bondIter);
-    }
-
-    int sssrIter = indigoIterateSSSR(mol);
-    if (sssrIter < 0) return result;
-
-    std::vector<std::set<int>> sssrRings;
-    int subMol = 0;
-    while ((subMol = indigoNext(sssrIter)) != 0) {
-        std::set<int> rAtoms;
-        int ringAtomIter = indigoIterateAtoms(subMol);
-        if (ringAtomIter >= 0) {
-            int rAtomHandle = 0;
-            while ((rAtomHandle = indigoNext(ringAtomIter)) != 0) {
-                int idx = indigoIndex(rAtomHandle);
-                rAtoms.insert(idx);
-                indigoFree(rAtomHandle);
-            }
-            indigoFree(ringAtomIter);
-        }
-        sssrRings.push_back(rAtoms);
-        indigoFree(subMol);
-    }
-    indigoFree(sssrIter);
-
-    if (sssrRings.size() != 2) return result;
-
-    std::set<int> ring1Nodes, ring2Nodes;
-    for (int idx : sssrRings[0]) {
-        if (indigoToGraphIdx.count(idx)) ring1Nodes.insert(indigoToGraphIdx[idx]);
-    }
-    for (int idx : sssrRings[1]) {
-        if (indigoToGraphIdx.count(idx)) ring2Nodes.insert(indigoToGraphIdx[idx]);
-    }
-
-    std::vector<int> sharedNodes;
-    for (int n : ring1Nodes) {
-        if (ring2Nodes.count(n)) sharedNodes.push_back(n);
-    }
-
-    if (sharedNodes.size() != 2) return result;
-
-    int bhA = sharedNodes[0];
-    int bhB = sharedNodes[1];
-
-    return computePeripheralNumbering(g, ring1Nodes, ring2Nodes, bhA, bhB);
 }
 
 

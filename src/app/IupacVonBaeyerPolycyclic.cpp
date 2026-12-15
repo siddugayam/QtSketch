@@ -89,57 +89,7 @@ PolycyclicEvalResult evaluatePolycyclicVonBaeyerSystem(
     }
 
     // Enumerate simple cycles with lossless bitmask reachability + length pruning
-    std::vector<std::vector<int>> allCycles;
-    std::vector<int> path;
-    uint64_t visitedMask = 0;
-    int bestCycleLenFound = 3;
-    std::function<void(int, int)> dfsCycle = [&](int start, int curr) {
-        if (allCycles.size() >= 5000) return;
-        for (int nxt : adj[curr]) {
-            if (nxt == start && path.size() >= 3) {
-                if (path[1] < path.back()) {
-                    const int curLen = static_cast<int>(path.size());
-                    if (curLen > bestCycleLenFound) {
-                        bestCycleLenFound = curLen;
-                        allCycles.clear();
-                        allCycles.push_back(path);
-                    } else if (curLen == bestCycleLenFound) {
-                        allCycles.push_back(path);
-                    }
-                }
-            } else if (nxt > start && !(visitedMask & (1ULL << nxt))) {
-                uint64_t allowed = (~visitedMask) & (~((1ULL << (start + 1)) - 1ULL)) & allNodesMask;
-                if (static_cast<int>(path.size()) + std::popcount(allowed) < bestCycleLenFound) continue;
-                if (adj[curr].size() >= 3) {
-                    uint64_t reach = (1ULL << nxt);
-                    uint64_t frontier = reach;
-                    while (frontier) {
-                        int b = std::countr_zero(frontier);
-                        frontier &= frontier - 1ULL;
-                        uint64_t nb = adjMask[b] & allowed & ~reach;
-                        reach |= nb;
-                        frontier |= nb;
-                    }
-                    if ((reach & adjMask[start]) == 0) continue;
-                    if (static_cast<int>(path.size()) + std::popcount(reach) < bestCycleLenFound) continue;
-                }
-
-                visitedMask |= (1ULL << nxt);
-                path.push_back(nxt);
-                dfsCycle(start, nxt);
-                path.pop_back();
-                visitedMask &= ~(1ULL << nxt);
-            }
-        }
-    };
-    for (int s = 0; s < V_ring; ++s) {
-        if (V_ring - s < bestCycleLenFound) break;
-        visitedMask |= (1ULL << s);
-        path.push_back(s);
-        dfsCycle(s, s);
-        path.pop_back();
-        visitedMask &= ~(1ULL << s);
-    }
+    std::vector<std::vector<int>> allCycles = enumerateLongestSimpleCycles(V_ring, adj, adjMask, allNodesMask);
     if (allCycles.empty()) {
         res.error = "No simple cycles found.";
         return res;
@@ -561,39 +511,9 @@ PolycyclicEvalResult evaluatePolycyclicVonBaeyerSystem(
         return res;
     }
 
-    auto isLess = [](const NumberingCand &a, const NumberingCand &b) {
-        if (a.secondaryBridgeLocantsSorted != b.secondaryBridgeLocantsSorted)
-            return a.secondaryBridgeLocantsSorted < b.secondaryBridgeLocantsSorted;
-        if (a.secondaryBridgeLocantsCited != b.secondaryBridgeLocantsCited)
-            return a.secondaryBridgeLocantsCited < b.secondaryBridgeLocantsCited;
-        if (a.heteroatomLocants != b.heteroatomLocants) return a.heteroatomLocants < b.heteroatomLocants;
-        if (a.heteroatomSeniorityLocants != b.heteroatomSeniorityLocants) return a.heteroatomSeniorityLocants < b.heteroatomSeniorityLocants;
-        if (a.principalLocants != b.principalLocants) return a.principalLocants < b.principalLocants;
-        bool unsatDecided = false;
-        bool unsatLess = compareVonBaeyerUnsaturation(a, b, unsatDecided);
-        if (unsatDecided) return unsatLess;
-        if (a.subLocants != b.subLocants) return a.subLocants < b.subLocants;
-
-        auto firstAlpha = [](const std::vector<std::pair<QString,int>> &nm) {
-            return std::min_element(nm.begin(), nm.end(),
-                [](const auto &x, const auto &y){ return alphabetizationKey(x.first).toLower() < alphabetizationKey(y.first).toLower(); });
-        };
-        if (!a.namedSubs.empty()) {
-            QString alphaName = firstAlpha(a.namedSubs)->first;
-            auto findLoc = [&](const std::vector<std::pair<QString,int>> &nm) {
-                int best = INT_MAX;
-                for (const auto &ns : nm) if (ns.first == alphaName) best = std::min(best, ns.second);
-                return best;
-            };
-            int aLoc = findLoc(a.namedSubs), bLoc = findLoc(b.namedSubs);
-            if (aLoc != bLoc) return aLoc < bLoc;
-        }
-        return false;
-    };
-
-    auto bestIt = std::min_element(cands.begin(), cands.end(), isLess);
+    auto bestIt = std::min_element(cands.begin(), cands.end(), polycyclicNumberingCandLess);
     for (const auto &c : cands) {
-        if (!isLess(*bestIt, c) && !isLess(c, *bestIt)) {
+        if (!polycyclicNumberingCandLess(*bestIt, c) && !polycyclicNumberingCandLess(c, *bestIt)) {
             res.bestCands.push_back(c);
         }
     }

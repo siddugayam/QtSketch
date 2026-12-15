@@ -14,6 +14,183 @@
 #include <utility>
 #include <vector>
 
+namespace bond_stereo_internal {
+
+bool extractCipMolGraph(int mol, CipMolGraph &out, bool needCoords) {
+    if (mol < 0) return false;
+    int aIter = indigoIterateAtoms(mol);
+    if (aIter < 0) return false;
+    bool hasAnyCoords = false;
+    for (int a = indigoNext(aIter); a > 0; a = indigoNext(aIter)) {
+        const int idx = indigoIndex(a);
+        const int dense = static_cast<int>(out.atoms.size());
+        out.indigoToDense[idx] = dense;
+        CipAtomInfo info;
+        info.indigoIdx = idx;
+        info.z = indigoAtomicNumber(a);
+        if (info.z < 0) info.z = 0;
+        info.isotope = indigoIsotope(a);
+        if (info.isotope < 0) info.isotope = 0;
+        const int ih = indigoCountImplicitHydrogens(a);
+        info.implicitH = (ih > 0) ? ih : 0;
+        int chg = 0;
+        if (indigoGetCharge(a, &chg) > 0) info.charge = chg;
+        if (const float *xyz = indigoXYZ(a)) {
+            info.x = xyz[0];
+            info.y = xyz[1];
+            info.zCoord = xyz[2];
+            if (std::abs(info.x) > 1e-4 || std::abs(info.y) > 1e-4 || std::abs(info.zCoord) > 1e-4) {
+                hasAnyCoords = true;
+            }
+        }
+        out.atoms.push_back(std::move(info));
+        indigoFree(a);
+    }
+    indigoFree(aIter);
+    if (out.atoms.empty()) return false;
+
+    int bIter = indigoIterateBonds(mol);
+    if (bIter >= 0) {
+        for (int b = indigoNext(bIter); b > 0; b = indigoNext(bIter)) {
+            const int sH = indigoSource(b);
+            const int dH = indigoDestination(b);
+            const int u = out.indigoToDense.count(indigoIndex(sH)) ? out.indigoToDense[indigoIndex(sH)] : -1;
+            const int v = out.indigoToDense.count(indigoIndex(dH)) ? out.indigoToDense[indigoIndex(dH)] : -1;
+            indigoFree(sH);
+            indigoFree(dH);
+            const int order = indigoBondOrder(b);
+            const int stereo = indigoBondStereo(b);
+            indigoFree(b);
+            if (u < 0 || v < 0 || u == v) continue;
+            out.atoms[u].neighbors.push_back(v);
+            out.atoms[u].bondOrders.push_back(order);
+            out.atoms[v].neighbors.push_back(u);
+            out.atoms[v].bondOrders.push_back(order);
+            const auto key = std::make_pair(std::min(u, v), std::max(u, v));
+            out.bonds.push_back({u, v, order, stereo});
+            out.bondOrderMap[key] = order;
+            if (stereo == INDIGO_CIS || stereo == INDIGO_TRANS) {
+                out.bondStereoMap[key] = stereo;
+            }
+        }
+        indigoFree(bIter);
+    }
+
+    for (auto &atom : out.atoms) {
+        int aromCount = 0;
+        int aromZSum = 0;
+        bool hasExocyclicMultiple = false;
+        for (size_t k = 0; k < atom.neighbors.size(); ++k) {
+            if (atom.bondOrders[k] == 4) {
+                aromCount++;
+                aromZSum += out.atoms[atom.neighbors[k]].z;
+            } else if (atom.bondOrders[k] >= 2) {
+                hasExocyclicMultiple = true;
+            }
+        }
+        if (aromCount >= 2 && !hasExocyclicMultiple &&
+            (atom.z == 6 || atom.z == 15 ||
+             (atom.z == 7 && ((atom.implicitH == 0 && atom.neighbors.size() == 2) ||
+                              (atom.charge > 0 && atom.neighbors.size() == 3))))) {
+            atom.aromAvgZScaled = static_cast<int>(std::llround((2.0 * aromZSum) / aromCount));
+        }
+    }
+
+    int rIter = indigoIterateSSSR(mol);
+    if (rIter >= 0) {
+        for (int r = indigoNext(rIter); r > 0; r = indigoNext(rIter)) {
+            std::set<int> rSet;
+            int raIter = indigoIterateAtoms(r);
+            if (raIter >= 0) {
+                for (int a = indigoNext(raIter); a > 0; a = indigoNext(raIter)) {
+                    const int idx = indigoIndex(a);
+                    if (out.indigoToDense.count(idx)) {
+                        rSet.insert(out.indigoToDense[idx]);
+                    }
+                    indigoFree(a);
+                }
+                indigoFree(raIter);
+            }
+            indigoFree(r);
+            if (rSet.size() < 8) {
+                out.smallRings.push_back(std::move(rSet));
+            }
+        }
+        indigoFree(rIter);
+    }
+
+    if (needCoords && out.atoms.size() >= 2) {
+        auto bondNeedsStereoCoords = [&](const CipBondInfo &b) {
+            if (b.order != 2) return false;
+            if (b.stereo != INDIGO_CIS && b.stereo != INDIGO_TRANS) return false;
+            for (const auto &r : out.smallRings) {
+                if (r.count(b.u) && r.count(b.v)) return false;
+            }
+            return true;
+        };
+        bool hasStereogenicDoubleBond = false;
+        bool hasDegenerateStereoBondCoords = false;
+        for (const auto &b : out.bonds) {
+            if (!bondNeedsStereoCoords(b)) continue;
+            hasStereogenicDoubleBond = true;
+            if (!hasAnyCoords) break;
+            const double dx = out.atoms[b.v].x - out.atoms[b.u].x;
+            const double dy = out.atoms[b.v].y - out.atoms[b.u].y;
+            const double dz = out.atoms[b.v].zCoord - out.atoms[b.u].zCoord;
+            const double d2 = dx * dx + dy * dy + dz * dz;
+            if (d2 < 1e-12) {
+                hasDegenerateStereoBondCoords = true;
+                break;
+            }
+            auto hasCollinearNei = [&](int ep, int oth) {
+                for (int nb : out.atoms[ep].neighbors) {
+                    if (nb == oth || (out.atoms[nb].z <= 1 && out.atoms[nb].isotope == 0)) continue;
+                    const double ax = out.atoms[nb].x - out.atoms[ep].x;
+                    const double ay = out.atoms[nb].y - out.atoms[ep].y;
+                    const double az = out.atoms[nb].zCoord - out.atoms[ep].zCoord;
+                    const double proj = (ax * dx + ay * dy + az * dz) / d2;
+                    const double px = ax - proj * dx;
+                    const double py = ay - proj * dy;
+                    const double pz = az - proj * dz;
+                    if (px * px + py * py + pz * pz < 1e-12) return true;
+                }
+                return false;
+            };
+            if (hasCollinearNei(b.u, b.v) || hasCollinearNei(b.v, b.u)) {
+                hasDegenerateStereoBondCoords = true;
+                break;
+            }
+        }
+        if (hasStereogenicDoubleBond && (!hasAnyCoords || hasDegenerateStereoBondCoords)) {
+            int layoutClone = indigoClone(mol);
+            if (layoutClone >= 0) {
+                if (hasAnyCoords) indigoClearXYZ(layoutClone);
+                indigoLayout(layoutClone);
+                int lIter = indigoIterateAtoms(layoutClone);
+                if (lIter >= 0) {
+                    for (int a = indigoNext(lIter); a > 0; a = indigoNext(lIter)) {
+                        const int idx = indigoIndex(a);
+                        auto it = out.indigoToDense.find(idx);
+                        if (it != out.indigoToDense.end()) {
+                            if (const float *xyz = indigoXYZ(a)) {
+                                out.atoms[it->second].x = xyz[0];
+                                out.atoms[it->second].y = xyz[1];
+                                out.atoms[it->second].zCoord = xyz[2];
+                            }
+                        }
+                        indigoFree(a);
+                    }
+                    indigoFree(lIter);
+                }
+                indigoFree(layoutClone);
+            }
+        }
+    }
+    return true;
+}
+
+} // namespace bond_stereo_internal
+
 using namespace bond_stereo_internal;
 
 static bool hasMarkedStereoBonds(int mol) {

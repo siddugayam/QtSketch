@@ -1,6 +1,7 @@
 #pragma once
 
 #include "IupacVonBaeyerNamer.h"
+#include <cstdint>
 
 namespace von_baeyer_internal {
 
@@ -33,5 +34,15 @@ std::vector<Graph> enumerateCanonicalKekuleCandidates(
     const std::set<int> &ringUnionNodes,
     const std::map<std::pair<int, int>, int> &seedBondOrders,
     Graph &&fallbackGraph);
+
+std::vector<std::vector<int>> enumerateLongestSimpleCycles(
+    int V_ring,
+    const std::vector<std::vector<int>> &adj,
+    const std::vector<uint64_t> &adjMask,
+    uint64_t allNodesMask);
+
+bool polycyclicNumberingCandLess(
+    const NumberingCand &a,
+    const NumberingCand &b);
 
 } // namespace von_baeyer_internal

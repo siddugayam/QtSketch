@@ -285,3 +285,187 @@ RetainedCageResult evaluateRetainedCageSystem(
     return res;
 }
 
+QString buildBicyclicBaseName(
+    const Graph &g,
+    const std::set<int> &ringUnionNodes,
+    const BicyclicEvalResult &evalRes,
+    const NumberingCand &cand,
+    bool &outRejectedAsMancudeFusion,
+    bool allowUnsaturatedOrtho) {
+    outRejectedAsMancudeFusion = false;
+    if (!evalRes.valid || evalRes.lengths.size() != 3) return "";
+
+    std::vector<int> lengths = evalRes.lengths;
+    std::vector<std::pair<int, int>> dbLocs = cand.doubleBondLocants;
+    std::vector<std::pair<int, int>> tbLocs = cand.tripleBondLocants;
+
+    bool hasHetB = false;
+    for (int n : ringUnionNodes) {
+        if (g.nodes[n].atomicNumber != 6) { hasHetB = true; break; }
+    }
+    bool allowSmall4RingAlkene = (hasHetB && lengths.size() == 3 && lengths[1] == 2 && lengths[0] <= 4 &&
+                                  !dbLocs.empty() && tbLocs.empty());
+    if (lengths[2] == 0 && (!dbLocs.empty() || !tbLocs.empty()) && !allowSmall4RingAlkene && !allowUnsaturatedOrtho) {
+        outRejectedAsMancudeFusion = true;
+        return "";
+    }
+
+    for (const auto &gb : g.bonds) {
+        if (ringUnionNodes.count(gb.u) && ringUnionNodes.count(gb.v)) {
+            if (gb.order == 4) {
+                outRejectedAsMancudeFusion = true;
+                return "";
+            }
+        }
+    }
+
+    int totalCarbons = evalRes.totalCarbons;
+    QString root = chainRoot(totalCarbons);
+    if (root.isEmpty()) return "";
+
+    std::map<int, std::vector<int>> locantsByZ;
+    for (int n : ringUnionNodes) {
+        if (g.nodes[n].atomicNumber != 6) {
+            auto it = cand.locantOf.find(n);
+            if (it != cand.locantOf.end()) {
+                locantsByZ[g.nodes[n].atomicNumber].push_back(it->second);
+            }
+        }
+    }
+    QString heteroPrefix = buildSkeletalReplacementPrefix(locantsByZ, false);
+
+    auto formatBondLoc = [](const std::pair<int, int> &p) -> QString {
+        if (p.second - p.first == 1) return QString::number(p.first);
+        return QString("%1(%2)").arg(p.first).arg(p.second);
+    };
+    QString infix;
+    if (dbLocs.empty() && tbLocs.empty()) {
+        infix = "ane";
+    } else if (!dbLocs.empty() && tbLocs.empty()) {
+        if (dbLocs.size() == 1) {
+            infix = QString("-%1-ene").arg(formatBondLoc(dbLocs[0]));
+        } else {
+            root += "a";
+            QStringList lStrs;
+            for (const auto &p : dbLocs) lStrs.append(formatBondLoc(p));
+            infix = QString("-%1-%2ene").arg(lStrs.join(","), multiPrefix(static_cast<int>(dbLocs.size())));
+        }
+    } else if (dbLocs.empty() && !tbLocs.empty()) {
+        if (tbLocs.size() == 1) {
+            infix = QString("-%1-yne").arg(formatBondLoc(tbLocs[0]));
+        } else {
+            root += "a";
+            QStringList lStrs;
+            for (const auto &p : tbLocs) lStrs.append(formatBondLoc(p));
+            infix = QString("-%1-%2yne").arg(lStrs.join(","), multiPrefix(static_cast<int>(tbLocs.size())));
+        }
+    } else {
+        QStringList dStrs, tStrs;
+        for (const auto &p : dbLocs) dStrs.append(formatBondLoc(p));
+        for (const auto &p : tbLocs) tStrs.append(formatBondLoc(p));
+        QString dPart = (dbLocs.size() > 1) ? QString("%1-%2en").arg(dStrs.join(","), multiPrefix(static_cast<int>(dbLocs.size()))) : QString("%1-en").arg(dStrs[0]);
+        QString tPart = (tbLocs.size() > 1) ? QString("%1-%2yne").arg(tStrs.join(","), multiPrefix(static_cast<int>(tbLocs.size()))) : QString("%1-yne").arg(tStrs[0]);
+        infix = QString("-%1-%2").arg(dPart, tPart);
+    }
+
+    return heteroPrefix + QString("bicyclo[%1.%2.%3]%4%5")
+        .arg(lengths[0]).arg(lengths[1]).arg(lengths[2]).arg(root).arg(infix);
+}
+
+namespace von_baeyer_internal {
+
+std::vector<std::vector<int>> enumerateLongestSimpleCycles(
+    int V_ring,
+    const std::vector<std::vector<int>> &adj,
+    const std::vector<uint64_t> &adjMask,
+    uint64_t allNodesMask)
+{
+    std::vector<std::vector<int>> allCycles;
+    std::vector<int> path;
+    uint64_t visitedMask = 0;
+    int bestCycleLenFound = 3;
+    std::function<void(int, int)> dfsCycle = [&](int start, int curr) {
+        if (allCycles.size() >= 5000) return;
+        for (int nxt : adj[curr]) {
+            if (nxt == start && path.size() >= 3) {
+                if (path[1] < path.back()) {
+                    const int curLen = static_cast<int>(path.size());
+                    if (curLen > bestCycleLenFound) {
+                        bestCycleLenFound = curLen;
+                        allCycles.clear();
+                        allCycles.push_back(path);
+                    } else if (curLen == bestCycleLenFound) {
+                        allCycles.push_back(path);
+                    }
+                }
+            } else if (nxt > start && !(visitedMask & (1ULL << nxt))) {
+                uint64_t allowed = (~visitedMask) & (~((1ULL << (start + 1)) - 1ULL)) & allNodesMask;
+                if (static_cast<int>(path.size()) + std::popcount(allowed) < bestCycleLenFound) continue;
+                if (adj[curr].size() >= 3) {
+                    uint64_t reach = (1ULL << nxt);
+                    uint64_t frontier = reach;
+                    while (frontier) {
+                        int b = std::countr_zero(frontier);
+                        frontier &= frontier - 1ULL;
+                        uint64_t nb = adjMask[b] & allowed & ~reach;
+                        reach |= nb;
+                        frontier |= nb;
+                    }
+                    if ((reach & adjMask[start]) == 0) continue;
+                    if (static_cast<int>(path.size()) + std::popcount(reach) < bestCycleLenFound) continue;
+                }
+
+                visitedMask |= (1ULL << nxt);
+                path.push_back(nxt);
+                dfsCycle(start, nxt);
+                path.pop_back();
+                visitedMask &= ~(1ULL << nxt);
+            }
+        }
+    };
+    for (int s = 0; s < V_ring; ++s) {
+        if (V_ring - s < bestCycleLenFound) break;
+        visitedMask |= (1ULL << s);
+        path.push_back(s);
+        dfsCycle(s, s);
+        path.pop_back();
+        visitedMask &= ~(1ULL << s);
+    }
+    return allCycles;
+}
+
+bool polycyclicNumberingCandLess(
+    const NumberingCand &a,
+    const NumberingCand &b)
+{
+    if (a.secondaryBridgeLocantsSorted != b.secondaryBridgeLocantsSorted)
+        return a.secondaryBridgeLocantsSorted < b.secondaryBridgeLocantsSorted;
+    if (a.secondaryBridgeLocantsCited != b.secondaryBridgeLocantsCited)
+        return a.secondaryBridgeLocantsCited < b.secondaryBridgeLocantsCited;
+    if (a.heteroatomLocants != b.heteroatomLocants) return a.heteroatomLocants < b.heteroatomLocants;
+    if (a.heteroatomSeniorityLocants != b.heteroatomSeniorityLocants) return a.heteroatomSeniorityLocants < b.heteroatomSeniorityLocants;
+    if (a.principalLocants != b.principalLocants) return a.principalLocants < b.principalLocants;
+    bool unsatDecided = false;
+    bool unsatLess = compareVonBaeyerUnsaturation(a, b, unsatDecided);
+    if (unsatDecided) return unsatLess;
+    if (a.subLocants != b.subLocants) return a.subLocants < b.subLocants;
+
+    auto firstAlpha = [](const std::vector<std::pair<QString,int>> &nm) {
+        return std::min_element(nm.begin(), nm.end(),
+            [](const auto &x, const auto &y){ return alphabetizationKey(x.first).toLower() < alphabetizationKey(y.first).toLower(); });
+    };
+    if (!a.namedSubs.empty()) {
+        QString alphaName = firstAlpha(a.namedSubs)->first;
+        auto findLoc = [&](const std::vector<std::pair<QString,int>> &nm) {
+            int best = INT_MAX;
+            for (const auto &ns : nm) if (ns.first == alphaName) best = std::min(best, ns.second);
+            return best;
+        };
+        int aLoc = findLoc(a.namedSubs), bLoc = findLoc(b.namedSubs);
+        if (aLoc != bLoc) return aLoc < bLoc;
+    }
+    return false;
+}
+
+} // namespace von_baeyer_internal
+

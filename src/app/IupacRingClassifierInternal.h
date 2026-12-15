@@ -19,6 +19,11 @@ bool isValidSevenMemberMancudeHeterocycle(
     const std::vector<int> &ringCycle,
     int heteroNode);
 
+bool classifySaturatedSmallHeteroRing(
+    const SmallHeteroClassifyCtx &ctx,
+    RingType &outType,
+    QString &outNameRoot);
+
 bool classifySmallAndMediumHeteroRing(
     const SmallHeteroClassifyCtx &ctx,
     RingType &outType,

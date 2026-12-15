@@ -63,6 +63,98 @@ bool isValidSevenMemberMancudeHeterocycle(
     return indicatedH > 0 || (indicatedH == -1 && singleOnlyVertex == heteroNode);
 }
 
+bool classifySaturatedSmallHeteroRing(
+    const SmallHeteroClassifyCtx &ctx,
+    RingType &outType,
+    QString &outNameRoot)
+{
+    if (!ctx.opts.allowSaturated || !ctx.allSingleInRing) return false;
+    const Graph &g = ctx.g;
+    const std::vector<int> &ringHeteroNodes = ctx.ringHeteroNodes;
+    const int ringSize = ctx.ringSize;
+    const std::vector<int> &ringCycle = ctx.ringCycle;
+
+    if (ringHeteroNodes.size() == 1) {
+        int hNode = ringHeteroNodes[0];
+        int hZ = g.nodes[hNode].atomicNumber;
+        if (ringSize == 6 && hZ == 7) {
+            outType = RingType::PIPERIDINE; outNameRoot = "piperidine"; return true;
+        } else if (ringSize == 5 && hZ == 7) {
+            outType = RingType::PYRROLIDINE; outNameRoot = "pyrrolidine"; return true;
+        } else if (ringSize == 5 && hZ == 8) {
+            outType = RingType::TETRAHYDROFURAN; outNameRoot = "tetrahydrofuran"; return true;
+        } else if (ringSize == 5 && hZ == 16) {
+            outType = RingType::TETRAHYDROTHIOPHENE; outNameRoot = "tetrahydrothiophene"; return true;
+        } else if ((ringSize >= 3 && ringSize <= 4) ||
+                   ((ringSize == 5 || ringSize == 6) && hZ == 5) ||
+                   (ringSize == 6 && (hZ == 8 || hZ == 16 || hZ == 34 || hZ == 52 || hZ == 15)) ||
+                   (ringSize >= 7 && ringSize <= 10)) {
+            if (tryGeneralHeterocycle(g, ringHeteroNodes, ringSize, outNameRoot)) {
+                outType = RingType::GENERAL_HETEROCYCLE; return true;
+            }
+        }
+    } else if (ringHeteroNodes.size() == 2) {
+        int z0 = g.nodes[ringHeteroNodes[0]].atomicNumber;
+        int z1 = g.nodes[ringHeteroNodes[1]].atomicNumber;
+        bool isNN = (z0 == 7 && z1 == 7);
+        bool isON = (z0 == 8 && z1 == 7) || (z0 == 7 && z1 == 8);
+        bool isSN = (z0 == 16 && z1 == 7) || (z0 == 7 && z1 == 16);
+        bool isOO = (z0 == 8 && z1 == 8);
+        bool isSS = (z0 == 16 && z1 == 16);
+        if (isNN || isON || isSN || isOO || isSS) {
+            int idx0 = -1, idx1 = -1;
+            for (int i = 0; i < ringSize; ++i) {
+                if (ringCycle[i] == ringHeteroNodes[0]) idx0 = i;
+                if (ringCycle[i] == ringHeteroNodes[1]) idx1 = i;
+            }
+            int dist = std::abs(idx0 - idx1);
+            int sep = std::min(dist, ringSize - dist);
+
+            if (ringSize == 5) {
+                if (sep == 1) {
+                    if (isNN) { outType = RingType::PYRAZOLIDINE; outNameRoot = "pyrazolidine"; return true; }
+                    if (isON) { outType = RingType::ISOXAZOLIDINE; outNameRoot = "isoxazolidine"; return true; }
+                    if (isSN) { outType = RingType::ISOTHIAZOLIDINE; outNameRoot = "isothiazolidine"; return true; }
+                } else if (sep == 2) {
+                    if (isNN) { outType = RingType::IMIDAZOLIDINE; outNameRoot = "imidazolidine"; return true; }
+                    if (isON) { outType = RingType::OXAZOLIDINE; outNameRoot = "oxazolidine"; return true; }
+                    if (isSN) { outType = RingType::THIAZOLIDINE; outNameRoot = "thiazolidine"; return true; }
+                }
+            } else if (ringSize == 6 && sep == 3) {
+                if (isNN) { outType = RingType::PIPERAZINE; outNameRoot = "piperazine"; return true; }
+                if (isON) { outType = RingType::MORPHOLINE; outNameRoot = "morpholine"; return true; }
+                if (isSN) { outType = RingType::THIOMORPHOLINE; outNameRoot = "thiomorpholine"; return true; }
+            }
+
+            if (isOO || isSS) {
+                QString locantPrefix = QString("1,%1-").arg(sep + 1);
+                if (ringSize == 5) {
+                    outType = isOO ? RingType::DIOXOLANE : RingType::DITHIOLANE;
+                    outNameRoot = locantPrefix + (isOO ? "dioxolane" : "dithiolane");
+                    return true;
+                } else if (ringSize == 6) {
+                    outType = isOO ? RingType::DIOXANE : RingType::DITHIANE;
+                    outNameRoot = locantPrefix + (isOO ? "dioxane" : "dithiane");
+                    return true;
+                }
+            }
+        }
+
+        if ((ringSize >= 3 && ringSize <= 5) || (ringSize >= 7 && ringSize <= 10) ||
+            (ringSize == 6 && (isON || isSN || z0 == 5 || z1 == 5))) {
+            if (tryGeneralHeterocycle(g, ringHeteroNodes, ringSize, outNameRoot)) {
+                outType = RingType::GENERAL_HETEROCYCLE; return true;
+            }
+        }
+    } else if (ringHeteroNodes.size() >= 3 && ringSize >= 3 && ringSize <= 10) {
+        if (tryGeneralHeterocycle(g, ringHeteroNodes, ringSize, outNameRoot)) {
+            outType = RingType::GENERAL_HETEROCYCLE;
+            return true;
+        }
+    }
+    return false;
+}
+
 } // namespace ring_classifier_internal
 
 
@@ -319,11 +411,8 @@ bool classifyMonocyclicHeteroRing(const Graph &g, const std::vector<int> &ringHe
     }
 
 
-    if (!ringHeteroNodes.empty()) {
-        const ring_classifier_internal::SmallHeteroClassifyCtx ctx{
-            g, ringHeteroNodes, ringSize, ringCycle, heteroAromatic, allSingleInRing, opts
-        };
-        return ring_classifier_internal::classifySmallAndMediumHeteroRing(ctx, outType, outNameRoot, outErrorMsg);
-    }
-    return false;
+    const ring_classifier_internal::SmallHeteroClassifyCtx ctx{
+        g, ringHeteroNodes, ringSize, ringCycle, heteroAromatic, allSingleInRing, opts
+    };
+    return ring_classifier_internal::classifySmallAndMediumHeteroRing(ctx, outType, outNameRoot, outErrorMsg);
 }
