@@ -32,7 +32,14 @@ $wanted = @($Dlls | ForEach-Object { Join-Path $LibDir $_ })
 $wanted += $ImportLibs | ForEach-Object { Join-Path $LibDir "$_.lib" }
 $wanted += $Headers | ForEach-Object { Join-Path $Dest "api\c\$_" }
 $wanted += (Join-Path $Dest 'LICENSE'), (Join-Path $Dest 'LICENCE-InChI')
-if (-not $Force -and -not ($wanted | Where-Object { -not (Test-Path -LiteralPath $_ -PathType Leaf) })) {
+# The marker holds the version of the last run that finished. It is removed before any
+# file is replaced and written last, so an interrupted run, or a run for another
+# INDIGO_VERSION, is never taken for a complete one.
+$Marker = Join-Path $LibDir 'indigo-version.txt'
+$markedVer = $null
+if (Test-Path -LiteralPath $Marker -PathType Leaf) { $markedVer = Get-Content -LiteralPath $Marker -TotalCount 1 }
+$missing = @($wanted | Where-Object { -not (Test-Path -LiteralPath $_ -PathType Leaf) })
+if (-not $Force -and $markedVer -eq $Ver -and $missing.Count -eq 0) {
     Write-Output "Indigo $Ver (windows-x86_64) already present in $LibDir (pass -Force to re-download)"
     exit 0
 }
@@ -54,6 +61,7 @@ $LibExe = Find-MsvcTool 'lib.exe'
 
 $Tmp = Join-Path ([IO.Path]::GetTempPath()) ("qtsketch-indigo-" + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Force -Path $Tmp, $LibDir | Out-Null
+Remove-Item -LiteralPath $Marker -ErrorAction SilentlyContinue
 try {
     $meta = Invoke-RestMethod -Uri "https://pypi.org/pypi/epam.indigo/$Ver/json" -UserAgent $UserAgent -TimeoutSec 60
     $chosen = $meta.urls | Where-Object { $_.filename -like '*-win_amd64.whl' } | Select-Object -First 1
@@ -116,6 +124,7 @@ try {
     }
     Get-RawFile "$Raw/LICENSE" (Join-Path $Dest 'LICENSE')
     Get-RawFile "$Raw/third_party/inchi/LICENCE" (Join-Path $Dest 'LICENCE-InChI')
+    Set-Content -LiteralPath $Marker -Encoding ASCII -Value $Ver
 }
 finally {
     Remove-Item -LiteralPath $Tmp -Recurse -Force -ErrorAction SilentlyContinue

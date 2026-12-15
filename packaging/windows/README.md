@@ -7,7 +7,7 @@ These scripts prepare the two third-party pieces that the MSVC branch of `CMakeL
 | `fetch_indigo.ps1` | Downloads the EPAM Indigo 1.45.0 `win_amd64` wheel from PyPI, checks its SHA-256 against the value PyPI publishes, copies the DLLs into `indigo-libs-windows-x86_64\lib\windows-x86_64\`, generates `indigo.lib`, `indigo-inchi.lib` and `indigo-renderer.lib` from the DLL export tables (`dumpbin /exports`, then `lib.exe /def:`), and places the C headers and license files in `indigo\`. |
 | `fetch_zlib.ps1` | Downloads the zlib 1.3.1 source, checks it against a pinned SHA-256, and builds `zlibstatic.lib` into `zlib\build_msvc\`. |
 
-Both scripts do nothing when their output is already present; pass `-Force` to run them again. Imago is not built for MSVC, so the app is built with the stub `ImagoService`.
+Both scripts do nothing when their output is already present; pass `-Force` to run them again. `fetch_indigo.ps1` records the version it fetched in `indigo-version.txt` beside the DLLs, and runs again by itself when that file is missing or names another version, for example after an interrupted run. Imago is not built for MSVC, so the app is built with the stub `ImagoService`.
 
 ## Build and test
 
