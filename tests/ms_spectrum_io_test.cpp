@@ -1035,28 +1035,37 @@ static void test_collisionEnergyUnits() {
         "Name: a\nPrecursorMZ: 100\nCollision_energy: 20 eV\nNum Peaks: 1\n50 10\n\n"
         "Name: b\nPrecursorMZ: 100\nCollision_energy: 30 NCE\nNum Peaks: 1\n50 10\n\n"
         "Name: c\nPrecursorMZ: 100\nCollision_energy: 35%\nNum Peaks: 1\n50 10\n\n"
-        "Name: d\nPrecursorMZ: 100\nCollision_energy: 25\nNum Peaks: 1\n50 10\n"));
-    CHECK(msp.ok && msp.experiment.spectra.size() == 4, "MSP collision-energy fixture parses");
-    if (msp.ok && msp.experiment.spectra.size() == 4) {
+        "Name: d\nPrecursorMZ: 100\nCollision_energy: 25\nNum Peaks: 1\n50 10\n\n"
+        "Name: e\nPrecursorMZ: 100\nCollision_energy: 20 eV (NCE 30)\nNum Peaks: 1\n50 10\n"));
+    CHECK(msp.ok && msp.experiment.spectra.size() == 5, "MSP collision-energy fixture parses");
+    if (msp.ok && msp.experiment.spectra.size() == 5) {
         const auto& sp = msp.experiment.spectra;
         CHECK(sp[0].precursors[0].collisionEnergyUnit == QLatin1String("eV"), "MSP '20 eV' gives eV");
         CHECK(sp[1].precursors[0].collisionEnergyUnit == QLatin1String("%"), "MSP '30 NCE' gives %");
         CHECK(sp[2].precursors[0].collisionEnergyUnit == QLatin1String("%"), "MSP '35%' gives %");
         CHECK(sp[3].precursors[0].hasCollisionEnergy && sp[3].precursors[0].collisionEnergyUnit.isEmpty(),
               "MSP unit-less collision energy keeps an empty unit");
+        CHECK(sp[4].precursors[0].hasCollisionEnergy &&
+                  std::abs(sp[4].precursors[0].collisionEnergy - 20.0) < 1e-9 &&
+                  sp[4].precursors[0].collisionEnergyUnit == QLatin1String("eV"),
+              "MSP '20 eV (NCE 30)' pairs 20 with eV, not later NCE");
     }
 
     const auto mgf = ms::MgfReader::readBytes(QByteArrayLiteral(
         "BEGIN IONS\nPEPMASS=100\nCE=25\n50 10\nEND IONS\n"
         "BEGIN IONS\nPEPMASS=100\nCE=20 eV\n50 10\nEND IONS\n"
-        "BEGIN IONS\nPEPMASS=100\nCE=30 NCE\n50 10\nEND IONS\n"));
-    CHECK(mgf.ok && mgf.experiment.spectra.size() == 3, "MGF collision-energy fixture parses");
-    if (mgf.ok && mgf.experiment.spectra.size() == 3) {
+        "BEGIN IONS\nPEPMASS=100\nCE=30 NCE\n50 10\nEND IONS\n"
+        "BEGIN IONS\nPEPMASS=100\nCE=20-40 eV\n50 10\nEND IONS\n"));
+    CHECK(mgf.ok && mgf.experiment.spectra.size() == 4, "MGF collision-energy fixture parses");
+    if (mgf.ok && mgf.experiment.spectra.size() == 4) {
         const auto& sp = mgf.experiment.spectra;
         CHECK(sp[0].precursors[0].hasCollisionEnergy && sp[0].precursors[0].collisionEnergyUnit.isEmpty(),
               "MGF unit-less CE keeps an empty unit");
         CHECK(sp[1].precursors[0].collisionEnergyUnit == QLatin1String("eV"), "MGF '20 eV' gives eV");
         CHECK(sp[2].precursors[0].collisionEnergyUnit == QLatin1String("%"), "MGF '30 NCE' gives %");
+        CHECK(!sp[3].precursors[0].hasCollisionEnergy &&
+                  sp[3].extraMetadata.value(QStringLiteral("CE")) == QLatin1String("20-40 eV"),
+              "MGF '20-40 eV' range is preserved in extraMetadata, not truncated to 20 eV");
     }
 
     // Writer and reader round trip for eV, %, and unknown unit
@@ -1335,6 +1344,15 @@ static void test_importExportRobustness() {
         "BEGIN IONS\nPEPMASS=500\nRTINSECONDS=10-20\n100 10\nEND IONS\n"));
     CHECK(mgfRange.ok && mgfRange.experiment.spectra[0].retentionTimeSeconds == 10.0,
           "RTINSECONDS range still uses the first value");
+
+    // Signed PEPMASS before CHARGE=0 keeps its Positive polarity regardless of order.
+    const auto pepPol = ms::MgfReader::readBytes(QByteArrayLiteral(
+        "BEGIN IONS\nPEPMASS=500 90 2+\nCHARGE=0\n100 10\nEND IONS\n"));
+    CHECK(pepPol.ok && pepPol.experiment.spectra.size() == 1 &&
+              pepPol.experiment.spectra[0].polarity == ms::MSPolarity::Positive &&
+              pepPol.experiment.spectra[0].precursors[0].hasChargeState &&
+              pepPol.experiment.spectra[0].precursors[0].chargeState == 2,
+          "signed PEPMASS before CHARGE=0 preserves Positive polarity");
 
     // Scan start time in hours
     const QByteArray hourXml = QByteArrayLiteral(

@@ -236,7 +236,7 @@ MSIOResult MspReader::parseDevice(QIODevice* device,
                     if (parseMspDouble(m.captured(1).toUtf8(), ce)) {
                         curPrec.hasCollisionEnergy = true;
                         curPrec.collisionEnergy = ce;
-                        curPrec.collisionEnergyUnit = collisionEnergyUnitFromText(val);
+                        curPrec.collisionEnergyUnit = collisionEnergyUnitNearMatch(val, m.capturedStart(1), m.capturedEnd(1));
                     }
                 }
                 if (val.contains(QLatin1String("HCD"), Qt::CaseInsensitive)) curPrec.activationMethod = QStringLiteral("HCD");

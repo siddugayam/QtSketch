@@ -40,6 +40,17 @@ namespace {
         return QPolygonF() << tip + dir * size << tip + wing << tip - wing;
     }
 
+    // Open V head has its apex at `tip` and wings pulled back along the shaft, matching MoleculeLayer.qml.
+    QPolygonF openArrowheadPolyline(const QPointF& tip, const QPointF& from, double size) {
+        QPointF dir = tip - from;
+        const double length = std::hypot(dir.x(), dir.y());
+        if (length < 0.001) return {};
+        dir /= length;
+        const QPointF back = tip - dir * size;
+        const QPointF wing = QPointF(-dir.y(), dir.x()) * (size * 0.6);
+        return QPolygonF() << back + wing << tip << back - wing;
+    }
+
     // Arrow kinds offered on the canvas; an empty mode means filled-triangle there too.
     bool isEquilibriumMode(const QString& mode) {
         return mode == QStringLiteral("equilibrium-FF") || mode == QStringLiteral("equilibrium-FH");
@@ -55,13 +66,13 @@ namespace {
         return QLineF(c + perp * halfLen, c - perp * halfLen);
     }
 
-    // Open V head with the same wing vertices as the filled triangle (stroked, not filled).
+    // Open V head stroked from wing to apex to wing.
     void drawOpenArrowhead(QPainter* painter, const QPointF& tip, const QPointF& from, double size) {
-        const QPolygonF tri = arrowheadPolygon(tip, from, size);
-        if (tri.size() != 3) return;
+        const QPolygonF head = openArrowheadPolyline(tip, from, size);
+        if (head.size() != 3) return;
         painter->save();
         painter->setBrush(Qt::NoBrush);
-        painter->drawPolyline(QPolygonF() << tri[1] << tri[0] << tri[2]);
+        painter->drawPolyline(head);
         painter->restore();
     }
     
@@ -289,28 +300,38 @@ bool RenderScene::build(const RenderPrimitives& prims,
     for (const RxnArrowPrim& arrow : m_prims.rxnArrows) {
         includePoint(arrow.p1x, arrow.p1y);
         includePoint(arrow.p2x, arrow.p2y);
-        // Arrowhead tip and wing vertices (when filled-triangle), plus outline stroke.
+        // Arrowhead tip and wing vertices, plus outline stroke.
         const QPointF d(arrow.p2x - arrow.p1x, arrow.p2y - arrow.p1y);
         const double len = std::hypot(d.x(), d.y());
         const double tip = kArrowheadSize + kArrowLineWidth * ptToModelUnits;
         const double halfStroke = kArrowLineWidth * ptToModelUnits / 2.0;
+        const bool curved = arrow.mode == QStringLiteral("curved-mechanism") && arrow.hasCurvature;
+        const bool openForward = (arrow.mode == QStringLiteral("curved-mechanism") ||
+                                  arrow.mode == QStringLiteral("open-angle"));
+        const QPointF p1(arrow.p1x, arrow.p1y);
+        const QPointF p2(arrow.p2x, arrow.p2y);
+        const QPointF ctrl(arrow.curvatureX, arrow.curvatureY);
+        auto includeHead = [&](const QPointF& tipPt, const QPointF& fromPt, bool open) {
+            const QPolygonF poly = open ? openArrowheadPolyline(tipPt, fromPt, kArrowheadSize)
+                                        : arrowheadPolygon(tipPt, fromPt, kArrowheadSize);
+            for (const QPointF& vertex : poly) {
+                includeRect(vertex.x() - halfStroke, vertex.y() - halfStroke,
+                            vertex.x() + halfStroke, vertex.y() + halfStroke);
+            }
+        };
+        if (curved) {
+            includeRect(ctrl.x() - halfStroke, ctrl.y() - halfStroke,
+                        ctrl.x() + halfStroke, ctrl.y() + halfStroke);
+            includeHead(p2, ctrl, true);
+        }
         if (len > 1e-9) {
-            includePoint(arrow.p2x + d.x() / len * tip, arrow.p2y + d.y() / len * tip);
-            // Every kind draws a head at p2 (equilibrium kinds also at p1); curved-mechanism
-            // aims its head from the control point.
-            const bool curved = arrow.mode == QStringLiteral("curved-mechanism") && arrow.hasCurvature;
-            const QPointF p1(arrow.p1x, arrow.p1y);
-            const QPointF p2(arrow.p2x, arrow.p2y);
-            const QPointF ctrl(arrow.curvatureX, arrow.curvatureY);
-            auto includeHead = [&](const QPointF& tipPt, const QPointF& fromPt) {
-                for (const QPointF& vertex : arrowheadPolygon(tipPt, fromPt, kArrowheadSize)) {
-                    includeRect(vertex.x() - halfStroke, vertex.y() - halfStroke,
-                                vertex.x() + halfStroke, vertex.y() + halfStroke);
-                }
-            };
-            includeHead(p2, curved ? ctrl : p1);
-            if (curved) includePoint(ctrl.x(), ctrl.y());
-            if (isEquilibriumMode(arrow.mode)) includeHead(p1, p2);
+            if (!openForward) {
+                includePoint(arrow.p2x + d.x() / len * tip, arrow.p2y + d.y() / len * tip);
+            }
+            if (!curved) includeHead(p2, p1, openForward);
+            if (isEquilibriumMode(arrow.mode)) {
+                includeHead(p1, p2, arrow.mode == QStringLiteral("equilibrium-FH"));
+            }
             if (arrow.mode == QStringLiteral("retrosynthetic")) {
                 // A very short arrow has no crossbar; its null line would add (0,0).
                 const QLineF bar = retroCrossbar(p1, p2, kArrowheadSize * 0.625);

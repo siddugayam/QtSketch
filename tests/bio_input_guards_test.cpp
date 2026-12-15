@@ -43,6 +43,9 @@ static void test_helm() {
     CHECK(!BioInputGuards::helmIsSafe("PEPTIDE1{A.C}$$$\"note$V2.0"));
     CHECK(!BioInputGuards::helmIsSafe("RNA1{R(A,C)P}$$$\"unclosed"));
     CHECK(BioInputGuards::helmIsSafe("PEPTIDE1{A.C}$$$\"closed note\"$V2.0"));
+    CHECK(BioInputGuards::helmIsSafe("PEPTIDE1{A.C}$$${\"note\":\"a\\\"b\"}$V2.0"));
+    CHECK(BioInputGuards::helmIsSafe("PEPTIDE1{A.C}$$${\"note\":\"a\\\\\"}$V2.0"));
+    CHECK(!BioInputGuards::helmIsSafe("PEPTIDE1{A.C}$$${\"note\":\"a\\\"}$V2.0"));
 }
 
 int main() {

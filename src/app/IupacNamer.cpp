@@ -31609,7 +31609,8 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                     locantSubstituents[locant].append("hydroxy");
                     locantSubstituents[locant].append("oxo");
                 } else if (carbonGroup[cNode] == GroupType::ACYL_HALIDE) {
-                    locantSubstituents[locant].append(halogenPrefix(acylHalideHalogen[cNode]));
+                    const QString halPfx = halogenPrefix(acylHalideHalogen[cNode]);
+                    if (!halPfx.isEmpty()) locantSubstituents[locant].append(halPfx);
                     locantSubstituents[locant].append("oxo");
                 } else if (carbonGroup[cNode] == GroupType::ESTER) {
                     int alkylRoot = esterAlkylRoot[cNode];

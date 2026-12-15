@@ -44,8 +44,14 @@ inline bool idtIsSafe(const QString &text, QString &badChars) {
 inline bool helmIsSafe(const QString &text) {
     int braceDepth = 0, parenDepth = 0, bracketDepth = 0;
     bool inQuote = false;
+    bool escaped = false;
     for (QChar ch : text) {
-        if (inQuote) { if (ch == QLatin1Char('"')) inQuote = false; continue; }
+        if (inQuote) {
+            if (escaped) { escaped = false; continue; }
+            if (ch == QLatin1Char('\\')) { escaped = true; continue; }
+            if (ch == QLatin1Char('"')) inQuote = false;
+            continue;
+        }
         if (ch == QLatin1Char('"')) { inQuote = true; continue; }
         if (ch == QLatin1Char('[')) { ++bracketDepth; continue; }
         if (ch == QLatin1Char(']')) { if (bracketDepth > 0) --bracketDepth; continue; }

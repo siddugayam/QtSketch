@@ -7,6 +7,7 @@
 #include <QPainter>
 #include <QFile>
 #include <QFileInfo>
+#include <QSaveFile>
 #include <QDebug>
 
 // ============================================================================
@@ -90,18 +91,15 @@ bool PdfExporter::exportToFile(const RenderScene& scene, const QString& filePath
     const double clampedMarginW = effMargins.left() + effMargins.right();
     const double clampedMarginH = effMargins.top() + effMargins.bottom();
 
-    // QPdfWriter/QSvgGenerator report no open or write errors. Truncate the target up front so an
-    // unwritable path fails here and a non-empty file afterwards proves something was written.
-    {
-        QFile probe(filePath);
-        if (!probe.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-            setError(QStringLiteral("Cannot write PDF file: %1").arg(probe.errorString()));
-            return false;
-        }
+    // QPdfWriter/QSvgGenerator do not reliably surface write failures; write through QSaveFile.
+    QSaveFile outFile(filePath);
+    if (!outFile.open(QIODevice::WriteOnly)) {
+        setError(QStringLiteral("Cannot write PDF file: %1").arg(outFile.errorString()));
+        return false;
     }
 
     // Create PDF writer only after bounds and page size are validated
-    QPdfWriter writer(filePath);
+    QPdfWriter writer(&outFile);
 
     // The fit and centring maths below assume the painter origin is the page corner and
     // writer.width()/height() are the full page, so drop Qt's default page margins.
@@ -167,6 +165,11 @@ bool PdfExporter::exportToFile(const RenderScene& scene, const QString& filePath
     painter.restore();
     painter.end();
 
+    if (outFile.error() != QFileDevice::NoError || !outFile.flush() || !outFile.commit()) {
+        outFile.cancelWriting();
+        setError(QStringLiteral("Failed to write PDF file: %1").arg(outFile.errorString()));
+        return false;
+    }
     if (QFileInfo(filePath).size() <= 0) {
         setError(QStringLiteral("Failed to write PDF file"));
         return false;
@@ -234,8 +237,9 @@ bool SvgExporter::exportToFile(const RenderScene& scene, const QString& filePath
     QRectF sceneBoundsMm = scene.mmBounds();
     
     // Create SVG generator
+    QSaveFile outFile(filePath);
     QSvgGenerator generator;
-    generator.setFileName(filePath);
+    generator.setOutputDevice(&outFile);
 
     // Query the generator's own logical DPI rather than assuming a fixed 72
     // -- QSvgGenerator does not necessarily default to 72 (same reasoning as
@@ -284,13 +288,10 @@ bool SvgExporter::exportToFile(const RenderScene& scene, const QString& filePath
         }
     }
     
-    // See PdfExporter: fail early on an unwritable path, then verify output after painting.
-    {
-        QFile probe(filePath);
-        if (!probe.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-            setError(QStringLiteral("Cannot write SVG file: %1").arg(probe.errorString()));
-            return false;
-        }
+    // Open QSaveFile before painting so write/flush/commit errors are caught reliably.
+    if (!outFile.open(QIODevice::WriteOnly)) {
+        setError(QStringLiteral("Cannot write SVG file: %1").arg(outFile.errorString()));
+        return false;
     }
 
     // Create painter
@@ -319,6 +320,11 @@ bool SvgExporter::exportToFile(const RenderScene& scene, const QString& filePath
     painter.restore();
     painter.end();
 
+    if (outFile.error() != QFileDevice::NoError || !outFile.flush() || !outFile.commit()) {
+        outFile.cancelWriting();
+        setError(QStringLiteral("Failed to write SVG file: %1").arg(outFile.errorString()));
+        return false;
+    }
     if (QFileInfo(filePath).size() <= 0) {
         setError(QStringLiteral("Failed to write SVG file"));
         return false;

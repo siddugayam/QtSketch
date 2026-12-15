@@ -724,7 +724,23 @@ int main(int argc, char** argv) {
               "arrow-kind scenes build");
         CHECK(equilibrium.modelBounds().left() < filled.modelBounds().left() - 0.3,
               "equilibrium arrow bounds include the head at the tail end");
-        CHECK(openAngle.modelBounds().right() > 3.0, "open-angle arrow bounds include its head");
+        CHECK(openAngle.modelBounds().right() > 3.0 &&
+                  openAngle.modelBounds().right() < filled.modelBounds().right() - 0.4 &&
+                  openAngle.modelBounds().top() < -0.29 &&
+                  openAngle.modelBounds().bottom() > 0.29,
+              "open-angle arrow places its apex at the endpoint and includes rear wings");
+
+        // Curved mechanism arrow with coinciding endpoints still includes control point & head bounds.
+        {
+            RenderPrimitives p;
+            RxnArrowPrim a; a.id = 0; a.p1x = 0.0; a.p1y = 0.0; a.p2x = 0.0; a.p2y = 0.0;
+            a.mode = QStringLiteral("curved-mechanism");
+            a.hasCurvature = true; a.curvatureX = 0.0; a.curvatureY = -3.0;
+            p.rxnArrows.append(a);
+            RenderScene curvedLoop;
+            CHECK(curvedLoop.build(p, style, page) && curvedLoop.modelBounds().top() <= -3.0,
+                  "coincident-endpoint curved arrow includes its control point in bounds");
+        }
 
         // A retrosynthetic arrow too short for a crossbar, far from the origin: the
         // bounds must stay near the arrow and not reach back to (0,0).

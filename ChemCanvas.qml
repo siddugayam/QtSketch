@@ -486,12 +486,14 @@ Item {
     }
 
     function undo() {
+        _commitNudge()
         mouse.resetLocalGestureFlags()
         sketch.undo()
         refresh()
     }
 
     function redo() {
+        _commitNudge()
         mouse.resetLocalGestureFlags()
         sketch.redo()
         refresh()

@@ -86,6 +86,7 @@ bool EditableMolecule::loadFrom(const QString& molfileOrSmiles, bool preserveEzI
     struct PreservedEz { int ordA; int ordB; int stereo; };
     QList<PreservedEz> preservedEz;
     QSet<QPair<int, int>> oldBondPairs;
+    QHash<QPair<int, int>, int> oldBonds;
     QMap<int, int> preservedOrdAam;
     QMap<int, int> preservedOrdRxnRoles;
     QMap<int, AtomQueryList> preservedOrdQueryLists;
@@ -106,7 +107,9 @@ bool EditableMolecule::loadFrom(const QString& molfileOrSmiles, bool preserveEzI
             AtomId ea = -1, eb = -1;
             if (!bondEndpoints(bid, ea, eb) || !oldAtomToOrd.contains(ea) || !oldAtomToOrd.contains(eb)) continue;
             const int oa = oldAtomToOrd.value(ea), ob = oldAtomToOrd.value(eb);
-            oldBondPairs.insert(qMakePair(std::min(oa, ob), std::max(oa, ob)));
+            const QPair<int, int> bp = qMakePair(std::min(oa, ob), std::max(oa, ob));
+            oldBondPairs.insert(bp);
+            oldBonds.insert(bp, bondOrder(bid));
             if (preserveEzIntent) {
                 auto ezIt = m_ezWasSpecified.constFind(bid);
                 if (ezIt != m_ezWasSpecified.constEnd()) preservedEz.append({ oa, ob, ezIt.value() });
@@ -175,24 +178,38 @@ bool EditableMolecule::loadFrom(const QString& molfileOrSmiles, bool preserveEzI
         for (AtomId aid : newAtoms) newSymbols.append(atomSymbol(aid));
         bool ok = true;
         QVector<int> map(oldAtoms.size(), -1);
+        auto bondOrdersMatch = [](int a, int b) {
+            if (a == b) return true;
+            // Aromatize/dearomatize converts Kekule (1/2) <-> aromatic (4) without changing the molecule.
+            return (a == 4 && (b == 1 || b == 2)) || (b == 4 && (a == 1 || a == 2));
+        };
+        auto bondGraphsMatch = [&](const QHash<QPair<int, int>, int>& lhs,
+                                   const QHash<QPair<int, int>, int>& rhs) {
+            if (lhs.size() != rhs.size()) return false;
+            for (auto it = lhs.constBegin(); it != lhs.constEnd(); ++it) {
+                auto rit = rhs.constFind(it.key());
+                if (rit == rhs.constEnd() || !bondOrdersMatch(it.value(), rit.value())) return false;
+            }
+            return true;
+        };
         if (newAtoms.size() == oldAtoms.size()) {
             for (int i = 0; i < map.size() && ok; ++i) {
                 ok = (oldSymbols[i] == newSymbols[i]);
                 map[i] = i;
             }
             if (ok) {
-                // Same elements in the same order is not enough: the bond graph must match too.
+                // Same elements in the same order is not enough: the bond graph and orders must match too.
                 QHash<AtomId, int> newAtomToOrd;
                 for (int i = 0; i < newAtoms.size(); ++i) newAtomToOrd.insert(newAtoms[i], i);
-                QSet<QPair<int, int>> newPairs;
+                QHash<QPair<int, int>, int> newBonds;
                 for (BondId bid : bondIdsInIndigoOrder()) {
                     AtomId ea = -1, eb = -1;
                     if (!bondEndpoints(bid, ea, eb)) continue;
                     const int na = newAtomToOrd.value(ea, -1), nb = newAtomToOrd.value(eb, -1);
                     if (na < 0 || nb < 0) continue;
-                    newPairs.insert(qMakePair(std::min(na, nb), std::max(na, nb)));
+                    newBonds.insert(qMakePair(std::min(na, nb), std::max(na, nb)), bondOrder(bid));
                 }
-                ok = (oldBondPairs == newPairs);
+                ok = bondGraphsMatch(oldBonds, newBonds);
             }
         } else {
             QList<int> oldHeavy, newHeavy;
@@ -206,19 +223,23 @@ bool EditableMolecule::loadFrom(const QString& molfileOrSmiles, bool preserveEzI
             if (ok) {
                 QHash<AtomId, int> newAtomToOrd;
                 for (int i = 0; i < newAtoms.size(); ++i) newAtomToOrd.insert(newAtoms[i], i);
-                QSet<QPair<int, int>> mappedOld, newPairs;
-                for (const auto& pr : oldBondPairs) {
-                    if (map[pr.first] >= 0 && map[pr.second] >= 0)
-                        mappedOld.insert(qMakePair(std::min(map[pr.first], map[pr.second]), std::max(map[pr.first], map[pr.second])));
+                QHash<QPair<int, int>, int> mappedOld, newBonds;
+                for (auto it = oldBonds.constBegin(); it != oldBonds.constEnd(); ++it) {
+                    const QPair<int, int>& pr = it.key();
+                    if (map[pr.first] >= 0 && map[pr.second] >= 0) {
+                        mappedOld.insert(qMakePair(std::min(map[pr.first], map[pr.second]),
+                                                   std::max(map[pr.first], map[pr.second])),
+                                         it.value());
+                    }
                 }
                 for (BondId bid : bondIdsInIndigoOrder()) {
                     AtomId ea = -1, eb = -1;
                     if (!bondEndpoints(bid, ea, eb)) continue;
                     const int na = newAtomToOrd.value(ea, -1), nb = newAtomToOrd.value(eb, -1);
                     if (na < 0 || nb < 0 || newSymbols[na] == QLatin1String("H") || newSymbols[nb] == QLatin1String("H")) continue;
-                    newPairs.insert(qMakePair(std::min(na, nb), std::max(na, nb)));
+                    newBonds.insert(qMakePair(std::min(na, nb), std::max(na, nb)), bondOrder(bid));
                 }
-                ok = (mappedOld == newPairs);
+                ok = bondGraphsMatch(mappedOld, newBonds);
             }
         }
         if (ok) atomMap = map;

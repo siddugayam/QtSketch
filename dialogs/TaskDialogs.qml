@@ -399,65 +399,90 @@ Item {
 
         // Load a result into the active tab, but only if it is still the tab that ran the job.
         function loadResult(molfile) {
-            if (win.activeCanvas && molfile) {
-                if (DocumentManager.activeDocId !== win._rgroupResultsDocId) {
-                    win.messageDialogsGroup.workerErrorDialog.errorText =
-                        "Result not loaded: another tab is now active. Switch back to the tab that ran the job."
-                    win.messageDialogsGroup.workerErrorDialog.severe = false
-                    win.messageDialogsGroup.workerErrorDialog.open()
-                    return
-                }
-                win.activeCanvas.loadMolfile(molfile)
-                win.centerViewOnPage()
+            if (!win.activeCanvas || !molfile) return false
+            if (DocumentManager.activeDocId !== win._rgroupResultsDocId) {
+                win.messageDialogsGroup.workerErrorDialog.errorText =
+                    "Result not loaded: another tab is now active. Switch back to the tab that ran the job."
+                win.messageDialogsGroup.workerErrorDialog.severe = false
+                win.messageDialogsGroup.workerErrorDialog.open()
+                return false
             }
+            win.activeCanvas.loadMolfile(molfile)
+            win.centerViewOnPage()
+            return true
         }
 
-        ListView {
-            id: rgroupResultsList
+        ColumnLayout {
             width: parent.width
-            height: Math.min(300, Math.max(44, count * 44))
-            clip: true
-            model: win._rgroupPerMoleculeResults || []
-            spacing: 4
-            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-            delegate: Rectangle {
-                required property var modelData
-                required property int index
-                width: ListView.view.width
-                height: 40
-                color: mouseArea.containsMouse ? Theme.hover : Theme.surface
-                border.color: Theme.outline
-                border.width: 1
-                radius: 4
+            spacing: 8
 
-                MouseArea {
-                    id: mouseArea
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    onClicked: {
-                        rgroupPerMoleculeResultsDialog.loadResult(modelData.molfile)
-                        rgroupPerMoleculeResultsDialog.close()
-                    }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                visible: DocumentManager.activeDocId !== win._rgroupResultsDocId
+
+                Label {
+                    Layout.fillWidth: true
+                    text: "Another tab is active. Switch back to load a result."
+                    color: Theme.textSecondary
+                    font { pixelSize: Theme.fontSizeLabel; family: Theme.fontDisplay }
+                    wrapMode: Text.WordWrap
                 }
 
-                RowLayout {
-                    anchors.fill: parent
-                    anchors.margins: 8
-                    spacing: 8
+                Button {
+                    text: "Switch to Source Tab"
+                    enabled: !!DocumentManager.documentFor(win._rgroupResultsDocId)
+                    onClicked: DocumentManager.activeDocId = win._rgroupResultsDocId
+                }
+            }
 
-                    Label {
-                        Layout.fillWidth: true
-                        text: modelData.label || ("Record " + ((modelData.index !== undefined) ? (modelData.index + 1) : (index + 1)))
-                        color: Theme.textPrimary
-                        font { pixelSize: Theme.fontSizeBody; family: Theme.fontDisplay }
-                        elide: Text.ElideRight
+            ListView {
+                id: rgroupResultsList
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(300, Math.max(44, count * 44))
+                clip: true
+                model: win._rgroupPerMoleculeResults || []
+                spacing: 4
+                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                delegate: Rectangle {
+                    required property var modelData
+                    required property int index
+                    width: ListView.view.width
+                    height: 40
+                    color: mouseArea.containsMouse ? Theme.hover : Theme.surface
+                    border.color: Theme.outline
+                    border.width: 1
+                    radius: 4
+
+                    MouseArea {
+                        id: mouseArea
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        onClicked: {
+                            if (rgroupPerMoleculeResultsDialog.loadResult(modelData.molfile))
+                                rgroupPerMoleculeResultsDialog.close()
+                        }
                     }
 
-                    Button {
-                        text: "Load"
-                        onClicked: {
-                            rgroupPerMoleculeResultsDialog.loadResult(modelData.molfile)
-                            rgroupPerMoleculeResultsDialog.close()
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.margins: 8
+                        spacing: 8
+
+                        Label {
+                            Layout.fillWidth: true
+                            text: modelData.label || ("Record " + ((modelData.index !== undefined) ? (modelData.index + 1) : (index + 1)))
+                            color: Theme.textPrimary
+                            font { pixelSize: Theme.fontSizeBody; family: Theme.fontDisplay }
+                            elide: Text.ElideRight
+                        }
+
+                        Button {
+                            text: "Load"
+                            onClicked: {
+                                if (rgroupPerMoleculeResultsDialog.loadResult(modelData.molfile))
+                                    rgroupPerMoleculeResultsDialog.close()
+                            }
                         }
                     }
                 }

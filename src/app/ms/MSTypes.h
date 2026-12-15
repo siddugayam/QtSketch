@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QMap>
+#include <QRegularExpression>
 #include <QString>
 #include <QStringList>
 #include <QVariantMap>
@@ -74,6 +75,26 @@ inline QString collisionEnergyUnitFromText(const QString& text) {
     }
     if (hasWord(QLatin1String("eV"))) return QStringLiteral("eV");
     return {};
+}
+
+// Unit immediately attached to the numeric collision-energy token at [matchStart, matchEnd).
+// Avoids picking up a unit from a second annotation later in the same field, e.g. "20 eV (NCE 30)".
+inline QString collisionEnergyUnitNearMatch(const QString& text, qsizetype matchStart, qsizetype matchEnd) {
+    static const QRegularExpression kSuffixRe(
+        QStringLiteral("^\\s*(%|eV\\b|NCE\\b|normalized\\b|normalised\\b)"),
+        QRegularExpression::CaseInsensitiveOption);
+    const QRegularExpressionMatch sm = kSuffixRe.match(text.mid(matchEnd));
+    if (sm.hasMatch()) return collisionEnergyUnitFromText(sm.captured(1));
+
+    static const QRegularExpression kPrefixRe(
+        QStringLiteral("(?:\\b(NCE|normalized|normalised))\\s*$"),
+        QRegularExpression::CaseInsensitiveOption);
+    const QRegularExpressionMatch pm = kPrefixRe.match(text.left(matchStart));
+    if (pm.hasMatch()) return collisionEnergyUnitFromText(pm.captured(1));
+
+    static const QRegularExpression kAnyNumRe(QStringLiteral("\\d"));
+    const bool hasOtherNumber = text.left(matchStart).contains(kAnyNumRe) || text.mid(matchEnd).contains(kAnyNumRe);
+    return hasOtherNumber ? QString() : collisionEnergyUnitFromText(text);
 }
 
 struct MSPeak {

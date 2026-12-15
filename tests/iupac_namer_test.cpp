@@ -10762,6 +10762,22 @@ int main() {
                 failed++;
             }
         }
+        {
+            int m = indigoLoadMoleculeFromString("O=C(O)CCC(=O)N=[N+]=[N-]");
+            if (m > 0) {
+                auto res = IupacNamer::generateName(m);
+                indigoFree(m);
+                if (res.success && res.name == QLatin1String("4-azido-4-oxobutanoic acid")) {
+                    std::cout << "[PASS] Acyl pseudohalide -> " << res.name.toStdString() << "\n";
+                    passed++;
+                } else {
+                    std::cout << "[FAIL] Acyl pseudohalide -> got '" << res.name.toStdString() << "' err='" << res.error.toStdString() << "'\n";
+                    failed++;
+                }
+            } else {
+                failed++;
+            }
+        }
     }
 
     std::cout << "\nSummary: " << passed << " passed, " << failed << " failed.\n";

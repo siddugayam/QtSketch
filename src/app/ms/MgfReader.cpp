@@ -106,6 +106,7 @@ MSIOResult MgfReader::parseDevice(QIODevice* device,
     // Per block: whether a CHARGE line was seen, and which charges came without a sign.
     // Signs are settled at END IONS, so the order of the lines does not matter.
     bool blockChargeSeen = false;
+    bool pepmassPolaritySet = false;
     bool defaultsUnsigned = false;
     std::vector<bool> precursorUnsigned;
     qint64 nextPeakId = 1;
@@ -145,6 +146,7 @@ MSIOResult MgfReader::parseDevice(QIODevice* device,
                 precursorDefaults.hasChargeState = defaultCharge != 0;
                 precursorDefaults.chargeState = defaultCharge;
                 blockChargeSeen = false;
+                pepmassPolaritySet = false;
                 defaultsUnsigned = false;
                 precursorUnsigned.clear();
                 continue;
@@ -274,7 +276,10 @@ MSIOResult MgfReader::parseDevice(QIODevice* device,
                     curPrec.hasChargeState = true;
                     curPrec.chargeState = z;
                     if (firstOnly) ++multiChargeCount;
-                    if (pol != MSPolarity::Unknown) curSpec.polarity = pol;
+                    if (pol != MSPolarity::Unknown) {
+                        curSpec.polarity = pol;
+                        pepmassPolaritySet = true;
+                    }
                 }
                 curSpec.precursors.push_back(std::move(curPrec));
                 precursorUnsigned.push_back(unsignedCharge);
@@ -285,7 +290,7 @@ MSIOResult MgfReader::parseDevice(QIODevice* device,
                 defaultsUnsigned = false;
                 precursorDefaults.hasChargeState = false;
                 precursorDefaults.chargeState = 0;
-                curSpec.polarity = MSPolarity::Unknown;
+                if (!pepmassPolaritySet) curSpec.polarity = MSPolarity::Unknown;
             } else if (key == QLatin1String("CHARGE")) {
                 int z = 0;
                 MSPolarity pol = MSPolarity::Unknown;
@@ -340,15 +345,17 @@ MSIOResult MgfReader::parseDevice(QIODevice* device,
                 precursorDefaults.activationMethod = val;
             } else if (key == QLatin1String("COLLISION_ENERGY") || key == QLatin1String("CE")) {
                 double ce = 0.0;
-                static const QRegularExpression kNumRe(QStringLiteral("^\\s*([+-]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][+-]?\\d+)?)"));
-                const QRegularExpressionMatch m = kNumRe.match(val);
-                const QString unitText = m.hasMatch() ? val.mid(m.capturedEnd(1)) : QString();
-                const QString ceUnit = collisionEnergyUnitFromText(unitText);
-                if (m.hasMatch() && (unitText.trimmed().isEmpty() || !ceUnit.isEmpty()) &&
-                    parseCNumber(m.captured(1).toUtf8(), ce)) {
+                static const QRegularExpression kCeRe(
+                    QStringLiteral("^\\s*(?:(NCE|normalized|normalised)\\s+)?([+-]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][+-]?\\d+)?)(?:\\s*(%|eV|NCE|normalized|normalised))?\\s*$"),
+                    QRegularExpression::CaseInsensitiveOption);
+                const QRegularExpressionMatch m = kCeRe.match(val);
+                const QString prefixUnit = (m.hasMatch() && !m.captured(1).isEmpty()) ? collisionEnergyUnitFromText(m.captured(1)) : QString();
+                const QString suffixUnit = (m.hasMatch() && !m.captured(3).isEmpty()) ? collisionEnergyUnitFromText(m.captured(3)) : QString();
+                const bool unitConflict = !prefixUnit.isEmpty() && !suffixUnit.isEmpty() && prefixUnit != suffixUnit;
+                if (m.hasMatch() && !unitConflict && parseCNumber(m.captured(2).toUtf8(), ce)) {
                     precursorDefaults.hasCollisionEnergy = true;
                     precursorDefaults.collisionEnergy = ce;
-                    precursorDefaults.collisionEnergyUnit = ceUnit;
+                    precursorDefaults.collisionEnergyUnit = !suffixUnit.isEmpty() ? suffixUnit : prefixUnit;
                 } else {
                     curSpec.extraMetadata.insert(rawKey, val);
                 }

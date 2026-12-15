@@ -2509,6 +2509,22 @@ static void test_loadFromHydrogenOpsKeepMetadata() {
         h.setAtomAAM(h.atomIdsInIndigoOrder()[0], 5);
         CHECK(h.loadFrom(h.toMolfile().value, true, true) && h.atomAAM(h.atomIdsInIndigoOrder()[0]) == 5,
               "same bond graph: AAM is restored");
+
+        // Same elements and endpoint pairs, but bond order changed (C=C -> C-C): nothing is carried over.
+        EditableMolecule bo(QStringLiteral("CC=CC"));
+        const QList<AtomId> boAtoms = bo.atomIdsInIndigoOrder();
+        const BondId midBond = bo.findBond(boAtoms[1], boAtoms[2]);
+        bo.setBondReactingCenter(midBond, 4);
+        CHECK(bo.loadFrom(QStringLiteral("CCCC"), true, true), "loadFrom accepts single-bond isomer");
+        bool anyRc = false;
+        for (BondId bid : bo.bondIdsInIndigoOrder()) anyRc = anyRc || bo.bondReactingCenter(bid) != 0;
+        CHECK(!anyRc, "same endpoint pairs but changed bond order: reacting center is not restored");
+
+        // Aromatize (Kekule 1/2 -> aromatic 4) and dearomatize still preserve metadata on benzene.
+        EditableMolecule bz(QStringLiteral("C1=CC=CC=C1"));
+        bz.setAtomAAM(bz.atomIdsInIndigoOrder()[0], 11);
+        CHECK(bz.loadFrom(QStringLiteral("c1ccccc1"), true, true) && bz.atomAAM(bz.atomIdsInIndigoOrder()[0]) == 11,
+              "Kekule <-> aromatic reload still preserves metadata");
     }
     m.setAtomAAM(findAtomBySymbol(m, "I"), 9);
     CHECK(m.loadFrom(QStringLiteral("ClC=CC(Br)I"), true, true), "loadFrom accepts a larger heavy-atom structure");
