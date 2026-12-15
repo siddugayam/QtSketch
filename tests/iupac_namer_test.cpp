@@ -5,6 +5,7 @@
 #include "IupacChargedNamer.h"
 #include "IupacVonBaeyerNamer.h"
 #include "IupacSpiroPeripheralNamer.h"
+#include "IupacRingClassifier.h"
 #include "BondStereoPerception.h"
 #include "NamingTypes.h"
 #include "FusedRingOrientation.h"
@@ -14942,6 +14943,27 @@ int main() {
                 failed++;
             }
         }
+    }
+
+    // Phase 14 WS3 (v152): Direct extracted-API checks (NameAssembly & IupacRingClassifier)
+    {
+        auto checkApi = [&](const char *lbl, bool cond) {
+            if (cond) {
+                std::cout << "[PASS] WS3_P14 " << lbl << "\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] WS3_P14 " << lbl << "\n";
+                failed++;
+            }
+        };
+        checkApi("locantLess", locantLess("3", "3a") && locantLess("3a", "3b") && locantLess("3b", "4") && !locantLess("10", "2"));
+        checkApi("isEntirelyBracketEnclosed", isEntirelyBracketEnclosed("(4-chlorophenyl)") && isEntirelyBracketEnclosed("[(phenylmethyl)oxy]") && !isEntirelyBracketEnclosed("(a)(b)") && !isEntirelyBracketEnclosed("methyl"));
+        checkApi("joinLocantsAndSubstituent_simple", joinLocantsAndSubstituent({"2", "4"}, "methyl") == QStringLiteral("2,4-dimethyl"));
+        checkApi("joinLocantsAndSubstituent_complex", joinLocantsAndSubstituent({"2", "4"}, "(4-chlorophenyl)") == QStringLiteral("2,4-bis(4-chlorophenyl)"));
+        checkApi("toFusionPrefix", toFusionPrefix("quinoline") == QStringLiteral("quinolino") && toFusionPrefix("indole") == QStringLiteral("indolo") && toFusionPrefix("pyran") == QStringLiteral("pyrano"));
+        checkApi("toFusionPrefixBracketed", toFusionPrefixBracketed("1,2-oxazole") == QStringLiteral("[1,2]oxazolo"));
+        checkApi("getBaseAndFusionPrefixShared", getBaseNameShared(RingType::PYRIDINE) == QStringLiteral("pyridine") && getFusionPrefixShared(RingType::THIOPHENE) == QStringLiteral("thieno"));
+        checkApi("hwGeneralRingStem", hwGeneralRingStem(5, {8}, false) == QStringLiteral("ole") && hwGeneralRingStem(6, {8}, true) == QStringLiteral("ane") && hwGeneralRingStem(6, {7}, true) == QStringLiteral("inane") && hwGeneralRingStem(3, {7}, false) == QStringLiteral("irine"));
     }
 
     std::cout << "\nSummary: " << passed << " passed, " << failed << " failed.\n";

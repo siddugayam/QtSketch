@@ -98,6 +98,7 @@ here to point at the real current code instead.
 */
 
 #include <QString>
+#include <QStringList>
 #include <map>
 #include <utility>
 #include <vector>
@@ -138,3 +139,8 @@ buildConstitutionalAlphabeticalLocantKey(const std::vector<std::pair<QString, in
 int stereoDescriptorRank(QChar ch);
 std::vector<std::pair<int, int>>
 buildAtomListStereoKey(const std::vector<int> &atoms, const std::map<int, QChar> &stereoByGraphId);
+
+// Pure string/delimiter helpers (moved verbatim in Phase 14 WS3)
+bool locantLess(const QString &a, const QString &b);
+bool isEntirelyBracketEnclosed(const QString &s);
+QString joinLocantsAndSubstituent(const QStringList &locStrs, const QString &pName);

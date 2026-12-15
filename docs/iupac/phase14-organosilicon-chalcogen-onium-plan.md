@@ -79,4 +79,23 @@
 - **CTest Suite:** **`30/30` passed (`100%`, `194.71s`)**.
 - **Code Hygiene:** `git diff src/app/` = `422` added lines in `src/app/IupacNamer.cpp`, `0` hardcoded drugs/ChEMBL/SMILES.
 
+## 6. Phase 14 WS3 (`v152`) Modular Extraction & Phase 14 Completion Scorecard (Uncommitted Working Tree)
+
+- **Extracted Modules & Line Counts (`-7,871` lines removed from `IupacNamer.cpp`):**
+  - `src/app/IupacNamer.cpp`: **`45,243 -> 37,372` lines** (`<40,000` target met).
+  - `src/app/IupacRingClassifier.h` (`79` lines) / `src/app/IupacRingClassifier.cpp` (`1,969` lines): monocyclic heterocycle & fusion-component classification, ring seniority, Hantzsch-Widman stem assembly, hydrogenation candidate enumeration.
+  - `src/app/IupacFusionNamer.h` (`112` lines) / `src/app/IupacFusionNamer.cpp` (`5,824` lines): Phase 31 benzo-fusion, two-ring hetero-fusion, linear-chain fusion, branching fusion, stereo map helper, and 3 forwarding bridges (`iupacMolHasStereoOrCisTrans`, `iupacProcessDoubleBondStereo`, `iupacNameFusedRingSubstituent`).
+  - `src/app/NameAssembly.h` (`146` lines) / `src/app/NameAssembly.cpp` (`410` lines): `+3` pure helpers (`locantLess`, `isEntirelyBracketEnclosed`, `joinLocantsAndSubstituent`).
+  - `src/app/NamingTypes.h` (`106` lines): shared `struct StereoResult`.
+  - `CMakeLists.txt`: added `IupacRingClassifier.{h,cpp}` and `IupacFusionNamer.{h,cpp}` to `IUPAC_NAMING_SOURCES` (shared by both `-O2` `iupac_naming`/`sketch` and `iupac_naming_dev`).
+- **Build (`cmake --build build --target all smiles_driver_v72 -j4`):** exit `0` (`0` warnings/errors).
+- **Unit Tests (`iupac_namer_test.exe`):** **`2,969 passed, 0 failed`** (`+8` `WS3_P14` direct extracted-API checks).
+- **Beyond-FDA 132-Molecule Corpus (`beyond_fda_v152_out.tsv` vs `beyond_fda_v151_out_r2.tsv`):** **`132/132` BYTE-IDENTICAL** (`128/132` named = `97.0%`, `100%` of Golden-compatible non-FDA targets; `126/128` = `98.4%` unmodified OPSIN 2.8.0 `EXACT_INCHIKEY` preserved; `132/132` 3-seed determinism = `0` mismatches across `396` rows).
+- **Golden Determinism (`IUPAC_GOLDEN_DETERMINISM=1` `iupac_golden_test.exe`):** **`809 passed, 0 failed, 0 pin mismatches`** (`3,121` seeds verified, `0` pre-existing failures); `tests/data/iupac/golden/baseline.csv` untouched.
+- **FDA `3,311` Audit (`v152_audit.tsv` vs `v146_audit.tsv`):** **`3,311/3,311` identical (`DIFFS: 0`, `GAINED=0`, `LOST=0`)**.
+- **3-Seed FDA Determinism (`v152_det_out.txt`):** **`3,224/3,224` (`100.00%`, `0` mismatches across `9,672` rows)**.
+- **CTest Suite:** **`30/30` passed (`100%`, `187.45s`, `iupac_namer_test` runtime `153.39s`)**.
+- **Phase 14 Cumulative Totals (WS1–WS3):** Beyond-FDA `118/132 -> 128/132` (`+10` new targets, `100%` Golden-compatible non-FDA), unit tests `2,896 -> 2,969` (`+73`), `IupacNamer.cpp` `44,269 -> 37,372` lines, `0` FDA/Golden regressions, `0` hardcoded drug/ChEMBL/SMILES hygiene hits.
+
+
 

@@ -364,3 +364,47 @@ buildAtomListStereoKey(const std::vector<int> &atoms, const std::map<int, QChar>
     }
     return out;
 }
+
+bool locantLess(const QString &a, const QString &b) {
+    int numA = 0, numB = 0;
+    int i = 0, j = 0;
+    while (i < a.length() && a[i].isDigit()) numA = numA * 10 + (a[i++].toLatin1() - '0');
+    while (j < b.length() && b[j].isDigit()) numB = numB * 10 + (b[j++].toLatin1() - '0');
+    if (numA != numB) return numA < numB;
+    return a.mid(i) < b.mid(j);
+}
+
+bool isEntirelyBracketEnclosed(const QString &s) {
+    if (s.size() < 2) return false;
+    static const QString kOpens = QStringLiteral("([{");
+    static const QString kCloses = QStringLiteral(")]}");
+    const int topKind = kOpens.indexOf(s.front());
+    if (topKind < 0 || s.back() != kCloses[topKind]) return false;
+    int depth = 0;
+    for (int i = 0; i < s.size(); ++i) {
+        const QChar c = s[i];
+        if (kOpens.contains(c)) {
+            ++depth;
+        } else if (kCloses.contains(c)) {
+            --depth;
+            if (depth <= 0 && i < s.size() - 1) return false;
+        }
+    }
+    return depth == 0;
+}
+
+QString joinLocantsAndSubstituent(const QStringList &locStrs, const QString &pName) {
+    QString base = locStrs.join(",") + "-";
+    if (locStrs.size() <= 1) return base + pName;
+    if (pName.contains('(') || pName.contains('[') || pName.contains('-')) {
+        QString mult = multiPrefix(locStrs.size());
+        if (locStrs.size() == 2) mult = "bis";
+        else if (locStrs.size() == 3) mult = "tris";
+        else if (locStrs.size() == 4) mult = "tetrakis";
+        else if (locStrs.size() == 5) mult = "pentakis";
+        else if (locStrs.size() == 6) mult = "hexakis";
+        QString wrapped = isEntirelyBracketEnclosed(pName) ? pName : ("(" + pName + ")");
+        return base + mult + wrapped;
+    }
+    return base + multiPrefix(locStrs.size()) + pName;
+}
