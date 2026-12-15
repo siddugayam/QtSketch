@@ -50,15 +50,23 @@ TwoRingHeteroResult detectTwoRingHeteroFusion(
     const std::vector<std::set<int>> *ringSubsetOverride = nullptr,
     bool allowOxoLactam = false);
 
+// Indices in FusedParentContext and fusion parameters:
+// - `handledExocyclicNeighbors`, `principalRingAtoms`, `freeValenceAtom`,
+//   `extraSubstituents`, `outHandledStereo`, and `outHandledBonds` use
+//   graph node indices (`g.nodes` index space).
+// - `ringSubsetOverride` uses Indigo atom indices (translated via
+//   `indigoToGraphIdx` internally).
 struct FusedParentContext {
-    std::set<int> handledExocyclicNeighbors;
-    std::vector<int> principalRingAtoms;
+    std::set<int> handledExocyclicNeighbors; // graph node indices
+    std::vector<int> principalRingAtoms;     // graph node indices
     QString suffixWord;
     bool elideTerminalE = false;
     QString esterPrefix;
     std::vector<std::pair<QString, QString>> nSubFragments;
 };
 
+// `freeValenceAtom`, `extraSubstituents`, `outHandledStereo`, `outHandledBonds`
+// take graph node indices; `ringSubsetOverride` takes Indigo atom indices.
 std::vector<RingSystemNameResult> nameLinearChainFusion(
     const Graph &g,
     int mol,
@@ -72,6 +80,8 @@ std::vector<RingSystemNameResult> nameLinearChainFusion(
     std::set<int> *outHandledStereo = nullptr,
     std::set<std::pair<int, int>> *outHandledBonds = nullptr);
 
+// `freeValenceAtom`, `extraSubstituents`, `outHandledStereo`, `outHandledBonds`
+// take graph node indices; `ringSubsetOverride` takes Indigo atom indices.
 std::vector<RingSystemNameResult> nameBranchingFusion(
     const Graph &g,
     int mol,

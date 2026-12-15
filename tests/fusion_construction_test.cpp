@@ -842,7 +842,7 @@ static void test_stage2_stage3_fixtures_and_determinism() {
         EXPECT_EQ(tree1.components[tree1.parentIndex].name.toStdString(), "isoquinoline");
         EXPECT_EQ(tree1.components[tree1.parentIndex].ringCount, 2);
         QString name1 = constructFusionName(tree1, ctx1.g, m1);
-        EXPECT_EQ(name1.toStdString(), "anthra[2,1,9a,9-def:6,5,10a,10-def']diisoquinoline");
+        EXPECT_EQ(name1.toStdString(), "anthra[2,1,9-def:6,5,10-def']diisoquinoline");
         indigoFree(m1);
 
         int m2 = indigoLoadMoleculeFromString(s2);
@@ -922,6 +922,23 @@ static void test_stage2_stage3_fixtures_and_determinism() {
     }
 }
 
+static void test_peri_fusion_fr45_and_fusion_carbon_omission() {
+    std::cout << "Test: peri-fusion FR-4.5(a) & omitted attached fusion-carbon locants\n";
+    // 1-Azapyrene = naphtho[2,1,8-def]quinoline: attached naphthalene path (2,1,8a,8)
+    // must omit its peripheral fusion carbon 8a -> [2,1,8-def].
+    const char *smi = "n1ccc2ccc3cccc4c3c2c1cc4";
+    int m = indigoLoadMoleculeFromString(smi);
+    EXPECT_TRUE(m >= 0);
+    indigoAromatize(m);
+    auto ctx = loadContext(m);
+    FusedRingSystemInput in = detectFusedRingDirections(m);
+    ComponentTree tree = decomposeComponentTree(ctx.g, ctx.sssrRings, in, m);
+    EXPECT_TRUE(tree.valid);
+    QString name = constructFusionName(tree, ctx.g, m);
+    EXPECT_EQ(name.toStdString(), "naphtho[2,1,8-def]quinoline");
+    indigoFree(m);
+}
+
 int main() {
     unsigned long long sid = indigoAllocSessionId();
     indigoSetSessionId(sid);
@@ -947,6 +964,7 @@ int main() {
     test_strict_ordering_alt1_preferred_over_alt2_and_alt3();
     test_parent_score_comparator_mechanics();
     test_stage2_stage3_fixtures_and_determinism();
+    test_peri_fusion_fr45_and_fusion_carbon_omission();
 
     indigoReleaseSessionId(sid);
 

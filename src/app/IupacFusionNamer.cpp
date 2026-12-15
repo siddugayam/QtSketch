@@ -172,7 +172,10 @@ RingSystemNameResult namePhase31BenzoFusion(
                                         if (heteroCycle[i] == bhB) idxB = i;
                                     }
 
-                                    bool cOk = classifyMonocyclicHeteroRing(g, ringHeteroNodes, hSize, heteroCycle, hType, dummyNameRoot, classErr, false, {{bhA, bhB}});
+                                    MonocyclicHeteroOptions mhOpts;
+                                    mhOpts.allowSaturated = false;
+                                    mhOpts.fusionBonds = {{bhA, bhB}};
+                                    bool cOk = classifyMonocyclicHeteroRing(g, ringHeteroNodes, hSize, heteroCycle, hType, dummyNameRoot, classErr, mhOpts);
                                     if (!cOk && hSize == 5 && ringHeteroNodes.size() == 1 && idxA != -1 && idxB != -1) {
                                         // Cyclic 5-ring chalcogen anhydrides/lactones/dihydro-2-benzochalcogens
                                         // (e.g. 2-benzofuran-1,3-dione, 1,3-dihydro-2-benzofuran).
@@ -391,7 +394,9 @@ RingSystemNameResult namePhase31BenzoFusion(
                                                                 if (!allSystemNodes.count(nei)) subNodesP31.insert(n);
                                                             }
                                                         }
-                                                        std::map<int, QString> initLocMap = computePeripheralNumbering(g, ring1Nodes, ring2Nodes, bhA, bhB, subNodesP31);
+                                                        PeripheralNumberingOptions pnOpts;
+                                                        pnOpts.substituentBearingNodes = subNodesP31;
+                                                        std::map<int, QString> initLocMap = computePeripheralNumbering(g, ring1Nodes, ring2Nodes, bhA, bhB, pnOpts);
                                                         QString bestIhLoc;
                                                         for (int candIh : hm.indicatedHCandidates[0]) {
                                                             if (!initLocMap.count(candIh)) continue;
@@ -509,7 +514,9 @@ RingSystemNameResult namePhase31BenzoFusion(
                                                                         if (!allSystemNodes.count(nei)) subNodesP31.insert(n);
                                                                     }
                                                                 }
-                                                                std::map<int, QString> localLocMap = computePeripheralNumbering(g, ring1Nodes, ring2Nodes, bhA, bhB, subNodesP31);
+                                                                PeripheralNumberingOptions pnOpts;
+                                                                pnOpts.substituentBearingNodes = subNodesP31;
+                                                                std::map<int, QString> localLocMap = computePeripheralNumbering(g, ring1Nodes, ring2Nodes, bhA, bhB, pnOpts);
                                                                 int indH = findIndicatedHydrogenLocant(g, heteroCycle);
                                                                 QString ihPfx;
                                                                 if (indH > 0) {
@@ -536,7 +543,9 @@ RingSystemNameResult namePhase31BenzoFusion(
                                                                         if (!allSystemNodes.count(nei)) subNodesP31.insert(n);
                                                                     }
                                                                 }
-                                                                std::map<int, QString> localLocMap = computePeripheralNumbering(g, ring1Nodes, ring2Nodes, bhA, bhB, subNodesP31);
+                                                                PeripheralNumberingOptions pnOpts;
+                                                                pnOpts.substituentBearingNodes = subNodesP31;
+                                                                std::map<int, QString> localLocMap = computePeripheralNumbering(g, ring1Nodes, ring2Nodes, bhA, bhB, pnOpts);
                                                                 int indH = findIndicatedHydrogenLocant(g, heteroCycle);
                                                                 QString ihPfx;
                                                                 if (indH > 0) {
@@ -606,7 +615,9 @@ RingSystemNameResult namePhase31BenzoFusion(
                                                                     if (!allSystemNodes.count(nei)) subNodesP31.insert(n);
                                                                 }
                                                             }
-                                                            std::map<int, QString> localLocMap = computePeripheralNumbering(g, ring1Nodes, ring2Nodes, bhA, bhB, subNodesP31);
+                                                            PeripheralNumberingOptions pnOpts;
+                                                            pnOpts.substituentBearingNodes = subNodesP31;
+                                                            std::map<int, QString> localLocMap = computePeripheralNumbering(g, ring1Nodes, ring2Nodes, bhA, bhB, pnOpts);
                                                             if (matchedPartialDiazepinone) {
                                                                 QString ihLocStr = (p31IndicatedHNode != -1 && localLocMap.count(p31IndicatedHNode))
                                                                     ? localLocMap[p31IndicatedHNode] : QString();
@@ -848,7 +859,10 @@ RingSystemNameResult namePhase31BenzoFusion(
                                             }
                                         }
 
-                                        std::map<int, QString> locantMap = computePeripheralNumbering(g, ring1Nodes, ring2Nodes, bhA, bhB, substituentBearingNodes, false, p31PrincipalNodes);
+                                        PeripheralNumberingOptions pnOpts;
+                                        pnOpts.substituentBearingNodes = substituentBearingNodes;
+                                        pnOpts.principalGroupBearingNodes = p31PrincipalNodes;
+                                        std::map<int, QString> locantMap = computePeripheralNumbering(g, ring1Nodes, ring2Nodes, bhA, bhB, pnOpts);
                                         if (locantMap.empty()) {
                                             return {false, "Fused ring systems other than naphthalene are not supported in this phase.", "", {}};
                                         }
@@ -2194,7 +2208,10 @@ std::vector<RingSystemNameResult> nameLinearChainFusion(
                                 }
                             }
                         } else {
-                            classOkN[i] = classifyMonocyclicHeteroRing(g, rHeteroN[i], static_cast<int>(nodesN[i].size()), cyclesN[i], typesN[i], d1, d2, true, ringIFusionBonds);
+                            MonocyclicHeteroOptions mhOpts;
+                            mhOpts.allowSaturated = true;
+                            mhOpts.fusionBonds = ringIFusionBonds;
+                            classOkN[i] = classifyMonocyclicHeteroRing(g, rHeteroN[i], static_cast<int>(nodesN[i].size()), cyclesN[i], typesN[i], d1, d2, mhOpts);
                             if (classOkN[i]) {
                                 for (size_t bi = 0; bi < cyclesN[i].size(); ++bi) {
                                     int node = cyclesN[i][bi];
@@ -3082,56 +3099,7 @@ std::vector<RingSystemNameResult> nameLinearChainFusion(
                     }
 
                     if (hasValidCands) {
-                        // Use the pre-computed substituent scan from above (N>=4) or re-scan now
-                        // (N<4, where it wasn't needed for periphMap hoisting).
-                        bool hasUnsupportedSubstituent = hasUnsupportedSubstituentPre;
-                        if (N < 4) {
-                            std::set<int> allSystemNodesUnion2;
-                            for (const auto &ringNodes : nodesN) {
-                                allSystemNodesUnion2.insert(ringNodes.begin(), ringNodes.end());
-                            }
-                            collectedSubstituents.clear();
-                            hasUnsupportedSubstituent = false;
-                            std::map<int, QChar> fusedStereo2;
-                            std::map<std::pair<int, int>, QChar> fusedBondStereo2;
-                            std::set<int> fusedHandledStereo2;
-                            std::set<std::pair<int, int>> fusedHandledBonds2;
-                            computeStereoMapsForFused(mol, g, indigoToGraphIdx, allSystemNodesUnion2, fusedStereo2, fusedBondStereo2);
-                            std::set<int> scannedNodes2;
-                            for (int i = 0; i < N; ++i) {
-                                for (int node : nodesN[i]) {
-                                    // See scannedNodesPre above: a bridgehead atom must only be
-                                    // scanned once, not once per ring it's shared between.
-                                    if (!scannedNodes2.insert(node).second) continue;
-                                    const GraphNode &n = g.nodes[node];
-                                    for (size_t j = 0; j < n.neighbors.size(); ++j) {
-                                        int nei = n.neighbors[j];
-                                        if (!allSystemNodesUnion2.count(nei) && g.nodes[nei].atomicNumber != 1) {
-                                            if (node == freeValenceAtom) continue;
-                                            if (parentCtx && parentCtx->handledExocyclicNeighbors.count(nei)) continue;
-                                            if (N >= 2) {
-                                                QString subName = iupacNameFusedRingSubstituent(g, node, nei, allSystemNodesUnion2, allMoleculeRings, mol,
-                                                                                           (parentCtx != nullptr || freeValenceAtom != -1),
-                                                                                           fusedStereo2, &fusedHandledStereo2,
-                                                                                           fusedBondStereo2, &fusedHandledBonds2);
-                                                if (subName.isEmpty()) {
-                                                    hasUnsupportedSubstituent = true;
-                                                } else {
-                                                    collectedSubstituents.push_back({node, subName});
-                                                }
-                                            } else {
-                                                return {RingSystemNameResult{false, "Substituents on fused ring systems named via this mechanism are not yet supported.", "", {}}};
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            if (!hasUnsupportedSubstituent) {
-                                fusedHandledStereoPre.insert(fusedHandledStereo2.begin(), fusedHandledStereo2.end());
-                                fusedHandledBondsPre.insert(fusedHandledBonds2.begin(), fusedHandledBonds2.end());
-                            }
-                        }
-                        if (hasUnsupportedSubstituent) {
+                        if (hasUnsupportedSubstituentPre) {
                             return {RingSystemNameResult{false, "Substituents on fused ring systems named via this mechanism are not yet supported.", "", {}}};
                         }
 
@@ -3882,7 +3850,11 @@ std::vector<RingSystemNameResult> nameLinearChainFusion(
                                     std::vector<int> sharedBH2;
                                     for (int rn : nodesN[0]) if (nodesN[1].count(rn)) sharedBH2.push_back(rn);
                                     if (sharedBH2.size() == 2) {
-                                        periphMap = computePeripheralNumbering(g, nodesN[0], nodesN[1], sharedBH2[0], sharedBH2[1], substituentBearingNodes, true, principalRingAtomsSet);
+                                        PeripheralNumberingOptions pnOpts;
+                                        pnOpts.substituentBearingNodes = substituentBearingNodes;
+                                        pnOpts.preferIndicatedHydrogenLocant = true;
+                                        pnOpts.principalGroupBearingNodes = principalRingAtomsSet;
+                                        periphMap = computePeripheralNumbering(g, nodesN[0], nodesN[1], sharedBH2[0], sharedBH2[1], pnOpts);
                                     }
                                 }
                                 // Compute periphMap for N==3 (not already computed for N>=4 above)
@@ -3954,20 +3926,19 @@ std::vector<RingSystemNameResult> nameLinearChainFusion(
                                         }
                                     }
                                     if (periphMap.empty() && hasFusionHeteroatom) {
-                                        bool hasFiveMemberCenter = false;
-                                        for (int ci = 0; ci < 3; ++ci) {
-                                            if (degree[ci] == 2 && nodesN[ci].size() == 5) {
-                                                hasFiveMemberCenter = true;
-                                                break;
-                                            }
-                                        }
                                         auto built3 = buildFusedSystemInput();
                                         if (built3.first) {
-                                            periphMap = computePeripheralNumberingGeneral(g, built3.second, substituentBearingNodes, hydroPositionNodes, nullptr, true, effectivePrincipalNodes, true, hasFiveMemberCenter);
+                                            periphMap = computePeripheralNumberingGeneral(g, built3.second, substituentBearingNodes, hydroPositionNodes, nullptr, true, effectivePrincipalNodes, true);
                                         }
                                     }
                                     if (periphMap.empty()) {
-                                        periphMap = computePeripheralNumbering3Ring(g, nodesN[0], nodesN[1], nodesN[2], bheads, substituentBearingNodes, true, hydroPositionNodes, effectivePrincipalNodes, true);
+                                        PeripheralNumberingOptions pn3Opts;
+                                        pn3Opts.substituentBearingNodes = substituentBearingNodes;
+                                        pn3Opts.preferIndicatedHydrogenLocant = true;
+                                        pn3Opts.hydroLocantBearingNodes = hydroPositionNodes;
+                                        pn3Opts.principalGroupBearingNodes = effectivePrincipalNodes;
+                                        pn3Opts.requireEndRingStart = true;
+                                        periphMap = computePeripheralNumbering3Ring(g, nodesN[0], nodesN[1], nodesN[2], bheads, pn3Opts);
                                     }
                                 }
 
@@ -4161,7 +4132,9 @@ std::vector<RingSystemNameResult> nameLinearChainFusion(
                                     if (!satPart.isEmpty()) satPart += "-";
                                     satPart += ihPrefix;
                                 }
-                                QString satPlusParent = satPart + resultName;
+                                QString satJoiner = (!satPart.isEmpty() && !satPart.endsWith('-') &&
+                                                     !resultName.isEmpty() && resultName[0].isDigit()) ? "-" : "";
+                                QString satPlusParent = satPart + satJoiner + resultName;
 
                                 if (!omitPrefixInBaseName && !prefixPart.isEmpty()) {
                                     // See the equivalent fix in Phase 31 for why this hyphen is
@@ -4608,7 +4581,10 @@ std::vector<RingSystemNameResult> nameBranchingFusion(
                 // Use the same classification as linear chain
                 if (cyclesN_d[i].size() == nodesN_d[i].size()) {
                     QString d1, d2;
-                    bool classOk = classifyMonocyclicHeteroRing(g, rHeteroN_d[i], static_cast<int>(nodesN_d[i].size()), cyclesN_d[i], typesN_d[i], d1, d2, true, ringIFusionBonds);
+                    MonocyclicHeteroOptions mhOpts;
+                    mhOpts.allowSaturated = true;
+                    mhOpts.fusionBonds = ringIFusionBonds;
+                    bool classOk = classifyMonocyclicHeteroRing(g, rHeteroN_d[i], static_cast<int>(nodesN_d[i].size()), cyclesN_d[i], typesN_d[i], d1, d2, mhOpts);
                     if (!classOk && rHeteroN_d[i].empty()) {
                         int ringSize = static_cast<int>(nodesN_d[i].size());
                         bool allAromatic = true;
@@ -4711,7 +4687,11 @@ std::vector<RingSystemNameResult> nameBranchingFusion(
             if (!satModel.hydroNodes.empty()) {
                 for (int i = 0; i < N_d; ++i) {
                     if (typesN_d[i] == RingType::CYCLOALKANE || typesN_d[i] == RingType::CYCLOALKENE) {
-                        typesN_d[i] = RingType::BENZENE;
+                        const size_t sz = nodesN_d[i].size();
+                        if (sz == 6) typesN_d[i] = RingType::BENZENE;
+                        else if (sz == 5) typesN_d[i] = RingType::CYCLOPENTADIENE;
+                        else if (sz == 7) typesN_d[i] = RingType::CYCLOHEPTATRIENE;
+                        else return {RingSystemNameResult{false, "Ring type not supported in branching system.", "", {}}};
                     } else if (typesN_d[i] == RingType::PIPERIDINE) {
                         typesN_d[i] = RingType::PYRIDINE;
                     } else if (typesN_d[i] == RingType::PIPERAZINE) {
@@ -5754,7 +5734,8 @@ std::vector<RingSystemNameResult> nameBranchingFusion(
                     resultName = ihPrefix + resultName;
                 }
                 if (!hydroPrefix.isEmpty()) {
-                    resultName = hydroPrefix + (ihPrefix.isEmpty() ? "" : "-") + resultName;
+                    const QString hydroJoiner = (!resultName.isEmpty() && resultName[0].isDigit()) ? "-" : "";
+                    resultName = hydroPrefix + hydroJoiner + resultName;
                 }
                 if (!omitPrefixInBaseName && !prefixPart.isEmpty()) {
                     // See the equivalent fix in Phase 31 / the chain mechanism.

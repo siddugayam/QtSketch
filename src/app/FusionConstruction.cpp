@@ -4,6 +4,7 @@
 #include "FusedRingDirectionDetector.h"
 #include "indigo.h"
 #include <algorithm>
+#include <bit>
 #include <functional>
 #include <queue>
 #include <iostream>
@@ -429,7 +430,7 @@ ComponentTree decomposeComponentTree(
             std::vector<std::set<int>> result;
             if (targetK <= 0 || targetK > numRings || numRings > 20) return result;
             for (int mask = 1; mask < (1 << numRings); ++mask) {
-                if (__builtin_popcount(mask) != targetK) continue;
+                if (std::popcount(static_cast<unsigned int>(mask)) != targetK) continue;
                 std::set<int> subset;
                 int start = -1;
                 for (int i = 0; i < numRings; ++i) {
@@ -1434,11 +1435,21 @@ QString constructFusionName(const ComponentTree &tree, const Graph &g, int mol) 
             currNode = nextNode;
         }
         if (path.size() >= 2) {
-            auto bKeyFirst = std::make_pair(std::min(path[0], path[1]), std::max(path[0], path[1]));
-            auto bKeyLast = std::make_pair(std::min(path[path.size() - 2], path[path.size() - 1]),
-                                           std::max(path[path.size() - 2], path[path.size() - 1]));
-            if (hostN.bondLetters.count(bKeyFirst) && hostN.bondLetters.count(bKeyLast)) {
-                if (hostN.bondLetters.at(bKeyLast) < hostN.bondLetters.at(bKeyFirst)) {
+            int fwdCount = 0;
+            int bwdCount = 0;
+            for (size_t pi = 0; pi + 1 < path.size(); ++pi) {
+                auto bKey = std::make_pair(std::min(path[pi], path[pi + 1]), std::max(path[pi], path[pi + 1]));
+                auto fIt = hostN.forwardEdge.find(bKey);
+                if (fIt != hostN.forwardEdge.end()) {
+                    if (fIt->second.first == path[pi] && fIt->second.second == path[pi + 1]) {
+                        fwdCount++;
+                    } else if (fIt->second.first == path[pi + 1] && fIt->second.second == path[pi]) {
+                        bwdCount++;
+                    }
+                }
+            }
+            if (fwdCount + bwdCount > 0) {
+                if (bwdCount > fwdCount) {
                     std::reverse(path.begin(), path.end());
                 }
             } else {
@@ -1448,6 +1459,13 @@ QString constructFusionName(const ComponentTree &tree, const Graph &g, int mol) 
             }
         }
         return path;
+    };
+    auto isFusionCarbonLocant = [](const QString &loc, int atomicNumber) {
+        if (atomicNumber != 6) return false;
+        for (QChar ch : loc) {
+            if (ch >= QLatin1Char('a') && ch <= QLatin1Char('z')) return true;
+        }
+        return false;
     };
 
     Fr45Score bestScore;
@@ -1525,31 +1543,43 @@ QString constructFusionName(const ComponentTree &tree, const Graph &g, int mol) 
             bool isHostParent = isCoParent(host);
             if (isHostParent) {
                 QString periParentLetters;
-                QString periAttLocants;
+                std::vector<QString> periParentLetterTokens;
+                QStringList periAttLocantTokens;
                 if (j.sharedBonds.size() >= 2) {
                     std::vector<int> path = buildOrientedPeriPath(j, hostNum, attNum);
                     if (path.size() >= 2) {
-                        QStringList aLocList;
                         for (int pAtom : path) {
-                            if (attNum.atomLocants.count(pAtom)) aLocList.append(attNum.atomLocants.at(pAtom));
+                            if (attNum.atomLocants.count(pAtom)) {
+                                const QString &rawLoc = attNum.atomLocants.at(pAtom);
+                                if (isFusionCarbonLocant(rawLoc, g.nodes[pAtom].atomicNumber)) continue;
+                                periAttLocantTokens.append(rawLoc);
+                            }
                         }
-                        periAttLocants = aLocList.join(",");
                         size_t foundPeriBonds = 0;
                         for (size_t pi = 0; pi + 1 < path.size(); ++pi) {
                             auto bKey = std::make_pair(std::min(path[pi], path[pi + 1]), std::max(path[pi], path[pi + 1]));
                             if (hostNum.bondLetters.count(bKey)) {
-                                periParentLetters += hostNum.bondLetters.at(bKey);
+                                const QString &tok = hostNum.bondLetters.at(bKey);
+                                periParentLetterTokens.push_back(tok);
+                                periParentLetters += tok;
                                 foundPeriBonds++;
                             }
                         }
-                        if (foundPeriBonds != path.size() - 1) periParentLetters.clear();
+                        if (foundPeriBonds != path.size() - 1) {
+                            periParentLetters.clear();
+                            periParentLetterTokens.clear();
+                        }
                     }
                 }
                 if (j.sharedBonds.size() >= 2 && !periParentLetters.isEmpty()) {
-                    score.parentLettersSet.push_back(periParentLetters);
+                    for (const QString &tok : periParentLetterTokens) {
+                        score.parentLettersSet.push_back(tok);
+                    }
                     score.parentLettersCitation.push_back(periParentLetters);
-                    score.firstOrderLocantsSet.push_back(periAttLocants);
-                    score.firstOrderLocantsCitation.push_back(periAttLocants);
+                    for (const QString &aLoc : periAttLocantTokens) {
+                        score.firstOrderLocantsSet.push_back(aLoc);
+                        score.firstOrderLocantsCitation.push_back(aLoc);
+                    }
                 } else if (j.sharedBonds.size() >= 2) {
                     invalidConfig = true;
                     break;
@@ -1743,7 +1773,9 @@ QString constructFusionName(const ComponentTree &tree, const Graph &g, int mol) 
                 QStringList aLocList;
                 for (int pAtom : path) {
                     if (attNum.atomLocants.count(pAtom)) {
-                        aLocList.append(addPrimesToLocant(attNum.atomLocants.at(pAtom), totalPrimes));
+                        const QString &rawLoc = attNum.atomLocants.at(pAtom);
+                        if (isFusionCarbonLocant(rawLoc, g.nodes[pAtom].atomicNumber)) continue;
+                        aLocList.append(addPrimesToLocant(rawLoc, totalPrimes));
                     }
                 }
                 periAttLocants = aLocList.join(",");

@@ -25,7 +25,7 @@
 
 ### WS1 (`v147`): Build Deduplication & Pure/Isotope/Charged Module Extraction (Zero-Behavior-Change)
 - **Build System Deduplication (`CMakeLists.txt`):**
-  - Introduce `iupac_naming_dev` (`STATIC`, `-O0`) compiling `${IUPAC_NAMING_SOURCES}` + `BondStereoPerception.{h,cpp}` once for all 7 IUPAC test and CLI driver targets (`7x -> 1x` test/driver compilation; `8x -> 2x` full-build compilation), while preserving `iupac_naming` (`-O2`) for the shipped `sketch` executable.
+  - Introduce `iupac_naming_dev` (`STATIC`, no target-level optimization flag; inherits the active CMake build type — baseline timings measured with default single-config MinGW flags) compiling `${IUPAC_NAMING_SOURCES}` + `BondStereoPerception.{h,cpp}` once for all 7 IUPAC test and CLI driver targets (`7x -> 1x` test/driver compilation; `8x -> 2x` full-build compilation), while preserving `iupac_naming` (`-O2`) for the shipped `sketch` executable.
 - **Pure Formatting & Delimiter Helpers -> `NameAssembly.{h,cpp}`:**
   - Move `alphabetizationKey`, `hasBalancedDelimiters`, `upgradeNestedDelimiters`, `wrapComplexTokenForInsertion`, `multPrefixForCount`, `insertSubstituentSortedInSpan`, and `replaceAndUpgradeEnclosingBrackets` verbatim out of `IupacNamer.cpp`.
 - **Isotope Naming Subsystem -> `IupacIsotopeNamer.{h,cpp}`:**

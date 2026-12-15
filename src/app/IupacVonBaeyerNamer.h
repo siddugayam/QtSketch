@@ -20,6 +20,7 @@ struct SecondaryBridgeDesc {
     int length = 0;
     int locant1 = 0; // lower superscript locant
     int locant2 = 0; // higher superscript locant
+    int dependencyTier = 0; // 0 = independent, >= 1 = dependent
 };
 
 struct NumberingCand {

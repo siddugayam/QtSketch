@@ -1563,24 +1563,37 @@ static QString convertAmineNameToRadical(const QString &amineName) {
 }
 
 bool tryNameAcyclicNitrogenAnion(int mol, int nIdxOrig, IupacResult &outRes) {
-    const int numAtoms = indigoCountAtoms(mol);
-    if (numAtoms <= 0) return false;
+    int maxAtomIdx = -1;
+    {
+        int cIt = indigoIterateAtoms(mol);
+        if (cIt >= 0) {
+            int ah = 0;
+            while ((ah = indigoNext(cIt)) != 0) {
+                maxAtomIdx = std::max(maxAtomIdx, indigoIndex(ah));
+                indigoFree(ah);
+            }
+            indigoFree(cIt);
+        }
+    }
+    if (maxAtomIdx < 0) return false;
+    const int tableSize = maxAtomIdx + 1;
 
-    std::vector<std::vector<int>> adj(numAtoms);
-    std::vector<int> zOf(numAtoms, 0);
+    std::vector<std::vector<int>> adj(tableSize);
+    std::vector<int> zOf(tableSize, 0);
     {
         int aIt = indigoIterateAtoms(mol);
         if (aIt >= 0) {
             int ah = 0;
             while ((ah = indigoNext(aIt)) != 0) {
                 const int idx = indigoIndex(ah);
-                if (idx >= 0 && idx < numAtoms) zOf[idx] = indigoAtomicNumber(ah);
+                if (idx >= 0 && idx < tableSize) zOf[idx] = indigoAtomicNumber(ah);
                 int nIt = indigoIterateNeighbors(ah);
                 if (nIt >= 0) {
                     int nb = 0;
                     while ((nb = indigoNext(nIt)) != 0) {
                         const int nIdx = indigoIndex(nb);
-                        if (idx >= 0 && nIdx >= 0 && indigoAtomicNumber(nb) != 1) {
+                        if (idx >= 0 && idx < tableSize && nIdx >= 0 && nIdx < tableSize &&
+                            indigoAtomicNumber(nb) != 1) {
                             adj[idx].push_back(nIdx);
                         }
                         indigoFree(nb);
@@ -1593,13 +1606,16 @@ bool tryNameAcyclicNitrogenAnion(int mol, int nIdxOrig, IupacResult &outRes) {
         }
     }
 
-    if (nIdxOrig < 0 || nIdxOrig >= numAtoms) return false;
+    if (nIdxOrig < 0 || nIdxOrig >= tableSize) return false;
     const std::vector<int> &nbs = adj[nIdxOrig];
     if (nbs.empty() || nbs.size() > 2) return false;
 
     auto collectComponent = [&](int startIdx, int blockedIdx) {
         std::vector<int> comp;
-        std::vector<bool> vis(numAtoms, false);
+        if (startIdx < 0 || startIdx >= tableSize || blockedIdx < 0 || blockedIdx >= tableSize) {
+            return comp;
+        }
+        std::vector<bool> vis(tableSize, false);
         vis[blockedIdx] = true;
         std::queue<int> q;
         vis[startIdx] = true;
@@ -1609,7 +1625,7 @@ bool tryNameAcyclicNitrogenAnion(int mol, int nIdxOrig, IupacResult &outRes) {
             q.pop();
             comp.push_back(cur);
             for (int nxt : adj[cur]) {
-                if (!vis[nxt]) {
+                if (nxt >= 0 && nxt < tableSize && !vis[nxt]) {
                     vis[nxt] = true;
                     q.push(nxt);
                 }
@@ -1663,8 +1679,10 @@ bool tryNameAcyclicNitrogenAnion(int mol, int nIdxOrig, IupacResult &outRes) {
             const int nbIdx = nbs[k];
             const int nbZ = zOf[nbIdx];
             const auto &comp = comps[k];
-            std::vector<bool> keep(numAtoms, false);
-            for (int cIdx : comp) keep[cIdx] = true;
+            std::vector<bool> keep(tableSize, false);
+            for (int cIdx : comp) {
+                if (cIdx >= 0 && cIdx < tableSize) keep[cIdx] = true;
+            }
 
             int doubleOIdx = -1;
             const int doubleOCount = hasDoubleBondedOxygen(nbIdx, doubleOIdx);
@@ -1682,8 +1700,8 @@ bool tryNameAcyclicNitrogenAnion(int mol, int nIdxOrig, IupacResult &outRes) {
                         indigoFree(capO);
                         indigoFree(nbH);
                         std::vector<int> rm;
-                        for (int a = 0; a < numAtoms; ++a) {
-                            if (!keep[a]) rm.push_back(a);
+                        for (int a = 0; a < tableSize; ++a) {
+                            if (zOf[a] > 0 && !keep[a]) rm.push_back(a);
                         }
                         if (!rm.empty()) indigoRemoveAtoms(sub, static_cast<int>(rm.size()), rm.data());
                         compactIndigoMol(sub);
@@ -1722,8 +1740,8 @@ bool tryNameAcyclicNitrogenAnion(int mol, int nIdxOrig, IupacResult &outRes) {
                         int nH = indigoGetAtom(sub, nIdxOrig);
                         if (nH >= 0) { indigoSetCharge(nH, 0); indigoFree(nH); }
                         std::vector<int> rm;
-                        for (int a = 0; a < numAtoms; ++a) {
-                            if (!keep[a] || a == nbIdx || a == doubleOIdx) rm.push_back(a);
+                        for (int a = 0; a < tableSize; ++a) {
+                            if (zOf[a] > 0 && (!keep[a] || a == nbIdx || a == doubleOIdx)) rm.push_back(a);
                         }
                         if (!rm.empty()) indigoRemoveAtoms(sub, static_cast<int>(rm.size()), rm.data());
                         compactIndigoMol(sub);
@@ -1747,8 +1765,8 @@ bool tryNameAcyclicNitrogenAnion(int mol, int nIdxOrig, IupacResult &outRes) {
                             indigoFree(capO);
                             indigoFree(nbH);
                             std::vector<int> rm;
-                            for (int a = 0; a < numAtoms; ++a) {
-                                if (!keep[a]) rm.push_back(a);
+                            for (int a = 0; a < tableSize; ++a) {
+                                if (zOf[a] > 0 && !keep[a]) rm.push_back(a);
                             }
                             if (!rm.empty()) indigoRemoveAtoms(sub, static_cast<int>(rm.size()), rm.data());
                             compactIndigoMol(sub);
@@ -1780,8 +1798,8 @@ bool tryNameAcyclicNitrogenAnion(int mol, int nIdxOrig, IupacResult &outRes) {
                         indigoFree(capN);
                         indigoFree(nbH);
                         std::vector<int> rm;
-                        for (int a = 0; a < numAtoms; ++a) {
-                            if (!keep[a]) rm.push_back(a);
+                        for (int a = 0; a < tableSize; ++a) {
+                            if (zOf[a] > 0 && !keep[a]) rm.push_back(a);
                         }
                         if (!rm.empty()) indigoRemoveAtoms(sub, static_cast<int>(rm.size()), rm.data());
                         compactIndigoMol(sub);
@@ -2228,6 +2246,36 @@ bool tryNameAlkoxideOrBisPhenolateAnion(int mol, IupacResult &outRes) {
                 if (findDeprotonatedHydroxyLocant(cloned, oIndices[0], mainNm, oLoc, oDepth)) {
                     anionName = replaceHydroxyLocantWithOxido(mainNm, oLoc, oDepth);
                 }
+                if (anionName.isEmpty() && neutralOhCount == 1 && mainNm.endsWith(QLatin1String("one"))) {
+                    std::vector<int> depthAt(mainNm.length() + 1, 0);
+                    int d = 0;
+                    for (int i = 0; i < mainNm.length(); ++i) {
+                        depthAt[i] = d;
+                        if (mainNm[i] == '(' || mainNm[i] == '[' || mainNm[i] == '{') d++;
+                        else if (mainNm[i] == ')' || mainNm[i] == ']' || mainNm[i] == '}') d = std::max(0, d - 1);
+                    }
+                    static const QRegularExpression reSoleHy(QStringLiteral(
+                        "(?:^|(?<=[-\\(\\[\\{\\s]))(\\d+[a-z]?(?:,\\d+[a-z]?)*)-((?:di|tri|tetra|penta|hexa|hepta|octa)?)hydroxy"));
+                    QString soleLoc;
+                    int soleDepth = 0;
+                    int hitCount = 0;
+                    bool soleValid = false;
+                    auto mIt = reSoleHy.globalMatch(mainNm);
+                    while (mIt.hasNext()) {
+                        auto m = mIt.next();
+                        hitCount++;
+                        const QStringList locs = m.captured(1).split(',');
+                        if (m.captured(2).isEmpty() && locs.size() == 1) {
+                            soleValid = true;
+                            soleLoc = locs[0];
+                            const int sp = m.capturedStart(1);
+                            soleDepth = (sp >= 0 && sp < static_cast<int>(depthAt.size())) ? depthAt[sp] : 0;
+                        }
+                    }
+                    if (hitCount == 1 && soleValid) {
+                        anionName = replaceHydroxyLocantWithOxido(mainNm, soleLoc, soleDepth);
+                    }
+                }
             }
             indigoFree(cloned);
             if (anionName.isEmpty()) {
@@ -2510,6 +2558,7 @@ bool tryNameHeteroAromaticAzinium(int mol, IupacResult &outRes) {
                         indigoSetCharge(cN2, 0); indigoFree(cN2);
                         indigoRemoveAtoms(clBisRm, static_cast<int>(allRm.size()), allRm.data());
                         if (indigoCountComponents(clBisRm) == 1) {
+                            compactIndigoMol(clBisRm);
                             indigoAromatize(clBisRm);
                             IupacResult neutBisRm = IupacNamer::generateName(clBisRm);
                             indigoFree(clBisRm);

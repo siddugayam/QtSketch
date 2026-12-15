@@ -199,7 +199,24 @@ std::vector<FusedRingOrientationResult> computeAllPreferredOrientations(const Fu
     for (int s : input.ringSizes) {
         if (s >= 7) { hasSevenPlusRing = true; break; }
     }
-    const double rowTol = (hasSevenPlusRing && num_rings >= 4) ? 0.50 : 0.10;
+    bool hasLinearFiveCenter3 = false;
+    if (num_rings == 3 && input.closingFusions.empty()) {
+        for (int k = 0; k < num_rings; ++k) {
+            if (input.ringSizes[k] != 5 || adj[k].size() != 2) continue;
+            int ni = adj[k][0].neighbor;
+            int nj = adj[k][1].neighbor;
+            if (ni == nj) continue;
+            double v1x = placed[ni].x - placed[k].x, v1y = placed[ni].y - placed[k].y;
+            double v2x = placed[nj].x - placed[k].x, v2y = placed[nj].y - placed[k].y;
+            double len1 = std::hypot(v1x, v1y), len2 = std::hypot(v2x, v2y);
+            if (len1 > 1e-6 && len2 > 1e-6 &&
+                (v1x * v2x + v1y * v2y) < -0.70710678 * len1 * len2) {
+                hasLinearFiveCenter3 = true;
+                break;
+            }
+        }
+    }
+    const double rowTol = ((hasSevenPlusRing && num_rings >= 4) || hasLinearFiveCenter3) ? 0.50 : 0.10;
 
     std::vector<double> candidateRotations;
     auto addRotations = [&](const std::vector<FusedRingEdge> &edges) {
@@ -213,9 +230,10 @@ std::vector<FusedRingOrientationResult> computeAllPreferredOrientations(const Fu
     };
     addRotations(input.fusions);
     addRotations(input.closingFusions);
-    if (hasSevenPlusRing && num_rings >= 4) {
+    if ((hasSevenPlusRing && num_rings >= 4) || hasLinearFiveCenter3) {
         for (int k = 0; k < num_rings; ++k) {
-            if (input.ringSizes[k] < 7 || adj[k].size() < 2) continue;
+            if ((input.ringSizes[k] < 7 && !(hasLinearFiveCenter3 && input.ringSizes[k] == 5)) ||
+                adj[k].size() < 2) continue;
             for (size_t a = 0; a < adj[k].size(); ++a) {
                 for (size_t b = a + 1; b < adj[k].size(); ++b) {
                     int ni = adj[k][a].neighbor;

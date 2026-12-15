@@ -19,6 +19,7 @@ QString isotopeElementSymbol(int atomicNumber) {
         case 7: return "N";
         case 8: return "O";
         case 9: return "F";
+        case 14: return "Si";
         case 15: return "P";
         case 16: return "S";
         case 17: return "Cl";
@@ -67,24 +68,37 @@ QString tryFormatDeuteratedSubstituentName(
     const std::vector<std::tuple<int, int, int>> &dAtoms,
     const QString &baseName) {
     if (dAtoms.empty()) return QString();
-    const int numAtoms = indigoCountAtoms(mol);
-    if (numAtoms <= 0) return QString();
+    int maxAtomIdx = -1;
+    {
+        int cIt = indigoIterateAtoms(mol);
+        if (cIt >= 0) {
+            int ah = 0;
+            while ((ah = indigoNext(cIt)) != 0) {
+                maxAtomIdx = std::max(maxAtomIdx, indigoIndex(ah));
+                indigoFree(ah);
+            }
+            indigoFree(cIt);
+        }
+    }
+    if (maxAtomIdx < 0) return QString();
+    const int tableSize = maxAtomIdx + 1;
 
-    std::vector<std::vector<int>> heavyAdj(numAtoms);
-    std::vector<int> zOf(numAtoms, 0);
+    std::vector<std::vector<int>> heavyAdj(tableSize);
+    std::vector<int> zOf(tableSize, 0);
     {
         int it = indigoIterateAtoms(mol);
         if (it >= 0) {
             int ah = 0;
             while ((ah = indigoNext(it)) != 0) {
                 const int idx = indigoIndex(ah);
-                if (idx >= 0 && idx < numAtoms) zOf[idx] = indigoAtomicNumber(ah);
+                if (idx >= 0 && idx < tableSize) zOf[idx] = indigoAtomicNumber(ah);
                 int nIt = indigoIterateNeighbors(ah);
                 if (nIt >= 0) {
                     int nb = 0;
                     while ((nb = indigoNext(nIt)) != 0) {
                         const int nIdx = indigoIndex(nb);
-                        if (idx >= 0 && nIdx >= 0 && indigoAtomicNumber(nb) != 1) {
+                        if (idx >= 0 && idx < tableSize && nIdx >= 0 && nIdx < tableSize &&
+                            indigoAtomicNumber(nb) != 1) {
                             heavyAdj[idx].push_back(nIdx);
                         }
                         indigoFree(nb);
@@ -104,7 +118,7 @@ QString tryFormatDeuteratedSubstituentName(
         const int dIdx = std::get<0>(entry);
         const int dIso = std::get<1>(entry);
         const int dZ = std::get<2>(entry);
-        if (dIdx < 0 || dIdx >= numAtoms || dIso != 2 || dZ != 1) return QString();
+        if (dIdx < 0 || dIdx >= tableSize || dIso != 2 || dZ != 1) return QString();
         allDIndices.push_back(dIdx);
         int dh = indigoGetAtom(mol, dIdx);
         if (dh < 0) return QString();
@@ -122,7 +136,7 @@ QString tryFormatDeuteratedSubstituentName(
             indigoFree(nIt);
         }
         indigoFree(dh);
-        if (heavyCnt != 1 || parentIdx < 0 || parentIdx >= numAtoms || zOf[parentIdx] != 6) {
+        if (heavyCnt != 1 || parentIdx < 0 || parentIdx >= tableSize || zOf[parentIdx] != 6) {
             return QString();
         }
         dListByParent[parentIdx].push_back(dIdx);
@@ -257,7 +271,39 @@ QString tryFormatDeuteratedSubstituentName(
             if (sharedQuatC < 0) sharedQuatC = qIdx;
             else if (sharedQuatC != qIdx) { allTert = false; break; }
         }
+        int attachAtomIdx = -1;
         if (allTert && sharedQuatC >= 0) {
+            for (int nb : heavyAdj[sharedQuatC]) {
+                if (!dListByParent.count(nb)) {
+                    attachAtomIdx = nb;
+                    break;
+                }
+            }
+        }
+        if (allTert && sharedQuatC >= 0 && attachAtomIdx >= 0) {
+            std::map<int, QString> baseAtomLocants;
+            int attachCompactedIdx = -1;
+            IupacResult baseCheck;
+            {
+                int baseClone = indigoClone(mol);
+                if (baseClone >= 0) {
+                    resetDeuteriumsInClone(baseClone);
+                    indigoFoldHydrogens(baseClone);
+                    int bIt = indigoIterateAtoms(baseClone);
+                    if (bIt >= 0) {
+                        int bPos = 0, ba = 0;
+                        while ((ba = indigoNext(bIt)) != 0) {
+                            if (indigoIndex(ba) == attachAtomIdx) attachCompactedIdx = bPos;
+                            indigoFree(ba);
+                            ++bPos;
+                        }
+                        indigoFree(bIt);
+                    }
+                    compactIndigoMol(baseClone);
+                    baseCheck = IupacNamer::generateNameWithAtomLocants(baseClone, baseAtomLocants);
+                    indigoFree(baseClone);
+                }
+            }
             int probe = indigoClone(mol);
             if (probe >= 0) {
                 resetDeuteriumsInClone(probe);
@@ -286,31 +332,64 @@ QString tryFormatDeuteratedSubstituentName(
                             else added.push_back(key);
                         }
                         if (added.size() == 1) {
-                            const QString fLoc = added[0].first;
                             const int fDepth = added[0].second;
-                            std::vector<int> depthAt(baseName.length() + 1, 0);
-                            int d = 0;
-                            for (int i = 0; i < baseName.length(); ++i) {
-                                depthAt[i] = d;
-                                if (baseName[i] == '(' || baseName[i] == '[' || baseName[i] == '{') d++;
-                                else if (baseName[i] == ')' || baseName[i] == ']' || baseName[i] == '}') d = std::max(0, d - 1);
-                            }
+                            auto computeDepthAt = [](const QString &nm) {
+                                std::vector<int> dep(nm.length() + 1, 0);
+                                int d = 0;
+                                for (int i = 0; i < nm.length(); ++i) {
+                                    dep[i] = d;
+                                    if (nm[i] == '(' || nm[i] == '[' || nm[i] == '{') d++;
+                                    else if (nm[i] == ')' || nm[i] == ']' || nm[i] == '}') d = std::max(0, d - 1);
+                                }
+                                return dep;
+                            };
+                            const std::vector<int> depthAt = computeDepthAt(baseName);
+                            const std::vector<int> probeDepthAt = computeDepthAt(probeRes.name);
                             static const QRegularExpression reTert(QStringLiteral(
                                 "(?<![a-z0-9])(\\d+(?:,\\d+)*)-((?:di|tri|tetra|bis|tris|tetrakis)?)\\(1,1-dimethylethyl\\)"));
-                            struct THit { int start; int end; QStringList locs; int groupStart; int groupEnd; };
-                            std::vector<THit> hits;
-                            auto it = reTert.globalMatch(baseName);
-                            while (it.hasNext()) {
-                                auto m = it.next();
-                                const int sp = m.capturedStart(1);
-                                const int dp = (sp >= 0 && sp < static_cast<int>(depthAt.size())) ? depthAt[sp] : 0;
-                                if (dp != fDepth) continue;
-                                const QStringList locs = m.captured(1).split(',');
-                                if (locs.contains(fLoc)) {
-                                    const int gs = m.capturedEnd(2);
-                                    hits.push_back({static_cast<int>(m.capturedStart()), static_cast<int>(m.capturedEnd()),
-                                                    locs, gs, static_cast<int>(m.capturedEnd())});
+                            auto countTertLocsAtDepth = [&](const QString &nm, const std::vector<int> &dep) {
+                                int cnt = 0;
+                                auto mIt = reTert.globalMatch(nm);
+                                while (mIt.hasNext()) {
+                                    auto m = mIt.next();
+                                    const int sp = m.capturedStart(1);
+                                    const int dp = (sp >= 0 && sp < static_cast<int>(dep.size())) ? dep[sp] : 0;
+                                    if (dp == fDepth) cnt += m.captured(1).split(',').size();
                                 }
+                                return cnt;
+                            };
+                            const int baseTertCount = countTertLocsAtDepth(baseName, depthAt);
+                            const int probeTertCount = countTertLocsAtDepth(probeRes.name, probeDepthAt);
+                            if (probeTertCount != baseTertCount - 1) return QString();
+
+                            struct THit { int start; int end; QStringList locs; int groupStart; int groupEnd; };
+                            std::vector<THit> allDepthHits;
+                            {
+                                auto itAll = reTert.globalMatch(baseName);
+                                while (itAll.hasNext()) {
+                                    auto m = itAll.next();
+                                    const int sp = m.capturedStart(1);
+                                    const int dp = (sp >= 0 && sp < static_cast<int>(depthAt.size())) ? depthAt[sp] : 0;
+                                    if (dp != fDepth) continue;
+                                    const QStringList locs = m.captured(1).split(',');
+                                    const int gs = m.capturedEnd(2);
+                                    allDepthHits.push_back({static_cast<int>(m.capturedStart()), static_cast<int>(m.capturedEnd()),
+                                                            locs, gs, static_cast<int>(m.capturedEnd())});
+                                }
+                            }
+                            QString targetLoc;
+                            if (baseCheck.success && baseCheck.name == baseName &&
+                                attachCompactedIdx >= 0 && baseAtomLocants.count(attachCompactedIdx)) {
+                                targetLoc = baseAtomLocants[attachCompactedIdx];
+                            } else if (allDepthHits.size() == 1 && allDepthHits[0].locs.size() == 1) {
+                                targetLoc = allDepthHits[0].locs[0];
+                            } else {
+                                return QString();
+                            }
+
+                            std::vector<THit> hits;
+                            for (const THit &cand : allDepthHits) {
+                                if (cand.locs.contains(targetLoc)) hits.push_back(cand);
                             }
                             if (hits.size() == 1) {
                                 const THit &h = hits[0];
@@ -322,13 +401,13 @@ QString tryFormatDeuteratedSubstituentName(
                                     QStringList remLocs;
                                     bool removedOne = false;
                                     for (const QString &l : h.locs) {
-                                        if (!removedOne && l == fLoc) { removedOne = true; continue; }
+                                        if (!removedOne && l == targetLoc) { removedOne = true; continue; }
                                         remLocs.append(l);
                                     }
                                     if (!removedOne || remLocs.isEmpty()) return QString();
-                                    const QString unlabeled = remLocs.join(',') + "-" + multPrefixForCount(remLocs.size()) +
-                                                            QStringLiteral("(1,1-dimethylethyl)");
-                                    const QString labeled = fLoc + "-" + dTert;
+                                    const QString unlabeled = joinLocantsAndSubstituent(remLocs, QStringLiteral("(1,1-dimethylethyl)"));
+                                    const QString labeled = targetLoc + "-" + dTert;
+                                    if (unlabeled.isEmpty()) return QString();
                                     work.replace(h.start, h.end - h.start, unlabeled + "-" + labeled);
                                 }
                                 if (hasBalancedDelimiters(work)) return work;
@@ -354,8 +433,8 @@ QString tryFormatDeuteratedSubstituentName(
             }
             dCSet.insert(kv.first);
         }
-        int sharedAttC = -1;
         if (allCH2) {
+            int sharedAttC = -1;
             int endpoints = 0;
             for (int cIdx : dCSet) {
                 int inSetCnt = 0;

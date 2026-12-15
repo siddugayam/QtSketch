@@ -264,8 +264,7 @@ std::map<int, QString> computePeripheralNumberingGeneral(
     std::vector<std::map<int, QString>> *tiedMapsOut,
     bool restrictStartToPredecessorBridgehead,
     const std::set<int> &principalGroupBearingNodes,
-    bool clockwisePerimeter,
-    bool allowBothDirections) {
+    bool clockwisePerimeter) {
     std::map<int, QString> emptyMap;
     if (tiedMapsOut) tiedMapsOut->clear();
 
@@ -487,13 +486,17 @@ std::map<int, QString> computePeripheralNumberingGeneral(
         // linear chain every ring can legitimately sit at y~0 with only
         // floating-point noise breaking an exact `==`/`>` comparison).
         int upperRing = 0;
-        for (int i = 1; i < numRings; ++i) {
-            double by = orientation.ringPos[upperRing].second, cy = orientation.ringPos[i].second;
-            double bx = orientation.ringPos[upperRing].first, cx = orientation.ringPos[i].first;
-            if (cy > by + kOrientEps) {
-                upperRing = i;
-            } else if (std::abs(cy - by) <= kOrientEps && cx > bx + kOrientEps) {
-                upperRing = i;
+        if (orientation.ringsInHorizontalRow == numRings && !orientation.ringOrder.empty()) {
+            upperRing = orientation.ringOrder.back();
+        } else {
+            for (int i = 1; i < numRings; ++i) {
+                double by = orientation.ringPos[upperRing].second, cy = orientation.ringPos[i].second;
+                double bx = orientation.ringPos[upperRing].first, cx = orientation.ringPos[i].first;
+                if (cy > by + kOrientEps) {
+                    upperRing = i;
+                } else if (std::abs(cy - by) <= kOrientEps && cx > bx + kOrientEps) {
+                    upperRing = i;
+                }
             }
         }
 
@@ -579,10 +582,6 @@ std::map<int, QString> computePeripheralNumberingGeneral(
             }
         };
         addPerimeterCandidates(perimeter);
-        if (allowBothDirections) {
-            std::vector<int> revPerimeter(perimeter.rbegin(), perimeter.rend());
-            addPerimeterCandidates(revPerimeter);
-        }
     }
 
     if (scoredCandidates.empty()) return emptyMap;

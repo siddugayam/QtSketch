@@ -67,6 +67,12 @@ RingCHydrogenationCandidates computeRingCHydrogenationCandidates(
 RingCHydrogenationCandidates computeRingCHydrogenationCandidatesMulti(
     const Graph &g, const std::vector<int> &ringCycle, const std::set<int> &allBridgeheads);
 
+struct MonocyclicHeteroOptions {
+    bool allowSaturated = false;
+    std::vector<std::pair<int, int>> fusionBonds;
+    std::vector<int> *outHydroNodes = nullptr;
+};
+
 bool classifyMonocyclicHeteroRing(const Graph &g,
                                   const std::vector<int> &ringHeteroNodes,
                                   int ringSize,
@@ -74,6 +80,4 @@ bool classifyMonocyclicHeteroRing(const Graph &g,
                                   RingType &outType,
                                   QString &outNameRoot,
                                   QString &outErrorMsg,
-                                  bool allowSaturated = false,
-                                  const std::vector<std::pair<int, int>> &fusionBonds = {},
-                                  std::vector<int> *outHydroNodes = nullptr);
+                                  const MonocyclicHeteroOptions &opts = {});

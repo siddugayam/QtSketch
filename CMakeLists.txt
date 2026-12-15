@@ -102,9 +102,19 @@ set(IUPAC_NAMING_SOURCES
     src/app/NameAssembly.h src/app/NameAssembly.cpp
     src/app/IupacIsotopeNamer.h src/app/IupacIsotopeNamer.cpp
     src/app/IupacChargedNamer.h src/app/IupacChargedNamer.cpp
+    src/app/IupacVonBaeyerInternal.h
     src/app/IupacVonBaeyerNamer.h src/app/IupacVonBaeyerNamer.cpp
+    src/app/IupacVonBaeyerBridges.cpp
+    src/app/IupacVonBaeyerKekule.cpp
+    src/app/IupacVonBaeyerBicyclicGraphs.cpp
+    src/app/IupacVonBaeyerPolycyclic.cpp
     src/app/IupacSpiroPeripheralNamer.h src/app/IupacSpiroPeripheralNamer.cpp
+    src/app/IupacSpiroRingNamer.cpp
+    src/app/IupacRingClassifierInternal.h
     src/app/IupacRingClassifier.h src/app/IupacRingClassifier.cpp
+    src/app/IupacRingFusionClassifier.cpp
+    src/app/IupacRingMonocyclicClassifier.cpp
+    src/app/IupacRingSmallHeteroClassifier.cpp
     src/app/IupacFusionNamer.h src/app/IupacFusionNamer.cpp
     src/app/retained/HydrocarbonFamily.h src/app/retained/HydrocarbonFamily.cpp
     src/app/retained/QuinolineFamily.h src/app/retained/QuinolineFamily.cpp
@@ -402,8 +412,11 @@ add_custom_command(TARGET sketch POST_BUILD
 # The shipped app target (sketch) continues linking iupac_naming (-O2) below.
 add_library(iupac_naming_dev STATIC
     ${IUPAC_NAMING_SOURCES}
+    src/app/BondStereoPerceptionInternal.h
     src/app/BondStereoPerception.h
     src/app/BondStereoPerception.cpp
+    src/app/BondStereoPerceptionGraph.cpp
+    src/app/BondStereoPerceptionCip.cpp
 )
 target_include_directories(iupac_naming_dev PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src
@@ -577,8 +590,11 @@ add_library(molecule_model STATIC
     src/app/molecule/RenderPrimitivesToVariant.cpp
     src/app/BondAngleSuggester.h
     src/app/BondAngleSuggester.cpp
+    src/app/BondStereoPerceptionInternal.h
     src/app/BondStereoPerception.h
     src/app/BondStereoPerception.cpp
+    src/app/BondStereoPerceptionGraph.cpp
+    src/app/BondStereoPerceptionCip.cpp
     src/app/PlacementUtils.h
     src/app/PlacementUtils.cpp
     src/app/PlacementCleanup.h

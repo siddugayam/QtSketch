@@ -185,7 +185,7 @@ QString insertSubstituentSortedInSpan(const QString &baseName,
         int j = i;
         int brDepth = 0;
         // Advance past locant- prefix
-        while (j < span.length() && span[j] != '-' && brDepth == 0) {
+        while (j < span.length() && span[j] != '-') {
             j++;
         }
         if (j < span.length() && span[j] == '-') j++;
@@ -224,7 +224,7 @@ QString insertSubstituentSortedInSpan(const QString &baseName,
             }
             if (multiLoc) {
                 static const QRegularExpression reMult(QStringLiteral(
-                    "^(?:di|tri|tetra|penta|hexa|hepta|octa|bis|tris|tetrakis)"));
+                    "^(?:di|bis|tris|tetrakis|pentakis|hexakis|tri|tetra|penta|hexa|hepta|octa)"));
                 auto mm = reMult.match(s);
                 if (mm.hasMatch()) s = s.mid(mm.capturedLength());
             }

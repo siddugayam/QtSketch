@@ -16,16 +16,21 @@ struct SpiroNumberingResult {
     int spiroAtom;
 };
 
+struct PeripheralNumberingOptions {
+    std::set<int> substituentBearingNodes;
+    bool preferIndicatedHydrogenLocant = false;
+    std::set<int> hydroLocantBearingNodes;
+    std::set<int> principalGroupBearingNodes;
+    bool requireEndRingStart = false;
+};
+
 std::map<int, QString> computePeripheralNumbering(
     const Graph &g,
     const std::set<int> &ring1Nodes,
     const std::set<int> &ring2Nodes,
     int bhA,
     int bhB,
-    const std::set<int> &substituentBearingNodes = {},
-    bool preferIndicatedHydrogenLocant = false,
-    const std::set<int> &principalGroupBearingNodes = {},
-    const std::set<int> &hydroLocantBearingNodes = {});
+    const PeripheralNumberingOptions &opts = {});
 
 std::map<int, QString> computePeripheralNumbering3Ring(
     const Graph &g,
@@ -33,11 +38,7 @@ std::map<int, QString> computePeripheralNumbering3Ring(
     const std::set<int> &ring2,
     const std::set<int> &ring3,
     const std::set<int> &bridgeheads,
-    const std::set<int> &substituentBearingNodes = {},
-    bool preferIndicatedHydrogenLocant = false,
-    const std::set<int> &hydroLocantBearingNodes = {},
-    const std::set<int> &principalGroupBearingNodes = {},
-    bool requireEndRingStart = false);
+    const PeripheralNumberingOptions &opts = {});
 
 std::map<int, QString> computePeripheralNumberingForMol(int mol);
 
