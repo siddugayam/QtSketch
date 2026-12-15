@@ -59,3 +59,24 @@
 - **CTest Suite:** **`30/30` passed (`100%`, `203.19s`)**.
 - **Code Hygiene:** `git diff src/app/` = `552` added lines in `src/app/IupacNamer.cpp`, `0` hardcoded drugs/ChEMBL/SMILES.
 
+## 5. Phase 14 WS2 (`v151`) Verification Scorecard (Uncommitted Working Tree)
+
+- **Build (`cmake --build build --target all smiles_driver_v72 -j4`):** exit `0` (`0` warnings/errors).
+- **Beyond-FDA 132-Molecule Corpus (`beyond_fda_v151_out_r2.tsv` vs `beyond_fda_v150_out.tsv`):**
+  - Named: **`128/132` (`97.0%`, `+5` gains, `0` lost, `0` changed; `100%` of Golden-compatible non-FDA targets):**
+    - `TMS_ALKYNE`: `trimethyl(2-phenylethynyl)silane`
+    - `TBDMS_ETHER`: `(1,1-dimethylethyl)dimethyl[(phenylmethyl)oxy]silane`
+    - `SILANOL`: `dimethyl(phenyl)silanol`
+    - `THIOUREA_ASYM`: `N'-(4-chlorophenyl)-N-ethyl-N-methylthiourea`
+    - `CYANAMIDE_AR`: `(4-chlorophenyl)cyanamide`
+  - Unmodified OPSIN 2.8.0 + RDKit InChIKey: **`126/128` (`98.4%` `EXACT_INCHIKEY`, `+5` gains, `0` regressions)** (only `TROPYL_ALCOHOL` and `CIS_CYCLOBUTANE` remain unparseable by OPSIN due to OPSIN's `1s/3s` pseudoasymmetry limitation).
+  - 3-Seed Beyond-FDA Determinism (`beyond_fda_v151_det_out_r2.tsv`): **`132/132` (`100.0%`, `0` mismatches across `396` rows)**.
+  - Remaining `4` refused: ALL `4` Golden-pinned `false` (`CARBAMATE_N_DI`, `C13_ACETIC`, `C11_RACLOPRIDE_CORE`, `ALLENE_ACID`).
+- **Unit Tests (`iupac_namer_test.exe`):** **`2,961 passed, 0 failed`** (`+36` `WS2_P14` tests: `17` exact + `17` 5-seed permutation determinism + `2` negative guards for `O=[Si]=O` inorganic silicate refusal and chiral silane refusal).
+- **Golden Determinism (`IUPAC_GOLDEN_DETERMINISM=1` `iupac_golden_test.exe`):** **`809 passed, 0 failed, 0 pin mismatches`** (`3,121` seeds verified, `0` pre-existing failures); `tests/data/iupac/golden/baseline.csv` untouched.
+- **FDA `3,311` Audit (`v151_audit_r2.tsv` vs `v146_audit.tsv`):** **`3,311/3,311` identical (`DIFFS: 0`, `GAINED=0`, `LOST=0`)**, including all `4` inorganic silicates (`MAGNESIUM TRISILICATE`, `TRISILICATE`, `TALC`, `TALC ANHYDROUS`).
+- **3-Seed FDA Determinism (`v151_det_out.txt`):** **`3,224/3,224` (`100.00%`, `0` mismatches across `9,672` rows)**.
+- **CTest Suite:** **`30/30` passed (`100%`, `194.71s`)**.
+- **Code Hygiene:** `git diff src/app/` = `422` added lines in `src/app/IupacNamer.cpp`, `0` hardcoded drugs/ChEMBL/SMILES.
+
+
