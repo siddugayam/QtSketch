@@ -900,6 +900,42 @@ static int removeBondAndUpdateNeighbours(int mol, int bond) {
     return removed;
 }
 
+// Takes the atom out of every attachment point and leaves the other atoms as they are.
+// Two probe-confirmed Indigo API quirks make this harder than it looks:
+// (1) indigoClearAttachmentPoints only accepts the MOLECULE handle, not an atom handle (passing
+// an atom handle fails with -1) -- and it wipes every atom's attachment points, not just one.
+// (2) indigoSetAttachmentPoint ADDS the atom to a new order rather than replacing any existing
+// one (an atom set to order 1 then order 2 ends up a member of BOTH orders). So this captures
+// every OTHER atom's (order, atomIdx) pairs, clears the whole molecule's attachment points and
+// re-applies the captured pairs.
+static bool clearAttachmentPointsOf(int mol, int targetIdx) {
+    const int maxOrder = indigoCountAttachmentPoints(mol);
+    QList<std::pair<int, int>> others; // (order, atomIdx), excludes targetIdx
+    bool found = false;
+    for (int ord = 1; ord <= maxOrder; ++ord) {
+        int iter = indigoIterateAttachmentPoints(mol, ord);
+        if (iter < 0) continue;
+        int h;
+        while ((h = indigoNext(iter)) > 0) {
+            int idx = indigoIndex(h);
+            indigoFree(h);
+            if (idx != targetIdx) others.append({ord, idx});
+            else found = true;
+        }
+        indigoFree(iter);
+    }
+    if (!found) return true;
+    if (indigoClearAttachmentPoints(mol) < 0) return false;
+    for (const auto& pr : others) {
+        int atomHandle = indigoGetAtom(mol, pr.second);
+        if (atomHandle >= 0) {
+            indigoSetAttachmentPoint(atomHandle, pr.first);
+            indigoFree(atomHandle);
+        }
+    }
+    return true;
+}
+
 bool EditableMolecule::removeAtom(AtomId id) {
     if (m_mol < 0 || !m_atomIdx.contains(id)) return false;
     activateSession();
@@ -933,6 +969,11 @@ bool EditableMolecule::removeAtom(AtomId id) {
         removeBondAndUpdateNeighbours(m_mol, b);
         indigoFree(b);
     }
+
+    // Indigo keeps the radical and the attachment points under the index of a removed atom and
+    // hands them to the next new atom, which takes that index.
+    indigoSetRadical(a, 0);
+    clearAttachmentPointsOf(m_mol, idx);
 
     if (indigoRemove(a) < 0) {
         m_lastError = QString::fromUtf8(indigoGetLastError());
@@ -1229,39 +1270,7 @@ bool EditableMolecule::setAtomAttachmentOrder(AtomId id, int order) {
     activateSession();
     int targetIdx = m_atomIdx.value(id);
 
-    // Two probe-confirmed Indigo API quirks make this harder than it looks:
-    // (1) indigoClearAttachmentPoints only accepts the MOLECULE handle, not an
-    // atom handle (passing an atom handle fails with -1) -- and it wipes every
-    // atom's attachment points, not just one. (2) indigoSetAttachmentPoint
-    // ADDS the atom to a new order rather than replacing any existing one (an
-    // atom set to order 1 then order 2 ends up a member of BOTH orders). To
-    // make this a true single-atom "set" (each atom in at most one order),
-    // capture every OTHER atom's current (order, atomIdx) pairs, clear the
-    // whole molecule's attachment points, then re-apply the captured pairs
-    // plus this atom's new order (if any).
-    int maxOrder = indigoCountAttachmentPoints(m_mol);
-    QList<std::pair<int, int>> others; // (order, atomIdx), excludes targetIdx
-    for (int ord = 1; ord <= maxOrder; ++ord) {
-        int iter = indigoIterateAttachmentPoints(m_mol, ord);
-        if (iter < 0) continue;
-        int h;
-        while ((h = indigoNext(iter)) > 0) {
-            int idx = indigoIndex(h);
-            indigoFree(h);
-            if (idx != targetIdx) others.append({ord, idx});
-        }
-        indigoFree(iter);
-    }
-
-    if (maxOrder > 0 && indigoClearAttachmentPoints(m_mol) < 0) return false;
-
-    for (const auto& pr : others) {
-        int atomHandle = indigoGetAtom(m_mol, pr.second);
-        if (atomHandle >= 0) {
-            indigoSetAttachmentPoint(atomHandle, pr.first);
-            indigoFree(atomHandle);
-        }
-    }
+    if (!clearAttachmentPointsOf(m_mol, targetIdx)) return false;
 
     if (order > 0) {
         int a = indigoGetAtom(m_mol, targetIdx);

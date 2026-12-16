@@ -5694,7 +5694,41 @@ static void test_chargeChangeKeepsRadical() {
     }
 }
 
+// Indigo gives a new atom the place of a deleted one, with the radical and the attachment points
+// that were still stored there.
+static void test_newAtomDoesNotInheritFromDeletedAtom() {
+    std::printf("--- Test: a new atom does not inherit from a deleted one ---\n");
+    for (const bool bySelection : {false, true}) {
+        DocumentState doc;
+        const EditableMolecule& mol = doc.molecule();
+        const AtomId n = doc.addAtom(QStringLiteral("N"), 0, 0);
+        const AtomId c = doc.addAtom(QStringLiteral("C"), 1.5, 0);
+        doc.addBond(n, c, 1);
+        doc.setAttachmentPoint(n, 2);
+        doc.setAttachmentPoint(c, 1);
+        doc.changeAtomRadical(c, INDIGO_DOUBLET);
+        const auto deleteIt = [&]() {
+            if (bySelection) { doc.selectAtom(c); doc.deleteSelectionEntities(); }
+            else doc.deleteAtom(c);
+        };
+        deleteIt();
+        const AtomId o = doc.addAtom(QStringLiteral("O"), 4, 4);
+        CHECK(mol.atomRadical(o) == 0, "the new atom is no radical");
+        CHECK(mol.atomAttachmentOrder(o) == 0, "the new atom has no attachment point");
+        CHECK(mol.implicitHydrogenCount(o) == 2, "the new oxygen atom is water");
+        CHECK(mol.atomAttachmentOrder(n) == 2, "the other atom keeps its attachment point");
+        doc.undo();
+        doc.undo();
+        CHECK(mol.atomRadical(c) == INDIGO_DOUBLET && mol.atomAttachmentOrder(c) == 1 && mol.atomAttachmentOrder(n) == 2,
+              "undo of the deletion brings the radical and the attachment points back");
+        doc.redo();
+        doc.redo();
+        CHECK(mol.atomCount() == 2 && mol.atomRadical(o) == 0 && mol.atomAttachmentOrder(o) == 0, "redo gives the same plain atom");
+    }
+}
+
 int main() {
+    test_newAtomDoesNotInheritFromDeletedAtom();
     test_chargeChangeKeepsRadical();
     test_editsThatChangeNothingAddNoUndoStep();
     test_sweep7Regressions();
