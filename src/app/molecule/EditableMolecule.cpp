@@ -2523,10 +2523,8 @@ QList<AtomId> EditableMolecule::atomIdsInIndigoOrder() const {
     if (iter >= 0) {
         int a;
         while ((a = indigoNext(iter)) > 0) {
-            int idx = indigoIndex(a);
-            for (auto it = m_atomIdx.constBegin(); it != m_atomIdx.constEnd(); ++it) {
-                if (it.value() == idx) { result.append(it.key()); break; }
-            }
+            const auto it = m_idxToAtom.constFind(indigoIndex(a));
+            if (it != m_idxToAtom.constEnd()) result.append(it.value());
             indigoFree(a);
         }
         indigoFree(iter);
@@ -2542,10 +2540,8 @@ QList<BondId> EditableMolecule::bondIdsInIndigoOrder() const {
     if (iter >= 0) {
         int b;
         while ((b = indigoNext(iter)) > 0) {
-            int idx = indigoIndex(b);
-            for (auto it = m_bondIdx.constBegin(); it != m_bondIdx.constEnd(); ++it) {
-                if (it.value() == idx) { result.append(it.key()); break; }
-            }
+            const auto it = m_idxToBond.constFind(indigoIndex(b));
+            if (it != m_idxToBond.constEnd()) result.append(it.value());
             indigoFree(b);
         }
         indigoFree(iter);

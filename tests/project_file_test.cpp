@@ -561,6 +561,15 @@ static void test_ezIntentLegacyAndCurrent() {
         const bool applied = loaded.ezIntentByBondOrder().value(ord) == value;
         CHECK(applied == (value == INDIGO_CIS || value == INDIGO_TRANS), "only a cis or trans value becomes E/Z intent");
     }
+    {
+        QJsonObject mixedFile = ProjectFile::toJson(one, style, page);
+        mixedFile.remove("ezIntentByOrd");
+        mixedFile["ezIntent"] = QJsonObject{{QStringLiteral("1"), INDIGO_UP}, {QStringLiteral("2"), INDIGO_CIS}};
+        EditableMolecule mixedLoaded;
+        CHECK(ProjectFile::fromJson(mixedFile, mixedLoaded, s2, p2), "legacy file with wedge + cis loads");
+        CHECK(mixedLoaded.ezIntentByBondOrder().value(ord) == INDIGO_CIS,
+              "cis/trans entry still migrates unambiguously when a single-bond wedge coexists");
+    }
 }
 
 static int s_ezIntentWarnings = 0;
@@ -621,6 +630,12 @@ static void test_sdfFieldsInProjectFile() {
     CHECK(ProjectFile::fromJson(file, loaded, style, page), "a file with damaged SDF fields still opens");
     const SdfFields expected{{"ID", "7"}, {"EMPTY", ""}, {"NAME", "x"}, {"FLAG", "true"}};
     CHECK(loaded.sdfFields() == expected, "a number is kept as text, and an unusable entry is left out, not blanked");
+
+    QJsonObject nonArray = ProjectFile::toJson(EditableMolecule("CCO"), style, page);
+    nonArray["sdfFields"] = QStringLiteral("not-an-array");
+    EditableMolecule nonArrayLoaded;
+    CHECK(ProjectFile::fromJson(nonArray, nonArrayLoaded, style, page) && nonArrayLoaded.sdfFields().isEmpty(),
+          "non-array sdfFields loads cleanly with empty fields");
 }
 
 static QJsonObject bioProjectJson(const QJsonArray& atomOrds, const QJsonValue& bondOrd) {

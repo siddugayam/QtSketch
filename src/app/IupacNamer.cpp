@@ -19,6 +19,7 @@
 #include <string>
 #include <cstring>
 #include <algorithm>
+#include <bit>
 #include <iterator>
 #include <map>
 #include <set>
@@ -6579,19 +6580,19 @@ PolycyclicEvalResult evaluatePolycyclicVonBaeyerSystem(
                 }
             } else if (nxt > start && !(visitedMask & (1u << nxt))) {
                 uint32_t allowed = (~visitedMask) & (~((1u << (start + 1)) - 1u));
-                if (static_cast<int>(path.size()) + __builtin_popcount(allowed) < bestCycleLenFound) continue;
+                if (static_cast<int>(path.size()) + std::popcount(allowed) < bestCycleLenFound) continue;
                 if (adj[curr].size() >= 3) {
                     uint32_t reach = (1u << nxt);
                     uint32_t frontier = reach;
                     while (frontier) {
-                        int b = __builtin_ctz(frontier);
+                        int b = std::countr_zero(frontier);
                         frontier &= frontier - 1u;
                         uint32_t nb = adjMask[b] & allowed & ~reach;
                         reach |= nb;
                         frontier |= nb;
                     }
                     if ((reach & adjMask[start]) == 0) continue;
-                    if (static_cast<int>(path.size()) + __builtin_popcount(reach) < bestCycleLenFound) continue;
+                    if (static_cast<int>(path.size()) + std::popcount(reach) < bestCycleLenFound) continue;
                 }
 
                 visitedMask |= (1u << nxt);
@@ -6689,7 +6690,7 @@ PolycyclicEvalResult evaluatePolycyclicVonBaeyerSystem(
                             uint32_t reachOut = (1u << nxt);
                             uint32_t frontier = reachOut;
                             while (frontier) {
-                                int b = __builtin_ctz(frontier);
+                                int b = std::countr_zero(frontier);
                                 frontier &= frontier - 1u;
                                 uint32_t nb = adjMask[b] & allowedOut & ~reachOut;
                                 reachOut |= nb;

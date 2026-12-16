@@ -1914,34 +1914,48 @@ void DocumentState::moveSelectionLive(double dx, double dy) {
     if (!std::isfinite(dx) || !std::isfinite(dy)) return;
     if (m_selection.atoms.isEmpty() && m_selection.bonds.isEmpty() && m_selection.rxnArrows.isEmpty()
         && m_selection.rxnPluses.isEmpty() && m_selection.multitailArrows.isEmpty()) return;
-    if (!m_rotateOrigPos.isEmpty()) commitRotate();
-    if (!m_scaleOrigPos.isEmpty()) commitScale();
-
-    // First call of the gesture: snapshot the id lists and full entity bbox.
+    // First call of the gesture: resolve movable targets before mutating gesture/dirty state.
     if (!m_moveGestureActive) {
-        m_dirtyBeforeLiveDrag = m_dirty;
-        m_moveGestureActive = true;
-        m_dragAtomIds.clear();
-        for (AtomId id : selectedAtomsWithGroupMembers()) m_dragAtomIds.append(id);
+        QList<AtomId> atomIds;
+        for (AtomId id : selectedAtomsWithGroupMembers()) {
+            double x = 0, y = 0;
+            if (m_molecule.atomPos(id, x, y)) atomIds.append(id);
+        }
         // Explicitly selected bonds move with both endpoints; bonds selected solely because a
         // rectangle edge crossed them do not pull outside endpoints along.
         for (BondId bid : m_selection.bonds) {
             if (m_selection.rectCrossingBonds.contains(bid)) continue;
             AtomId a = -1, b = -1;
             if (!m_molecule.bondEndpoints(bid, a, b)) continue;
-            if (!m_dragAtomIds.contains(a)) m_dragAtomIds.append(a);
-            if (!m_dragAtomIds.contains(b)) m_dragAtomIds.append(b);
+            double x = 0, y = 0;
+            if (m_molecule.atomPos(a, x, y) && !atomIds.contains(a)) atomIds.append(a);
+            if (m_molecule.atomPos(b, x, y) && !atomIds.contains(b)) atomIds.append(b);
         }
-        m_dragArrowIds.clear();
-        for (RxnArrowId id : m_selection.rxnArrows) m_dragArrowIds.append(id);
-        m_dragPlusIds.clear();
-        for (RxnPlusId id : m_selection.rxnPluses) m_dragPlusIds.append(id);
-        m_dragMultitailIds.clear();
-        for (MultitailArrowId id : m_selection.multitailArrows) m_dragMultitailIds.append(id);
-        if (m_dragAtomIds.isEmpty() && m_dragArrowIds.isEmpty() && m_dragPlusIds.isEmpty() && m_dragMultitailIds.isEmpty()) {
-            m_moveGestureActive = false;
-            return;
+        QList<RxnArrowId> arrowIds;
+        for (RxnArrowId id : m_selection.rxnArrows) {
+            double x1 = 0, y1 = 0, x2 = 0, y2 = 0;
+            if (m_molecule.rxnArrowEndpoints(id, x1, y1, x2, y2)) arrowIds.append(id);
         }
+        QList<RxnPlusId> plusIds;
+        for (RxnPlusId id : m_selection.rxnPluses) {
+            double x = 0, y = 0;
+            if (m_molecule.rxnPlusPos(id, x, y)) plusIds.append(id);
+        }
+        QList<MultitailArrowId> multitailIds;
+        for (MultitailArrowId id : m_selection.multitailArrows) {
+            if (!m_molecule.multitailArrowPoints(id).isEmpty()) multitailIds.append(id);
+        }
+        if (atomIds.isEmpty() && arrowIds.isEmpty() && plusIds.isEmpty() && multitailIds.isEmpty()) return;
+
+        if (!m_rotateOrigPos.isEmpty()) commitRotate();
+        if (!m_scaleOrigPos.isEmpty()) commitScale();
+
+        m_dirtyBeforeLiveDrag = m_dirty;
+        m_moveGestureActive = true;
+        m_dragAtomIds = std::move(atomIds);
+        m_dragArrowIds = std::move(arrowIds);
+        m_dragPlusIds = std::move(plusIds);
+        m_dragMultitailIds = std::move(multitailIds);
 
         m_dragHasOrigBBox = false;
         double minX = 0, minY = 0, maxX = 0, maxY = 0;

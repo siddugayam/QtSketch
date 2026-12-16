@@ -3,8 +3,10 @@
 #include "MSTypes.h"
 
 #include <QHash>
+#include <QList>
 #include <QMap>
 #include <QString>
+#include <QStringList>
 #include <QStringView>
 #include <QXmlStreamReader>
 #include <vector>
@@ -28,6 +30,16 @@ struct MzmlIgnoredCvs {
         ++counts[key];
         if (!names.contains(key)) names.insert(key, cv.name);
     }
+};
+
+// Binary arrays that were left out. The same array is often missing from every scan, so each
+// reason gives one warning for the whole file.
+struct MzmlSkippedArrays {
+    struct Reason { QString text; QString firstSpectrum; int count; };
+    QList<Reason> reasons;
+
+    void add(const QString& text, const QString& spectrumId);
+    void appendWarnings(QStringList& warnings) const;
 };
 
 struct MzmlUserParam {

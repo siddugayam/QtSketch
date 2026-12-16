@@ -1020,15 +1020,21 @@ bool ProjectFile::fromJson(const QJsonObject& json,
         for (int i = 0; i < loadedBonds.size(); ++i) {
             if (molecule.bondOrder(loadedBonds[i]) == 2) doubleBondOrds.append(i);
         }
-        QList<int> cisTrans;
         const QJsonObject ezIntentV1 = json[kEzIntent].toObject();
-        for (const QJsonValue& value : ezIntentV1) {
-            const int stereo = value.toInt(0);
-            if (stereo == INDIGO_CIS || stereo == INDIGO_TRANS) cisTrans.append(stereo);
+        bool badEntry = false;
+        QList<int> cisTransValues;
+        for (auto it = ezIntentV1.constBegin(); it != ezIntentV1.constEnd(); ++it) {
+            bool ok = false;
+            it.key().toInt(&ok);
+            if (!ok || !it.value().isDouble()) { badEntry = true; continue; }
+            const double rawVal = it.value().toDouble();
+            const int stereo = it.value().toInt(0);
+            if (rawVal != static_cast<double>(stereo)) { badEntry = true; continue; }
+            if (stereo == INDIGO_CIS || stereo == INDIGO_TRANS) cisTransValues.append(stereo);
         }
-        if (doubleBondOrds.size() == 1 && cisTrans.size() == 1) {
-            molecule.setEzIntentByBondOrder({{doubleBondOrds[0], cisTrans[0]}});
-        } else if (!cisTrans.isEmpty()) {
+        if (!badEntry && doubleBondOrds.size() == 1 && cisTransValues.size() == 1) {
+            molecule.setEzIntentByBondOrder({{doubleBondOrds[0], cisTransValues[0]}});
+        } else if (badEntry || !cisTransValues.isEmpty()) {
             qWarning() << "ProjectFile::fromJson: legacy ezIntent could not be unambiguously matched to a double bond and was ignored";
         }
     }
@@ -1069,14 +1075,28 @@ bool ProjectFile::fromJson(const QJsonObject& json,
         }
     }
     SdfFields sdfFields;
-    for (const QJsonValue& v : json[kSdfFields].toArray()) {
-        const QJsonArray pair = v.toArray();
-        const QJsonValue value = pair.at(1);
-        // A number or a truth value is kept as its text.
-        if (pair.size() == 2 && pair.at(0).isString() && (value.isString() || value.isDouble() || value.isBool()))
-            sdfFields.append({pair.at(0).toString(), value.toVariant().toString()});
-        else
-            qWarning() << "ProjectFile::fromJson: an SDF data field is not a name with a text value and was left out";
+    if (json.contains(kSdfFields)) {
+        if (!json[kSdfFields].isArray()) {
+            qWarning() << "ProjectFile::fromJson: sdfFields is not an array and was left out";
+        } else {
+            for (const QJsonValue& v : json[kSdfFields].toArray()) {
+                if (!v.isArray()) {
+                    qWarning() << "ProjectFile::fromJson: an SDF data field is not a name with a text value and was left out";
+                    continue;
+                }
+                const QJsonArray pair = v.toArray();
+                if (pair.size() != 2 || !pair.at(0).isString()) {
+                    qWarning() << "ProjectFile::fromJson: an SDF data field is not a name with a text value and was left out";
+                    continue;
+                }
+                const QJsonValue value = pair.at(1);
+                // A number or a truth value is kept as its text.
+                if (value.isString() || value.isDouble() || value.isBool())
+                    sdfFields.append({pair.at(0).toString(), value.toVariant().toString()});
+                else
+                    qWarning() << "ProjectFile::fromJson: an SDF data field is not a name with a text value and was left out";
+            }
+        }
     }
     molecule.setSdfFields(sdfFields);
     if (json.contains(QStringLiteral("atomRxnRoles"))) {

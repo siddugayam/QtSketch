@@ -415,9 +415,10 @@ QImage PngExporter::exportToImage(const RenderScene& scene) {
     }
     // An invalid colour (e.g. an unparseable option string) would fill black; use white instead.
     image.fill(m_backgroundColor.isValid() ? m_backgroundColor : QColor(Qt::white));
-    const double effectiveDpi = m_dpi * rasterScale;
-    image.setDotsPerMeterX(std::max(1, qRound(effectiveDpi / 0.0254)));
-    image.setDotsPerMeterY(std::max(1, qRound(effectiveDpi / 0.0254)));
+    const double paintDpi = m_dpi * rasterScale;
+    const double metadataDpi = std::max(1.0, paintDpi);
+    image.setDotsPerMeterX(std::max(1, qRound(metadataDpi / 0.0254)));
+    image.setDotsPerMeterY(std::max(1, qRound(metadataDpi / 0.0254)));
 
     QPainter painter(&image);
     if (!painter.isActive()) {
@@ -428,7 +429,7 @@ QImage PngExporter::exportToImage(const RenderScene& scene) {
     painter.save();
     painter.setRenderHint(QPainter::TextAntialiasing);
     painter.setRenderHint(QPainter::Antialiasing);
-    const double pxPerModelUnit = scene.modelToMmScale() * (effectiveDpi / 25.4);
+    const double pxPerModelUnit = scene.modelToMmScale() * (paintDpi / 25.4);
     painter.scale(pxPerModelUnit, pxPerModelUnit);
     painter.translate(-scene.modelBounds().left(), -scene.modelBounds().top());
     scene.paint(&painter);

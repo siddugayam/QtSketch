@@ -4,6 +4,7 @@
 #include "FusedRingDirectionDetector.h"
 #include "indigo.h"
 #include <algorithm>
+#include <bit>
 #include <functional>
 #include <queue>
 #include <iostream>
@@ -429,7 +430,7 @@ ComponentTree decomposeComponentTree(
             std::vector<std::set<int>> result;
             if (targetK <= 0 || targetK > numRings || numRings > 20) return result;
             for (int mask = 1; mask < (1 << numRings); ++mask) {
-                if (__builtin_popcount(mask) != targetK) continue;
+                if (std::popcount(static_cast<unsigned int>(mask)) != targetK) continue;
                 std::set<int> subset;
                 int start = -1;
                 for (int i = 0; i < numRings; ++i) {
