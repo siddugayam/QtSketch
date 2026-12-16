@@ -608,6 +608,33 @@ static void test_loadRejectsOutOfRangeBiopolymerOrdinals() {
               "an out-of-range bondOrd fails the load instead of dropping the connection");
         CHECK(live.atomCount() == 4, "failed connection load keeps the previous molecule");
     }
+    {
+        EditableMolecule live("CCCC");
+        BiopolymerState bio;
+        QJsonObject j = bioProjectJson(QJsonArray{0, 1}, QJsonValue(QJsonValue::Undefined));
+        QJsonObject b = j["biopolymer"].toObject();
+        QJsonArray ch = b["chains"].toArray();
+        QJsonObject c0 = ch[0].toObject();
+        QJsonArray rs = c0["residues"].toArray();
+        QJsonObject r0 = rs[0].toObject();
+        r0["atomOrds"] = QStringLiteral("not-an-array");
+        rs[0] = r0;
+        c0["residues"] = rs;
+        ch[0] = c0;
+        b["chains"] = ch;
+        j["biopolymer"] = b;
+        CHECK(!ProjectFile::fromJsonWithBiopolymer(j, live, style, page, bio) && live.atomCount() == 4,
+              "non-array biopolymer atomOrds fails the load and rolls back");
+
+        r0["atomOrds"] = QJsonArray{0, QStringLiteral("bad")};
+        rs[0] = r0;
+        c0["residues"] = rs;
+        ch[0] = c0;
+        b["chains"] = ch;
+        j["biopolymer"] = b;
+        CHECK(!ProjectFile::fromJsonWithBiopolymer(j, live, style, page, bio) && live.atomCount() == 4,
+              "non-numeric biopolymer atomOrds entry fails the load and rolls back");
+    }
 }
 
 // Sweep 7 (12 Dec 2026): projects that saved without complaint but could not be opened again.

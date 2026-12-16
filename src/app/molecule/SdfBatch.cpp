@@ -88,7 +88,7 @@ std::optional<SdfBatch::BatchRecord> SdfBatch::ingestReactionText(const QString&
     const int reaction = loadReactionTolerant(text.toUtf8().constData());
     if (reaction < 0) return std::nullopt;
     // A reaction without molecules cannot be opened, so it is not listed.
-    if (indigoCountMolecules(reaction) <= 0) { indigoFree(reaction); return std::nullopt; }
+    if (indigoCountReactants(reaction) + indigoCountProducts(reaction) <= 0) { indigoFree(reaction); return std::nullopt; }
     BatchRecord rec;
     rec.molfileText = text;
     const char* name = indigoName(reaction);

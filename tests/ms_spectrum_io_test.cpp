@@ -1372,6 +1372,41 @@ static void test_importExportRobustness() {
         "<?xml version=\"1.0\"?><mzML><run><spectrumList count=\"0\"></spectrumList></run></mzML>"));
     CHECK(empty.ok && empty.experiment.spectra.empty() && anyContainsWarning(empty.warnings, QStringLiteral("no spectra")),
           "mzML with zero spectra imports with a 'no spectra' warning");
+
+    // #13: PEPMASS explicit charge 0 suppresses global inheritance on that precursor only
+    const auto perPrec = ms::MgfReader::readBytes(QByteArrayLiteral(
+        "CHARGE=2+\nBEGIN IONS\nPEPMASS=500 90 0\nPEPMASS=600 80\n100 10\nEND IONS\n"));
+    CHECK(perPrec.ok && perPrec.experiment.spectra.size() == 1 &&
+              perPrec.experiment.spectra[0].precursors.size() == 2 &&
+              !perPrec.experiment.spectra[0].precursors[0].hasChargeState &&
+              perPrec.experiment.spectra[0].precursors[1].hasChargeState &&
+              perPrec.experiment.spectra[0].precursors[1].chargeState == 2,
+          "MGF PEPMASS charge=0 suppresses default charge on first precursor without clearing second precursor");
+
+    // #14: global negative CHARGE before CHARGE-less block without PEPMASS sets Negative polarity
+    const auto negSynth = ms::MgfReader::readBytes(QByteArrayLiteral(
+        "CHARGE=2-\nBEGIN IONS\n100 10\nEND IONS\n"));
+    CHECK(negSynth.ok && negSynth.experiment.spectra.size() == 1 &&
+              negSynth.experiment.spectra[0].polarity == ms::MSPolarity::Negative,
+          "MGF global negative CHARGE propagates Negative polarity into synthetic precursor");
+
+    // #15: duplicate conflicting collision energy CVs in mzML keep the first and warn
+    const QByteArray dupCeXml = QByteArrayLiteral(
+        "<?xml version=\"1.0\"?><mzML><run><spectrumList count=\"1\">"
+        "<spectrum index=\"0\" id=\"scan=1\" defaultArrayLength=\"0\">"
+        "<precursorList count=\"1\"><precursor><activation>"
+        "<cvParam accession=\"MS:1000045\" name=\"collision energy\" value=\"25\" unitAccession=\"UO:0000266\" unitName=\"electronvolt\"/>"
+        "<cvParam accession=\"MS:1000509\" name=\"activation energy\" value=\"1.5\" unitAccession=\"UO:0000218\" unitName=\"volt\"/>"
+        "</activation></precursor></precursorList>"
+        "</spectrum></spectrumList></run></mzML>");
+    const auto dupCe = ms::MzmlReader::readBytes(dupCeXml);
+    CHECK(dupCe.ok && dupCe.experiment.spectra.size() == 1 &&
+              dupCe.experiment.spectra[0].precursors.size() == 1 &&
+              dupCe.experiment.spectra[0].precursors[0].hasCollisionEnergy &&
+              std::abs(dupCe.experiment.spectra[0].precursors[0].collisionEnergy - 25.0) < 1e-9 &&
+              dupCe.experiment.spectra[0].precursors[0].collisionEnergyUnit == QLatin1String("eV") &&
+              !dupCe.warnings.isEmpty(),
+          "mzML conflicting collision energy CV keeps first value and emits warning");
 }
 
 int main(int argc, char** argv) {

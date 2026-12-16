@@ -218,13 +218,23 @@ bool parseMzmlPrecursorElement(QXmlStreamReader& xml,
             std::vector<MzmlUserParam> actUsers;
             if (!readMzmlElementParams(xml, QLatin1String("activation"), refGroups, actCvs, actUsers, errorOut)) return false;
             for (const MzmlCvParam& cv : actCvs) {
-                // Only one dissociation method is stored: keep the first, report any other.
+                // Only one dissociation method and one collision energy are stored: keep the first, report any other.
                 const QString method = prec.activationMethod;
                 const QString accession = prec.activationCvAccession;
+                const bool hadCe = prec.hasCollisionEnergy;
+                const double prevCe = prec.collisionEnergy;
+                const QString prevCeUnit = prec.collisionEnergyUnit;
                 bool mapped = applyActivationCv(cv, prec);
                 if (!accession.isEmpty() && prec.activationCvAccession != accession) {
                     prec.activationMethod = method;
                     prec.activationCvAccession = accession;
+                    mapped = false;
+                } else if (hadCe && (cv.accession == QLatin1String("MS:1000045") ||
+                                     cv.accession == QLatin1String("MS:1000509") ||
+                                     cv.accession == QLatin1String("MS:1000138"))) {
+                    prec.hasCollisionEnergy = hadCe;
+                    prec.collisionEnergy = prevCe;
+                    prec.collisionEnergyUnit = prevCeUnit;
                     mapped = false;
                 }
                 if (!mapped && ignored) ignored->add(cv);

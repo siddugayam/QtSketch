@@ -19,20 +19,6 @@
 #include "BiopolymerWorkspace.h"
 #include "IndigoMonomerAdapter.h"
 
-namespace {
-// Data of the last copied or cut selection that its molfile cannot hold. Shared by all documents,
-// so copying in one tab and pasting in another works; used only when the pasted text is that same
-// molfile. Atoms are numbered by their position in the molfile.
-struct CopiedExtras {
-    struct Atom { int aam; int rxnRole; QList<int> queryNumbers; bool queryNot; };
-    struct ReactingCenter { int atomA; int atomB; int value; };
-    QString molfile;
-    QHash<int, Atom> atoms;
-    QList<ReactingCenter> reactingCenters;
-};
-CopiedExtras s_copiedExtras;
-} // namespace
-
 // RAII guard for m_inCommand: execute/undo/redo previously set the flag true, ran an
 // arbitrary EditCommand closure, then set it false -- if that closure ever threw (Indigo
 // call, bad_alloc, ...), the flag stuck true forever and every future
@@ -507,13 +493,13 @@ void DocumentState::clearSelection() {
 }
 
 void DocumentState::addAtomToSelection(AtomId id) { commitPendingLiveTransform(); m_selection.atoms.insert(id); }
-void DocumentState::addBondToSelection(BondId id) { commitPendingLiveTransform(); m_selection.bonds.insert(id); }
+void DocumentState::addBondToSelection(BondId id) { commitPendingLiveTransform(); m_selection.bonds.insert(id); m_selection.rectCrossingBonds.remove(id); }
 void DocumentState::addRxnArrowToSelection(RxnArrowId id) { commitPendingLiveTransform(); m_selection.rxnArrows.insert(id); }
 void DocumentState::addRxnPlusToSelection(RxnPlusId id) { commitPendingLiveTransform(); m_selection.rxnPluses.insert(id); }
 void DocumentState::addMultitailArrowToSelection(MultitailArrowId id) { commitPendingLiveTransform(); m_selection.multitailArrows.insert(id); }
 
 void DocumentState::removeAtomFromSelection(AtomId id) { commitPendingLiveTransform(); m_selection.atoms.remove(id); }
-void DocumentState::removeBondFromSelection(BondId id) { commitPendingLiveTransform(); m_selection.bonds.remove(id); }
+void DocumentState::removeBondFromSelection(BondId id) { commitPendingLiveTransform(); m_selection.bonds.remove(id); m_selection.rectCrossingBonds.remove(id); }
 void DocumentState::removeRxnArrowFromSelection(RxnArrowId id) { commitPendingLiveTransform(); m_selection.rxnArrows.remove(id); }
 void DocumentState::removeRxnPlusFromSelection(RxnPlusId id) { commitPendingLiveTransform(); m_selection.rxnPluses.remove(id); }
 void DocumentState::removeMultitailArrowFromSelection(MultitailArrowId id) { commitPendingLiveTransform(); m_selection.multitailArrows.remove(id); }
@@ -554,6 +540,7 @@ void DocumentState::selectByRect(double x1, double y1, double x2, double y2) {
         if (m_molecule.atomPos(ea, x1p, y1p) && m_molecule.atomPos(eb, x2p, y2p)
             && segmentIntersectsRect(QPointF(x1p, y1p), QPointF(x2p, y2p), minX, minY, maxX, maxY)) {
             m_selection.bonds.insert(id);
+            m_selection.rectCrossingBonds.insert(id);
         }
     }
     for (RxnArrowId id : m_molecule.rxnArrowIds()) {
@@ -590,6 +577,7 @@ void DocumentState::addSelectionByRect(double x1, double y1, double x2, double y
         if (x1p >= minX && x1p <= maxX && y1p >= minY && y1p <= maxY
             && x2p >= minX && x2p <= maxX && y2p >= minY && y2p <= maxY) {
             m_selection.bonds.insert(id);
+            m_selection.rectCrossingBonds.remove(id);
         }
     }
     // rxnArrows/rxnPluses/multitailArrows deliberately untouched -- matches the real
@@ -786,7 +774,7 @@ void DocumentState::selectChain(AtomId atomId, BondId bondId) {
     }
 }
 
-QString DocumentState::copySelection(bool forNaming, bool forClipboard) const {
+QString DocumentState::copySelection(bool forNaming, bool forClipboard, QJsonObject* outExtras) const {
     if (m_selection.atoms.isEmpty()) return QString();
     const QSet<AtomId> atoms = selectedAtomsWithGroupMembers();
     QList<AtomId> atomIds(atoms.begin(), atoms.end());
@@ -803,25 +791,44 @@ QString DocumentState::copySelection(bool forNaming, bool forClipboard) const {
     QList<AtomId> order;
     StringResult r = m_molecule.submoleculeMolfile(atomIds, bondIds, forNaming, &order);
     if (!r.success) return QString();
-    if (!forNaming && forClipboard) {
-        // A molfile has no place for these; insertStructureAt puts them back.
-        CopiedExtras extras;
+    if (!forNaming && forClipboard && outExtras) {
+        // A molfile has no place for these; insertStructureAt restores them from MIME extras.
+        QJsonObject atomsObj;
         QHash<AtomId, int> position;
         for (int i = 0; i < order.size(); ++i) {
             const AtomId id = order[i];
             position.insert(id, i);
-            const CopiedExtras::Atom atom{m_molecule.atomAAM(id), m_molecule.atomRxnRole(id),
-                                          m_molecule.atomQueryListNumbers(id), m_molecule.atomQueryListIsNotList(id)};
-            if (atom.aam != 0 || atom.rxnRole >= 0 || !atom.queryNumbers.isEmpty()) extras.atoms.insert(i, atom);
+            const int aam = m_molecule.atomAAM(id);
+            const int rxnRole = m_molecule.atomRxnRole(id);
+            const QList<int> queryNumbers = m_molecule.atomQueryListNumbers(id);
+            const bool queryNot = m_molecule.atomQueryListIsNotList(id);
+            if (aam != 0 || rxnRole >= 0 || !queryNumbers.isEmpty()) {
+                QJsonObject entry;
+                if (aam != 0) entry[QStringLiteral("aam")] = aam;
+                if (rxnRole >= 0) entry[QStringLiteral("rxnRole")] = rxnRole;
+                if (!queryNumbers.isEmpty()) {
+                    QJsonArray nums;
+                    for (int qn : queryNumbers) nums.append(qn);
+                    entry[QStringLiteral("queryNumbers")] = nums;
+                    entry[QStringLiteral("queryNot")] = queryNot;
+                }
+                atomsObj[QString::number(i)] = entry;
+            }
         }
+        QJsonArray rcArr;
         for (BondId bid : bondIds) {
             AtomId a = -1, b = -1;
             const int rc = m_molecule.bondReactingCenter(bid);
-            if (rc != 0 && m_molecule.bondEndpoints(bid, a, b))
-                extras.reactingCenters.append({position.value(a), position.value(b), rc});
+            if (rc != 0 && m_molecule.bondEndpoints(bid, a, b)) {
+                QJsonObject rcObj;
+                rcObj[QStringLiteral("atomA")] = position.value(a);
+                rcObj[QStringLiteral("atomB")] = position.value(b);
+                rcObj[QStringLiteral("value")] = rc;
+                rcArr.append(rcObj);
+            }
         }
-        extras.molfile = r.value;
-        s_copiedExtras = extras;
+        if (!atomsObj.isEmpty()) (*outExtras)[QStringLiteral("atoms")] = atomsObj;
+        if (!rcArr.isEmpty()) (*outExtras)[QStringLiteral("reactingCenters")] = rcArr;
     }
     return r.value;
 }
@@ -928,10 +935,13 @@ void DocumentState::deleteSelectionEntities() {
         }
         // else: stale/invalid id, silently skipped.
     }
-    // Whole-pill selections expand to their member atoms too (deletion cascades to the
-    // atoms in the general case, but whole-pill sgroups are handled separately below and
-    // must NOT also appear in the resolved-atom set).
+    // Whole-pill selections expand to their member atoms too (Delete and Cut both remove member atoms).
     QSet<AtomId> resolvedAtoms = realAtoms;
+    for (SGroupId sg : wholePillSgroups) {
+        for (AtomId member : mol.sgroupMemberAtomIds(sg)) {
+            if (atomIdSet.contains(member)) resolvedAtoms.insert(member);
+        }
+    }
 
     // Step 2 covered by wholePillSgroups above.
 
@@ -974,7 +984,9 @@ void DocumentState::deleteSelectionEntities() {
         // readability: bonds, then atoms, then whole-pill sgroups, then non-molecular.
         for (BondId b : bondsToRemove) mol.removeBond(b);
         for (AtomId a : atomsToRemove) mol.removeAtom(a);
-        for (SGroupId s : pillsToRemove) mol.removeSuperatomOnly(s);
+        for (SGroupId s : pillsToRemove) {
+            if (mol.sgroupIds().contains(s)) mol.removeSuperatomOnly(s);
+        }
         for (RxnArrowId a : arrowsToRemove) mol.removeRxnArrow(a);
         for (RxnPlusId p : plusesToRemove) mol.removeRxnPlus(p);
         for (MultitailArrowId m : mtasToRemove) mol.removeMultitailArrow(m);
@@ -984,11 +996,9 @@ void DocumentState::deleteSelectionEntities() {
     clearSelection(); // matches 10-state.js's deleteSelection resetting _selection after executeCommand
 }
 
-QString DocumentState::cutSelection() {
-    QString copied = copySelection();
+QString DocumentState::cutSelection(QJsonObject* outExtras) {
+    QString copied = copySelection(false, true, outExtras);
     if (!copied.isEmpty()) {
-        // Deleting a contracted group only ungroups it; a cut has to take its atoms as well.
-        m_selection.atoms = selectedAtomsWithGroupMembers();
         deleteSelectionEntities();
     }
     return copied;
@@ -1880,15 +1890,12 @@ void DocumentState::moveSelectionLive(double dx, double dy) {
         m_moveGestureActive = true;
         m_dragAtomIds.clear();
         for (AtomId id : selectedAtomsWithGroupMembers()) m_dragAtomIds.append(id);
-        // A selected bond with neither atom selected moves with both of its atoms, so a
-        // bond can be moved on its own or beside other atoms. A bond with one atom
-        // selected does not pull the other atom along: a rectangle selection picks up
-        // bonds that cross its edge, and their far atoms must stay.
-        const QSet<AtomId> selectedAtoms(m_dragAtomIds.cbegin(), m_dragAtomIds.cend());
+        // Explicitly selected bonds move with both endpoints; bonds selected solely because a
+        // rectangle edge crossed them do not pull outside endpoints along.
         for (BondId bid : m_selection.bonds) {
+            if (m_selection.rectCrossingBonds.contains(bid)) continue;
             AtomId a = -1, b = -1;
             if (!m_molecule.bondEndpoints(bid, a, b)) continue;
-            if (selectedAtoms.contains(a) || selectedAtoms.contains(b)) continue;
             if (!m_dragAtomIds.contains(a)) m_dragAtomIds.append(a);
             if (!m_dragAtomIds.contains(b)) m_dragAtomIds.append(b);
         }
@@ -3014,7 +3021,7 @@ PlacementResult DocumentState::getFunctionalGroupPreview(
     return result;
 }
 
-void DocumentState::insertStructureAt(const QString& sourceMolfile, double cx, double cy) {
+void DocumentState::insertStructureAt(const QString& sourceMolfile, double cx, double cy, const QJsonObject& extras) {
     if (!std::isfinite(cx) || !std::isfinite(cy)) return;
     cx = std::max(kPlaceMinX, std::min(kPlaceMaxX, cx));
     cy = std::max(kPlaceMinY, std::min(kPlaceMaxY, cy));
@@ -3051,25 +3058,40 @@ void DocumentState::insertStructureAt(const QString& sourceMolfile, double cx, d
     auto createdBonds = std::make_shared<QList<BondId>>();
     auto createdSGroups = std::make_shared<QList<SGroupId>>();
 
-    const CopiedExtras extras = s_copiedExtras.molfile == sourceMolfile ? s_copiedExtras : CopiedExtras{};
-
     auto before = std::make_shared<MoleculeSnapshot>(mol.snapshot()); // see setBondStereo
     EditCommand cmd;
     cmd.execute = [&mol, sourceMolfile, dx, dy, createdAtoms, createdBonds, createdSGroups, extras]() {
         EditableMolecule::InsertResult result = mol.insertStructure(sourceMolfile, [dx, dy](double x, double y) {
             return QPointF(x + dx, y + dy);
         });
-        for (auto it = extras.atoms.constBegin(); it != extras.atoms.constEnd(); ++it) {
-            const AtomId id = result.sourceIndexToNewAtomId.value(it.key(), -1);
+        const QJsonObject atomsObj = extras.value(QStringLiteral("atoms")).toObject();
+        for (auto it = atomsObj.constBegin(); it != atomsObj.constEnd(); ++it) {
+            bool ok = false;
+            const int srcIdx = it.key().toInt(&ok);
+            if (!ok) continue;
+            const AtomId id = result.sourceIndexToNewAtomId.value(srcIdx, -1);
             if (id < 0) continue;
-            if (it->aam != 0) mol.setAtomAAM(id, it->aam);
-            if (it->rxnRole >= 0) mol.setAtomRxnRole(id, it->rxnRole);
-            if (!it->queryNumbers.isEmpty()) mol.setAtomQueryListFromNumbers(id, it->queryNumbers, it->queryNot);
+            const QJsonObject atomObj = it.value().toObject();
+            const int aam = atomObj.value(QStringLiteral("aam")).toInt(0);
+            const int rxnRole = atomObj.value(QStringLiteral("rxnRole")).toInt(-1);
+            QList<int> queryNumbers;
+            for (const QJsonValue& nv : atomObj.value(QStringLiteral("queryNumbers")).toArray()) {
+                queryNumbers.append(nv.toInt());
+            }
+            const bool queryNot = atomObj.value(QStringLiteral("queryNot")).toBool(false);
+            if (aam != 0) mol.setAtomAAM(id, aam);
+            if (rxnRole >= 0) mol.setAtomRxnRole(id, rxnRole);
+            if (!queryNumbers.isEmpty()) mol.setAtomQueryListFromNumbers(id, queryNumbers, queryNot);
         }
-        for (const CopiedExtras::ReactingCenter& rc : extras.reactingCenters) {
-            const BondId bid = mol.findBond(result.sourceIndexToNewAtomId.value(rc.atomA, -1),
-                                            result.sourceIndexToNewAtomId.value(rc.atomB, -1));
-            if (bid >= 0) mol.setBondReactingCenter(bid, rc.value);
+        const QJsonArray rcArr = extras.value(QStringLiteral("reactingCenters")).toArray();
+        for (const QJsonValue& rcVal : rcArr) {
+            const QJsonObject rcObj = rcVal.toObject();
+            const int atomA = rcObj.value(QStringLiteral("atomA")).toInt(-1);
+            const int atomB = rcObj.value(QStringLiteral("atomB")).toInt(-1);
+            const int val = rcObj.value(QStringLiteral("value")).toInt(0);
+            const BondId bid = mol.findBond(result.sourceIndexToNewAtomId.value(atomA, -1),
+                                            result.sourceIndexToNewAtomId.value(atomB, -1));
+            if (bid >= 0 && val != 0) mol.setBondReactingCenter(bid, val);
         }
         *createdAtoms = result.createdAtoms;
         *createdBonds = result.createdBonds;

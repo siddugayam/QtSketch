@@ -14382,6 +14382,8 @@ bool formatTwoRingHeteroBaseName(
 // Indigo ranks CIP ligands correctly only on Kekule bonds (an aromatic bond gets no duplicate
 // atom, so e.g. phenyl ranks below cyclohexyl). Labels are therefore computed on a dearomatized
 // clone and returned keyed by the atom index in `mol`. Codes: 2 s, 3 r, 4 S, 5 R.
+static thread_local bool s_cipRankingRefused = false;
+
 static std::map<int, int> cipDescriptorsByAtomIndex(int mol) {
     std::map<int, int> out;
     auto atomIndices = [](int m) {
@@ -14397,7 +14399,10 @@ static std::map<int, int> cipDescriptorsByAtomIndex(int mol) {
         return idx;
     };
     auto collect = [&out](int m, const std::map<int, int> &toMolIdx) {
-        addCipDescriptorsBounded(m);
+        if (addCipDescriptorsBounded(m) < 0) {
+            s_cipRankingRefused = true;
+            return;
+        }
         int it = indigoIterateStereocenters(m);
         if (it < 0) return;
         int a = 0;
@@ -20881,12 +20886,14 @@ IupacResult IupacNamer::generateName(int mol) {
         ~DepthGuard() { --s_depth; }
     };
     const bool hadStereo = (s_depth == 0) && molHasStereoOrCisTrans(mol);
+    if (s_depth == 0) s_cipRankingRefused = false;
     IupacResult result;
     {
         DepthGuard guard;
         result = generateNameImpl(mol);
     }
-    if (hadStereo && result.success && !nameHasStereoDescriptor(result.name) &&
+    if (hadStereo && result.success &&
+        (!nameHasStereoDescriptor(result.name) || s_cipRankingRefused) &&
         molHasEffectiveCipStereo(mol)) {
         return {false, "", "Stereochemistry in this structure is not supported for naming yet."};
     }

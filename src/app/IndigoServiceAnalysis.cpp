@@ -211,7 +211,7 @@ static QJsonArray parseCheckReport(const QString &rawReport) {
 }
 
 void IndigoService::checkStructure(const QString &molfile, int requestId) {
-    if (molfile.isEmpty()) { emit checkFinished("No structure to check."); emit checkIssuesReady(requestId, "{\"issues\":[]}"); return; }
+    if (molfile.isEmpty()) { emit checkFinished(requestId, "No structure to check."); emit checkIssuesReady(requestId, "{\"issues\":[]}"); return; }
     bool isRxn = isReactionFormat(molfile);
     QPointer<IndigoService> self = this;
     (void)QtConcurrent::run([self, molfile, isRxn, requestId]() {
@@ -298,7 +298,7 @@ void IndigoService::checkStructure(const QString &molfile, int requestId) {
         }
         indigoReleaseSessionId(sid);
         emitOnGuiThread(self, [report, structured, requestId](IndigoService *s) {
-            emit s->checkFinished(report.isEmpty() ? "{}" : report);
+            emit s->checkFinished(requestId, report.isEmpty() ? "{}" : report);
             emit s->checkIssuesReady(requestId, structured.isEmpty() ? "{\"issues\":[]}" : structured);
         });
     });

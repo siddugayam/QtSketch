@@ -9,10 +9,13 @@
 #include <QDir>
 #include <QGuiApplication>
 #include <QClipboard>
+#include <QMimeData>
 #include "app/molecule/RenderPrimitives.h"
 #include "app/molecule/RenderPrimitivesToVariant.h"
 #include "app/molecule/ClipboardPreview.h"
 #include "app/molecule/EditableMolecule.h"
+#include "app/render/RenderScene.h"
+#include "app/render/Exporter.h"
 #include "app/PlacementEngines.h"
 #include "app/BondAngleSuggester.h"
 #include "app/ms/MSFacade.h"
@@ -477,43 +480,61 @@ bool V8Process::cancelLiveDrag() {
     applyLocalState();
     return true;
 }
-// The KET text last put on the system clipboard and the molfile it was made from. A paste that
-// finds that same text uses the molfile, which also brings back map numbers and query lists.
-static QString s_copiedKet;
-static QString s_copiedMolfile;
+static const QString kClipboardMimeType = QStringLiteral("application/x-qtsketch-fragment+json");
 
 void V8Process::putCopyOnOsClipboard() {
     if (m_docClipboardMol.isEmpty()) return;
     EditableMolecule tmp(m_docClipboardMol);
     if (!tmp.isValid()) return;
-    s_copiedKet = tmp.toKetJson().trimmed();
-    s_copiedMolfile = m_docClipboardMol;
-    setOsClipboardText(s_copiedKet);
+    QJsonObject payload;
+    payload[QStringLiteral("molfile")] = m_docClipboardMol;
+    if (!m_docClipboardExtras.isEmpty()) payload[QStringLiteral("extras")] = m_docClipboardExtras;
+    auto* mime = new QMimeData();
+    mime->setText(tmp.toKetJson().trimmed());
+    mime->setData(kClipboardMimeType, QJsonDocument(payload).toJson(QJsonDocument::Compact));
+    QGuiApplication::clipboard()->setMimeData(mime);
 }
 void V8Process::copySelection() {
-    m_docClipboardMol = m_docState->copySelection();
+    m_docClipboardExtras = QJsonObject();
+    m_docClipboardMol = m_docState->copySelection(/*forNaming=*/false, /*forClipboard=*/true, &m_docClipboardExtras);
     putCopyOnOsClipboard();
 }
 void V8Process::cutSelection() {
-    m_docClipboardMol = m_docState->cutSelection();
+    m_docClipboardExtras = QJsonObject();
+    m_docClipboardMol = m_docState->cutSelection(&m_docClipboardExtras);
     putCopyOnOsClipboard();
     applyLocalState();
 }
 void V8Process::pasteSelection(double cx, double cy) {
-    const QString osText = getOsClipboardText().trimmed();
-    if (!osText.isEmpty() && osText == s_copiedKet) {
-        m_docClipboardMol = s_copiedMolfile;
-    } else if (!osText.isEmpty()) {
-        EditableMolecule probe(osText);
-        if (probe.isValid() && probe.atomCount() > 0) {
-            StringResult mf = probe.toMolfile();
-            if (mf.success) {
-                m_docClipboardMol = mf.value;
+    const QMimeData* md = QGuiApplication::clipboard()->mimeData();
+    if (md && md->hasFormat(kClipboardMimeType)) {
+        QJsonParseError err;
+        const QJsonDocument doc = QJsonDocument::fromJson(md->data(kClipboardMimeType), &err);
+        if (err.error == QJsonParseError::NoError && doc.isObject()) {
+            const QJsonObject obj = doc.object();
+            const QString molfile = obj.value(QStringLiteral("molfile")).toString();
+            const QJsonObject extras = obj.value(QStringLiteral("extras")).toObject();
+            if (!molfile.isEmpty()) {
+                m_docState->insertStructureAt(molfile, cx, cy, extras);
+                applyLocalState();
+                return;
             }
         }
     }
+    const QString osText = getOsClipboardText().trimmed();
+    if (!osText.isEmpty()) {
+        EditableMolecule probe(osText);
+        if (probe.isValid() && probe.atomCount() > 0) {
+            StringResult mf = probe.toMolfile();
+            if (mf.success && !mf.value.isEmpty()) {
+                m_docState->insertStructureAt(mf.value, cx, cy);
+                applyLocalState();
+            }
+        }
+        return;
+    }
     if (m_docClipboardMol.isEmpty()) return;
-    m_docState->insertStructureAt(m_docClipboardMol, cx, cy);
+    m_docState->insertStructureAt(m_docClipboardMol, cx, cy, m_docClipboardExtras);
     applyLocalState();
 }
 void V8Process::selectAll() {
@@ -596,21 +617,23 @@ bool V8Process::importReaction(const QString& text) {
 }
 bool V8Process::replaceWithReaction(const QString& text) {
     if (!m_docState->replaceWithReaction(text)) return false;
+    m_sdfProps.clear();
     applyLocalState();
     return true;
 }
 bool V8Process::loadStructure(const QString& format, const QString& data, bool centerOnPage, bool preserveExtensions) {
-    // SDF data fields belong to the record they came with. A new structure has none;
-    // a result for the same structure (layout, aromatize and the like) keeps them.
-    if (!preserveExtensions) m_sdfProps.clear();
     if (data.trimmed().startsWith(QStringLiteral("$RXN"))) {
         const bool ok = preserveExtensions ? m_docState->applyReactionResult(data)
                                            : m_docState->replaceWithReaction(data);
-        if (ok) applyLocalState();
+        if (ok) {
+            if (!preserveExtensions) m_sdfProps.clear();
+            applyLocalState();
+        }
         return ok;
     }
     if (format == "mol") {
         const bool ok = m_docState->deserializeMol(data, centerOnPage, preserveExtensions);
+        if (ok && !preserveExtensions) m_sdfProps.clear();
         applyLocalState();
         return ok;
     }
@@ -620,6 +643,7 @@ bool V8Process::loadStructure(const QString& format, const QString& data, bool c
         StringResult mf = mol.toMolfile();
         if (!mf.success) return false;
         const bool ok = m_docState->deserializeMol(mf.value, centerOnPage, preserveExtensions);
+        if (ok && !preserveExtensions) m_sdfProps.clear();
         applyLocalState();
         return ok;
     }
@@ -966,6 +990,20 @@ bool V8Process::importKetAtPosition(const QString& ket, double cx, double cy) {
     m_docState->insertStructureAt(mf.value, cx, cy);
     if (m_docState->molecule().atomCount() <= beforeAtoms) return false;
     applyLocalState();
+    return true;
+}
+
+bool V8Process::copyAsImage() {
+    RenderPrimitives prims = RenderPrimitiveBuilder::build(
+        m_docState->molecule(), m_docState->showExplicitH(), m_docState->drawingStyle().bondLength);
+    RenderScene scene;
+    if (!scene.build(prims, m_docState->drawingStyle(), m_docState->pageSettings())) return false;
+    PngExporter exporter;
+    exporter.setResolution(300);
+    exporter.setBackgroundColor(Qt::white);
+    const QImage img = exporter.exportToImage(scene);
+    if (img.isNull()) return false;
+    QGuiApplication::clipboard()->setImage(img);
     return true;
 }
 

@@ -786,6 +786,11 @@ int main(int argc, char** argv) {
               "SVG export to an unwritable path returns false with an error");
         CHECK(!pdfBad.exportToFile(filled, badPdf) && !pdfBad.lastError().isEmpty(),
               "PDF export to an unwritable path returns false with an error");
+
+        PngExporter pngExp;
+        const QImage img = pngExp.exportToImage(filled);
+        CHECK(!img.isNull() && img.width() > 0 && img.height() > 0 && pngExp.lastError().isEmpty(),
+              "PngExporter::exportToImage renders a non-empty QImage");
     }
 
     std::printf("\nSummary: %d passed, %d failed.\n", g_pass, g_fail);

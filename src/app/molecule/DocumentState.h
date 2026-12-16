@@ -24,6 +24,7 @@
 #include "PlacementEngines.h"
 #include "DrawingStyle.h"
 #include "PageSettings.h"
+#include <QJsonObject>
 #include <vector>
 
 // Forward declaration for workspace (circular dependency)
@@ -163,7 +164,7 @@ public:
     // _struct.clone(atomSet, bondSet) never touches those entity types either.
     // forClipboard false: the caller only reads the structure, and what a later paste adds to the
     // last copied molfile (atom maps, roles, atom lists, reacting centers) must stay as it is.
-    QString copySelection(bool forNaming = false, bool forClipboard = true) const;
+    QString copySelection(bool forNaming = false, bool forClipboard = true, QJsonObject* outExtras = nullptr) const;
 
     // 10-state.js's deleteSelection (862-961) / this migration's own sgroup-aware-deletion
     // gap, deferred since sub-project 3a and explicitly assigned here. When nothing real is
@@ -175,7 +176,7 @@ public:
     // 40-serialize.js's cutSelection (96-102): copySelection() then delete the selection if
     // the copy produced real content. The delete itself is what pushes the undo entry --
     // copySelection is a pure read with no history entry, per its own established contract.
-    QString cutSelection();
+    QString cutSelection(QJsonObject* outExtras = nullptr);
 
     // 60-analysis.js's setStereoDescriptors: applies an external CIP-perception result onto
     // stored fields. NOT undoable (no makeCmd in the real function either) -- this applies an
@@ -619,7 +620,7 @@ public:
     // insertRecognizedStructure (source = an externally-recognized molfile string) -- the real
     // 30-templates.js's _insertStructAt is exactly this shared helper already. Clamps (cx, cy) to
     // the page bounds first. No-ops (no history entry) on an empty or unparseable sourceMolfile.
-    void insertStructureAt(const QString& sourceMolfile, double cx, double cy);
+    void insertStructureAt(const QString& sourceMolfile, double cx, double cy, const QJsonObject& extras = QJsonObject());
 
     // Imports a full reaction ($RXN-format or reaction-SMILES ">>" text, both auto-detected
     // by indigoLoadReactionFromString) as reactant fragments + a RxnArrow + RxnPlus entities

@@ -813,6 +813,17 @@ static void test_mergeOverlappingAtomsAndFindBond() {
         CHECK(m.findBond(a, c) == -1, "findBond returns -1 for a non-adjacent pair");
         CHECK(m.findBond(9999, a) == -1, "findBond returns -1 for an invalid id");
     }
+
+    // keepCandidatesApart: a surviving host atom absorbs at most one candidate atom.
+    {
+        EditableMolecule m;
+        AtomId target = m.addAtom(QStringLiteral("C"), 0.0, 0.0);
+        AtomId candA = m.addAtom(QStringLiteral("C"), 0.02, 0.0);
+        AtomId candB = m.addAtom(QStringLiteral("C"), 0.03, 0.0);
+        m.mergeOverlappingAtoms(0.1, {candA, candB}, /*keepCandidatesApart=*/true);
+        CHECK(m.atomIds().contains(target) && m.atomCount() == 2,
+              "keepCandidatesApart allows at most one candidate absorbed per surviving atom");
+    }
 }
 
 static void test_addBenzeneRing() {
@@ -2529,6 +2540,30 @@ static void test_loadFromHydrogenOpsKeepMetadata() {
     m.setAtomAAM(findAtomBySymbol(m, "I"), 9);
     CHECK(m.loadFrom(QStringLiteral("ClC=CC(Br)I"), true, true), "loadFrom accepts a larger heavy-atom structure");
     CHECK(m.atomAAM(findAtomBySymbol(m, "I")) == 0, "different heavy-atom count: AAM is not restored");
+    {
+        // Changing only bond orders across loadFrom keeps atom metadata (AAM/rxnRole)
+        // while clearing bond-level metadata (bondReactingCenter).
+        EditableMolecule bm;
+        bm.loadFrom(QStringLiteral("CC=CC"));
+        const QList<AtomId> atoms = bm.atomIdsInIndigoOrder();
+        const QList<BondId> bonds = bm.bondIds();
+        bm.setAtomAAM(atoms[0], 42);
+        bm.setAtomRxnRole(atoms[1], 1);
+        for (BondId bid : bonds) {
+            if (bm.bondOrder(bid) == 2) bm.setBondReactingCenter(bid, 4);
+        }
+        QString mf = bm.toMolfile().value;
+        mf.replace(QStringLiteral("  2  3  2  "), QStringLiteral("  2  3  1  "));
+        CHECK(bm.loadFrom(mf, true, true), "loadFrom succeeds with bond order changed from 2 to 1");
+        CHECK(bm.atomAAM(bm.atomIdsInIndigoOrder()[0]) == 42 &&
+                  bm.atomRxnRole(bm.atomIdsInIndigoOrder()[1]) == 1,
+              "loadFrom preserves atom AAM and rxnRole when bond order changes");
+        bool anyRc = false;
+        for (BondId bid : bm.bondIds()) {
+            if (bm.bondReactingCenter(bid) != 0) anyRc = true;
+        }
+        CHECK(!anyRc, "loadFrom clears bondReactingCenter when bond order changes");
+    }
 }
 
 static void test_namingMolfileOfLargeStructure() {

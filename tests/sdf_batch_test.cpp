@@ -201,6 +201,16 @@ static void test_reactionRecords() {
           "an unreadable reaction record is skipped");
     CHECK(!batch.loadFromMolfileList({QStringLiteral("$RXN\n\n\n\n  0  0\n")}) || batch.recordCount() == 0,
           "a reaction record without molecules is skipped");
+    const QString rxnValid = QStringLiteral(
+        "$RXN\n\n\n\n  1  1\n"
+        "$MOL\n\n  C\n\n  1  0  0  0  0  0  0  0  0  0999 V2000\n"
+        "    0.0000    0.0000    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0\n"
+        "M  END\n"
+        "$MOL\n\n  N\n\n  1  0  0  0  0  0  0  0  0  0999 V2000\n"
+        "    0.0000    0.0000    0.0000 N   0  0  0  0  0  0  0  0  0  0  0  0\n"
+        "M  END\n");
+    CHECK(batch.loadFromMolfileList({rxnValid}) && batch.recordCount() == 1,
+          "a valid reaction record with reactants and products loads");
 }
 
 int main() {
