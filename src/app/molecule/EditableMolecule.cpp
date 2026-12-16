@@ -1075,7 +1075,10 @@ bool EditableMolecule::setAtomCharge(AtomId id, int charge) {
     activateSession();
     int a = indigoGetAtom(m_mol, m_atomIdx.value(id));
     if (a < 0) return false;
+    int radical = 0;
+    indigoGetRadical(a, &radical);
     bool ok = indigoSetCharge(a, charge) >= 0;
+    if (radical != 0) indigoSetRadical(a, radical); // setting the charge clears it
     indigoFree(a);
     return ok;
 }

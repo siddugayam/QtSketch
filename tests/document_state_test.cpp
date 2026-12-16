@@ -5657,7 +5657,45 @@ static void test_editsThatChangeNothingAddNoUndoStep() {
             });
 }
 
+// Indigo clears the radical of an atom when it sets the charge.
+static void test_chargeChangeKeepsRadical() {
+    std::printf("--- Test: a charge change keeps the radical ---\n");
+    for (const int radical : {INDIGO_SINGLET, INDIGO_DOUBLET, INDIGO_TRIPLET}) {
+        DocumentState doc;
+        const AtomId n = doc.addAtom(QStringLiteral("N"), 0, 0);
+        for (int i = 0; i < 2; ++i) doc.addBond(n, doc.addAtom(QStringLiteral("C"), i ? 1.5 : -1.5, 0), 1);
+        const EditableMolecule& mol = doc.molecule();
+        doc.changeAtomIsotope(n, 15);
+        doc.changeAtomRadical(n, radical);
+        const int hydrogens = mol.implicitHydrogenCount(n);
+
+        doc.changeAtomCharge(n, 1);
+        CHECK(mol.atomCharge(n) == 1 && mol.atomRadical(n) == radical && mol.atomIsotope(n) == 15,
+              "the atom has the new charge and keeps its radical and isotope");
+        const int chargedHydrogens = mol.implicitHydrogenCount(n);
+        EditableMolecule reopened(mol.toMolfile().value);
+        const AtomId same = reopened.atomIdsInIndigoOrder().first();
+        CHECK(reopened.atomCharge(same) == 1 && reopened.atomRadical(same) == radical, "the molfile holds both");
+
+        doc.undo();
+        CHECK(mol.atomCharge(n) == 0 && mol.atomRadical(n) == radical, "undo takes back the charge only");
+        CHECK(mol.implicitHydrogenCount(n) == hydrogens, "undo restores the hydrogen count");
+        doc.redo();
+        CHECK(mol.atomCharge(n) == 1 && mol.atomRadical(n) == radical, "redo sets the charge and keeps the radical");
+
+        // The order of the two edits does not matter.
+        DocumentState other;
+        const AtomId m = other.addAtom(QStringLiteral("N"), 0, 0);
+        for (int i = 0; i < 2; ++i) other.addBond(m, other.addAtom(QStringLiteral("C"), i ? 1.5 : -1.5, 0), 1);
+        other.changeAtomCharge(m, 1);
+        other.changeAtomRadical(m, radical);
+        CHECK(other.molecule().atomRadical(m) == mol.atomRadical(n)
+              && other.molecule().implicitHydrogenCount(m) == chargedHydrogens, "charge first gives the same atom");
+    }
+}
+
 int main() {
+    test_chargeChangeKeepsRadical();
     test_editsThatChangeNothingAddNoUndoStep();
     test_sweep7Regressions();
     test_biopolymerImportReachesDocumentAtoms();
