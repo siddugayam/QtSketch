@@ -468,7 +468,9 @@ public:
     // whole-document replacement of an unrelated structure. Passing preserveExtensions=true opts
     // into retaining extension data and E/Z intent ONLY when the reloaded structure comes from a
     // correspondent write-back of the current drawing (e.g. Clean 2D, Aromatize, Standardize).
-    bool deserializeMol(const QString& data, bool centerOnPage = false, bool preserveExtensions = false);
+    // sdfFields: data fields of the SDF record that `data` is; kept with the structure.
+    bool deserializeMol(const QString& data, bool centerOnPage = false, bool preserveExtensions = false,
+                        const SdfFields& sdfFields = {});
     bool replaceWithReaction(const QString& rxnfile);
     bool applyReactionResult(const QString& rxnfile);
     void centerStructure();

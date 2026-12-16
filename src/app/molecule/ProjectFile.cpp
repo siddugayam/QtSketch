@@ -34,6 +34,7 @@ namespace {
     const QString kAtomAAM = QStringLiteral("atomAAM");
     const QString kAtomQueryLists = QStringLiteral("atomQueryLists");
     const QString kBondReactingCenters = QStringLiteral("bondReactingCenters");
+    const QString kSdfFields = QStringLiteral("sdfFields");
     
     // DrawingStyle keys
     const QString kBondLength = QStringLiteral("bondLength");
@@ -592,6 +593,11 @@ QJsonObject ProjectFile::toJson(const EditableMolecule& molecule,
     }
     if (!bondRcObj.isEmpty()) json[kBondReactingCenters] = bondRcObj;
 
+    // SDF data fields as [name, value] pairs, in file order
+    QJsonArray sdfFields;
+    for (const auto& field : molecule.sdfFields()) sdfFields.append(QJsonArray{field.first, field.second});
+    if (!sdfFields.isEmpty()) json[kSdfFields] = sdfFields;
+
     // Explicit reaction component roles keyed by 0-based atom ordinal
     const QList<AtomId> orderedAtomsForRoles = molecule.atomIdsInIndigoOrder();
     QJsonObject rxnRoleObj;
@@ -1044,6 +1050,12 @@ bool ProjectFile::fromJson(const QJsonObject& json,
             }
         }
     }
+    SdfFields sdfFields;
+    for (const QJsonValue& v : json[kSdfFields].toArray()) {
+        const QJsonArray pair = v.toArray();
+        if (pair.size() == 2) sdfFields.append({pair[0].toString(), pair[1].toString()});
+    }
+    molecule.setSdfFields(sdfFields);
     if (json.contains(QStringLiteral("atomRxnRoles"))) {
         const QJsonObject roleObj = json[QStringLiteral("atomRxnRoles")].toObject();
         for (auto it = roleObj.constBegin(); it != roleObj.constEnd(); ++it) {

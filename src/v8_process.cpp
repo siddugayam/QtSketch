@@ -16,6 +16,7 @@
 #include "app/PlacementEngines.h"
 #include "app/BondAngleSuggester.h"
 #include "app/ms/MSFacade.h"
+#include "app/IndigoService.h"
 #define _USE_MATH_DEFINES
 #include <cmath>
 #include <algorithm>
@@ -97,19 +98,9 @@ QString V8Process::buildSdfBatchListJson() const {
     return QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Compact));
 }
 
-void V8Process::handleDeserializeBatchFromMolfiles(const QString& recordsJson) {
-    QJsonParseError err;
-    QJsonDocument doc = QJsonDocument::fromJson(recordsJson.toUtf8(), &err);
-    QStringList molfiles;
-    if (err.error == QJsonParseError::NoError && doc.isArray()) {
-        for (const QJsonValue& v : doc.array()) {
-            molfiles.append(v.toObject().value(QStringLiteral("molfile")).toString());
-        }
-    }
-    if (!m_sdfBatch.loadFromMolfileList(molfiles)) {
-        emit structureReady(QStringLiteral("sdf_batch_list"), QStringLiteral("{\"count\":0,\"records\":[]}"));
-        return;
-    }
+// Takes over the records that IndigoService has just read from a batch file.
+void V8Process::takeBatch(QObject* indigoService) {
+    if (auto* service = qobject_cast<IndigoService*>(indigoService)) m_sdfBatch.setRecords(service->takeParsedBatch());
     emit structureReady(QStringLiteral("sdf_batch_list"), buildSdfBatchListJson());
 }
 
@@ -225,22 +216,6 @@ void V8Process::sendCommand(const QString& cmd, const QVariantList& args) {
                                  QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Compact)));
             return;
         }
-        if (cmd == "deserializeRdfBatch" && !args.isEmpty()) {
-            handleDeserializeBatchFromMolfiles(args[0].toString());
-            return;
-        }
-        if (cmd == "deserializeIndigoBatch" && !args.isEmpty()) {
-            handleDeserializeBatchFromMolfiles(args[0].toString());
-            return;
-        }
-        if (cmd == "deserializeSdfBatch" && !args.isEmpty()) {
-            if (!m_sdfBatch.loadFromSdfText(args[0].toString())) {
-                emit structureReady(QStringLiteral("sdf_batch_list"), QStringLiteral("{\"count\":0,\"records\":[]}"));
-                return;
-            }
-            emit structureReady(QStringLiteral("sdf_batch_list"), buildSdfBatchListJson());
-            return;
-        }
         if (cmd == "loadSdfBatchRecord" && !args.isEmpty()) {
             int index = args[0].toInt();
             QString mf = m_sdfBatch.molfileAt(index);
@@ -249,35 +224,39 @@ void V8Process::sendCommand(const QString& cmd, const QVariantList& args) {
             if (mf.trimmed().startsWith(QLatin1String("$RXN"))) {
                 m_docState->replaceWithReaction(mf);
             } else {
-                m_docState->deserializeMol(mf);
+                m_docState->deserializeMol(mf, false, false, m_sdfBatch.fieldsAt(index));
             }
-            m_sdfProps = m_sdfBatch.propsAt(index);
             applyLocalState();
             emit structureReady(QStringLiteral("sdf_batch_load"), QString());
             return;
         }
         if (cmd == "getSdfBatchMolfiles") {
-            // "all" lifts the 500-record working cap (used by Export Batch to File).
-            const bool all = !args.isEmpty() && args[0].toString() == QLatin1String("all");
-            int limit = all ? m_sdfBatch.recordCount() : std::min(m_sdfBatch.recordCount(), 500);
-            QJsonArray molfilesArr, labelsArr, propsArr;
-            for (int i = 0; i < limit; ++i) {
-                QString mf = m_sdfBatch.molfileAt(i);
-                if (mf.isEmpty()) continue; // matches the real per-record skip-on-failure
-                molfilesArr.append(mf);
-                labelsArr.append(m_sdfBatch.labelAt(i));
-                if (all) {
+            // "all": every record with its data fields (Export Batch to File, Align to Scaffold).
+            // "molecules": every molecule. Otherwise the first 500 molecules, for the tools whose
+            // time and memory grow fast with the batch.
+            const QString mode = args.isEmpty() ? QString() : args[0].toString();
+            QJsonObject root;
+            if (mode == QLatin1String("all")) {
+                QJsonArray molfilesArr, labelsArr, propsArr;
+                for (int i = 0; i < m_sdfBatch.recordCount(); ++i) {
+                    QString mf = m_sdfBatch.molfileAt(i);
+                    if (mf.isEmpty()) continue; // matches the real per-record skip-on-failure
+                    molfilesArr.append(mf);
+                    labelsArr.append(m_sdfBatch.labelAt(i));
                     // SDF data fields, one object per record, for Export Batch to File.
                     QJsonObject fields;
-                    const QHash<QString, QString> props = m_sdfBatch.propsAt(i);
-                    for (auto it = props.constBegin(); it != props.constEnd(); ++it) fields[it.key()] = it.value();
+                    for (const auto& field : m_sdfBatch.fieldsAt(i)) fields[field.first] = field.second;
                     propsArr.append(fields);
                 }
+                root["molfiles"] = molfilesArr;
+                root["labels"] = labelsArr;
+                root["props"] = propsArr;
+            } else {
+                const SdfBatch::WorkingSet set = m_sdfBatch.workingSet(mode == QLatin1String("molecules") ? 0 : 500);
+                root["molfiles"] = QJsonArray::fromStringList(set.molfiles);
+                root["labels"] = QJsonArray::fromStringList(set.labels);
+                root["note"] = set.note();
             }
-            QJsonObject root;
-            root["molfiles"] = molfilesArr;
-            root["labels"] = labelsArr;
-            if (all) root["props"] = propsArr;
             emit structureReady(QStringLiteral("sdf_batch_molfiles"),
                                  QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Compact)));
             return;
@@ -298,7 +277,7 @@ void V8Process::sendCommand(const QString& cmd, const QVariantList& args) {
         }
         if (cmd == "getSdfProps") {
             QJsonObject obj;
-            for (auto it = m_sdfProps.constBegin(); it != m_sdfProps.constEnd(); ++it) obj[it.key()] = it.value();
+            for (const auto& field : m_docState->molecule().sdfFields()) obj[field.first] = field.second;
             emit structureReady(QStringLiteral("sdf_props"),
                                  QString::fromUtf8(QJsonDocument(obj).toJson(QJsonDocument::Compact)));
             return;
@@ -574,14 +553,8 @@ QString V8Process::getStructure(const QString& fmt) {
         return rxn.success ? rxn.value : QString();
     }
     if (fmt != "mol" && fmt != "sdf") return QString();
-    StringResult r = m_docState->molecule().toMolfile();
-    if (!r.success) return QString();
-    if (fmt == "sdf") {
-        QString out = r.value;
-        if (!out.endsWith('\n')) out += '\n';
-        return out + QStringLiteral("$$$$\n");
-    }
-    return r.value;
+    StringResult r = fmt == "sdf" ? m_docState->molecule().toSdfRecord() : m_docState->molecule().toMolfile();
+    return r.success ? r.value : QString();
 }
 QString V8Process::serializeMol() {
     return getStructure("mol");
@@ -600,9 +573,6 @@ bool V8Process::replaceWithReaction(const QString& text) {
     return true;
 }
 bool V8Process::loadStructure(const QString& format, const QString& data, bool centerOnPage, bool preserveExtensions) {
-    // SDF data fields belong to the record they came with. A new structure has none;
-    // a result for the same structure (layout, aromatize and the like) keeps them.
-    if (!preserveExtensions) m_sdfProps.clear();
     if (data.trimmed().startsWith(QStringLiteral("$RXN"))) {
         const bool ok = preserveExtensions ? m_docState->applyReactionResult(data)
                                            : m_docState->replaceWithReaction(data);

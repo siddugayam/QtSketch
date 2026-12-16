@@ -432,9 +432,9 @@ ApplicationWindow {
         return !!canvas
     }
 
-    // A batch file that loaded in part (record limit, or a read error part-way)
-    // still opens; this says what was left out.
-    function showBatchNote(what, note) {
+    // A batch file that loaded in part (record limit, or a read error part-way) still opens,
+    // and a batch tool may use only some of its records; this says what was left out.
+    function showNote(what, note) {
         if (!note) return
         messageDialogsGroup.noticeDialog.text = what + ": " + note
         messageDialogsGroup.noticeDialog.open()
@@ -536,8 +536,11 @@ ApplicationWindow {
             }
             add(p.multitailArrows ? p.multitailArrows.length : 0, "multitail arrow", "multitail arrows")
         }
-        add(propPanel && propPanel.sdfProps ? Object.keys(propPanel.sdfProps).length : 0,
-            "SDF data field", "SDF data fields")
+        // An SDF file holds the data fields.
+        if (fmt !== "sdf") {
+            add(propPanel && propPanel.sdfProps ? Object.keys(propPanel.sdfProps).length : 0,
+                "SDF data field", "SDF data fields")
+        }
         return parts.join(", ")
     }
     // used by dialogs/FileDialogs.qml and dialogs/MessageDialogs.qml
@@ -937,9 +940,10 @@ ApplicationWindow {
             function onCommonScaffoldFinished(result, error) {
                 window.isProcessing = false
                 if (result) {
-                    window.applyJobResult("scaffold", "Find Common Scaffold", result)
+                    if (window.applyJobResult("scaffold", "Find Common Scaffold", result))
+                        window.showNote("Find Common Scaffold", window._pendingBatchNote)
                 } else {
-                    messageDialogsGroup.workerErrorDialog.errorText = "Find Common Scaffold: " + (error || "unknown error")
+                    messageDialogsGroup.workerErrorDialog.errorText = "Find Common Scaffold: " + (error || "unknown error") + window.batchNoteSuffix()
                     messageDialogsGroup.workerErrorDialog.severe = false
                     messageDialogsGroup.workerErrorDialog.open()
                 }
@@ -947,9 +951,10 @@ ApplicationWindow {
             function onRgroupDecompositionFinished(result, error) {
                 window.isProcessing = false
                 if (result) {
-                    window.applyJobResult("rgroup", "Decompose to R-Groups", result)
+                    if (window.applyJobResult("rgroup", "Decompose to R-Groups", result))
+                        window.showNote("Decompose to R-Groups", window._pendingBatchNote)
                 } else {
-                    messageDialogsGroup.workerErrorDialog.errorText = "Decompose to R-Groups: " + (error || "unknown error")
+                    messageDialogsGroup.workerErrorDialog.errorText = "Decompose to R-Groups: " + (error || "unknown error") + window.batchNoteSuffix()
                     messageDialogsGroup.workerErrorDialog.severe = false
                     messageDialogsGroup.workerErrorDialog.open()
                 }
@@ -961,8 +966,9 @@ ApplicationWindow {
                 if (rgResults.length > 0) {
                     window._rgroupPerMoleculeResults = rgResults
                     taskDialogsGroup.rgroupPerMoleculeResultsDialog.open()
+                    window.showNote("Decompose to R-Groups (per-molecule)", window._pendingBatchNote)
                 } else {
-                    messageDialogsGroup.workerErrorDialog.errorText = "Decompose to R-Groups (per-molecule): " + (error || "no record could be decomposed")
+                    messageDialogsGroup.workerErrorDialog.errorText = "Decompose to R-Groups (per-molecule): " + (error || "no record could be decomposed") + window.batchNoteSuffix()
                     messageDialogsGroup.workerErrorDialog.severe = false
                     messageDialogsGroup.workerErrorDialog.open()
                 }
@@ -974,11 +980,14 @@ ApplicationWindow {
                         const arr = JSON.parse(resultJson)
                         arr.sort((a, b) => b.score - a.score)
                         const labels = window._pendingBatchLabels || []
-                        const lines = arr.map((r, i) => {
+                        const head = []
+                        if (window._pendingBatchNote) head.push(window._pendingBatchNote)
+                        if (arr.length > 500) head.push("The 500 best of " + arr.length + " molecules are shown.")
+                        const lines = arr.slice(0, 500).map((r, i) => {
                             const name = labels[r.index] || ("Record " + (r.index + 1))
                             return (i + 1) + ". " + name + " — " + (r.score * 100).toFixed(1) + "%"
                         })
-                        messageDialogsGroup.similarityRankResultDialog.text = lines.join("\n")
+                        messageDialogsGroup.similarityRankResultDialog.text = head.concat(lines).join("\n")
                         messageDialogsGroup.similarityRankResultDialog.open()
                     } catch (e) {
                         messageDialogsGroup.workerErrorDialog.errorText = "Rank by Similarity: failed to parse results."
@@ -1002,26 +1011,16 @@ ApplicationWindow {
                     messageDialogsGroup.workerErrorDialog.open()
                 }
             }
-            function onRdfBatchParsed(recordsJson, error) {
-                if (recordsJson && activeSketch) {
+            // An SDF, RDF, SMILES, CML or CDX file was read (see loadFromFile).
+            function onBatchParsed(count, note) {
+                if (count > 0 && activeSketch) {
                     if (!window.batchTargetIsActive()) { window.isProcessing = false; return }
-                    activeSketch.sendCommand("deserializeRdfBatch", [recordsJson])
-                    window.showBatchNote("Open RDF", error)
+                    activeSketch.takeBatch(indigoSvc)
+                    window.showNote("Open file", note)
                 } else {
                     window.isProcessing = false
-                    messageDialogsGroup.workerErrorDialog.errorText = "Open RDF: " + (error || "unknown error")
-                    messageDialogsGroup.workerErrorDialog.severe = false
-                    messageDialogsGroup.workerErrorDialog.open()
-                }
-            }
-            function onIndigoBatchParsed(recordsJson, error) {
-                if (recordsJson && activeSketch) {
-                    if (!window.batchTargetIsActive()) { window.isProcessing = false; return }
-                    activeSketch.sendCommand("deserializeIndigoBatch", [recordsJson])
-                    window.showBatchNote("Open batch file", error)
-                } else {
-                    window.isProcessing = false
-                    messageDialogsGroup.workerErrorDialog.errorText = "Open batch file: " + (error || "unknown error")
+                    messageDialogsGroup.workerErrorDialog.errorText = "Open failed: no valid chemical records were found in " +
+                        pendingSdfBatchUrl + "." + (note ? " " + note : "")
                     messageDialogsGroup.workerErrorDialog.severe = false
                     messageDialogsGroup.workerErrorDialog.open()
                 }
@@ -1079,13 +1078,15 @@ ApplicationWindow {
                 // Grid and batch exports also write PNG and other formats; name the real one.
                 const m = window.pendingRenderUrl.toString().toLowerCase().match(/\.([a-z0-9]+)$/)
                 const ext = m ? m[1].toUpperCase() : ""
+                const note = window._pendingRenderNote
+                window._pendingRenderNote = ""
                 if (!success) {
                     messageDialogsGroup.workerErrorDialog.errorText = (ext ? ext + " export" : "Export") + " failed: " + error
                     messageDialogsGroup.workerErrorDialog.severe = false
                     messageDialogsGroup.workerErrorDialog.open()
-                } else if (error) {
+                } else if (error || note) {
                     // Partial success, e.g. some batch records could not be read.
-                    messageDialogsGroup.workerErrorDialog.errorText = "Export finished: " + error
+                    messageDialogsGroup.workerErrorDialog.errorText = "Export finished: " + [note, error].filter(t => t).join(" ")
                     messageDialogsGroup.workerErrorDialog.severe = false
                     messageDialogsGroup.workerErrorDialog.open()
                 }
@@ -1352,6 +1353,7 @@ ApplicationWindow {
                 },
                 sdf_batch_molfiles: (data) => {
                     const parsed = JSON.parse(data);
+                    window._pendingBatchNote = parsed.note || "";
                     if (parsed.molfiles && parsed.molfiles.length >= 2) {
                         if (window._pendingBatchAction === "export_grid") {
                             window._pendingBatchGridMolfiles = parsed.molfiles;
@@ -1385,7 +1387,7 @@ ApplicationWindow {
                     } else {
                         // Exports never set the busy flag; do not clear another job's.
                         if (!window._pendingBatchAction.startsWith("export_")) window.isProcessing = false;
-                        messageDialogsGroup.workerErrorDialog.errorText = "Batch structure analysis: not enough valid structures in this batch.";
+                        messageDialogsGroup.workerErrorDialog.errorText = "Batch structure analysis: not enough valid structures in this batch." + window.batchNoteSuffix();
                         messageDialogsGroup.workerErrorDialog.severe = false;
                         messageDialogsGroup.workerErrorDialog.open();
                     }
@@ -2555,6 +2557,10 @@ ApplicationWindow {
     property var _pendingBatchGridMolfiles: []
     // used by dialogs/FileDialogs.qml: SDF data fields for Export Batch to File
     property string _pendingBatchPropsJson: ""
+    // What the running batch tool leaves out ("" for nothing), shown with its result.
+    property string _pendingBatchNote: ""
+    property string _pendingRenderNote: ""
+    function batchNoteSuffix() { return _pendingBatchNote ? " " + _pendingBatchNote : "" }
     property string pendingSimilarityRefMolfile: ""
     property var _rgroupPerMoleculeResults: []
     property var _rgroupResultsDocId: -1
@@ -2592,7 +2598,8 @@ ApplicationWindow {
             if (!activeSketch || !window.beginJob()) return
             _pendingBatchAction = "similarity"
             window.pendingSimilarityRefMolfile = activeCanvas ? activeCanvas.getMolfile() : ""
-            if (activeSketch) activeSketch.sendCommand("getSdfBatchMolfiles")
+            // A ranking of only some of the records would be misleading, so it takes them all.
+            if (activeSketch) activeSketch.sendCommand("getSdfBatchMolfiles", ["molecules"])
             sdfRecordPicker.close()
         }
         onAlignToScaffoldRequested: {
@@ -2905,7 +2912,9 @@ ApplicationWindow {
 
             if (fmt === "sdf" && activeSketch) {
                 pendingSdfBatchUrl = fileUrl
-                activeSketch.sendCommand("deserializeSdfBatch", [data])
+                window.isProcessing = true
+                window.tagAsync("batch")
+                indigoSvc.parseSdfBatch(data)
                 return true
             } else if (fmt === "qtsketch" && activeSketch) {
                 // loadProject takes a QUrl directly now -- toString() kept the

@@ -172,6 +172,7 @@ Item {
             win.pendingRenderUrl = selectedFile
             const fileStr = selectedFile.toString().toLowerCase()
             const format = fileStr.endsWith(".png") ? "png" : "pdf"
+            win._pendingRenderNote = win._pendingBatchNote
             win.indigoSvc.exportBatchGridToFile(win._pendingBatchGridMolfiles, selectedFile, format)
         }
     }

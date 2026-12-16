@@ -5,6 +5,8 @@
 #include <QString>
 #include <QUrl>
 #include <QtQml/qqml.h>
+#include <utility>
+#include "molecule/SdfBatch.h"
 
 class IndigoService : public QObject {
     Q_OBJECT
@@ -30,6 +32,10 @@ public:
     Q_INVOKABLE void renderToFile(const QString &molfile, const QUrl &fileUrl, const QString &format);
     Q_INVOKABLE void renderReactionGridToFile(const QString &molfile, const QUrl &fileUrl, const QString &format);
     Q_INVOKABLE void exportBatchGridToFile(const QStringList &molfiles, const QUrl &fileUrl, const QString &format);
+    // Batch files are read and turned into records on a worker thread. The answer is
+    // batchParsed; the records are then picked up once with takeParsedBatch.
+    static constexpr int kBatchRecordLimit = 10000;   // RDF, SMILES, CML and CDX files
+    Q_INVOKABLE void parseSdfBatch(const QString &sdfText);
     Q_INVOKABLE void parseRdfBatch(const QUrl &fileUrl);
     Q_INVOKABLE void parseIndigoBatchFile(const QUrl &fileUrl, const QString &format);
     // propsJson: optional JSON array, one object of SDF data fields per molfile.
@@ -74,8 +80,8 @@ Q_SIGNALS:
     void rgroupPerMoleculeDecompositionFinished(const QString &resultsJson, const QString &error);
     void similarityRankFinished(const QString &resultJson, const QString &error);
     void batchAlignFinished(const QString &resultJson, const QString &error);
-    void rdfBatchParsed(const QString &recordsJson, const QString &error);
-    void indigoBatchParsed(const QString &recordsJson, const QString &error);
+    // note: what was left out, or why count is 0. Empty when every record was read.
+    void batchParsed(int count, const QString &note);
     void clean2dFinished(const QString &result);
     void aromatizeFinished(const QString &result);
     void dearomatizeFinished(const QString &result);
@@ -115,8 +121,12 @@ Q_SIGNALS:
 
 public:
     Q_INVOKABLE void copyToClipboard(const QString &text);
+    SdfBatch::Records takeParsedBatch() { return std::exchange(m_parsedBatch, {}); }
 private:
+    void finishBatch(const SdfBatch::Records &records, const QString &note);
+
     unsigned long long m_sessionId;
+    SdfBatch::Records m_parsedBatch;
 };
 
 #endif // INDIGOSERVICE_H

@@ -6,6 +6,7 @@
 #include "app/molecule/SelectionState.h"
 #include "app/molecule/EditCommand.h"
 #include "app/molecule/DocumentState.h"
+#include "app/molecule/ProjectFile.h"
 #include "app/molecule/TemplateLibrary.h"
 #include "indigo.h"
 #include <QFile>
@@ -3414,6 +3415,40 @@ static void test_deleteSelectionEntitiesWholePill() {
     CHECK(mol.sgroupIds().size() == 1 && mol.atomCount() == 4, "undo of deleteAtom restores the group");
 }
 
+static void test_sdfFieldsFollowTheRecord() {
+    std::printf("--- Test: SDF data fields belong to the record they came with ---\n");
+    const SdfFields fields{{QStringLiteral("ID"), QStringLiteral("7")}, {QStringLiteral("ABC"), QStringLiteral("x")}};
+    const QString mol = EditableMolecule(QStringLiteral("CCO")).toMolfile().value;
+    DocumentState doc;
+    CHECK(doc.deserializeMol(mol, false, false, fields) && doc.molecule().sdfFields() == fields, "a record brings its fields");
+    const AtomId n = doc.addAtom(QStringLiteral("N"), 5, 5);
+    CHECK(doc.molecule().sdfFields() == fields, "an edit keeps them");
+    CHECK(doc.deserializeMol(mol, false, true) && doc.molecule().sdfFields() == fields, "so does a result for the same structure");
+    doc.undo();
+    CHECK(doc.molecule().atomIds().contains(n), "setup: undone to the edited structure");
+    doc.deserializeMol(mol);
+    CHECK(doc.molecule().sdfFields().isEmpty(), "another structure has no fields");
+    doc.undo();
+    CHECK(doc.molecule().sdfFields() == fields, "undo brings the fields back");
+    doc.redo();
+    CHECK(doc.molecule().sdfFields().isEmpty(), "redo removes them");
+    doc.undo();
+    doc.selectAll();
+    doc.deleteSelectionEntities();
+    doc.addAtom(QStringLiteral("O"), 0, 0);
+    CHECK(doc.molecule().sdfFields().isEmpty(), "a drawing begun after deleting everything does not inherit them");
+    doc.undo();
+    doc.undo();
+    CHECK(doc.molecule().sdfFields() == fields, "undo of the deletion brings them back");
+
+    // A project file keeps them.
+    const QJsonObject json = ProjectFile::toJson(doc.molecule(), DrawingStyle::defaults(), PageSettings::defaults());
+    EditableMolecule loaded;
+    DrawingStyle style;
+    PageSettings page;
+    CHECK(ProjectFile::fromJson(json, loaded, style, page) && loaded.sdfFields() == fields, "a project file keeps the fields");
+}
+
 static void test_queryListIsotopeAndValence() {
     std::printf("--- Test: an atom list has no isotope and no valence ---\n");
     DocumentState doc;
@@ -5471,6 +5506,7 @@ int main() {
     test_deleteSelectionEntitiesWholePill();
     test_deleteSelectionEntitiesPartialMember();
     test_queryListIsotopeAndValence();
+    test_sdfFieldsFollowTheRecord();
     test_deleteSelectionEntitiesMixedTypes();
     test_deleteSelectionEntitiesRedoAfterUndo();
     test_deleteSelectionEntitiesWholePillRedoAfterUndo();

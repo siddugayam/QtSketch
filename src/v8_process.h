@@ -173,6 +173,7 @@ public:
     Q_INVOKABLE QVariantMap editState() const;
     // Takes over the batch records of another document, to load one of them in a new tab.
     Q_INVOKABLE void copySdfBatchFrom(V8Process* other);
+    Q_INVOKABLE void takeBatch(QObject* indigoService);
     // Changes whenever the document content changes (see DocumentState::editRevision).
     Q_INVOKABLE double editRevision() const;
     Q_INVOKABLE double chemistryRevision() const;
@@ -208,16 +209,11 @@ private:
     void applyLocalState(const QString &resultTag = QString());
 
     // Ports 40-serialize.js's _buildBatchRecordsFromStructs: builds the {count, records:
-    // [{index, label, thumb: {atoms, bonds}}]} JSON shape shared by deserializeRdfBatch/
-    // deserializeIndigoBatch/deserializeSdfBatch/realignSdfBatch. `count` is m_sdfBatch's true,
+    // [{index, label, thumb: {atoms, bonds}}]} JSON shape shared by takeBatch and
+    // realignSdfBatch. `count` is m_sdfBatch's true,
     // uncapped record count; the `records` array itself is capped at the first 500 entries,
     // matching the real code's own Math.min(count, 500) exactly.
     QString buildSdfBatchListJson() const;
-
-    // Shared by deserializeRdfBatch/deserializeIndigoBatch, whose real JS bodies are byte-
-    // identical (confirmed by direct source read) -- avoids literally duplicating the branch
-    // body twice the way the real JS does. recordsJson is JSON.stringify([{molfile: "..."}, ...]).
-    void handleDeserializeBatchFromMolfiles(const QString& recordsJson);
 
     std::unique_ptr<DocumentState> m_docState;   // always non-null; every document is C++-engine now
     TemplateLibrary* m_templateLibrary = nullptr;   // non-owning; null unless passed in at construction
@@ -228,8 +224,6 @@ private:
     SdfBatch m_sdfBatch;          // C++-engine-only staged batch, mirrors the JS worker's module-level
                                   // _sdfBatchRecords (40-serialize.js). Chemistry/Indigo work is
                                   // already fully implemented and tested in SdfBatch itself.
-    QHash<QString, QString> m_sdfProps;   // mirrors _sdfProps (40-serialize.js:2, starts as {}),
-                                            // populated by loadSdfBatchRecord, read by getSdfProps.
 
     QVariantMap m_primitives;
     QVariantMap m_selection;

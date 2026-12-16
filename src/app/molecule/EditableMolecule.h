@@ -169,6 +169,12 @@ public:
     int bondCount() const;
     StringResult toMolfile() const;
     StringResult toRxnfile() const;
+    // One SDF record: the molfile, the data fields and the closing "$$$$".
+    StringResult toSdfRecord() const;
+    // Data fields of the SDF record this structure came from. They go when another structure is
+    // loaded, stay through edits, and are part of undo, like everything in ExtensionData.
+    const SdfFields& sdfFields() const { return m_ext.sdfFields; }
+    void setSdfFields(const SdfFields& fields) { m_ext.sdfFields = fields; }
 
     // Real KET-format JSON export via Indigo's own indigoJson() (already proven correct via its
     // use in IndigoService.cpp) -- C++ equivalent of chem-core.js's getClipboardAsKet. Returns an

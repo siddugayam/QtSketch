@@ -889,7 +889,10 @@ void DocumentState::deleteAtom(AtomId id) {
     // Undo restores a snapshot, so the atom and its bonds keep their ids and properties.
     auto before = std::make_shared<MoleculeSnapshot>(mol.snapshot());
     EditCommand cmd;
-    cmd.execute = [&mol, doomed]() { for (AtomId a : doomed) mol.removeAtom(a); };
+    cmd.execute = [&mol, doomed]() {
+        for (AtomId a : doomed) mol.removeAtom(a);
+        if (mol.atomCount() == 0) mol.setSdfFields({}); // see deleteSelectionEntities
+    };
     cmd.invert = [&mol, before]() { mol.restore(*before); };
     executeCommand(std::move(cmd));
 }
@@ -948,6 +951,8 @@ void DocumentState::deleteSelectionEntities() {
         // Indigo trims a group that loses some of its atoms and removes one that loses them all.
         for (BondId b : bondsToRemove) mol.removeBond(b);
         for (AtomId a : atomsToRemove) mol.removeAtom(a);
+        // Nothing is left of the SDF record, so its data fields must not pass to the next drawing.
+        if (mol.atomCount() == 0) mol.setSdfFields({});
         for (RxnArrowId a : arrowsToRemove) mol.removeRxnArrow(a);
         for (RxnPlusId p : plusesToRemove) mol.removeRxnPlus(p);
         for (MultitailArrowId m : mtasToRemove) mol.removeMultitailArrow(m);
@@ -3761,7 +3766,8 @@ void DocumentState::renameSGroup(SGroupId id, const QString& newLabel) {
     executeCommand(std::move(cmd));
 }
 
-bool DocumentState::deserializeMol(const QString& data, bool centerOnPage, bool preserveExtensions) {
+bool DocumentState::deserializeMol(const QString& data, bool centerOnPage, bool preserveExtensions,
+                                   const SdfFields& sdfFields) {
     EditableMolecule& mol = m_molecule;
     mol.ensureSession();
     if (!data.isEmpty()) {
@@ -3774,9 +3780,10 @@ bool DocumentState::deserializeMol(const QString& data, bool centerOnPage, bool 
     auto beforeBio = std::make_shared<BiopolymerState>(m_biopolymerState);
     const BiopolymerSequenceView beforeView = m_bioView;
     EditCommand cmd;
-    cmd.execute = [this, &mol, data, centerOnPage, preserveExtensions]() {
+    cmd.execute = [this, &mol, data, centerOnPage, preserveExtensions, sdfFields]() {
         mol.loadFrom(data, preserveExtensions, preserveExtensions);
         if (!preserveExtensions) {
+            mol.setSdfFields(sdfFields);
             m_biopolymerState = BiopolymerState();
             m_bioView = BiopolymerSequenceView();
         }

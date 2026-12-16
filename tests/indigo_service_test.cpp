@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <functional>
 #include <cmath>
+#include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFile>
 #include <QHash>
@@ -62,16 +63,23 @@ static QString import(const std::function<void(IndigoService&)>& start, bool* sp
 // Records and note from a batch file, as the main window receives them.
 static QJsonArray batch(const std::function<void(IndigoService&)>& start, QString* note) {
     IndigoService& service = *g_service;
-    QString json;
+    QJsonArray records;
     *note = QStringLiteral("no answer");
     QEventLoop loop;
-    auto done = [&](const QString& j, const QString& e) { json = j; *note = e; loop.quit(); };
-    QObject::connect(&service, &IndigoService::indigoBatchParsed, &loop, done);
-    QObject::connect(&service, &IndigoService::rdfBatchParsed, &loop, done);
+    QObject::connect(&service, &IndigoService::batchParsed, &loop, [&](int count, const QString& e) {
+        *note = e;
+        for (const SdfBatch::BatchRecord& r : service.takeParsedBatch()) {
+            QJsonObject fields;
+            for (const auto& f : r.props) fields[f.first] = f.second;
+            records.append(QJsonObject{{"molfile", r.molfileText}, {"label", r.label}, {"fields", fields}});
+        }
+        CHECK(count == records.size(), "the count is the number of records handed over");
+        loop.quit();
+    });
     QTimer::singleShot(60000, &loop, &QEventLoop::quit);
     QTimer::singleShot(0, &loop, [&]() { start(service); });
     loop.exec();
-    return QJsonDocument::fromJson(json.toUtf8()).array();
+    return records;
 }
 
 static QString writeFile(const QTemporaryDir& dir, const char* name, const QByteArray& bytes) {
@@ -130,6 +138,44 @@ static void testBatchFiles() {
     const QString good = writeFile(dir, "g.smi", "CCO\nCCN\n");
     records = batch([&](IndigoService& s) { s.parseIndigoBatchFile(QUrl::fromLocalFile(good), "smiles"); }, &note);
     CHECK(records.size() == 2 && note.isEmpty(), "a clean SMILES file loads with no note");
+
+    // Windows Notepad puts a byte-order mark in front of the first line.
+    const QString bom = writeFile(dir, "bom.smi", "\xEF\xBB\xBF" "CCO\nCCN\n");
+    records = batch([&](IndigoService& s) { s.parseIndigoBatchFile(QUrl::fromLocalFile(bom), "smiles"); }, &note);
+    CHECK(records.size() == 2 && note.isEmpty(), "a SMILES file with a byte-order mark keeps its first line");
+
+    // More records than the picker lists are still loaded, as from an SDF file.
+    QByteArray many;
+    for (int i = 0; i < 620; ++i) many += "CCO\n";
+    const QString big = writeFile(dir, "big.smi", many);
+    records = batch([&](IndigoService& s) { s.parseIndigoBatchFile(QUrl::fromLocalFile(big), "smiles"); }, &note);
+    CHECK(records.size() == 620 && note.isEmpty(), "620 SMILES lines give 620 records");
+    QByteArray tooMany;
+    for (int i = 0; i < IndigoService::kBatchRecordLimit + 1; ++i) tooMany += "C\n";
+    const QString huge = writeFile(dir, "huge.smi", tooMany);
+    QElapsedTimer timer;
+    timer.start();
+    records = batch([&](IndigoService& s) { s.parseIndigoBatchFile(QUrl::fromLocalFile(huge), "smiles"); }, &note);
+    std::printf("  %d records in %lld ms\n", int(records.size()), timer.elapsed());
+    CHECK(records.size() == IndigoService::kBatchRecordLimit && note.contains("Only the first"),
+          "a file beyond the limit is cut with a note");
+
+    // SDF text is read on a worker thread; data fields come along and broken records are counted.
+    const QByteArray atomBlock = "\n\n\n  1  0  0  0  0  0  0  0  0  0999 V2000\n"
+                                 "    0.0000    0.0000    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0\nM  END\n";
+    const QByteArray sdf = atomBlock + ">  <ID>\n42\n\n$$$$\nbroken\n\n\nnot a molecule\nM  END\n$$$$\n" + atomBlock + "$$$$\n";
+    bool answeredInCall = false;
+    records = batch([&](IndigoService& s) {
+        const auto c = QObject::connect(&s, &IndigoService::batchParsed, [&]() { answeredInCall = true; });
+        s.parseSdfBatch(QString::fromUtf8(sdf));
+        QObject::disconnect(c);
+    }, &note);
+    CHECK(!answeredInCall, "the call returns before the file is read");
+    CHECK(records.size() == 2 && records.at(0).toObject()["fields"].toObject()["ID"].toString() == QLatin1String("42"),
+          "SDF records arrive with their data fields");
+    CHECK(note.contains("1 of 3 records could not be read"), "the broken SDF record is counted in a note");
+    records = batch([&](IndigoService& s) { s.parseSdfBatch("   "); }, &note);
+    CHECK(records.isEmpty() && !note.isEmpty(), "an empty SDF text is answered with a message");
 
     // A CML record that was drawn keeps its shape and turn, at the standard bond length.
     // The test drawing is a layout turned by 90 degrees and doubled in size.

@@ -101,7 +101,7 @@ Item {
     property alias lossySaveDialog: lossySaveDialog
 
     // Shown before a save to MOL, SDF or RXN that would leave out text, images,
-    // brackets or SDF data fields. Yes writes the chemistry only; No opens Save As
+    // brackets or (MOL, RXN) SDF data fields. Yes writes the chemistry only; No opens Save As
     // so a project file can be chosen; Cancel leaves the document unsaved.
     MessageDialog {
         id: lossySaveDialog

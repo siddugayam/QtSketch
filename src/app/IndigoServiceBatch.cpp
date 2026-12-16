@@ -1,6 +1,7 @@
 #include "IndigoServiceInternal.h"
 #include "indigo-renderer.h"
 #include <QDebug>
+#include <QFile>
 #include <QFileInfo>
 #include <QHash>
 #include <QJsonArray>
@@ -180,23 +181,62 @@ static QString skippedRecordsNote(int skipped, int read, const QString &firstErr
     return other.isEmpty() ? note : other + " " + note;
 }
 
+// Called on the GUI thread with the records a worker has read.
+void IndigoService::finishBatch(const SdfBatch::Records &records, const QString &note) {
+    m_parsedBatch = records;
+    emit batchParsed(int(records.size()), note);
+}
+
+// Turns the record texts of an RDF, SMILES, CML or CDX file into a batch. `read` counts the records
+// of the file that were reached, `skipped` those that gave no text; `note` is added to.
+static SdfBatch::Records recordsFromTexts(const QStringList &texts, int read, int skipped,
+                                          QString firstError, QString &note) {
+    SdfBatch batch;
+    batch.loadFromMolfileList(texts);
+    if (firstError.isEmpty()) firstError = batch.firstSkipError();
+    skipped += batch.skippedCount();
+    if (skipped > 0) note = skippedRecordsNote(skipped, read, firstError, note);
+    return batch.records();
+}
+
+void IndigoService::parseSdfBatch(const QString &sdfText) {
+    QPointer<IndigoService> self = this;
+    (void)QtConcurrent::run([self, sdfText]() {
+        QString note;
+        SdfBatch::Records records;
+        try {
+            SdfBatch batch;
+            if (!batch.loadFromSdfText(sdfText)) {
+                note = "The file holds no SDF records.";
+            } else if (batch.skippedCount() > 0) {
+                note = skippedRecordsNote(batch.skippedCount(), batch.recordCount() + batch.skippedCount(),
+                                          batch.firstSkipError(), QString());
+            }
+            records = batch.records();
+        } catch (const std::exception &e) {
+            note = QString::fromUtf8(e.what());
+        } catch (...) {
+            note = "Unknown exception while parsing SDF file.";
+        }
+        emitOnGuiThread(self, [records, note](IndigoService *s) { s->finishBatch(records, note); });
+    });
+}
+
 void IndigoService::parseRdfBatch(const QUrl &fileUrl) {
     QString path = fileUrl.toLocalFile();
-    if (path.isEmpty()) { emit rdfBatchParsed("", "Invalid file path."); return; }
+    if (path.isEmpty()) { emit batchParsed(0, "Invalid file path."); return; }
     QPointer<IndigoService> self = this;
     (void)QtConcurrent::run([self, path]() {
-        QString error;
-        QJsonArray records;
+        QString error, firstSkipError;
+        QStringList texts;
+        int count = 0, skipped = 0;
         unsigned long long sid = indigoAllocSessionId();
         indigoSetSessionId(sid);
         try {
             int reader = indigoIterateRDFile(path.toUtf8().constData());
             if (reader >= 0) {
                 int item = 0;
-                int count = 0;
-                int skipped = 0;
-                QString firstSkipError;
-                const int limit = 500;  // same cap the SDF batch path already uses
+                const int limit = kBatchRecordLimit;
                 while (count < limit && (item = indigoNext(reader)) > 0) {
                     bool isRxn = indigoCountReactants(item) >= 0;
                     const char* text = isRxn ? indigoRxnfile(item) : indigoMolfile(item);
@@ -204,16 +244,11 @@ void IndigoService::parseRdfBatch(const QUrl &fileUrl) {
                         // Indigo reads a record only when it is used, so a bad one fails here.
                         if (skipped++ == 0) firstSkipError = QString::fromUtf8(indigoGetLastError());
                     }
-                    if (text) {
-                        QJsonObject rec;
-                        // Copy immediately via QString::fromUtf8 - text is a pointer into an
-                        // internal buffer invalidated by the next Indigo call (verified: this
-                        // exact mistake produced "scanner: BufferScanner::read() error" when
-                        // the copy was deferred past a subsequent Indigo call).
-                        rec["molfile"] = QString::fromUtf8(text);
-                        rec["label"] = QString("Record %1").arg(count + 1);
-                        records.append(rec);
-                    }
+                    // Copy immediately via QString::fromUtf8 - text is a pointer into an
+                    // internal buffer invalidated by the next Indigo call (verified: this
+                    // exact mistake produced "scanner: BufferScanner::read() error" when
+                    // the copy was deferred past a subsequent Indigo call).
+                    if (text) texts.append(QString::fromUtf8(text));
                     indigoFree(item);
                     count++;
                 }
@@ -224,7 +259,6 @@ void IndigoService::parseRdfBatch(const QUrl &fileUrl) {
                 } else if (count >= limit && indigoHasNext(reader) > 0) {
                     error = QString("This RDF file holds more than %1 records. Only the first %1 were loaded.").arg(limit);
                 }
-                if (skipped > 0) error = skippedRecordsNote(skipped, count, firstSkipError, error);
                 indigoFree(reader);
             } else {
                 error = QString("Failed to open RDF file: %1").arg(indigoGetLastError());
@@ -237,10 +271,8 @@ void IndigoService::parseRdfBatch(const QUrl &fileUrl) {
         indigoReleaseSessionId(sid);
         // Records read before a read error or the record limit are still returned;
         // the error text then travels with them as a note.
-        QString json;
-        if (error.isEmpty() || !records.isEmpty())
-            json = QString::fromUtf8(QJsonDocument(records).toJson(QJsonDocument::Compact));
-        emitOnGuiThread(self, [json, error](IndigoService *s) { emit s->rdfBatchParsed(json, error); });
+        const auto records = recordsFromTexts(texts, count, skipped, firstSkipError, error);
+        emitOnGuiThread(self, [records, error](IndigoService *s) { s->finishBatch(records, error); });
     });
 }
 
@@ -293,24 +325,35 @@ static void scaleToUnitBondLength(int mol) {
 
 void IndigoService::parseIndigoBatchFile(const QUrl &fileUrl, const QString &format) {
     QString path = fileUrl.toLocalFile();
-    if (path.isEmpty()) { emit indigoBatchParsed("", "Invalid file path."); return; }
+    if (path.isEmpty()) { emit batchParsed(0, "Invalid file path."); return; }
     QPointer<IndigoService> self = this;
     (void)QtConcurrent::run([self, path, format]() {
-        QString error;
-        QJsonArray records;
+        QString error, firstSkipError;
+        QStringList texts;
+        int count = 0, skipped = 0;
         unsigned long long sid = indigoAllocSessionId();
         indigoSetSessionId(sid);
         try {
             int reader = -1;
-            if (format == "smiles") reader = indigoIterateSmilesFile(path.toUtf8().constData());
+            QByteArray smiles;   // Indigo reads from it without a copy, so it outlives the reader
+            int buffer = -1;
+            if (format == "smiles") {
+                // Indigo would take a byte-order mark for part of the first SMILES.
+                QFile file(path);
+                if (file.open(QIODevice::ReadOnly)) {
+                    smiles = file.readAll();
+                    if (smiles.startsWith("\xEF\xBB\xBF")) smiles.remove(0, 3);
+                    buffer = indigoReadBuffer(smiles.constData(), int(smiles.size()));
+                    if (buffer >= 0) reader = indigoIterateSmiles(buffer);
+                } else {
+                    error = file.errorString();
+                }
+            }
             else if (format == "cml") reader = indigoIterateCMLFile(path.toUtf8().constData());
             else if (format == "cdx") reader = indigoIterateCDXFile(path.toUtf8().constData());
             if (reader >= 0) {
                 int item = 0;
-                int count = 0;
-                int skipped = 0;
-                QString firstSkipError;
-                const int limit = 500;
+                const int limit = kBatchRecordLimit;
                 while (count < limit && (item = indigoNext(reader)) > 0) {
                     // SMILES (and some CDX/CML sources) carry no 2D coordinates - indigoLayout()
                     // must run before serializing, or every atom collapses onto (0,0) and the
@@ -330,12 +373,7 @@ void IndigoService::parseIndigoBatchFile(const QUrl &fileUrl, const QString &for
                     if (!text) {
                         if (skipped++ == 0) firstSkipError = QString::fromUtf8(indigoGetLastError());
                     }
-                    if (text) {
-                        QJsonObject rec;
-                        rec["molfile"] = QString::fromUtf8(text);
-                        rec["label"] = QString("Record %1").arg(count + 1);
-                        records.append(rec);
-                    }
+                    if (text) texts.append(QString::fromUtf8(text));
                     indigoFree(item);
                     count++;
                 }
@@ -347,10 +385,11 @@ void IndigoService::parseIndigoBatchFile(const QUrl &fileUrl, const QString &for
                     error = QString("This %1 file holds more than %2 records. Only the first %2 were loaded.")
                                 .arg(format).arg(limit);
                 }
-                if (skipped > 0) error = skippedRecordsNote(skipped, count, firstSkipError, error);
                 indigoFree(reader);
+                if (buffer >= 0) indigoFree(buffer);
             } else {
-                error = QString("Failed to open %1 file: %2").arg(format, QString::fromUtf8(indigoGetLastError()));
+                error = QString("Failed to open %1 file: %2")
+                            .arg(format, error.isEmpty() ? QString::fromUtf8(indigoGetLastError()) : error);
             }
         } catch (const std::exception &e) {
             error = QString::fromUtf8(e.what());
@@ -359,10 +398,8 @@ void IndigoService::parseIndigoBatchFile(const QUrl &fileUrl, const QString &for
         }
         indigoReleaseSessionId(sid);
         // As in parseRdfBatch: partial results are returned with the error text as a note.
-        QString json;
-        if (error.isEmpty() || !records.isEmpty())
-            json = QString::fromUtf8(QJsonDocument(records).toJson(QJsonDocument::Compact));
-        emitOnGuiThread(self, [json, error](IndigoService *s) { emit s->indigoBatchParsed(json, error); });
+        const auto records = recordsFromTexts(texts, count, skipped, firstSkipError, error);
+        emitOnGuiThread(self, [records, error](IndigoService *s) { s->finishBatch(records, error); });
     });
 }
 

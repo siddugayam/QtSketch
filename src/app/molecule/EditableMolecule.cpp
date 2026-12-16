@@ -476,6 +476,26 @@ QList<EditableMolecule::ReactionComponentSlice> EditableMolecule::partitionReact
     return slices;
 }
 
+StringResult EditableMolecule::toSdfRecord() const {
+    StringResult r = toMolfile();
+    if (!r.success) return r;
+    if (!r.value.endsWith(QLatin1Char('\n'))) r.value += QLatin1Char('\n');
+    for (const auto& field : m_ext.sdfFields) {
+        const QString name = field.first.simplified();
+        if (name.isEmpty()) continue;
+        r.value += QStringLiteral(">  <") + name + QStringLiteral(">\n");
+        // An empty line ends a value and "$$$$" ends the record, so neither may stand in a value.
+        for (const QString& line : field.second.split(QLatin1Char('\n'))) {
+            if (line.trimmed().isEmpty()) continue;
+            if (line.startsWith(QLatin1String("$$$$"))) r.value += QLatin1Char(' ');
+            r.value += line + QLatin1Char('\n');
+        }
+        r.value += QLatin1Char('\n');
+    }
+    r.value += QStringLiteral("$$$$\n");
+    return r;
+}
+
 StringResult EditableMolecule::toRxnfile() const {
     StringResult r;
     if (m_mol < 0) { r.error = QStringLiteral("invalid molecule"); return r; }
