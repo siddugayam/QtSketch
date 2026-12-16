@@ -15401,66 +15401,55 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
             info1.type = MAIN;
         }
 
-        // Try to identify which is main and which is counterion
-        auto compNetCharge = [](int mHandle) -> int {
-            int sum = 0;
-            int aIt = indigoIterateAtoms(mHandle);
-            if (aIt >= 0) {
-                int ah = 0;
-                while ((ah = indigoNext(aIt)) != 0) {
-                    int chg = 0;
-                    indigoGetCharge(ah, &chg);
-                    sum += chg;
-                    indigoFree(ah);
-                }
-                indigoFree(aIt);
+        auto netCharge = [](int m) {
+            int total = 0;
+            int it = indigoIterateAtoms(m);
+            if (it < 0) return 0;
+            int a = 0;
+            while ((a = indigoNext(it)) > 0) {
+                int c = 0;
+                indigoGetCharge(a, &c);
+                total += c;
+                indigoFree(a);
             }
-            return sum;
+            indigoFree(it);
+            return total;
         };
+        // A cation with a halide anion is "...ium chloride"; only a neutral base with HX
+        // (or an uncharged drawing of it) is a "hydrochloride".
+        auto halideWordFor = [](int z, bool ionPair) -> QString {
+            QString stem;
+            if (z == 9) stem = "fluoride";
+            else if (z == 17) stem = "chloride";
+            else if (z == 35) stem = "bromide";
+            else if (z == 53) stem = "iodide";
+            if (stem.isEmpty()) return stem;
+            return ionPair ? stem : "hydro" + stem;
+        };
+
+        // Try to identify which is main and which is counterion
         if (info0.type == MAIN && info1.type == HALIDE) {
-            const int mainChg = compNetCharge(cloned0);
-            const int halChg = compNetCharge(cloned1);
+            const bool ionPair = netCharge(cloned0) == 1 && netCharge(cloned1) == -1;
             IupacResult mainRes = generateName(cloned0);
             indigoFree(cloned0);
             indigoFree(cloned1);
             if (!mainRes.success) {
                 return {false, "", "Cannot name the base component of this salt: " + mainRes.error};
             }
-            if (mainChg == 1 && halChg == -1) {
-                QString halideWord = halogenSuffixWord(info1.halogenZ);
-                if (halideWord.isEmpty()) return {false, "", "Unrecognized halide in salt."};
-                return {true, mainRes.name + " " + halideWord, ""};
-            }
-            QString halideWord;
-            if (info1.halogenZ == 9) halideWord = "hydrofluoride";
-            else if (info1.halogenZ == 17) halideWord = "hydrochloride";
-            else if (info1.halogenZ == 35) halideWord = "hydrobromide";
-            else if (info1.halogenZ == 53) halideWord = "hydroiodide";
-            else halideWord = "";
+            const QString halideWord = halideWordFor(info1.halogenZ, ionPair);
             if (halideWord.isEmpty()) {
                 return {false, "", "Unrecognized halide in salt."};
             }
             return {true, mainRes.name + " " + halideWord, ""};
         } else if (info0.type == HALIDE && info1.type == MAIN) {
-            const int halChg = compNetCharge(cloned0);
-            const int mainChg = compNetCharge(cloned1);
+            const bool ionPair = netCharge(cloned1) == 1 && netCharge(cloned0) == -1;
             IupacResult mainRes = generateName(cloned1);
             indigoFree(cloned0);
             indigoFree(cloned1);
             if (!mainRes.success) {
                 return {false, "", "Cannot name the base component of this salt: " + mainRes.error};
             }
-            if (mainChg == 1 && halChg == -1) {
-                QString halideWord = halogenSuffixWord(info0.halogenZ);
-                if (halideWord.isEmpty()) return {false, "", "Unrecognized halide in salt."};
-                return {true, mainRes.name + " " + halideWord, ""};
-            }
-            QString halideWord;
-            if (info0.halogenZ == 9) halideWord = "hydrofluoride";
-            else if (info0.halogenZ == 17) halideWord = "hydrochloride";
-            else if (info0.halogenZ == 35) halideWord = "hydrobromide";
-            else if (info0.halogenZ == 53) halideWord = "hydroiodide";
-            else halideWord = "";
+            const QString halideWord = halideWordFor(info0.halogenZ, ionPair);
             if (halideWord.isEmpty()) {
                 return {false, "", "Unrecognized halide in salt."};
             }
@@ -28653,10 +28642,15 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                 locantSubstituents[locant].append("imino");
             }
             if (carbonGroup.count(cNode) && winningType != carbonGroup[cNode]) {
+                // cNode is a chain carbon, so its carbon is already counted in the parent name:
+                // the group is cited as hydroxy/halo/alkoxy plus oxo, not as carboxy/...carbonyl.
                 if (carbonGroup[cNode] == GroupType::ACID) {
-                    locantSubstituents[locant].append("carboxy");
+                    locantSubstituents[locant].append("hydroxy");
+                    locantSubstituents[locant].append("oxo");
                 } else if (carbonGroup[cNode] == GroupType::ACYL_HALIDE) {
-                    locantSubstituents[locant].append(halogenPrefix(acylHalideHalogen[cNode]) + "carbonyl");
+                    const QString halPfx = halogenPrefix(acylHalideHalogen[cNode]);
+                    if (!halPfx.isEmpty()) locantSubstituents[locant].append(halPfx);
+                    locantSubstituents[locant].append("oxo");
                 } else if (carbonGroup[cNode] == GroupType::ESTER) {
                     int alkylRoot = esterAlkylRoot[cNode];
                     int sO = esterOxygen[cNode];
@@ -28666,25 +28660,8 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                     if (alkylName.isEmpty()) {
                         return {false, "", "Unsupported ester alkyl group."};
                     }
-                    bool keepLegacyMethCarbonyl = (k == 3 && locant == 3 && winningType == GroupType::ACID &&
-                                                   alkylName == "methyl" && bestSig.doubleBondLocants.empty() &&
-                                                   bestSig.tripleBondLocants.empty());
-                    if (keepLegacyMethCarbonyl) {
-                        locantSubstituents[locant].append(formatAlkoxycarbonylSubstituent(alkylName));
-                    } else {
-                        locantSubstituents[locant].append("oxo");
-                        QString oxySub;
-                        if (alkylName == "methyl" || alkylName == "ethyl" || alkylName == "propyl" ||
-                            alkylName == "butyl" || alkylName == "pentyl" || alkylName == "hexyl" ||
-                            alkylName == "phenyl") {
-                            oxySub = alkylName.left(alkylName.length() - 2) + "oxy";
-                        } else if (alkylName.startsWith("{") && alkylName.endsWith("}")) {
-                            oxySub = "[" + alkylName + "oxy]";
-                        } else {
-                            oxySub = wrapCompoundSuffix(alkylName, "oxy");
-                        }
-                        locantSubstituents[locant].append(oxySub);
-                    }
+                    locantSubstituents[locant].append(formatOxySubstituentPrefix(alkylName));
+                    locantSubstituents[locant].append("oxo");
                 }
             }
 
@@ -28873,7 +28850,9 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                     }
                 } else {
                     if (z == 8 && order == 1 && g.nodes[nei].neighbors.size() == 1 && winningType == GroupType::ALCOHOL) continue;
-                    if (z == 8 && order == 2 && (winningType == GroupType::ALDEHYDE || winningType == GroupType::KETONE)) continue;
+                    // Under an aldehyde suffix only the aldehyde =O is in the suffix; a chain ketone is "oxo".
+                    if (z == 8 && order == 2 &&
+                        (winningType == GroupType::KETONE || (winningType == GroupType::ALDEHYDE && isPrincipalCarbon))) continue;
                     if (z == 7 && isAzideNitrogen(nei, cNode, g)) continue;
                     if (z == 7 && order == 1 && isHydrazinylNitrogen(nei, cNode, g) &&
                         carbonGroup.count(cNode) && carbonGroup.at(cNode) == GroupType::HYDRAZIDE) {

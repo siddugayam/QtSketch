@@ -17,11 +17,13 @@ public:
 
     // Run cleanup on newly placed atoms
     // Only modifies atoms in newlyPlacedAtoms, not any pre-existing atoms
+    // keepNewAtomsApart: for a template, whose overlapping atoms are different atoms
     // Returns the list of atoms that were actually moved
     static QList<AtomId> cleanupPlacement(EditableMolecule& mol, 
                                          const QList<AtomId>& newlyPlacedAtoms,
                                          double targetBondLength,
-                                         EditableMolecule::MergeResult* outMergeResult = nullptr);
+                                         EditableMolecule::MergeResult* outMergeResult = nullptr,
+                                         bool keepNewAtomsApart = false);
 
 private:
     // Helper: find pairs of atoms that are too close together

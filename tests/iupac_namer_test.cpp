@@ -988,7 +988,23 @@ int main() {
         {"CC(=O)OCC", "ethyl ethanoate"},
         {"CC(=O)OC(C)C", "(1-methylethyl) ethanoate"},
         {"COC=O", "methyl methanoate"},
-        {"COC(=O)CC(=O)O", "3-methoxycarbonylpropanoic acid"},
+        {"COC(=O)CC(=O)O", "3-methoxy-3-oxopropanoic acid"},
+        // Sweep 5: a subordinate ester/acyl halide carbon inside the chain is alkoxy/halo + oxo.
+        {"COC(=O)CCC(O)=O", "4-methoxy-4-oxobutanoic acid"},
+        {"ClC(=O)CCC(O)=O", "4-chloro-4-oxobutanoic acid"},
+        {"COC(=O)C(C)CC(O)=O", "3-methoxycarbonylbutanoic acid"},
+        // Sweep 5: a chain ketone under an aldehyde suffix is cited as oxo, not dropped.
+        {"CC(=O)CCC=O", "4-oxopentanal"},
+        {"CC(=O)C=O", "2-oxopropanal"},
+        {"O=CCCC=O", "butanedial"},
+        // Sweep 5: a cation with a halide anion is a chloride, not a hydrochloride.
+        {"C[N+](C)(C)C.[Cl-]", "N,N,N-trimethylmethanaminium chloride"},
+        {"C[n+]1ccccc1.[I-]", "1-methylpyridin-1-ium iodide"},
+        {"CN.Cl", "methanamine hydrochloride"},
+        // Sweep 5: phenyl outranks cyclohexyl, isopropyl and tert-butyl (aromatic and Kekule input agree).
+        {"C[C@H](C1CCCCC1)c1ccccc1", "(1R)-1-cyclohexyl-1-phenylethane"},
+        {"C[C@H](C1CCCCC1)C1=CC=CC=C1", "(1R)-1-cyclohexyl-1-phenylethane"},
+        {"C[C@H](C(C)(C)C)c1ccccc1", "[(1R)-1,2,2-trimethylpropyl]benzene"},
         {"COC(=O)C(=O)OC", "", true, "Multiple ester groups are not supported in this phase."},
         // Stereo prefix belongs on the acyl portion, not prepended in front
         // of the alkyl-ester prefix -- "ethyl (2S)-2-chloropropanoate", not
@@ -1963,7 +1979,7 @@ int main() {
         {"COc1c(OC)c(C[S+](c2[nH]c3c(cccc3)n2)[O-])ncc1", "2-[((3,4-dimethoxypyridin-2-yl)methyl)sulfinyl]benzimidazole", false, ""},
         {"CN1C(CCN2c3c(ccc(c3)[S+]([O-])C)Sc3c2cccc3)CCCC1", "10-(2-(1-methylpiperidin-2-yl)ethyl)-2-methanesulfinylphenothiazine", false, ""},
         {"O=C1N(c2ccccc2)N(c2ccccc2)C(=O)C1CC[S+](c1ccccc1)[O-]", "", true, "Fused, bridged, spiro, or multiple ring systems are not supported"}, // SULFINPYRAZONE - pyrazolone ring
-        {"CC1/C(=C/c2ccc([S+]([O-])C)cc2)/c2c(cc(cc2)F)C=1CC(O)=O", "2-(1-[(E)-(4-methanesulfinylphenyl)methylidene]-5-fluoro-2-methylinden-3-yl)ethanoic acid", false, ""}, // SULINDAC (WS5 unlocked)
+        {"CC1/C(=C/c2ccc([S+]([O-])C)cc2)/c2c(cc(cc2)F)C=1CC(O)=O", "2-(1-[(Z)-(4-methanesulfinylphenyl)methylidene]-5-fluoro-2-methylinden-3-yl)ethanoic acid", false, ""}, // SULINDAC (WS5 unlocked)
         {"CCC(C(OCOC(C1N2[C@@H]([C@H](C2=O)[C@H](O)C)SC=1S[C@@H]1C[S+]([O-])CC1)=O)=O)CC", "[(1-ethylpropyl)carbonyloxymethyl] (5R,6S)-6-[(1R)-1-hydroxyethyl]-7-oxo-3-[((3S)-1-oxotetrahydrothiophen-3-yl)sulfanyl]-4-thia-1-azabicyclo[3.2.0]hept-2-ene-2-carboxylate", false, ""}, // SULOPENEM ETZADROXIL
         {"O=[As][As+]([O-])=O", "arsenic trioxide"}, // net-neutral charge-separated resonance form
         // Group 2 metal carboxylate salts
@@ -10526,7 +10542,7 @@ int main() {
             // WS5.2: Generalized ester O-alkyl & ring-as-substituent lactam/acridine/hemisuccinate
             {"WS5_CHLORAMPHENICOL_SUCCINIC_ACID",
              "O=C(CCC(OC[C@H]([C@@H](c1ccc([N+]([O-])=O)cc1)O)NC(C(Cl)Cl)=O)=O)O",
-             "4-[((2R,3R)-2-[(dichloromethyl)carbonylamino]-3-hydroxy-3-(4-nitrophenyl)propyl)oxy]-4-oxobutanoic acid",
+             "4-([(2R,3R)-3-(4-nitrophenyl)-2-[(dichloromethyl)amido]-3-hydroxypropyl])oxy-4-oxobutanoic acid",
              false},
             {"WS5_PEMETREXED",
              "Nc1[nH]c(=O)c2c([nH]cc2CCc2ccc(C(N[C@H](C(O)=O)CCC(O)=O)=O)cc2)n1",
@@ -10724,6 +10740,22 @@ int main() {
                     passed++;
                 } else {
                     std::cout << "[FAIL] ROUND3 hypervalent Cl misnamed: " << res.name.toStdString() << "\n";
+                    failed++;
+                }
+            } else {
+                failed++;
+            }
+        }
+        {
+            int m = indigoLoadMoleculeFromString("O=C(O)CCC(=O)N=[N+]=[N-]");
+            if (m > 0) {
+                auto res = IupacNamer::generateName(m);
+                indigoFree(m);
+                if (res.success && res.name == QLatin1String("4-azido-4-oxobutanoic acid")) {
+                    std::cout << "[PASS] Acyl pseudohalide -> " << res.name.toStdString() << "\n";
+                    passed++;
+                } else {
+                    std::cout << "[FAIL] Acyl pseudohalide -> got '" << res.name.toStdString() << "' err='" << res.error.toStdString() << "'\n";
                     failed++;
                 }
             } else {

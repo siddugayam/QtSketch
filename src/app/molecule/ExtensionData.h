@@ -14,6 +14,7 @@
 
 #include <QString>
 #include <QList>
+#include <QPair>
 #include <QHash>
 #include <QByteArray>
 
@@ -47,8 +48,12 @@ struct RGroupEntry {   // _struct.rgroups entry (50-reactions.js's _makeRGroupEn
 };
 struct BracketBox { double minX = 0, minY = 0, maxX = 0, maxY = 0; };   // _struct.brackets entry
 
+// Data fields of an SDF record (">  <NAME>" and its value), in the order of the file.
+using SdfFields = QList<QPair<QString, QString>>;
+
 struct ExtensionData {
     QString name;                          // _struct.name (user-typed label)
+    SdfFields sdfFields;                   // of the SDF record this structure was loaded from
     QHash<TextId, TextAnnotation> texts;
     QHash<RxnArrowId, RxnArrow> rxnArrows;
     QHash<RxnPlusId, RxnPlus> rxnPluses;

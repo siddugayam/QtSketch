@@ -76,7 +76,8 @@ bool PlacementCleanup::nudgeToBondLength(EditableMolecule& mol, AtomId atomToMov
 QList<AtomId> PlacementCleanup::cleanupPlacement(EditableMolecule& mol, 
                                                 const QList<AtomId>& newlyPlacedAtoms,
                                                 double targetBondLength,
-                                                EditableMolecule::MergeResult* outMergeResult) {
+                                                EditableMolecule::MergeResult* outMergeResult,
+                                                bool keepNewAtomsApart) {
     QList<AtomId> movedAtoms;
     if (newlyPlacedAtoms.size() <= 1) {
         // Single atom placements don't need cleanup
@@ -94,7 +95,7 @@ QList<AtomId> PlacementCleanup::cleanupPlacement(EditableMolecule& mol,
 
     // Step 1: Fix near-coincident atoms, scoped to newly placed atoms so
     // pre-existing atoms in the document are never merged with each other
-    EditableMolecule::MergeResult mergeResult = mol.mergeOverlappingAtoms(0.1, newlyPlacedAtoms);
+    EditableMolecule::MergeResult mergeResult = mol.mergeOverlappingAtoms(0.1, newlyPlacedAtoms, keepNewAtomsApart);
     if (outMergeResult) *outMergeResult = mergeResult;
 
     // Chemistry-invariant verification: assert/warn if any pre-existing atom was merged away

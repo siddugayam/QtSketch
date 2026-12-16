@@ -34,12 +34,26 @@ Item {
     property var selectedBond: null
     property var selectedRxnArrow: null
     property bool isDirty: false
+    signal copyImageFailed()
     property bool canUndo: false
     property bool canRedo: false
     property int selectedImageId: -1
     property alias mouseArea: mouse
     property var clipboardPreview: null
+    // True while an arrow-key nudge is moved but not yet committed (one undo step per
+    // key hold). Must be committed before anything that calls cancelLiveDrag.
+    property bool _nudgePending: false
+    function _commitNudge() {
+        if (!_nudgePending) return
+        _nudgePending = false
+        if (sketch) sketch.commitMove()
+    }
+    onActiveFocusChanged: if (!activeFocus) _commitNudge()
+    Keys.onReleased: (event) => {
+        if (!event.isAutoRepeat) _commitNudge()
+    }
     onCurrentToolChanged: {
+        _commitNudge()
         mouse.resetLocalGestureFlags()
         if (sketch) sketch.cancelLiveDrag()
         selectedImageId = -1
@@ -47,6 +61,7 @@ Item {
 
     onVisibleChanged: {
         if (!visible) {
+            _commitNudge()
             mouse.resetLocalGestureFlags()
             if (sketch) sketch.cancelLiveDrag()
         }
@@ -135,6 +150,17 @@ Item {
         }
     }
 
+    // Adding or closing a tab creates every canvas again, so start from the document's own state.
+    // Without this a tab with unsaved work looked saved, and Quit discarded it without asking.
+    Component.onCompleted: {
+        if (!sketch) return
+        const s = sketch.editState()
+        showExplicitH = s.showExplicitH
+        isDirty = s.dirty
+        canUndo = s.canUndo
+        canRedo = s.canRedo
+    }
+
     onShowExplicitHChanged: {
         sketch.sendCommand("setShowExplicitH", [showExplicitH])
         refresh()
@@ -180,6 +206,9 @@ Item {
     }
 
     Keys.onPressed: (event) => {
+        const isArrowKey = event.key === Qt.Key_Left || event.key === Qt.Key_Right ||
+                           event.key === Qt.Key_Up || event.key === Qt.Key_Down
+        if (!isArrowKey) _commitNudge()
         if (event.modifiers & Qt.ControlModifier) {
             if (event.key === Qt.Key_Z) {
                 undo()
@@ -194,7 +223,6 @@ Item {
                     copyAsImage()
                 } else {
                     sketch.copySelection()
-                    sketch.requestClipboardKet()  // async → clipboard_ket handler writes to OS clipboard
                     sketch.sendCommand("getClipboardPreview", [])
                 }
                 event.accepted = true
@@ -203,7 +231,6 @@ Item {
                 mouse.resetLocalGestureFlags()
                 if (sketch) sketch.cancelLiveDrag()
                 sketch.cutSelection()
-                sketch.requestClipboardKet()
                 sketch.sendCommand("getClipboardPreview", [])
                 refresh()
                 event.accepted = true
@@ -287,6 +314,7 @@ Item {
                 event.key === Qt.Key_Up || event.key === Qt.Key_Down) {
             const sel = sketch.selection
             if ((sel.atom_ids && sel.atom_ids.length > 0) ||
+                    (sel.bond_ids && sel.bond_ids.length > 0) ||
                     (sel.rxnArrow_ids && sel.rxnArrow_ids.length > 0) ||
                     (sel.rxnPlus_ids && sel.rxnPlus_ids.length > 0) ||
                     (sel.multitailArrow_ids && sel.multitailArrow_ids.length > 0)) {
@@ -298,7 +326,7 @@ Item {
                 if (event.key === Qt.Key_Up)    cdy = -nudgePx / f
                 if (event.key === Qt.Key_Down)  cdy =  nudgePx / f
                 sketch.moveSelection(cdx, cdy)
-                sketch.commitMove()
+                _nudgePending = true  // committed on key release
                 refresh()
                 event.accepted = true
             }
@@ -455,12 +483,14 @@ Item {
     }
 
     function undo() {
+        _commitNudge()
         mouse.resetLocalGestureFlags()
         sketch.undo()
         refresh()
     }
 
     function redo() {
+        _commitNudge()
         mouse.resetLocalGestureFlags()
         sketch.redo()
         refresh()
@@ -468,27 +498,18 @@ Item {
 
     function copySelection() {
         sketch.copySelection()
-        sketch.requestClipboardKet()
         sketch.sendCommand("getClipboardPreview", [])
     }
 
     function cutSelection() {
         sketch.cutSelection()
-        sketch.requestClipboardKet()
         sketch.sendCommand("getClipboardPreview", [])
         refresh()
     }
 
     function pasteSelection() {
         const pos = _pastePosition()
-        const osText = sketch.getOsClipboardText()
-        let inserted = false
-        if (osText && osText.length > 0 && (osText.indexOf('"root"') >= 0 || osText.indexOf('"atoms"') >= 0)) {
-            inserted = sketch.importKetAtPosition(osText, pos.x, pos.y)
-        }
-        if (!inserted) {
-            sketch.pasteSelection(pos.x, pos.y)
-        }
+        sketch.pasteSelection(pos.x, pos.y)
         refresh()
     }
 
@@ -624,15 +645,9 @@ Item {
                 if (plusIds.indexOf(pl.id) >= 0) feed(pl.x, pl.y)
             }
         }
+        // C++ rotate/scale skip multitail arrows, so no handles for a selection that has one.
         const mtaIds = sketch.selection.multitailArrow_ids || []
-        if (mtaIds.length > 0 && sketch.primitives.multitailArrows) {
-            for (let i = 0; i < sketch.primitives.multitailArrows.length; ++i) {
-                const mta = sketch.primitives.multitailArrows[i]
-                if (mtaIds.indexOf(mta.id) < 0) continue
-                feed(mta.spineTopX, mta.spineTopY)
-                feed(mta.spineTopX, mta.spineTopY + mta.height)
-            }
-        }
+        if (mtaIds.length > 0) return null
         if (count < 2) return null
         return { minX: minX, minY: minY, maxX: maxX, maxY: maxY }
     }
@@ -687,51 +702,19 @@ Item {
 
     function centerOnMolecule() { fitToMolecule() }
 
-    function _grabClean(fileUrl, afterSave) {
-        const wasToolbarVisible = floatingToolbar.visible
-        gridCanvas.visible = false
-        selectionLayer.visible = false
-        toolOverlayItem.visible = false
-        floatingToolbar.opacity = 0
-        exportBg.visible = true
-        root.grabToImage(function(result) {
-            result.saveToFile(fileUrl)
-            if (afterSave) afterSave(fileUrl)
-            gridCanvas.visible = true
-            selectionLayer.visible = true
-            toolOverlayItem.visible = true
-            floatingToolbar.opacity = 1
-            void wasToolbarVisible
-            exportBg.visible = false
-        })
-    }
-
-    function exportPNG(fileUrl) { _grabClean(fileUrl, null) }
-
-    // Grabs a clean (no grid/selection/overlay) PNG, then invokes afterSave(url) —
-    // used to feed AppController.exportPdf() the same clean render Copy-as-Image uses.
-    function exportForPrint(fileUrl, afterSave) { _grabClean(fileUrl, afterSave) }
-
+    // Drawn by the export renderer, not grabbed from the window: the picture holds the whole
+    // drawing, without selection or warning colours.
     function copyAsImage() {
-        const tmp = AppController.tempPngPath().replace(/\\/g, "/")
-        const tmpUrl = Qt.url(tmp.startsWith("/") ? ("file://" + tmp) : ("file:///" + tmp))
-        _grabClean(tmpUrl, function(url) { AppController.copyImageToClipboard(url) })
+        _commitNudge()
+        if (!sketch || !sketch.copyAsImage()) root.copyImageFailed()
     }
 
     function zoomAt(cx, cy, factor) {
         const chem = canvasToChem(cx, cy)
-        scale = Math.max(0.01, Math.min(20.0, scale * factor))
+        scale = Math.max(0.005, Math.min(20.0, scale * factor))
         const fNew = root.chemScale
         offsetX = cx - chem.x * fNew
         offsetY = cy - chem.y * fNew
-    }
-
-    Rectangle {
-        id: exportBg
-        anchors.fill: parent
-        color: "white"
-        z: -1
-        visible: false
     }
 
     // Subtle dot grid overlay
@@ -973,11 +956,14 @@ Item {
 
         onWheel: (wheel) => {
             if (wheel.angleDelta.y === 0) return
-            const factor = wheel.angleDelta.y > 0 ? 1.15 : (1.0 / 1.15)
+            if (rotatingSelection || resizingSelection || movingImage) return
+            const steps = Math.max(-3, Math.min(3, wheel.angleDelta.y / 120))
+            const factor = Math.pow(1.15, steps)
             zoomAt(wheel.x, wheel.y, factor)
         }
 
         onPressed: (m) => {
+            root._commitNudge()
             root.forceActiveFocus()
             const hasActiveGesture = panning || isDragging || isAppControllerDragging ||
                                      movingSelection || rotatingSelection || resizingSelection || movingImage
@@ -2002,14 +1988,7 @@ Item {
             visible: contextMenu._hitAtom === null && contextMenu._hitBond === null
             onTriggered: {
                 const pos = canvasToChem(contextMenu._clickX, contextMenu._clickY)
-                const osText = sketch.getOsClipboardText()
-                let inserted = false
-                if (osText && osText.length > 0 && (osText.indexOf('"root"') >= 0 || osText.indexOf('"atoms"') >= 0)) {
-                    inserted = sketch.importKetAtPosition(osText, pos.x, pos.y)
-                }
-                if (!inserted) {
-                    sketch.pasteSelection(pos.x, pos.y)
-                }
+                sketch.pasteSelection(pos.x, pos.y)
                 refresh()
             }
         }

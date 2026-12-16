@@ -24,6 +24,8 @@
 struct SelectionState {
     QSet<AtomId> atoms;
     QSet<BondId> bonds;
+    // Bonds added only because a rectangle edge crossed them; moving the selection does not pull outside endpoints.
+    QSet<BondId> rectCrossingBonds;
     QSet<RxnArrowId> rxnArrows;
     QSet<RxnPlusId> rxnPluses;
     QSet<MultitailArrowId> multitailArrows;
@@ -33,7 +35,7 @@ struct SelectionState {
             && rxnPluses.isEmpty() && multitailArrows.isEmpty();
     }
     void clear() {
-        atoms.clear(); bonds.clear(); rxnArrows.clear();
+        atoms.clear(); bonds.clear(); rectCrossingBonds.clear(); rxnArrows.clear();
         rxnPluses.clear(); multitailArrows.clear();
     }
 };

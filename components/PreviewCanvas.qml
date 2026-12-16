@@ -66,6 +66,13 @@ Canvas {
             ctx.stroke()
         }
         
+        // Atoms with no bonds (e.g. lone methane carbon) still get their label.
+        const bondedIds = {}
+        for (let i = 0; i < primitives.bonds.length; i++) {
+            bondedIds[primitives.bonds[i].begin] = true
+            bondedIds[primitives.bonds[i].end] = true
+        }
+
         // Draw atoms
         for (let i = 0; i < primitives.atoms.length; i++) {
             const a = primitives.atoms[i]
@@ -81,7 +88,7 @@ Canvas {
             // Draw atom label
             let label = a.label
             if (!label && a.element) label = a.element
-            if (label && label !== "C") {
+            if (label && (label !== "C" || !bondedIds[a.id])) {
                 ctx.fillText(label, x, y)
             }
         }

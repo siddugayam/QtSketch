@@ -32,4 +32,13 @@ std::map<std::pair<int,int>, QChar> computeFallbackBondCIP(int mol);
 // any unresolved INDIGO_ABS stereocenter). Keys are Indigo atom indices.
 std::map<int, QChar> computeAtomCIP(int mol);
 
+// Estimated work for Indigo's CIP ranking, in comparison steps over all stereocenters and stereo
+// double bonds; counting stops at `cap`.
+long cipRankingCost(int mol, long cap);
+
+// indigoAddCIPStereoDescriptors with a guard. Indigo has no time limit for the ranking, and on
+// symmetric cages (the C20H20 library template, for one) it never returns. Such structures are
+// refused here: the result is -1 and the molecule keeps no CIP labels.
+int addCipDescriptorsBounded(int mol);
+
 #endif // BONDSTEREOPERCEPTION_H
