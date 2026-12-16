@@ -3394,11 +3394,42 @@ static void test_deleteSelectionEntitiesWholePill() {
     doc.deleteSelectionEntities();
 
     CHECK(mol.sgroupIds().isEmpty(), "sgroup grouping gone");
-    CHECK(mol.atomCount() == 3, "member atoms untouched");
+    CHECK(mol.atomCount() == 0 && mol.bondCount() == 0, "member atoms and their bonds are deleted with the group");
 
     doc.undo();
     CHECK(mol.sgroupIds().size() == 1, "sgroup restored on undo");
-    CHECK(mol.atomCount() == 3, "still exactly the original 3 atoms (never removed)");
+    CHECK(mol.atomCount() == 3 && mol.bondCount() == 2, "the 3 atoms and 2 bonds are back after undo");
+    CHECK(mol.sgroupMemberAtomIds(sid).size() == 3, "the restored group holds its 3 atoms");
+
+    doc.redo();
+    CHECK(mol.sgroupIds().isEmpty() && mol.atomCount() == 0, "redo deletes the group and its atoms again");
+    doc.undo();
+
+    // The eraser and the context menu pass the id under the cursor to deleteAtom.
+    const AtomId outside = mol.addAtom(QStringLiteral("N"), 5.0, 0.0);
+    doc.deleteAtom(sid);
+    CHECK(mol.sgroupIds().isEmpty() && mol.atomIds() == QList<AtomId>{outside},
+          "deleteAtom with a group id deletes the group and its atoms, and nothing else");
+    doc.undo();
+    CHECK(mol.sgroupIds().size() == 1 && mol.atomCount() == 4, "undo of deleteAtom restores the group");
+}
+
+static void test_queryListIsotopeAndValence() {
+    std::printf("--- Test: an atom list has no isotope and no valence ---\n");
+    DocumentState doc;
+    EditableMolecule& mol = doc.molecule();
+    const AtomId c = doc.addAtom(QStringLiteral("C"), 0, 0);
+    doc.changeAtomIsotope(c, 13);
+    doc.changeAtomValence(c, 4);
+    doc.setAtomQueryList(c, QStringLiteral("N,O"), false);
+    CHECK(mol.atomIsotope(c) == 0 && mol.atomExplicitValence(c) < 0, "the list drops the isotope and the valence");
+    const qint64 rev = doc.editRevision();
+    doc.changeAtomIsotope(c, 15);
+    doc.changeAtomValence(c, 3);
+    CHECK(mol.atomIsotope(c) == 0 && mol.atomExplicitValence(c) < 0, "neither can be set on a list");
+    CHECK(doc.editRevision() == rev, "the refused change adds no undo step");
+    doc.undo();
+    CHECK(mol.atomIsotope(c) == 13 && mol.atomExplicitValence(c) == 4, "undo of the list brings both back");
 }
 
 static void test_deleteSelectionEntitiesPartialMember() {
@@ -5439,6 +5470,7 @@ int main() {
     test_deleteSelectionEntitiesBondedPair();
     test_deleteSelectionEntitiesWholePill();
     test_deleteSelectionEntitiesPartialMember();
+    test_queryListIsotopeAndValence();
     test_deleteSelectionEntitiesMixedTypes();
     test_deleteSelectionEntitiesRedoAfterUndo();
     test_deleteSelectionEntitiesWholePillRedoAfterUndo();

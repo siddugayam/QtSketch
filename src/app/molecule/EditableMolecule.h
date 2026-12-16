@@ -616,6 +616,11 @@ private:
     static Direction directionFromIndigoBondStereo(int indigoValue);
     int allocVertexId();             // shared monotonic counter so AtomId and SGroupId never collide
     void assignFreshAtomBondIds();   // extracted from the constructor's own loop, shared with loadFrom
+    // Replaces m_mol with the same structure loaded again and gives its atoms, bonds and groups,
+    // which keep their order, the ids they had before.
+    void adoptReloaded(int newHandle, const QList<AtomId>& oldAtomOrder,
+                       const QList<BondId>& oldBondOrder, const QList<SGroupId>& oldSgroupOrder);
+    void reloadForHydrogenCounts();
     void purgeAtomSidecars(AtomId id);
     void purgeBondSidecars(BondId id);
 };

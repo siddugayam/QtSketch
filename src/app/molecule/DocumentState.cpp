@@ -881,13 +881,15 @@ void DocumentState::deleteAtom(AtomId id) {
     // that existed on it, so incident-bond data is captured BEFORE removal
     // via bondEndpoints (Step 4) -- mirroring 20-edit.js's deleteAtomById
     // collecting bondsData first.
+    // The id may also be a contracted group (eraser, context menu): its member atoms go then.
     EditableMolecule& mol = m_molecule;
-    if (!mol.atomIds().contains(id)) return;
+    const QList<AtomId> doomed = mol.atomIds().contains(id) ? QList<AtomId>{id} : mol.sgroupMemberAtomIds(id);
+    if (doomed.isEmpty()) return;
 
     // Undo restores a snapshot, so the atom and its bonds keep their ids and properties.
     auto before = std::make_shared<MoleculeSnapshot>(mol.snapshot());
     EditCommand cmd;
-    cmd.execute = [&mol, id]() { mol.removeAtom(id); };
+    cmd.execute = [&mol, doomed]() { for (AtomId a : doomed) mol.removeAtom(a); };
     cmd.invert = [&mol, before]() { mol.restore(*before); };
     executeCommand(std::move(cmd));
 }
@@ -907,35 +909,10 @@ void DocumentState::deleteBond(BondId id) {
 void DocumentState::deleteSelectionEntities() {
     EditableMolecule& mol = m_molecule;
 
-    // Step 1: disambiguate m_selection.atoms into real atoms vs. whole-pill sgroup ids.
-    // Atom-existence is the gate, sgroup membership is the fallback -- AtomId/SGroupId are
-    // independent, colliding counters, so checking sgroupIds() first would be unsafe.
-    QSet<AtomId> realAtoms;
-    QSet<SGroupId> wholePillSgroups;
-    // Each call to atomIds()/sgroupIds() returns a FRESH QList -- capture into a named local
-    // first rather than chaining .begin()/.end() off two separate temporaries (that mixes
-    // iterators from two different QList instances, which is undefined behavior and crashed
-    // reproducibly under gdb: SIGSEGV inside QSet's range constructor).
-    QList<AtomId> allAtomIds = mol.atomIds();
-    QList<SGroupId> allSgroupIds = mol.sgroupIds();
-    QSet<AtomId> atomIdSet(allAtomIds.begin(), allAtomIds.end());
-    QSet<SGroupId> sgroupIdSet(allSgroupIds.begin(), allSgroupIds.end());
-    for (AtomId id : m_selection.atoms) {
-        if (atomIdSet.contains(id)) {
-            realAtoms.insert(id);
-        } else if (sgroupIdSet.contains(id)) {
-            wholePillSgroups.insert(static_cast<SGroupId>(id));
-        }
-        // else: stale/invalid id, silently skipped.
-    }
-    // Whole-pill selections expand to their member atoms too (deletion cascades to the
-    // atoms in the general case, but whole-pill sgroups are handled separately below and
-    // must NOT also appear in the resolved-atom set).
-    QSet<AtomId> resolvedAtoms = realAtoms;
+    // A contracted group is selected by its own id; its member atoms are deleted with it, as Cut does.
+    const QSet<AtomId> resolvedAtoms = selectedAtomsWithGroupMembers();
 
-    // Step 2 covered by wholePillSgroups above.
-
-    // Step 4: cascading incident-bond deletion.
+    // Incident bonds go with their atoms.
     // Selected bond ids that no longer exist are dropped (stale).
     QSet<BondId> resolvedBonds;
     for (BondId bid : mol.bondIds()) {
@@ -947,7 +924,6 @@ void DocumentState::deleteSelectionEntities() {
 
     const QList<BondId> bondsToRemove = resolvedBonds.values();
     const QList<AtomId> atomsToRemove = resolvedAtoms.values();
-    const QList<SGroupId> pillsToRemove = wholePillSgroups.values();
     // Selected arrow/plus ids that no longer exist are dropped too (stale).
     QList<RxnArrowId> arrowsToRemove;
     for (RxnArrowId id : mol.rxnArrowIds()) if (m_selection.rxnArrows.contains(id)) arrowsToRemove.append(id);
@@ -957,7 +933,7 @@ void DocumentState::deleteSelectionEntities() {
     for (MultitailArrowId id : mol.multitailArrowIds()) if (m_selection.multitailArrows.contains(id)) mtasToRemove.append(id);
 
     // Nothing to delete: do not push an empty undo step or mark the document dirty.
-    if (bondsToRemove.isEmpty() && atomsToRemove.isEmpty() && pillsToRemove.isEmpty()
+    if (bondsToRemove.isEmpty() && atomsToRemove.isEmpty()
         && arrowsToRemove.isEmpty() && plusesToRemove.isEmpty() && mtasToRemove.isEmpty()) {
         clearSelection();
         return;
@@ -967,14 +943,11 @@ void DocumentState::deleteSelectionEntities() {
     auto before = std::make_shared<MoleculeSnapshot>(mol.snapshot());
 
     EditCommand cmd;
-    cmd.execute = [&mol, bondsToRemove, atomsToRemove, pillsToRemove,
+    cmd.execute = [&mol, bondsToRemove, atomsToRemove,
                    arrowsToRemove, plusesToRemove, mtasToRemove]() {
-        // Order-independent per direct probe finding (Indigo auto-trims/auto-removes
-        // affected sgroups correctly regardless of removal order) -- kept fixed for
-        // readability: bonds, then atoms, then whole-pill sgroups, then non-molecular.
+        // Indigo trims a group that loses some of its atoms and removes one that loses them all.
         for (BondId b : bondsToRemove) mol.removeBond(b);
         for (AtomId a : atomsToRemove) mol.removeAtom(a);
-        for (SGroupId s : pillsToRemove) mol.removeSuperatomOnly(s);
         for (RxnArrowId a : arrowsToRemove) mol.removeRxnArrow(a);
         for (RxnPlusId p : plusesToRemove) mol.removeRxnPlus(p);
         for (MultitailArrowId m : mtasToRemove) mol.removeMultitailArrow(m);
@@ -987,8 +960,6 @@ void DocumentState::deleteSelectionEntities() {
 QString DocumentState::cutSelection() {
     QString copied = copySelection();
     if (!copied.isEmpty()) {
-        // Deleting a contracted group only ungroups it; a cut has to take its atoms as well.
-        m_selection.atoms = selectedAtomsWithGroupMembers();
         deleteSelectionEntities();
     }
     return copied;
@@ -1223,10 +1194,10 @@ void DocumentState::changeAtomCharge(AtomId id, int newCharge) {
 void DocumentState::setAttachmentPoint(AtomId id, int order) {
     // NOT guarded -- real 20-edit.js's setAttachmentPoint always executes.
     EditableMolecule& mol = m_molecule;
-    int oldOrder = mol.atomAttachmentOrder(id);
+    auto before = std::make_shared<MoleculeSnapshot>(mol.snapshot()); // setting it reloads the structure
     EditCommand cmd;
     cmd.execute = [&mol, id, order]() { mol.setAtomAttachmentOrder(id, order); };
-    cmd.invert = [&mol, id, oldOrder]() { mol.setAtomAttachmentOrder(id, oldOrder); };
+    cmd.invert = [&mol, before]() { mol.restore(*before); };
     executeCommand(std::move(cmd));
 }
 
@@ -1234,6 +1205,7 @@ void DocumentState::changeAtomIsotope(AtomId id, int isotope) {
     // NOT guarded -- real 20-edit.js's changeAtomIsotope always executes.
     isotope = std::max(0, isotope);
     EditableMolecule& mol = m_molecule;
+    if (mol.hasAtomQueryList(id)) return; // a list atom has no isotope (see setAtomQueryListFromNumbers)
     int oldIsotope = mol.atomIsotope(id);
     EditCommand cmd;
     cmd.execute = [&mol, id, isotope]() { mol.setAtomIsotope(id, isotope); };
@@ -1261,6 +1233,7 @@ void DocumentState::changeAtomRadical(AtomId id, int radical) {
 void DocumentState::changeAtomValence(AtomId id, int valence) {
     // NOT guarded -- real 20-edit.js's changeAtomValence always executes.
     EditableMolecule& mol = m_molecule;
+    if (mol.hasAtomQueryList(id)) return; // a list atom has no explicit valence
     int oldValence = mol.atomExplicitValence(id);
     EditCommand cmd;
     cmd.execute = [&mol, id, valence]() { mol.setAtomExplicitValence(id, valence); };

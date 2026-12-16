@@ -1236,9 +1236,30 @@ bool EditableMolecule::setAtomAttachmentOrder(AtomId id, int order) {
         if (a < 0) return false;
         bool ok = indigoSetAttachmentPoint(a, order) >= 0;
         indigoFree(a);
-        return ok;
+        if (!ok) return false;
     }
+    reloadForHydrogenCounts();
     return true;
+}
+
+// An attachment point takes the place of one hydrogen, but Indigo counts it only while loading a
+// file. Loading the structure again gives the count that the saved file will show.
+void EditableMolecule::reloadForHydrogenCounts() {
+    const QList<AtomId> atomOrder = atomIdsInIndigoOrder();
+    const QList<BondId> bondOrder = bondIdsInIndigoOrder();
+    const QList<SGroupId> sgroupOrder = sgroupIdsInIndigoOrder();
+    const StringResult mf = toMolfile();
+    if (!mf.success) return;
+    activateSession();
+    indigoSetOptionBool("ignore-stereochemistry-errors", 1); // see setBondStereo
+    const int reloaded = indigoLoadMoleculeFromString(mf.value.toUtf8().constData());
+    indigoSetOptionBool("ignore-stereochemistry-errors", 0);
+    if (reloaded < 0) return;
+    if (indigoCountAtoms(reloaded) != atomOrder.size() || indigoCountBonds(reloaded) != bondOrder.size()) {
+        indigoFree(reloaded);
+        return;
+    }
+    adoptReloaded(reloaded, atomOrder, bondOrder, sgroupOrder);
 }
 
 // Indigo keeps a hydrogen count per atom and does not drop it when a neighbour is turned
@@ -1276,6 +1297,12 @@ bool EditableMolecule::setAtomQueryList(AtomId id, const QString& labelsCsv, boo
     }
     if (atomicNumbers.isEmpty()) return false;  // matches _makeAtomList returning null on zero valid labels
 
+    return setAtomQueryListFromNumbers(id, atomicNumbers, notList);
+}
+
+bool EditableMolecule::setAtomQueryListFromNumbers(AtomId id, const QList<int>& atomicNumbers, bool notList) {
+    if (m_mol < 0 || !m_atomIdx.contains(id) || atomicNumbers.isEmpty()) return false;
+    activateSession();
     // Cannot go through the public setAtomLabel() here: "L#" is itself a
     // pseudo-atom label (probe-confirmed: indigoResetAtom(a, "L#") makes
     // indigoIsPseudoatom(a) true), and setAtomLabel deliberately REJECTS any
@@ -1286,46 +1313,18 @@ bool EditableMolecule::setAtomQueryList(AtomId id, const QString& labelsCsv, boo
     int a = indigoGetAtom(m_mol, m_atomIdx.value(id));
     if (a < 0) return false;
     int oldCharge = 0; indigoGetCharge(a, &oldCharge);
-    int oldIsotope = indigoIsotope(a); if (oldIsotope < 0) oldIsotope = 0;
     int oldRadical = 0; indigoGetRadical(a, &oldRadical);
-    int oldValence = -1; bool hadValence = indigoGetExplicitValence(a, &oldValence) > 0;
     if (indigoResetAtom(a, "L#") < 0) {
         m_lastError = QString::fromUtf8(indigoGetLastError());
         indigoFree(a);
         return false;
     }
     indigoSetCharge(a, oldCharge);
-    indigoSetIsotope(a, oldIsotope);
     indigoSetRadical(a, oldRadical);
-    if (hadValence) indigoSetExplicitValence(a, oldValence);
-    recountNeighbourHydrogens(a);
-    indigoFree(a);
-
-    AtomQueryList list;
-    list.atomicNumbers = atomicNumbers;
-    list.notList = notList;
-    m_ext.atomQueryLists.insert(id, list);
-    return true;
-}
-
-bool EditableMolecule::setAtomQueryListFromNumbers(AtomId id, const QList<int>& atomicNumbers, bool notList) {
-    if (m_mol < 0 || !m_atomIdx.contains(id) || atomicNumbers.isEmpty()) return false;
-    activateSession();
-    int a = indigoGetAtom(m_mol, m_atomIdx.value(id));
-    if (a < 0) return false;
-    int oldCharge = 0; indigoGetCharge(a, &oldCharge);
-    int oldIsotope = indigoIsotope(a); if (oldIsotope < 0) oldIsotope = 0;
-    int oldRadical = 0; indigoGetRadical(a, &oldRadical);
-    int oldValence = -1; bool hadValence = indigoGetExplicitValence(a, &oldValence) > 0;
-    if (indigoResetAtom(a, "L#") < 0) {
-        m_lastError = QString::fromUtf8(indigoGetLastError());
-        indigoFree(a);
-        return false;
-    }
-    indigoSetCharge(a, oldCharge);
-    indigoSetIsotope(a, oldIsotope);
-    indigoSetRadical(a, oldRadical);
-    if (hadValence) indigoSetExplicitValence(a, oldValence);
+    // A list atom in a molfile has no isotope and no explicit valence, so neither is kept here:
+    // the canvas then shows what the file will hold.
+    indigoSetIsotope(a, 0);
+    indigoResetExplicitValence(a);
     recountNeighbourHydrogens(a);
     indigoFree(a);
 
@@ -2602,6 +2601,12 @@ bool EditableMolecule::setBondStereo(BondId id, Direction dir) {
         return false;
     }
 
+    adoptReloaded(newHandle, oldAtomOrder, oldBondOrder, oldSgroupOrder);
+    return true;
+}
+
+void EditableMolecule::adoptReloaded(int newHandle, const QList<AtomId>& oldAtomOrder,
+                                     const QList<BondId>& oldBondOrder, const QList<SGroupId>& oldSgroupOrder) {
     if (m_mol >= 0) indigoFree(m_mol);
     m_mol = newHandle;
 
@@ -2631,8 +2636,6 @@ bool EditableMolecule::setBondStereo(BondId id, Direction dir) {
             m_sgroupIdx.insert(oldSgroupOrder[i], newSgroupIndices[i]);
         }
     }
-
-    return true;
 }
 
 bool EditableMolecule::removeSuperatomOnly(SGroupId id) {

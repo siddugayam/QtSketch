@@ -424,6 +424,24 @@ static void test_attachmentPointAccessors() {
     AtomId invalid = 9999;
     CHECK(!m.setAtomAttachmentOrder(invalid, 1), "invalid id: setAtomAttachmentOrder fails cleanly");
     CHECK(m.atomAttachmentOrder(invalid) == 0, "invalid id: atomAttachmentOrder returns sentinel 0");
+
+    // The attachment point takes one hydrogen at once, as it does after saving and reopening.
+    EditableMolecule h;
+    const AtomId lone = h.addAtom(QStringLiteral("C"), 0, 0);
+    const AtomId other = h.addAtom(QStringLiteral("N"), 5, 0);
+    CHECK(h.implicitHydrogenCount(lone) == 4 && h.implicitHydrogenCount(other) == 3, "setup: CH4 and NH3");
+    h.setAtomAttachmentOrder(lone, 1);
+    const int shown = h.implicitHydrogenCount(lone);
+    EditableMolecule reopened(h.toMolfile().value);
+    CHECK(shown == 3, "CH4 with an attachment point is shown as CH3");
+    CHECK(reopened.implicitHydrogenCount(reopened.atomIdsInIndigoOrder()[0]) == shown,
+          "the count is the same after saving and reopening");
+    h.setAtomAttachmentOrder(other, 2);
+    CHECK(h.implicitHydrogenCount(lone) == 3 && h.implicitHydrogenCount(other) == 2,
+          "a second attachment point leaves the first count as it was");
+    h.setAtomAttachmentOrder(lone, 0);
+    CHECK(h.implicitHydrogenCount(lone) == 4 && h.implicitHydrogenCount(other) == 2,
+          "clearing an attachment point gives its hydrogen back");
 }
 
 static void test_sgroupMembershipSpike() {
@@ -549,6 +567,21 @@ static void test_atomQueryList() {
     AtomId invalid = 9999;
     CHECK(!m.setAtomQueryList(invalid, QStringLiteral("C"), false), "invalid id: setAtomQueryList fails cleanly");
     CHECK(!m.clearAtomQueryList(invalid, QStringLiteral("C")), "invalid id: clearAtomQueryList fails cleanly");
+
+    // A list atom in a molfile has no isotope and no explicit valence, so the list drops both at once.
+    EditableMolecule iso;
+    const AtomId c = iso.addAtom(QStringLiteral("C"), 0, 0);
+    iso.setAtomIsotope(c, 13);
+    iso.setAtomExplicitValence(c, 4);
+    CHECK(iso.atomIsotope(c) == 13 && iso.atomExplicitValence(c) == 4, "setup: 13C with valence 4");
+    CHECK(iso.setAtomQueryList(c, QStringLiteral("N,O"), false), "setup: the atom becomes a list");
+    CHECK(iso.atomIsotope(c) == 0, "an atom list has no isotope");
+    CHECK(iso.atomExplicitValence(c) < 0, "an atom list has no explicit valence");
+    iso.clearAtomQueryList(c, QStringLiteral("C"));
+    iso.setAtomIsotope(c, 13);
+    iso.setAtomExplicitValence(c, 4);
+    CHECK(iso.setAtomQueryListFromNumbers(c, {7, 8}, false) && iso.atomIsotope(c) == 0 && iso.atomExplicitValence(c) < 0,
+          "the same holds for a list set from atomic numbers");
 }
 
 static void test_bondStereoInvertSpike() {
