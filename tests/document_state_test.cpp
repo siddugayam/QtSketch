@@ -384,18 +384,12 @@ static void test_documentStateEditingOperations() {
     doc.undo();
     CHECK(doc.molecule().atomCharge(a1) == 0, "undo restores the original charge (0)");
 
-    // changeAtomIsotope: NOT guarded (real JS always executes, even for an
-    // unchanged value). Proof: call it twice with the SAME value, then undo
-    // twice -- if it were guarded, the second call would push no history
-    // entry and a single undo would already reach isotope 0.
+    // changeAtomIsotope: guarded. The same value again adds no undo step.
     doc.changeAtomIsotope(a1, 5);
     CHECK(doc.molecule().atomIsotope(a1) == 5, "changeAtomIsotope sets isotope to 5");
-    doc.changeAtomIsotope(a1, 5); // same value again -- must still push a history entry
+    doc.changeAtomIsotope(a1, 5);
     doc.undo();
-    CHECK(doc.molecule().atomIsotope(a1) == 5,
-          "first undo only undoes the second (no-op-value) call -- isotope still 5, proving it WAS pushed");
-    doc.undo();
-    CHECK(doc.molecule().atomIsotope(a1) == 0, "second undo undoes the real change, back to 0");
+    CHECK(doc.molecule().atomIsotope(a1) == 0, "one undo goes back past the repeated call to isotope 0");
 
     // changeAtomRadical / changeAtomValence: real end-to-end undo of an actual change.
     doc.changeAtomRadical(a1, INDIGO_SINGLET);
@@ -408,7 +402,7 @@ static void test_documentStateEditingOperations() {
     doc.undo();
     CHECK(doc.molecule().atomExplicitValence(a1) == -1, "undo restores valence to unset (-1)");
 
-    // setAttachmentPoint: NOT guarded.
+    // setAttachmentPoint: guarded (see test_editsThatChangeNothingAddNoUndoStep).
     doc.setAttachmentPoint(a1, 1);
     CHECK(doc.molecule().atomAttachmentOrder(a1) == 1, "setAttachmentPoint sets order 1");
     doc.undo();
@@ -5570,7 +5564,101 @@ static void test_sweep7Regressions() {
     }
 }
 
+// An edit that leaves the document as it was must not add an undo step, mark the document as
+// changed or drop the redo steps.
+static void test_editsThatChangeNothingAddNoUndoStep() {
+    std::printf("--- Test: an edit that changes nothing adds no undo step ---\n");
+    const double kPi = 3.14159265358979323846;
+    QList<double> ring;
+    for (int i = 0; i < 6; ++i) ring << 1.5 * std::cos(i * kPi / 3) << 1.5 * std::sin(i * kPi / 3);
+
+    const auto check = [](const char* what, const std::function<void(DocumentState&)>& setup,
+                          const std::function<void(DocumentState&)>& edit) {
+        DocumentState doc;
+        setup(doc);
+        // One more step, undone, so that there is something to redo.
+        doc.addRxnPlus(9, 9);
+        doc.undo();
+        doc.markClean();
+        const QString before = doc.molecule().toMolfile().value;
+        const quint64 revision = doc.editRevision();
+        doc.selectAll();
+        edit(doc);
+        CHECK(doc.editRevision() == revision && !doc.isDirty(), what);
+        CHECK(doc.canRedo(), what);
+        CHECK(doc.molecule().toMolfile().value == before, what);
+    };
+    const auto twoAtoms = [](DocumentState& d) {
+        const AtomId a = d.addAtom(QStringLiteral("C"), -1, 0);
+        d.addBond(a, d.addAtom(QStringLiteral("O"), 1, 0), 1);
+    };
+    const auto first = [](DocumentState& d) { return d.molecule().atomIdsInIndigoOrder().first(); };
+
+    check("clear an attachment point that is not there", twoAtoms,
+          [&](DocumentState& d) { d.setAttachmentPoint(first(d), 0); });
+    check("same attachment point", [&](DocumentState& d) { twoAtoms(d); d.setAttachmentPoint(first(d), 1); },
+          [&](DocumentState& d) { d.setAttachmentPoint(first(d), 1); });
+    check("no isotope", twoAtoms, [&](DocumentState& d) { d.changeAtomIsotope(first(d), 0); });
+    check("no radical", twoAtoms, [&](DocumentState& d) { d.changeAtomRadical(first(d), 0); });
+    check("same radical", [&](DocumentState& d) { twoAtoms(d); d.changeAtomRadical(first(d), INDIGO_DOUBLET); },
+          [&](DocumentState& d) { d.changeAtomRadical(first(d), INDIGO_DOUBLET); });
+    check("radical on a list atom", [&](DocumentState& d) { twoAtoms(d); d.setAtomQueryList(first(d), QStringLiteral("N,O"), false); },
+          [&](DocumentState& d) { d.changeAtomRadical(first(d), INDIGO_DOUBLET); });
+    check("no valence", twoAtoms, [&](DocumentState& d) { d.changeAtomValence(first(d), -1); });
+    check("same valence", [&](DocumentState& d) { twoAtoms(d); d.changeAtomValence(first(d), 4); },
+          [&](DocumentState& d) { d.changeAtomValence(first(d), 4); });
+    check("same atom list", [&](DocumentState& d) { twoAtoms(d); d.setAtomQueryList(first(d), QStringLiteral("N,O"), true); },
+          [&](DocumentState& d) { d.setAtomQueryList(first(d), QStringLiteral("N,O"), true); });
+    check("center a centered drawing", twoAtoms, [](DocumentState& d) { d.centerStructure(); });
+    check("align atoms that are in line", twoAtoms, [](DocumentState& d) { d.alignAtoms(QStringLiteral("top")); });
+    check("distribute atoms that are evenly spaced",
+          [&](DocumentState& d) { twoAtoms(d); d.addAtom(QStringLiteral("N"), 3, 0); },
+          [](DocumentState& d) { d.distributeAtoms(QStringLiteral("horizontal")); });
+    check("flip a horizontal bond upside down", twoAtoms, [](DocumentState& d) { d.flipSelectionVertical(); });
+    check("bond between atoms that are already bonded", twoAtoms, [](DocumentState& d) {
+        const QList<AtomId> ids = d.molecule().atomIdsInIndigoOrder();
+        CHECK(d.addBond(ids[0], ids[1], 2) == -1, "addBond reports that no bond was made");
+    });
+    check("same ring on top of itself", [&](DocumentState& d) { d.addRing(ring, true); },
+          [&](DocumentState& d) { d.addRing(ring, true); });
+    check("same chain on top of itself", [](DocumentState& d) { d.addChain(0, 0, 6, 0); },
+          [](DocumentState& d) { d.addChain(0, 0, 6, 0); });
+    check("clear an empty canvas", [](DocumentState&) {}, [](DocumentState& d) { d.clearCanvas(); });
+
+    // Near misses: each of these does change the document.
+    const auto changes = [](const char* what, const std::function<void(DocumentState&)>& setup,
+                            const std::function<void(DocumentState&)>& edit) {
+        DocumentState doc;
+        setup(doc);
+        const quint64 revision = doc.editRevision();
+        doc.selectAll();
+        edit(doc);
+        CHECK(doc.editRevision() != revision && doc.canUndo(), what);
+    };
+    changes("a wedge is swapped although no atom moves",
+            [](DocumentState& d) {
+                const AtomId a = d.addAtom(QStringLiteral("C"), -1, 0);
+                d.addBond(a, d.addAtom(QStringLiteral("O"), 1, 0), 1, 1);
+            },
+            [](DocumentState& d) { d.flipSelectionVertical(); });
+    changes("clearing a canvas that holds only a text",
+            [](DocumentState& d) { d.addText(QStringLiteral("note"), 0, 0, false, false); },
+            [](DocumentState& d) { d.clearCanvas(); });
+    changes("clearing a canvas that holds only a name",
+            [](DocumentState& d) { d.setMoleculeName(QStringLiteral("x")); }, [](DocumentState& d) { d.clearCanvas(); });
+    changes("clearing a canvas that holds only an R-group",
+            [](DocumentState& d) { d.addRGroup(1); }, [](DocumentState& d) { d.clearCanvas(); });
+    changes("a ring that shares only one edge with the drawing",
+            [&](DocumentState& d) { d.addRing(ring, true); },
+            [&](DocumentState& d) {
+                QList<double> next;
+                for (int i = 0; i < 6; ++i) next << ring[i * 2] + 2.25 << ring[i * 2 + 1] + 1.5 * std::sin(kPi / 3);
+                d.addRing(next, true);
+            });
+}
+
 int main() {
+    test_editsThatChangeNothingAddNoUndoStep();
     test_sweep7Regressions();
     test_biopolymerImportReachesDocumentAtoms();
     test_deleteSelectionWithNothingSelectedIsNoOp();

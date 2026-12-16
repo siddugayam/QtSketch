@@ -563,6 +563,53 @@ static void test_ezIntentLegacyAndCurrent() {
     }
 }
 
+static int s_ezIntentWarnings = 0;
+static void countEzIntentWarnings(QtMsgType, const QMessageLogContext&, const QString& message) {
+    if (message.contains(QStringLiteral("ezIntent"))) ++s_ezIntentWarnings;
+}
+
+// A saved file lists its wedges in the same object as the old cis/trans marks. They are in the
+// structure already, so only a cis or trans mark that cannot be placed is worth a warning.
+static void test_ezIntentWarningOnlyForCisTransMarks() {
+    std::printf("--- Test: a saved wedge gives no cis/trans warning ---\n");
+    DrawingStyle style, s2;
+    PageSettings page, p2;
+    EditableMolecule drawn;
+    const AtomId center = drawn.addAtom("C", 0, 0);
+    const BondId wedge = drawn.addBond(center, drawn.addAtom("N", 0, 1.5), 1);
+    drawn.addBond(center, drawn.addAtom("C", -1.3, -0.75), 1);
+    drawn.addBond(center, drawn.addAtom("O", 1.3, -0.75), 1);
+    CHECK(drawn.setBondStereo(wedge, EditableMolecule::Direction::Up), "setup: a wedge bond");
+    QJsonObject file = ProjectFile::toJson(drawn, style, page);
+    CHECK(file.contains("ezIntent") && !file.contains("ezIntentByOrd"), "setup: the file lists the wedge and no cis/trans mark");
+
+    const auto warningsFor = [&](const QJsonObject& json) {
+        s_ezIntentWarnings = 0;
+        const QtMessageHandler old = qInstallMessageHandler(countEzIntentWarnings);
+        EditableMolecule loaded;
+        const bool ok = ProjectFile::fromJson(json, loaded, s2, p2);
+        qInstallMessageHandler(old);
+        CHECK(ok, "the file loads");
+        return s_ezIntentWarnings;
+    };
+    CHECK(warningsFor(file) == 0, "a file with only a wedge gives no warning");
+
+    QJsonObject legacy = ProjectFile::toJson(EditableMolecule("CC=CC=CC"), style, page);
+    legacy.remove("ezIntentByOrd");
+    legacy["ezIntent"] = QJsonObject{{QStringLiteral("2"), INDIGO_CIS}};
+    CHECK(warningsFor(legacy) == 1, "a cis mark that could belong to two bonds still gives the warning");
+
+    // A wedge next to the one cis mark does not make the mark ambiguous.
+    EditableMolecule one("CC=CC");
+    const int ord = doubleBondOrdinals(one).first();
+    QJsonObject mixed = ProjectFile::toJson(one, style, page);
+    mixed.remove("ezIntentByOrd");
+    mixed["ezIntent"] = QJsonObject{{QStringLiteral("1"), INDIGO_UP}, {QStringLiteral("2"), INDIGO_CIS}};
+    EditableMolecule loaded;
+    CHECK(ProjectFile::fromJson(mixed, loaded, s2, p2), "an old file with a wedge and a cis mark loads");
+    CHECK(loaded.ezIntentByBondOrder().value(ord) == INDIGO_CIS, "its cis mark is placed on the only double bond");
+}
+
 static void test_sdfFieldsInProjectFile() {
     std::printf("--- Test: SDF fields of a project file ---\n");
     DrawingStyle style;
@@ -701,6 +748,7 @@ int main() {
     test_loadRejectsCorruptMolfile();
     test_loadRejectsNonStringMolfile();
     test_ezIntentLegacyAndCurrent();
+    test_ezIntentWarningOnlyForCisTransMarks();
     test_sdfFieldsInProjectFile();
     test_loadRejectsOutOfRangeBiopolymerOrdinals();
     test_loadRejectsUnsupportedVersion();
