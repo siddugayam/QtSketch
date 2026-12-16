@@ -35,6 +35,10 @@ public:
     Q_INVOKABLE void exportProjectToFile(const QString& projectJson, const QUrl& fileUrl,
                                           const QString& format, const QVariantMap& options = QVariantMap());
 
+    // Copy as Image: draws the same snapshot with the same renderer as an export and puts the
+    // picture on the clipboard. Ends with imageCopied; on failure the clipboard is left as it was.
+    Q_INVOKABLE void copyProjectToClipboard(const QString& projectJson, const QVariantMap& options = QVariantMap());
+
     // Export reaction grid to file
     Q_INVOKABLE void exportReactionGridToFile(const QString& molfile, const QUrl& fileUrl,
                                               const QString& format, const QVariantMap& options = QVariantMap());
@@ -56,6 +60,7 @@ public:
 Q_SIGNALS:
     void exportFinished(bool success, const QString& error);
     void exportProgress(int percent);
+    void imageCopied(bool success, const QString& error);
 
 private:
     static Exporter* createExporter(const QString& format);

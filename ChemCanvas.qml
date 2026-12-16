@@ -35,7 +35,6 @@ Item {
     property var selectedRxnArrow: null
     property bool isDirty: false
     // The canvas image could not be written (Copy as Image, PNG or print grab).
-    signal imageSaveFailed(url fileUrl)
     property bool canUndo: false
     property bool canRedo: false
     property int selectedImageId: -1
@@ -714,41 +713,11 @@ Item {
 
     function centerOnMolecule() { fitToMolecule() }
 
-    function _grabClean(fileUrl, afterSave) {
-        const wasToolbarVisible = floatingToolbar.visible
-        gridCanvas.visible = false
-        selectionLayer.visible = false
-        toolOverlayItem.visible = false
-        floatingToolbar.opacity = 0
-        exportBg.visible = true
-        function restoreLayers() {
-            gridCanvas.visible = true
-            selectionLayer.visible = true
-            toolOverlayItem.visible = true
-            floatingToolbar.opacity = 1
-            void wasToolbarVisible
-            exportBg.visible = false
-        }
-        const started = root.grabToImage(function(result) {
-            // On a failed save, skip the follow-up (copy/PDF) and report it.
-            const saved = result.saveToFile(fileUrl)
-            if (saved && afterSave) afterSave(fileUrl)
-            restoreLayers()
-            if (!saved) root.imageSaveFailed(fileUrl)
-        })
-        if (!started) { restoreLayers(); root.imageSaveFailed(fileUrl) }
-    }
-
-    function exportPNG(fileUrl) { _grabClean(fileUrl, null) }
-
-    // Grabs a clean (no grid/selection/overlay) PNG, then invokes afterSave(url) —
-    // used to feed AppController.exportPdf() the same clean render Copy-as-Image uses.
-    function exportForPrint(fileUrl, afterSave) { _grabClean(fileUrl, afterSave) }
-
+    // Drawn by the export renderer, not grabbed from the window: the picture holds the whole
+    // drawing, without selection or warning colours. MainWindow.qml handles the reply.
     function copyAsImage() {
-        const tmp = AppController.tempPngPath().replace(/\\/g, "/")
-        const tmpUrl = Qt.url(tmp.startsWith("/") ? ("file://" + tmp) : ("file:///" + tmp))
-        _grabClean(tmpUrl, function(url) { AppController.copyImageToClipboard(url) })
+        _commitNudge()
+        sketch.requestProjectSerialization("copy_image")
     }
 
     function zoomAt(cx, cy, factor) {
@@ -757,14 +726,6 @@ Item {
         const fNew = root.chemScale
         offsetX = cx - chem.x * fNew
         offsetY = cy - chem.y * fNew
-    }
-
-    Rectangle {
-        id: exportBg
-        anchors.fill: parent
-        color: "white"
-        z: -1
-        visible: false
     }
 
     // Subtle dot grid overlay

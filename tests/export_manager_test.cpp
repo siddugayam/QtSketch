@@ -10,6 +10,10 @@
 #include <QUrl>
 #include <QVariantMap>
 #include <QTimer>
+#include <QClipboard>
+#include <QJsonDocument>
+#include "app/molecule/EditableMolecule.h"
+#include "app/molecule/ProjectFile.h"
 #include "app/render/ExportManager.h"
 
 static int g_pass = 0, g_fail = 0;
@@ -218,6 +222,44 @@ int main() {
         CHECK(spyUpper.count() == 1 && spyUpper.takeFirst()[0].toBool(), "uppercase PNG export succeeded");
         CHECK(QFileInfo::exists(upperPngPath), "uppercase PNG output file exists");
         QFile::remove(upperPngPath);
+
+        // Test 8: Copy as Image puts the exported picture on the clipboard
+        std::printf("--- Test 8: copyProjectToClipboard ---\n");
+        {
+            EditableMolecule mol(benzeneMolfile);
+            const AtomId first = mol.atomIdsInIndigoOrder().first();
+            const auto copy = [&](const QString& json) {
+                QSignalSpy spy(&manager, &ExportManager::imageCopied);
+                manager.copyProjectToClipboard(json);
+                if (spy.isEmpty()) spy.wait(10000);
+                return spy.count() == 1 ? spy.takeFirst() : QList<QVariant>{false, QStringLiteral("no reply")};
+            };
+            const auto projectJson = [&]() {
+                return QString::fromUtf8(QJsonDocument(ProjectFile::toJson(mol, DrawingStyle::defaults(),
+                                                                           PageSettings::defaults())).toJson());
+            };
+            CHECK(copy(projectJson())[0].toBool(), "Copy as Image succeeds");
+            const QImage copied = QGuiApplication::clipboard()->image();
+
+            const QString path = tempDir.filePath("same.png");
+            QVariantMap opts;
+            opts["dpi"] = 300;
+            QSignalSpy spyPng(&manager, &ExportManager::exportFinished);
+            manager.exportProjectToFile(projectJson(), QUrl::fromLocalFile(path), "png", opts);
+            CHECK(waitForExport(manager, spyPng, 10000) && spyPng.takeFirst()[0].toBool(), "setup: PNG export of the same document");
+            CHECK(!copied.isNull() && copied.convertToFormat(QImage::Format_RGB32) == QImage(path).convertToFormat(QImage::Format_RGB32),
+                  "the copied picture is the one that Export writes at 300 dpi");
+
+            mol.setAtomAAM(first, 7);
+            mol.setAtomCheckWarningText(first, QStringLiteral("valence"));
+            CHECK(copy(projectJson())[0].toBool() && QGuiApplication::clipboard()->image() != copied,
+                  "a map number of the document shows in the copied picture");
+
+            QGuiApplication::clipboard()->setText(QStringLiteral("kept"));
+            const QList<QVariant> bad = copy(QStringLiteral("not a project"));
+            CHECK(!bad[0].toBool() && !bad[1].toString().isEmpty(), "a snapshot that cannot be read is reported");
+            CHECK(QGuiApplication::clipboard()->text() == QLatin1String("kept"), "and the clipboard is left as it was");
+        }
     }
 
     std::printf("\nSummary: %d passed, %d failed.\n", g_pass, g_fail);

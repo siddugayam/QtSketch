@@ -6,6 +6,7 @@
 #include <QString>
 #include <QSizeF>
 #include <QColor>
+#include <QImage>
 #include <QMarginsF>
 #include "RenderScene.h"
 
@@ -103,6 +104,10 @@ public:
     ~PngExporter();
 
     bool exportToFile(const RenderScene& scene, const QString& filePath) override;
+
+    // The picture that exportToFile writes, also used by Copy as Image.
+    // Null on failure; lastError() then says why.
+    QImage renderToImage(const RenderScene& scene);
 
     // Options
     QVariantMap exportOptions() const override;

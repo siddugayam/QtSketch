@@ -371,11 +371,11 @@ PngExporter::PngExporter(QObject* parent)
 PngExporter::~PngExporter() {
 }
 
-bool PngExporter::exportToFile(const RenderScene& scene, const QString& filePath) {
+QImage PngExporter::renderToImage(const RenderScene& scene) {
     clearError();
     if (m_dpi <= 0 || m_dpi > 2400) {
         setError(QStringLiteral("Invalid PNG export resolution (%1 DPI)").arg(m_dpi));
-        return false;
+        return QImage();
     }
     
     // Get scene bounds in pixels at the specified DPI
@@ -384,13 +384,13 @@ bool PngExporter::exportToFile(const RenderScene& scene, const QString& filePath
     const double rawH = std::ceil(sceneBoundsPx.height());
     if (!std::isfinite(rawW) || !std::isfinite(rawH) || rawW <= 0.0 || rawH <= 0.0) {
         setError(QStringLiteral("Cannot export empty or invalid scene bounds to PNG"));
-        return false;
+        return QImage();
     }
     const QRectF sceneBoundsMm = scene.mmBounds();
     constexpr double kMaxSceneMm = 352777.0; // matches 1,000,000 pt SVG ceiling
     if (sceneBoundsMm.width() > kMaxSceneMm || sceneBoundsMm.height() > kMaxSceneMm) {
         setError(QStringLiteral("PNG export dimensions exceed the supported scene limit"));
-        return false;
+        return QImage();
     }
     constexpr double kMaxSidePx = 16384.0;
     constexpr double kMaxTotalPx = 67108864.0; // 64 MP (~256 MB ARGB32)
@@ -414,7 +414,7 @@ bool PngExporter::exportToFile(const RenderScene& scene, const QString& filePath
     QImage image(imageSize, QImage::Format_ARGB32);
     if (image.isNull()) {
         setError(QStringLiteral("Failed to allocate PNG image buffer"));
-        return false;
+        return QImage();
     }
     // An invalid colour (e.g. an unparseable option string) would fill black; use white instead.
     image.fill(m_backgroundColor.isValid() ? m_backgroundColor : QColor(Qt::white));
@@ -427,7 +427,7 @@ bool PngExporter::exportToFile(const RenderScene& scene, const QString& filePath
     QPainter painter(&image);
     if (!painter.isActive()) {
         setError(QStringLiteral("Failed to create PNG painter"));
-        return false;
+        return QImage();
     }
     
     // Set up coordinate system
@@ -458,12 +458,16 @@ bool PngExporter::exportToFile(const RenderScene& scene, const QString& filePath
     painter.restore();
     painter.end();
     
-    // Save image
+    return image;
+}
+
+bool PngExporter::exportToFile(const RenderScene& scene, const QString& filePath) {
+    const QImage image = renderToImage(scene);
+    if (image.isNull()) return false;
     if (!image.save(filePath, "PNG")) {
         setError(QStringLiteral("Failed to save PNG file"));
         return false;
     }
-    
     return true;
 }
 

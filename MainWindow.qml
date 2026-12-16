@@ -1265,6 +1265,7 @@ ApplicationWindow {
                 render_svg: (data) => window.exportCurrentDocument(data, "svg"),
                 render_pdf: (data) => window.exportCurrentDocument(data, "pdf"),
                 render_png: (data) => window.exportCurrentDocument(data, "png"),
+                copy_image: (data) => window.copyDocumentAsImage(data),
                 render_grid: (data) => indigoSvc.renderReactionGridToFile(data, window.pendingRenderUrl, "pdf"),
                 automap: (data) => { window.tagAsync("mapping"); indigoSvc.autoMapReaction(data); },
                 ionize: (data) => { window.tagAsync("ionize"); indigoSvc.ionizeAtPh(data, window.pendingIonizePh); },
@@ -2110,12 +2111,6 @@ ApplicationWindow {
                                             d[modelData] = isDirty
                                             window.dirtyDocs = d
                                         }
-                                        onImageSaveFailed: function(fileUrl) {
-                                            messageDialogsGroup.workerErrorDialog.errorText =
-                                                "The canvas image could not be written to " + fileUrl + "."
-                                            messageDialogsGroup.workerErrorDialog.severe = false
-                                            messageDialogsGroup.workerErrorDialog.open()
-                                        }
                                         Component.onCompleted: {
                                             if (modelData === DocumentManager.activeDocId) window.activeCanvas = canvasInstance
                                         }
@@ -2719,8 +2714,26 @@ ApplicationWindow {
         })
     }
 
+    function copyDocumentAsImage(projectJson) {
+        if (!canvasHasAnyContent(activeSketch)) {
+            reportCopyImage("the canvas is empty.")
+            return
+        }
+        ExportManager.copyProjectToClipboard(projectJson, {
+            showExplicitH: activeCanvas ? activeCanvas.showExplicitH : false
+        })
+    }
+    function reportCopyImage(why) {
+        messageDialogsGroup.workerErrorDialog.errorText = "Copy as Image: nothing was copied, " + why
+        messageDialogsGroup.workerErrorDialog.severe = false
+        messageDialogsGroup.workerErrorDialog.open()
+    }
+
     Connections {
         target: ExportManager
+        function onImageCopied(success, error) {
+            if (!success) window.reportCopyImage("the picture could not be drawn (" + error + ").")
+        }
         function onExportFinished(success, error) {
             // A successful export can still carry a note (e.g. some structures were skipped).
             if (!success || error) {

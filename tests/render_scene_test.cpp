@@ -600,8 +600,8 @@ int main(int argc, char** argv) {
         RenderScene s;
         CHECK(s.build(p, style, page), "diagonal multitail arrow builds");
         const QRectF bounds = s.modelBounds();
-        CHECK(bounds.right() > 3.3 && bounds.top() < -4.4,
-              "multitail arrow bounds include the tip and its stroke");
+        CHECK(bounds.right() > 3.0 && bounds.right() < 3.15 && bounds.top() < -4.0 && bounds.top() > -4.15,
+              "multitail arrow bounds end at the tip and its stroke");
         // The vertical head has wings extending past both sides of its shaft.
         p.multitailArrows[0].headOffsetX = 0.0;
         DrawingStyle arrowStyle = style;
@@ -722,13 +722,105 @@ int main(int argc, char** argv) {
                   && arrowScene(QStringLiteral("equilibrium-FF"), equilibrium)
                   && arrowScene(QStringLiteral("open-angle"), openAngle),
               "arrow-kind scenes build");
-        CHECK(equilibrium.modelBounds().left() < filled.modelBounds().left() - 0.3,
-              "equilibrium arrow bounds include the head at the tail end");
-        CHECK(openAngle.modelBounds().right() > 3.0 &&
-                  openAngle.modelBounds().right() < filled.modelBounds().right() - 0.4 &&
+        // Every head ends at the arrow's own end point, as on the canvas.
+        CHECK(filled.modelBounds().right() > 3.0 && filled.modelBounds().right() < 3.15
+                  && equilibrium.modelBounds().left() < 0.0 && equilibrium.modelBounds().left() > -0.15,
+              "filled arrowheads do not extend past the end points");
+        CHECK(equilibrium.modelBounds().height() > 0.4, "equilibrium arrow bounds include the head wings");
+        CHECK(openAngle.modelBounds().right() > 3.0 && openAngle.modelBounds().right() < 3.15 &&
                   openAngle.modelBounds().top() < -0.29 &&
                   openAngle.modelBounds().bottom() > 0.29,
               "open-angle arrow places its apex at the endpoint and includes rear wings");
+
+        // ---- What the painted picture holds (points are in model units) ----
+        PngExporter painter300;
+        painter300.setResolution(300);
+        auto inkAt = [](const RenderScene& sc, const QImage& img, double x, double y) {
+            const double k = sc.modelToMmScale() * 300.0 / 25.4;
+            const int px = qRound((x - sc.modelBounds().left()) * k), py = qRound((y - sc.modelBounds().top()) * k);
+            for (int dy = -1; dy <= 1; ++dy)
+                for (int dx = -1; dx <= 1; ++dx)
+                    if (img.rect().contains(px + dx, py + dy) && qGray(img.pixel(px + dx, py + dy)) < 128) return true;
+            return false;
+        };
+        auto inkInRect = [&](const RenderScene& sc, const QImage& img, double x0, double y0, double x1, double y1) {
+            for (double y = y0; y <= y1; y += 0.02)
+                for (double x = x0; x <= x1; x += 0.02)
+                    if (inkAt(sc, img, x, y)) return true;
+            return false;
+        };
+        {
+            const QImage img = painter300.renderToImage(equilibrium);
+            CHECK(!img.isNull() && inkAt(equilibrium, img, 1.5, 0.0), "the equilibrium arrow has a shaft");
+            CHECK(inkAt(equilibrium, img, 0.30, 0.1) && inkAt(equilibrium, img, 2.70, 0.1),
+                  "both equilibrium heads lie inside the arrow");
+        }
+        // Text beside an arrow: always next to the line, never across it.
+        auto textArrow = [&](double x2, double y2, RenderScene& out) {
+            RenderPrimitives p;
+            RxnArrowPrim a; a.id = 0; a.p1x = 0.0; a.p1y = 0.0; a.p2x = x2; a.p2y = y2;
+            a.mode = QStringLiteral("filled-triangle");
+            a.conditionsAbove = QStringLiteral("reagent");
+            p.rxnArrows.append(a);
+            return out.build(p, style, page);
+        };
+        {
+            RenderScene vertical, slanted;
+            CHECK(textArrow(0.0, 6.0, vertical) && textArrow(6.0, 6.0, slanted), "arrows with text build");
+            const QImage img = painter300.renderToImage(vertical);
+            CHECK(!inkInRect(vertical, img, 0.08, 2.0, 0.13, 4.0) && !inkInRect(vertical, img, -1.0, 2.0, -0.08, 4.0)
+                      && inkInRect(vertical, img, 0.2, 2.5, 1.5, 3.5),
+                  "text of a vertical arrow stands beside the line");
+            const QImage diag = painter300.renderToImage(slanted);
+            bool clear = true;
+            for (double t = 1.5; t < 4.5; t += 0.02)
+                if (inkAt(slanted, diag, t + 0.08, t - 0.08) || inkAt(slanted, diag, t - 0.08, t + 0.08)) clear = false;
+            CHECK(clear, "text of a slanted arrow does not touch the line");
+            CHECK(vertical.modelBounds().right() > 1.0 && vertical.modelBounds().left() > -0.45,
+                  "the bounds follow the text to its side of the arrow");
+        }
+        // Double bond: second line 0.18 from the first and 15% shorter at each end, as on the canvas.
+        auto twoCarbons = [&](int order, int aam, const QString& label) {
+            RenderPrimitives p;
+            AtomPrim a0; a0.id = 1; a0.x = 0.0; a0.y = 0.0; a0.element = label; a0.label = label; a0.aam = aam;
+            AtomPrim a1; a1.id = 2; a1.x = 1.5; a1.y = 0.0; a1.element = "C"; a1.label = "C";
+            BondPrim b; b.id = 1; b.begin = 1; b.end = 2; b.type = order;
+            p.atoms = {a0, a1};
+            p.bonds.append(b);
+            return p;
+        };
+        {
+            RenderScene s2;
+            s2.build(twoCarbons(2, 0, QStringLiteral("C")), style, page);
+            const QImage img = painter300.renderToImage(s2);
+            CHECK(inkAt(s2, img, 0.75, 0.18) && inkAt(s2, img, 0.28, 0.18) && inkAt(s2, img, 1.22, 0.18),
+                  "the second line of a double bond lies 0.18 from the first");
+            CHECK(!inkAt(s2, img, 0.14, 0.18) && !inkAt(s2, img, 1.36, 0.18),
+                  "the second line of a double bond is shortened at both ends");
+        }
+        // Map numbers are exported; R/S labels and attachment-point marks are not.
+        {
+            RenderScene plain, mapped, hetero, heteroMapped, marks;
+            plain.build(twoCarbons(1, 0, QStringLiteral("C")), style, page);
+            mapped.build(twoCarbons(1, 12, QStringLiteral("C")), style, page);
+            hetero.build(twoCarbons(1, 0, QStringLiteral("N")), style, page);
+            heteroMapped.build(twoCarbons(1, 12, QStringLiteral("N")), style, page);
+            const QImage plainImg = painter300.renderToImage(plain);
+            const QImage mappedImg = painter300.renderToImage(mapped);
+            CHECK(mapped.modelBounds().width() > plain.modelBounds().width() + 0.1,
+                  "the bounds include the map number of a plain carbon");
+            CHECK(inkInRect(mapped, mappedImg, -0.9, -0.3, -0.06, 0.3), "a plain carbon shows its map number");
+            CHECK(heteroMapped.modelBounds().top() <= hetero.modelBounds().top()
+                      && painter300.renderToImage(heteroMapped) != painter300.renderToImage(hetero),
+                  "a labelled atom shows its map number");
+            RenderPrimitives p = twoCarbons(1, 0, QStringLiteral("N"));
+            p.atoms[0].cipLabel = QStringLiteral("R");
+            p.atoms[0].attachmentPoints = 1;
+            marks.build(p, style, page);
+            CHECK(painter300.renderToImage(marks) == painter300.renderToImage(hetero),
+                  "R/S labels and attachment-point marks are left out");
+            CHECK(!plainImg.isNull(), "setup: the plain picture renders");
+        }
 
         // Curved mechanism arrow with coinciding endpoints still includes control point & head bounds.
         {

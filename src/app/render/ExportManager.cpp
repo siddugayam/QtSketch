@@ -14,7 +14,9 @@
 #include <QDebug>
 #include <QtConcurrent>
 #include <QPointer>
-#include <QCoreApplication>
+#include <QClipboard>
+#include <QGuiApplication>
+#include <QImage>
 #include <QJsonObject>
 #include <cmath>
 
@@ -268,6 +270,28 @@ void ExportManager::exportProjectToFile(const QString& projectJson, const QUrl& 
 
         emitOnGuiThread(self, [success, error](ExportManager* m) {
             emit m->exportFinished(success, error);
+        });
+    });
+}
+
+void ExportManager::copyProjectToClipboard(const QString& projectJson, const QVariantMap& options) {
+    QPointer<ExportManager> self = this;
+    (void)QtConcurrent::run([self, projectJson, options]() {
+        QImage image;
+        QString error;
+        RenderScene scene;
+        if (ExportManager::buildSceneFromProjectJson(projectJson, scene, options)) {
+            PngExporter exporter;
+            exporter.setResolution(300); // enough for print, and small enough for a clipboard
+            exporter.setExportOptions(options);
+            image = exporter.renderToImage(scene);
+            if (image.isNull()) error = exporter.lastError();
+        } else {
+            error = QStringLiteral("Failed to build render scene from document snapshot");
+        }
+        emitOnGuiThread(self, [image, error](ExportManager* m) {
+            if (!image.isNull()) QGuiApplication::clipboard()->setImage(image);
+            emit m->imageCopied(!image.isNull(), error);
         });
     });
 }
