@@ -110,6 +110,7 @@ MSIOResult MgfReader::parseDevice(QIODevice* device,
     bool defaultsUnsigned = false;
     std::vector<bool> precursorUnsigned;
     qint64 nextPeakId = 1;
+    int negativeIntensityCount = 0;
     qint64 lineNum = 0;
     int multiChargeCount = 0;
     int unknownChargeCount = 0;
@@ -246,12 +247,12 @@ MSIOResult MgfReader::parseDevice(QIODevice* device,
                 curPrec.isolationTargetMz = pmz;
                 if (parts.size() >= 2) {
                     double pint = 0.0;
-                    if (!parseCNumber(parts[1], pint) || pint < 0.0) {
+                    if (!parseCNumber(parts[1], pint)) {
                         res.error = QStringLiteral("MGF line %1: invalid PEPMASS intensity '%2'").arg(lineNum).arg(val);
                         return res;
                     }
                     curPrec.hasPeakIntensity = true;
-                    curPrec.peakIntensity = pint;
+                    curPrec.peakIntensity = clampNegativeIntensity(pint, negativeIntensityCount);
                 }
                 if (parts.size() >= 3 && isUnknownMgfCharge(QString::fromUtf8(parts[2]))) {
                     // Charge 0 means unknown, as for CHARGE=0; leave hasChargeState false.
@@ -377,7 +378,7 @@ MSIOResult MgfReader::parseDevice(QIODevice* device,
         }
         double mz = 0.0;
         double intensity = 0.0;
-        if (!parseCNumber(cols[0], mz) || !parseCNumber(cols[1], intensity) || mz < 0.0 || intensity < 0.0) {
+        if (!parseCNumber(cols[0], mz) || !parseCNumber(cols[1], intensity) || mz < 0.0) {
             res.error = QStringLiteral("MGF line %1: invalid peak m/z or intensity '%2'")
                             .arg(lineNum)
                             .arg(QString::fromUtf8(line.left(80)));
@@ -390,7 +391,7 @@ MSIOResult MgfReader::parseDevice(QIODevice* device,
         MSPeak pk;
         pk.id = nextPeakId++;
         pk.mz = mz;
-        pk.intensity = intensity;
+        pk.intensity = clampNegativeIntensity(intensity, negativeIntensityCount);
         if (cols.size() >= 3) {
             QByteArray extra;
             for (qsizetype ci = 2; ci < cols.size(); ++ci) {
@@ -419,6 +420,7 @@ MSIOResult MgfReader::parseDevice(QIODevice* device,
         res.warnings.append(QStringLiteral("MGF: %1 CHARGE value(s) were 0 or empty and were treated as unknown charge.")
                                 .arg(unknownChargeCount));
     }
+    appendNegativeIntensityWarning(res.warnings, QStringLiteral("MGF"), negativeIntensityCount);
     res.ok = true;
     res.experiment = std::move(exp);
     return res;

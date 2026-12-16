@@ -1374,6 +1374,66 @@ static void test_importExportRobustness() {
           "mzML with zero spectra imports with a 'no spectra' warning");
 }
 
+static void test_negativeIntensitiesAreClamped() {
+    std::printf("--- Test 13: negative intensities are set to 0 with a warning ---\n");
+    const auto mzml = [](const std::vector<double>& mz, const std::vector<double>& intensity) {
+        const auto array = [](const char* kind, const std::vector<double>& values) {
+            return QByteArrayLiteral("<binaryDataArray><cvParam accession=\"MS:1000523\"/>"
+                                     "<cvParam accession=\"MS:1000576\"/><cvParam accession=\"") +
+                   kind + QByteArrayLiteral("\"/><binary>") + makeRawFloatBytes(values, true, false) +
+                   QByteArrayLiteral("</binary></binaryDataArray>");
+        };
+        QByteArray spectra;
+        for (int scan = 1; scan <= 2; ++scan) {
+            spectra += "<spectrum index=\"" + QByteArray::number(scan - 1) + "\" id=\"scan=" +
+                       QByteArray::number(scan) + "\" defaultArrayLength=\"" +
+                       QByteArray::number(static_cast<int>(mz.size())) +
+                       "\"><cvParam accession=\"MS:1000511\" value=\"2\"/><precursorList count=\"1\"><precursor>"
+                       "<selectedIonList count=\"1\"><selectedIon><cvParam accession=\"MS:1000744\" value=\"400.2\"/>"
+                       "<cvParam accession=\"MS:1000042\" value=\"-3\"/></selectedIon></selectedIonList>"
+                       "</precursor></precursorList><binaryDataArrayList count=\"2\">" +
+                       array("MS:1000514", mz) + array("MS:1000515", intensity) +
+                       "</binaryDataArrayList></spectrum>";
+        }
+        return "<?xml version=\"1.0\"?><mzML><run><spectrumList count=\"2\">" + spectra +
+               "</spectrumList></run></mzML>";
+    };
+    const auto clamped = [](const ms::MSIOResult& r, const QString& warning) {
+        if (!r.ok || r.experiment.spectra.empty() || r.warnings.filter(warning).size() != 1) return false;
+        const auto& peaks = r.experiment.spectra.front().peaks;
+        return peaks.size() == 3 && peaks[0].intensity == 10.0 && peaks[1].mz == 200.0 &&
+               peaks[1].intensity == 0.0 && peaks[2].intensity == 5.0;
+    };
+
+    const auto mz = ms::MzmlReader::readBytes(mzml({100.0, 200.0, 300.0}, {10.0, -0.5, 5.0}));
+    CHECK(clamped(mz, QStringLiteral("mzML: 4 negative intensity value(s)")) &&
+              mz.experiment.spectra.front().precursors.front().peakIntensity == 0.0,
+          "mzML: negative peak and precursor intensities become 0, with one warning for the whole file");
+    const auto mgf = ms::MgfReader::readBytes(
+        QByteArrayLiteral("BEGIN IONS\nPEPMASS=400.2 -3\n100 10\n200 -0.5\n300 5\nEND IONS\n"));
+    CHECK(clamped(mgf, QStringLiteral("MGF: 2 negative intensity value(s)")) &&
+              mgf.experiment.spectra.front().precursors.front().peakIntensity == 0.0,
+          "MGF: negative peak and PEPMASS intensities become 0, with a warning");
+    const auto msp = ms::MspReader::readBytes(
+        QByteArrayLiteral("Name: X\nNum Peaks: 3\n100 10; 200 -0.5; 300 5\n"));
+    CHECK(clamped(msp, QStringLiteral("MSP: 1 negative intensity value(s)")),
+          "MSP: a negative intensity becomes 0, with a warning");
+    const auto dta = ms::DtaReader::readBytes(QByteArrayLiteral("1001.5 2\n100 10\n200 -0.5\n300 5\n"));
+    CHECK(clamped(dta, QStringLiteral("DTA: 1 negative intensity value(s)")),
+          "DTA: a negative intensity becomes 0, with a warning");
+
+    CHECK(!ms::MzmlReader::readBytes(mzml({-100.0, 200.0}, {10.0, 5.0})).ok, "mzML: a negative m/z is refused");
+    CHECK(!ms::MgfReader::readBytes(QByteArrayLiteral("BEGIN IONS\nPEPMASS=400.2\n-100 10\nEND IONS\n")).ok,
+          "MGF: a negative m/z is refused");
+    CHECK(!ms::MspReader::readBytes(QByteArrayLiteral("Name: X\nNum Peaks: 1\n-100 10\n")).ok,
+          "MSP: a negative m/z is refused");
+    CHECK(!ms::DtaReader::readBytes(QByteArrayLiteral("1001.5 2\n-100 10\n")).ok, "DTA: a negative m/z is refused");
+
+    const auto clean = ms::DtaReader::readBytes(QByteArrayLiteral("1001.5 2\n100 10\n200 0\n"));
+    CHECK(clean.ok && !anyContainsWarning(clean.warnings, QStringLiteral("negative")),
+          "a file without negative intensities gets no such warning");
+}
+
 int main(int argc, char** argv) {
     QGuiApplication app(argc, argv);
     test_mzmlEncodingsAndRefParamGroups();
@@ -1390,6 +1450,7 @@ int main(int argc, char** argv) {
     test_indexedOffsetsAndChecksum();
     test_cancellationAndStaleImports();
     test_importExportRobustness();
+    test_negativeIntensitiesAreClamped();
 
     std::printf("\nSummary: %d passed, %d failed.\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

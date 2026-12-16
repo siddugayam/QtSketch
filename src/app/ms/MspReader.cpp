@@ -95,6 +95,7 @@ MSIOResult MspReader::parseDevice(QIODevice* device,
     bool chargeFromField = false;
     int expectedPeaks = -1;
     qint64 nextPeakId = 1;
+    int negativeIntensityCount = 0;
     qint64 lineNum = 0;
 
     auto finalizeRecord = [&]() -> bool {
@@ -322,7 +323,8 @@ MSIOResult MspReader::parseDevice(QIODevice* device,
                 const qsizetype start = pos++;
                 while (pos < trimmed.size() && !isDelimiter(trimmed[pos]) && trimmed[pos] != '"') ++pos;
                 double value = 0.0;
-                if (!parseMspDouble(trimmed.sliced(start, pos - start), value) || value < 0.0) {
+                if (!parseMspDouble(trimmed.sliced(start, pos - start), value) ||
+                    (!hasMz && value < 0.0)) {
                     res.error = QStringLiteral("MSP line %1: invalid peak m/z or intensity '%2'")
                                     .arg(lineNum)
                                     .arg(QString::fromUtf8(trimmed.left(60)));
@@ -336,7 +338,7 @@ MSIOResult MspReader::parseDevice(QIODevice* device,
                     MSPeak pk;
                     pk.id = nextPeakId++;
                     pk.mz = mz;
-                    pk.intensity = value;
+                    pk.intensity = clampNegativeIntensity(value, negativeIntensityCount);
                     curSpec.peaks.push_back(std::move(pk));
                     canAnnotate = true;
                 } else {
@@ -360,6 +362,7 @@ MSIOResult MspReader::parseDevice(QIODevice* device,
         return res;
     }
 
+    appendNegativeIntensityWarning(res.warnings, QStringLiteral("MSP"), negativeIntensityCount);
     res.ok = true;
     res.experiment = std::move(exp);
     return res;

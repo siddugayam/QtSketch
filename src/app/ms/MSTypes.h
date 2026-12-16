@@ -249,6 +249,19 @@ struct MSIOResult {
     QStringList warnings;
 };
 
+// Subtracting a baseline can leave small negative intensities. The readers set
+// them to 0 and count them, and report the count once per file.
+inline double clampNegativeIntensity(double intensity, int& clampedCount) {
+    if (!(intensity < 0.0)) return intensity;
+    ++clampedCount;
+    return 0.0;
+}
+
+inline void appendNegativeIntensityWarning(QStringList& warnings, const QString& format, int clampedCount) {
+    if (clampedCount <= 0) return;
+    warnings.append(QStringLiteral("%1: %2 negative intensity value(s) were set to 0.").arg(format).arg(clampedCount));
+}
+
 struct MSExportOptions {
     bool zlibCompress = true;
     bool use64BitMz = true;

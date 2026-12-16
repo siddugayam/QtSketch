@@ -196,6 +196,7 @@ bool parseSpectrumElement(QXmlStreamReader& xml,
                           qint64& nextPeakId,
                           MSSpectrum& spec,
                           MzmlIgnoredCvs& ignored,
+                          int& negativeIntensityCount,
                           QStringList& warnings,
                           QString& errorOut) {
     const QXmlStreamAttributes sAttrs = xml.attributes();
@@ -287,6 +288,7 @@ bool parseSpectrumElement(QXmlStreamReader& xml,
         } else if (sTag == QLatin1String("precursor")) {
             MSPrecursorInfo prec;
             if (!parseMzmlPrecursorElement(xml, spec.id, refGroups, prec, errorOut, &ignored)) return false;
+            prec.peakIntensity = clampNegativeIntensity(prec.peakIntensity, negativeIntensityCount);
             spec.precursors.push_back(std::move(prec));
         } else if (sTag == QLatin1String("binaryDataArray")) {
             if (!parseBinaryDataArrayElement(xml, defaultArrayLength, refGroups, spec, sink, warnings, errorOut)) {
@@ -308,11 +310,12 @@ bool parseSpectrumElement(QXmlStreamReader& xml,
     }
     spec.peaks.resize(sink.mz.size());
     for (size_t i = 0; i < sink.mz.size(); ++i) {
-        if (sink.mz[i] < 0.0 || sink.intensity[i] < 0.0) {
-            errorOut = QStringLiteral("Spectrum '%1' contains negative m/z or intensity value").arg(spec.id);
+        if (sink.mz[i] < 0.0) {
+            errorOut = QStringLiteral("Spectrum '%1' contains a negative m/z value").arg(spec.id);
             return false;
         }
-        spec.peaks[i] = MSPeak{nextPeakId++, sink.mz[i], sink.intensity[i], {}};
+        spec.peaks[i] = MSPeak{nextPeakId++, sink.mz[i],
+                               clampNegativeIntensity(sink.intensity[i], negativeIntensityCount), {}};
     }
     spec.recomputeSummaryMetrics();
     return true;
@@ -358,6 +361,7 @@ MSIOResult MzmlReader::parseDevice(QIODevice* device,
     bool isIndexedWrapper = false;
     QHash<QString, MzmlParamBlock> refGroups;
     qint64 nextPeakId = 1;
+    int negativeIntensityCount = 0;
     MzmlIgnoredCvs ignoredCvs;
     int chromatogramCount = 0;
     int suppArrayCount = 0;
@@ -413,7 +417,8 @@ MSIOResult MzmlReader::parseDevice(QIODevice* device,
             }
         } else if (tag == QLatin1String("spectrum")) {
             MSSpectrum spec;
-            if (!parseSpectrumElement(xml, refGroups, cancelFlag, static_cast<int>(exp.spectra.size()), nextPeakId, spec, ignoredCvs, res.warnings, res.error)) {
+            if (!parseSpectrumElement(xml, refGroups, cancelFlag, static_cast<int>(exp.spectra.size()), nextPeakId, spec, ignoredCvs,
+                                      negativeIntensityCount, res.warnings, res.error)) {
                 return res;
             }
             int suppInSpectrum = 0;
@@ -482,6 +487,7 @@ MSIOResult MzmlReader::parseDevice(QIODevice* device,
     if (exp.spectra.empty()) {
         res.warnings.append(QStringLiteral("mzML: file contains no spectra."));
     }
+    appendNegativeIntensityWarning(res.warnings, QStringLiteral("mzML"), negativeIntensityCount);
     res.ok = true;
     res.experiment = std::move(exp);
     return res;
