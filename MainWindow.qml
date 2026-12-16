@@ -190,6 +190,8 @@ ApplicationWindow {
     }
 
     onActiveCanvasChanged: {
+        window._marginDragActive = false
+        window._marginDragBase = null
         if (activeCanvas && activeCanvas.sketch) {
             AppController.setV8Process(activeCanvas.sketch)
             const docId = DocumentManager.activeDocId
@@ -1431,11 +1433,15 @@ ApplicationWindow {
                 if (handler) handler(data);
             }
             function onStateUpdated(state, selection, dirty, undoState, redoState, result) {
-                // Undo, redo and Settings can change the page. Async check/stereo/selection replies
-                // that arrive during a margin drag must not put the old margin back.
-                const asyncOnly = result === "checkUpdated" || result === "stereoUpdated" || result === "selectionOnly"
-                if ((!window._marginDragActive || !asyncOnly) && activeCanvas && activeCanvas.sketch === activeSketch)
-                    window.syncUiFromDocumentPageSettings(activeSketch.getPageSettings())
+                // Undo, redo and Settings can change the page. During a margin drag, keep the
+                // live preview unless the document's own page settings changed from the drag base.
+                if (activeCanvas && activeCanvas.sketch === activeSketch) {
+                    const ps = activeSketch.getPageSettings()
+                    if (!window._marginDragActive || window.pageSettingsChangedFromDragBase(ps)) {
+                        if (window._marginDragActive) window._marginDragBase = ps
+                        window.syncUiFromDocumentPageSettings(ps)
+                    }
+                }
                 if (result !== "stereoUpdated" && result !== "checkUpdated" && result !== "selectionOnly") {
                     propUpdateTimer.restart()
                     // A generated name is only valid for the exact structure it was
@@ -1759,6 +1765,7 @@ ApplicationWindow {
 
                             onPressed: (mouse) => {
                                 window._marginDragActive = true
+                                window.captureMarginDragBase()
                                 let parentPos = mapToItem(parent, mouse.x, mouse.y)
                                 dragStartX = parentPos.x
                                 marginStartX = window.pageMargins.left
@@ -1804,6 +1811,7 @@ ApplicationWindow {
 
                             onPressed: (mouse) => {
                                 window._marginDragActive = true
+                                window.captureMarginDragBase()
                                 let parentPos = mapToItem(parent, mouse.x, mouse.y)
                                 dragStartX = parentPos.x
                                 marginStartX = window.pageMargins.right
@@ -1972,6 +1980,7 @@ ApplicationWindow {
 
                                 onPressed: (mouse) => {
                                     window._marginDragActive = true
+                                    window.captureMarginDragBase()
                                     let parentPos = mapToItem(parent, mouse.x, mouse.y)
                                     dragStartY = parentPos.y
                                     marginStartY = window.pageMargins.top
@@ -2017,6 +2026,7 @@ ApplicationWindow {
 
                                 onPressed: (mouse) => {
                                     window._marginDragActive = true
+                                    window.captureMarginDragBase()
                                     let parentPos = mapToItem(parent, mouse.x, mouse.y)
                                     dragStartY = parentPos.y
                                     marginStartY = window.pageMargins.bottom
@@ -2703,8 +2713,22 @@ ApplicationWindow {
     }
     // A change by the user (ruler margins, page-size box): one undo step, and the tab is modified.
     property bool _marginDragActive: false
+    property var _marginDragBase: null
+    function captureMarginDragBase() {
+        _marginDragBase = activeSketch ? activeSketch.getPageSettings() : null
+    }
+    function pageSettingsChangedFromDragBase(ps) {
+        if (!ps || !_marginDragBase) return false
+        return ps.widthMm !== _marginDragBase.widthMm ||
+               ps.heightMm !== _marginDragBase.heightMm ||
+               ps.marginLeftMm !== _marginDragBase.marginLeftMm ||
+               ps.marginRightMm !== _marginDragBase.marginRightMm ||
+               ps.marginTopMm !== _marginDragBase.marginTopMm ||
+               ps.marginBottomMm !== _marginDragBase.marginBottomMm
+    }
     function endMarginDrag(commit) {
         _marginDragActive = false
+        _marginDragBase = null
         if (commit) commitPageSettings()
         if (activeSketch) syncUiFromDocumentPageSettings(activeSketch.getPageSettings())
     }
