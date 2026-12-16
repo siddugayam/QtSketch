@@ -162,12 +162,20 @@ public:
     Q_INVOKABLE void requestClipboardKet();
     // Import KET text as a paste at (cx, cy); returns true when a structure was inserted.
     Q_INVOKABLE bool importKetAtPosition(const QString& ket, double cx, double cy);
+    // Renders the active document via RenderScene and copies the rasterized PNG image to the OS clipboard.
+    Q_INVOKABLE bool copyAsImage();
     
     // Project file serialization
     Q_INVOKABLE void requestProjectSerialization(const QString& reqId);
     Q_INVOKABLE bool loadProject(const QUrl& fileUrl);
     Q_INVOKABLE bool saveProject(const QUrl& fileUrl);
     Q_INVOKABLE void setDirty(bool dirty);
+    // dirty, canUndo, canRedo and showExplicitH now, for a canvas that is created after the
+    // document it shows (the last stateUpdated signal went to its predecessor).
+    Q_INVOKABLE QVariantMap editState() const;
+    // Takes over the batch records of another document, to load one of them in a new tab.
+    Q_INVOKABLE void copySdfBatchFrom(V8Process* other);
+    Q_INVOKABLE void takeBatch(QObject* indigoService);
     // Changes whenever the document content changes (see DocumentState::editRevision).
     Q_INVOKABLE double editRevision() const;
     Q_INVOKABLE double chemistryRevision() const;
@@ -203,27 +211,22 @@ private:
     void applyLocalState(const QString &resultTag = QString());
 
     // Ports 40-serialize.js's _buildBatchRecordsFromStructs: builds the {count, records:
-    // [{index, label, thumb: {atoms, bonds}}]} JSON shape shared by deserializeRdfBatch/
-    // deserializeIndigoBatch/deserializeSdfBatch/realignSdfBatch. `count` is m_sdfBatch's true,
+    // [{index, label, thumb: {atoms, bonds}}]} JSON shape shared by takeBatch and
+    // realignSdfBatch. `count` is m_sdfBatch's true,
     // uncapped record count; the `records` array itself is capped at the first 500 entries,
     // matching the real code's own Math.min(count, 500) exactly.
     QString buildSdfBatchListJson() const;
 
-    // Shared by deserializeRdfBatch/deserializeIndigoBatch, whose real JS bodies are byte-
-    // identical (confirmed by direct source read) -- avoids literally duplicating the branch
-    // body twice the way the real JS does. recordsJson is JSON.stringify([{molfile: "..."}, ...]).
-    void handleDeserializeBatchFromMolfiles(const QString& recordsJson);
-
     std::unique_ptr<DocumentState> m_docState;   // always non-null; every document is C++-engine now
     TemplateLibrary* m_templateLibrary = nullptr;   // non-owning; null unless passed in at construction
+    void putCopyOnOsClipboard();
     QString m_docClipboardMol;   // C++-engine-only clipboard cache: set by copySelection/cutSelection,
                                   // read by pasteSelection. Mirrors the JS worker's module-level
                                   // _clipboard (90-dispatch.js:133-141, 40-serialize.js:120-123).
+    QJsonObject m_docClipboardExtras;
     SdfBatch m_sdfBatch;          // C++-engine-only staged batch, mirrors the JS worker's module-level
                                   // _sdfBatchRecords (40-serialize.js). Chemistry/Indigo work is
                                   // already fully implemented and tested in SdfBatch itself.
-    QHash<QString, QString> m_sdfProps;   // mirrors _sdfProps (40-serialize.js:2, starts as {}),
-                                            // populated by loadSdfBatchRecord, read by getSdfProps.
 
     QVariantMap m_primitives;
     QVariantMap m_selection;

@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import "js/Selection.js" as Selection
+import "js/RecentFiles.js" as RecentFiles
 
 // Extracted from MainWindow.qml (was the inline AppMenuBar{...} instance). Takes
 // the root ApplicationWindow via `win` (a required property, not an id lookup) —
@@ -24,11 +25,12 @@ AppMenuBar {
         MenuItemRow { text: "Save As…"; iconSource: "save.svg"; onTriggered: root.win.saveActive(true) }
 
         // Recent Files
-        Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.outline; opacity: 0.6; visible: root.win.uiSettings.recentFilesJoined !== "" }
+        Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.outline; opacity: 0.6; visible: recentFilesRepeater.count > 0 }
         Repeater {
-            model: root.win.uiSettings.recentFilesJoined ? root.win.uiSettings.recentFilesJoined.split("|") : []
+            id: recentFilesRepeater
+            model: RecentFiles.parse(root.win.uiSettings.recentFiles)
             MenuItemRow {
-                text: modelData.substring(modelData.lastIndexOf("/") + 1) || modelData
+                text: RecentFiles.displayName(modelData)
                 iconSource: "open.svg"
                 onTriggered: root.win.loadFromFile(Qt.url(modelData))
             }
@@ -217,6 +219,7 @@ AppMenuBar {
         MenuItemRow {
             text: "Import Spectrum (mzML / MGF / DTA / MSP)…"
             iconSource: "open.svg"
+            enabled: !(root.win.activeSketch && root.win.activeSketch.ms && root.win.activeSketch.ms.busy)
             onTriggered: root.win.fileDialogsGroup.msOpenDialog.open()
         }
         MenuItemRow {
@@ -229,7 +232,7 @@ AppMenuBar {
         MenuItemRow {
             text: "Clear Spectrum Data"
             iconSource: "clear.svg"
-            enabled: !!(root.win.activeSketch && root.win.activeSketch.ms && root.win.activeSketch.ms.hasExperiment)
+            enabled: !!(root.win.activeSketch && root.win.activeSketch.ms && root.win.activeSketch.ms.hasExperiment && !root.win.activeSketch.ms.busy)
             onTriggered: if (root.win.activeSketch && root.win.activeSketch.ms) root.win.activeSketch.ms.clearExperiment()
         }
         Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.outline; opacity: 0.6 }

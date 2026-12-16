@@ -283,9 +283,9 @@ Rectangle {
                                     }
                                     parts.push(p)
                                 }
-                                if (s.activationMethod) {
-                                    let a = s.activationMethod
-                                    if (s.hasCollisionEnergy) a += " " + Number(s.collisionEnergy).toFixed(1) + (s.collisionEnergyUnit || "eV")
+                                if (s.activationMethod || s.hasCollisionEnergy) {
+                                    let a = s.activationMethod ? s.activationMethod : "CE"
+                                    if (s.hasCollisionEnergy) a += " " + Number(s.collisionEnergy).toFixed(1) + (s.collisionEnergyUnit || " (unit not stated)")
                                     parts.push(a)
                                 }
                                 if (s.hasRt) {

@@ -9,13 +9,17 @@
 #include <QDir>
 #include <QGuiApplication>
 #include <QClipboard>
+#include <QMimeData>
 #include "app/molecule/RenderPrimitives.h"
 #include "app/molecule/RenderPrimitivesToVariant.h"
 #include "app/molecule/ClipboardPreview.h"
 #include "app/molecule/EditableMolecule.h"
+#include "app/render/RenderScene.h"
+#include "app/render/Exporter.h"
 #include "app/PlacementEngines.h"
 #include "app/BondAngleSuggester.h"
 #include "app/ms/MSFacade.h"
+#include "app/IndigoService.h"
 #define _USE_MATH_DEFINES
 #include <cmath>
 #include <algorithm>
@@ -97,19 +101,9 @@ QString V8Process::buildSdfBatchListJson() const {
     return QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Compact));
 }
 
-void V8Process::handleDeserializeBatchFromMolfiles(const QString& recordsJson) {
-    QJsonParseError err;
-    QJsonDocument doc = QJsonDocument::fromJson(recordsJson.toUtf8(), &err);
-    QStringList molfiles;
-    if (err.error == QJsonParseError::NoError && doc.isArray()) {
-        for (const QJsonValue& v : doc.array()) {
-            molfiles.append(v.toObject().value(QStringLiteral("molfile")).toString());
-        }
-    }
-    if (!m_sdfBatch.loadFromMolfileList(molfiles)) {
-        emit structureReady(QStringLiteral("sdf_batch_list"), QStringLiteral("{\"count\":0,\"records\":[]}"));
-        return;
-    }
+// Takes over the records that IndigoService has just read from a batch file.
+void V8Process::takeBatch(QObject* indigoService) {
+    if (auto* service = qobject_cast<IndigoService*>(indigoService)) m_sdfBatch.setRecords(service->takeParsedBatch());
     emit structureReady(QStringLiteral("sdf_batch_list"), buildSdfBatchListJson());
 }
 
@@ -225,44 +219,47 @@ void V8Process::sendCommand(const QString& cmd, const QVariantList& args) {
                                  QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Compact)));
             return;
         }
-        if (cmd == "deserializeRdfBatch" && !args.isEmpty()) {
-            handleDeserializeBatchFromMolfiles(args[0].toString());
-            return;
-        }
-        if (cmd == "deserializeIndigoBatch" && !args.isEmpty()) {
-            handleDeserializeBatchFromMolfiles(args[0].toString());
-            return;
-        }
-        if (cmd == "deserializeSdfBatch" && !args.isEmpty()) {
-            if (!m_sdfBatch.loadFromSdfText(args[0].toString())) {
-                emit structureReady(QStringLiteral("sdf_batch_list"), QStringLiteral("{\"count\":0,\"records\":[]}"));
-                return;
-            }
-            emit structureReady(QStringLiteral("sdf_batch_list"), buildSdfBatchListJson());
-            return;
-        }
         if (cmd == "loadSdfBatchRecord" && !args.isEmpty()) {
             int index = args[0].toInt();
             QString mf = m_sdfBatch.molfileAt(index);
             if (mf.isEmpty()) return; // matches the real code's silent no-response early return
-            m_docState->deserializeMol(mf);
-            m_sdfProps = m_sdfBatch.propsAt(index);
+            // A reaction record (RDF, CML, CDX) opens as a reaction, with its arrow.
+            if (mf.trimmed().startsWith(QLatin1String("$RXN"))) {
+                m_docState->replaceWithReaction(mf);
+            } else {
+                m_docState->deserializeMol(mf, false, false, m_sdfBatch.fieldsAt(index));
+            }
             applyLocalState();
             emit structureReady(QStringLiteral("sdf_batch_load"), QString());
             return;
         }
         if (cmd == "getSdfBatchMolfiles") {
-            int limit = std::min(m_sdfBatch.recordCount(), 500);
-            QJsonArray molfilesArr, labelsArr;
-            for (int i = 0; i < limit; ++i) {
-                QString mf = m_sdfBatch.molfileAt(i);
-                if (mf.isEmpty()) continue; // matches the real per-record skip-on-failure
-                molfilesArr.append(mf);
-                labelsArr.append(m_sdfBatch.labelAt(i));
-            }
+            // "all": every record with its data fields (Export Batch to File, Align to Scaffold).
+            // "molecules": every molecule. Otherwise the first 500 molecules, for the tools whose
+            // time and memory grow fast with the batch.
+            const QString mode = args.isEmpty() ? QString() : args[0].toString();
             QJsonObject root;
-            root["molfiles"] = molfilesArr;
-            root["labels"] = labelsArr;
+            if (mode == QLatin1String("all")) {
+                QJsonArray molfilesArr, labelsArr, propsArr;
+                for (int i = 0; i < m_sdfBatch.recordCount(); ++i) {
+                    QString mf = m_sdfBatch.molfileAt(i);
+                    if (mf.isEmpty()) continue; // matches the real per-record skip-on-failure
+                    molfilesArr.append(mf);
+                    labelsArr.append(m_sdfBatch.labelAt(i));
+                    // SDF data fields, one object per record, for Export Batch to File.
+                    QJsonObject fields;
+                    for (const auto& field : m_sdfBatch.fieldsAt(i)) fields[field.first] = field.second;
+                    propsArr.append(fields);
+                }
+                root["molfiles"] = molfilesArr;
+                root["labels"] = labelsArr;
+                root["props"] = propsArr;
+            } else {
+                const SdfBatch::WorkingSet set = m_sdfBatch.workingSet(mode == QLatin1String("molecules") ? 0 : 500);
+                root["molfiles"] = QJsonArray::fromStringList(set.molfiles);
+                root["labels"] = QJsonArray::fromStringList(set.labels);
+                root["note"] = set.note();
+            }
             emit structureReady(QStringLiteral("sdf_batch_molfiles"),
                                  QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Compact)));
             return;
@@ -283,7 +280,7 @@ void V8Process::sendCommand(const QString& cmd, const QVariantList& args) {
         }
         if (cmd == "getSdfProps") {
             QJsonObject obj;
-            for (auto it = m_sdfProps.constBegin(); it != m_sdfProps.constEnd(); ++it) obj[it.key()] = it.value();
+            for (const auto& field : m_docState->molecule().sdfFields()) obj[field.first] = field.second;
             emit structureReady(QStringLiteral("sdf_props"),
                                  QString::fromUtf8(QJsonDocument(obj).toJson(QJsonDocument::Compact)));
             return;
@@ -462,34 +459,61 @@ bool V8Process::cancelLiveDrag() {
     applyLocalState();
     return true;
 }
+static const QString kClipboardMimeType = QStringLiteral("application/x-qtsketch-fragment+json");
+
+void V8Process::putCopyOnOsClipboard() {
+    if (m_docClipboardMol.isEmpty()) return;
+    EditableMolecule tmp(m_docClipboardMol);
+    if (!tmp.isValid()) return;
+    QJsonObject payload;
+    payload[QStringLiteral("molfile")] = m_docClipboardMol;
+    if (!m_docClipboardExtras.isEmpty()) payload[QStringLiteral("extras")] = m_docClipboardExtras;
+    auto* mime = new QMimeData();
+    mime->setText(tmp.toKetJson().trimmed());
+    mime->setData(kClipboardMimeType, QJsonDocument(payload).toJson(QJsonDocument::Compact));
+    QGuiApplication::clipboard()->setMimeData(mime);
+}
 void V8Process::copySelection() {
-    m_docClipboardMol = m_docState->copySelection();
-    if (!m_docClipboardMol.isEmpty()) {
-        EditableMolecule tmp(m_docClipboardMol);
-        if (tmp.isValid()) setOsClipboardText(tmp.toKetJson());
-    }
+    m_docClipboardExtras = QJsonObject();
+    m_docClipboardMol = m_docState->copySelection(/*forNaming=*/false, /*forClipboard=*/true, &m_docClipboardExtras);
+    putCopyOnOsClipboard();
 }
 void V8Process::cutSelection() {
-    m_docClipboardMol = m_docState->cutSelection();
-    if (!m_docClipboardMol.isEmpty()) {
-        EditableMolecule tmp(m_docClipboardMol);
-        if (tmp.isValid()) setOsClipboardText(tmp.toKetJson());
-    }
+    m_docClipboardExtras = QJsonObject();
+    m_docClipboardMol = m_docState->cutSelection(&m_docClipboardExtras);
+    putCopyOnOsClipboard();
     applyLocalState();
 }
 void V8Process::pasteSelection(double cx, double cy) {
+    const QMimeData* md = QGuiApplication::clipboard()->mimeData();
+    if (md && md->hasFormat(kClipboardMimeType)) {
+        QJsonParseError err;
+        const QJsonDocument doc = QJsonDocument::fromJson(md->data(kClipboardMimeType), &err);
+        if (err.error == QJsonParseError::NoError && doc.isObject()) {
+            const QJsonObject obj = doc.object();
+            const QString molfile = obj.value(QStringLiteral("molfile")).toString();
+            const QJsonObject extras = obj.value(QStringLiteral("extras")).toObject();
+            if (!molfile.isEmpty()) {
+                m_docState->insertStructureAt(molfile, cx, cy, extras);
+                applyLocalState();
+                return;
+            }
+        }
+    }
     const QString osText = getOsClipboardText().trimmed();
     if (!osText.isEmpty()) {
         EditableMolecule probe(osText);
         if (probe.isValid() && probe.atomCount() > 0) {
             StringResult mf = probe.toMolfile();
-            if (mf.success) {
-                m_docClipboardMol = mf.value;
+            if (mf.success && !mf.value.isEmpty()) {
+                m_docState->insertStructureAt(mf.value, cx, cy);
+                applyLocalState();
             }
         }
+        return;
     }
     if (m_docClipboardMol.isEmpty()) return;
-    m_docState->insertStructureAt(m_docClipboardMol, cx, cy);
+    m_docState->insertStructureAt(m_docClipboardMol, cx, cy, m_docClipboardExtras);
     applyLocalState();
 }
 void V8Process::selectAll() {
@@ -513,7 +537,7 @@ void V8Process::requestStructure(const QString& fmt, const QString& reqId) {
     emit structureReady(reqId, getStructure(fmt));
 }
 void V8Process::requestSelectionStructure(const QString& reqId) {
-    const QString selectionMol = m_docState->copySelection();
+    const QString selectionMol = m_docState->copySelection(/*forNaming=*/false, /*forClipboard=*/false);
     if (selectionMol.isEmpty()) {
         emit structureReady(reqId, QString());
         return;
@@ -550,14 +574,8 @@ QString V8Process::getStructure(const QString& fmt) {
         return rxn.success ? rxn.value : QString();
     }
     if (fmt != "mol" && fmt != "sdf") return QString();
-    StringResult r = m_docState->molecule().toMolfile();
-    if (!r.success) return QString();
-    if (fmt == "sdf") {
-        QString out = r.value;
-        if (!out.endsWith('\n')) out += '\n';
-        return out + QStringLiteral("$$$$\n");
-    }
-    return r.value;
+    StringResult r = fmt == "sdf" ? m_docState->molecule().toSdfRecord() : m_docState->molecule().toMolfile();
+    return r.success ? r.value : QString();
 }
 QString V8Process::serializeMol() {
     return getStructure("mol");
@@ -942,6 +960,20 @@ bool V8Process::importKetAtPosition(const QString& ket, double cx, double cy) {
     return true;
 }
 
+bool V8Process::copyAsImage() {
+    RenderPrimitives prims = RenderPrimitiveBuilder::build(
+        m_docState->molecule(), m_docState->showExplicitH(), m_docState->drawingStyle().bondLength);
+    RenderScene scene;
+    if (!scene.build(prims, m_docState->drawingStyle(), m_docState->pageSettings())) return false;
+    PngExporter exporter;
+    exporter.setResolution(300);
+    exporter.setBackgroundColor(Qt::white);
+    const QImage img = exporter.exportToImage(scene);
+    if (img.isNull()) return false;
+    QGuiApplication::clipboard()->setImage(img);
+    return true;
+}
+
 void V8Process::setOverlayState(const QVariantMap& state) {
     if (m_overlayState != state) {
         m_overlayState = state;
@@ -1184,6 +1216,17 @@ bool V8Process::loadProject(const QUrl& fileUrl) {
     m_docState->markClean();
     applyLocalState();
     return true;
+}
+
+void V8Process::copySdfBatchFrom(V8Process* other) {
+    if (other && other != this) m_sdfBatch.copyRecordsFrom(other->m_sdfBatch);
+}
+
+QVariantMap V8Process::editState() const {
+    return {{QStringLiteral("dirty"), m_docState->isDirty()},
+            {QStringLiteral("canUndo"), m_docState->canUndo()},
+            {QStringLiteral("canRedo"), m_docState->canRedo()},
+            {QStringLiteral("showExplicitH"), m_docState->showExplicitH()}};
 }
 
 double V8Process::editRevision() const {

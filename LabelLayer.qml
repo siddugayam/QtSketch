@@ -69,6 +69,19 @@ Item {
             ctx.arcTo(x, y, x + r, y, r)
         }
 
+        // Atom-map number: white digits on a small orange disc.
+        function drawMapBadge(ctx, number, cx, cy, radius) {
+            ctx.fillStyle = Theme.badgeAam
+            ctx.beginPath()
+            ctx.arc(cx, cy, radius, 0, Math.PI * 2)
+            ctx.fill()
+            ctx.fillStyle = Theme.badgeText
+            ctx.font = "bold " + Math.max(7, 9 * root.scale) + "px " + Theme.fontFamilyCss
+            ctx.textAlign = "center"
+            ctx.textBaseline = "middle"
+            ctx.fillText(number.toString(), cx, cy)
+        }
+
         onPaint: {
             const ctx = getContext("2d")
             ctx.clearRect(0, 0, width, height)
@@ -195,9 +208,15 @@ Item {
                 // Skip unlabelled carbons
                 if (a.element === "C" && a.charge === 0 && !a.cipLabel &&
                         !canvas.showExplicitH && !hasIsotope && !hasRadical && !hasValence && !hasAttachment) {
-                    if (!hasH) continue
                     // Terminal carbons with showExplicitH off still show no label if renderLabel === "C"
-                    if (a.label === "C") continue
+                    if (!hasH || a.label === "C") {
+                        if (a.aam > 0) {
+                            const r = Math.max(6, 8 * root.scale)
+                            const v = canvas.chemToCanvas(a.x, a.y)
+                            drawMapBadge(ctx, a.aam, v.x + r, v.y - r - 2 * root.scale, r)
+                        }
+                        continue
+                    }
                 }
 
                 const p = canvas.chemToCanvas(a.x, a.y)
@@ -230,6 +249,10 @@ Item {
                     ctx.textBaseline = "middle"
                     ctx.fillStyle = Theme.accent
                     ctx.fillText(cipLabel, p.x + perpX * cipOffset, p.y + perpY * cipOffset)
+                    if (aam > 0) {
+                        const r = Math.max(6, 8 * root.scale)
+                        drawMapBadge(ctx, aam, p.x + r, p.y - r - 2 * root.scale, r)
+                    }
                     continue
                 }
 
@@ -425,15 +448,7 @@ Item {
                 if (aam > 0) {
                     const badgeR = Math.max(6, 8 * root.scale)
                     const badgeY = p.y - pillH / 2 - badgeR - 1 * root.scale
-                    ctx.fillStyle = Theme.badgeAam
-                    ctx.beginPath()
-                    ctx.arc(p.x + pillW / 2 + badgeR, badgeY, badgeR, 0, Math.PI * 2)
-                    ctx.fill()
-                    ctx.fillStyle = Theme.badgeText
-                    ctx.font = "bold " + Math.max(7, 9 * root.scale) + "px " + Theme.fontFamilyCss
-                    ctx.textAlign = "center"
-                    ctx.textBaseline = "middle"
-                    ctx.fillText(aam.toString(), p.x + pillW / 2 + badgeR, badgeY)
+                    drawMapBadge(ctx, aam, p.x + pillW / 2 + badgeR, badgeY, badgeR)
                 }
 
                 // Check warning badge — small red circle with "!", steered away from

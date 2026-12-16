@@ -2,10 +2,13 @@
 #include "RenderScene.h"
 #include <QPainter>
 #include <QPolygonF>
+#include <QPainterPath>
+#include <QStringList>
 #include <QFontDatabase>
 #include <QDebug>
 #include <QFile>
 #include <QImage>
+#include <algorithm>
 #include <cmath>
 #include "molecule/RenderPrimitives.h"
 
@@ -17,7 +20,10 @@ namespace {
     
     // Bond length constants (from chem-core.js)
     const double kStandardBondLength = 1.5;  // model units
-    const double kBondSpacing = 0.15;  // spacing for double bonds
+    // Second line of a double bond, as on the canvas: StyleSheets.qml doubleBondSpacing over
+    // baseBondLength (0.18 in every sheet but RSC), and 15% shorter at each end (MoleculeLayer.qml).
+    const double kBondSpacing = 0.18;
+    const double kDoubleBondShrink = 0.15;
     const double kBondLineWidth = 0.6;  // points
     
     // Atom rendering
@@ -26,16 +32,55 @@ namespace {
     
     // Arrow rendering
     const double kArrowheadSize = 0.5;
+    const double kEquilibriumHeadSize = 0.4;  // 0.8 of a normal head, as on the canvas
     const double kArrowLineWidth = 0.6;
     const double kPlusSignSize = 0.6;
 
+    // Head of an arrow that ends at `tip`: one wing, the tip, the other wing. The wings are pulled
+    // back along the shaft, so nothing extends past the end point (matches MoleculeLayer.qml).
+    // Filled heads draw it as a polygon, open heads as a line.
     QPolygonF arrowheadPolygon(const QPointF& tip, const QPointF& from, double size) {
         QPointF dir = tip - from;
         const double length = std::hypot(dir.x(), dir.y());
         if (length < 0.001) return {};
         dir /= length;
+        const QPointF back = tip - dir * size;
         const QPointF wing = QPointF(-dir.y(), dir.x()) * (size * 0.6);
-        return QPolygonF() << tip + dir * size << tip + wing << tip - wing;
+        return QPolygonF() << back + wing << tip << back - wing;
+    }
+
+    // Shaft of a straight arrow, cut back at each end so that it stops inside a filled head.
+    // Null when the arrow is too short to leave a shaft.
+    QLineF shortenedShaft(const QPointF& p1, const QPointF& p2, double cutStart, double cutEnd) {
+        const QPointF d = p2 - p1;
+        const double length = std::hypot(d.x(), d.y());
+        if (length <= cutStart + cutEnd || length < 0.001) return QLineF();
+        return QLineF(p1 + d * (cutStart / length), p2 - d * (cutEnd / length));
+    }
+
+    // Arrow kinds offered on the canvas; an empty mode means filled-triangle there too.
+    bool isEquilibriumMode(const QString& mode) {
+        return mode == QStringLiteral("equilibrium-FF") || mode == QStringLiteral("equilibrium-FH");
+    }
+
+    // Short crossbar of a retrosynthetic arrow, 25% along the shaft, perpendicular to it.
+    QLineF retroCrossbar(const QPointF& p1, const QPointF& p2, double halfLen) {
+        const QPointF d = p2 - p1;
+        const double len = std::hypot(d.x(), d.y());
+        if (len < 0.001) return QLineF();
+        const QPointF perp(-d.y() / len, d.x() / len);
+        const QPointF c = p1 + d * 0.25;
+        return QLineF(c + perp * halfLen, c - perp * halfLen);
+    }
+
+    // Open V head stroked from wing to apex to wing.
+    void drawOpenArrowhead(QPainter* painter, const QPointF& tip, const QPointF& from, double size) {
+        const QPolygonF head = arrowheadPolygon(tip, from, size);
+        if (head.size() != 3) return;
+        painter->save();
+        painter->setBrush(Qt::NoBrush);
+        painter->drawPolyline(head);
+        painter->restore();
     }
     
     // Bracket rendering
@@ -54,6 +99,9 @@ namespace {
     // length-adaptive the way the live canvas's is.
     const double kWedgeTaperRatio = 0.139;
     const int kHashCount = 6;
+    // Theme.wavyWaveSpacing and the usual StyleSheets wavyAmplitude, in points.
+    const double kWavySpacingPt = 5.0;
+    const double kWavyAmplitudePt = 1.44;
 
     // Mirrors LabelLayer.qml / MoleculeLayer.qml skeletal-formula convention:
     // plain uncharged/unlabelled skeletal carbons ("C") omit their element text
@@ -83,6 +131,32 @@ namespace {
         }
         return atom.label;
     }
+
+    // Middle of the text beside an arrow, as an offset in points from the middle of the arrow.
+    // The text stays horizontal and moves sideways from the line, to the same side as on the
+    // canvas, until its box clears the line by gapPt.
+    QPointF arrowTextOffsetPt(const QPointF& p1, const QPointF& p2, const QSizeF& textPt, bool above) {
+        const double gapPt = 2.0;
+        const QPointF d = p2 - p1;
+        const double length = std::hypot(d.x(), d.y());
+        QPointF normal = length < 0.001 ? QPointF(0, -1) : QPointF(d.y() / length, -d.x() / length);
+        if (!above) normal = -normal;
+        return normal * (gapPt + std::abs(normal.x()) * textPt.width() / 2
+                               + std::abs(normal.y()) * textPt.height() / 2);
+    }
+
+    // Direction from an atom to the middle of the widest gap between its bonds.
+    QPointF widestGapDirection(QList<double> bondAngles) {
+        const double pi = std::acos(-1.0);
+        if (bondAngles.isEmpty()) return QPointF(std::cos(-pi / 4), std::sin(-pi / 4));
+        std::sort(bondAngles.begin(), bondAngles.end());
+        double best = -1.0, angle = 0.0;
+        for (int i = 0; i < bondAngles.size(); ++i) {
+            const double next = i + 1 < bondAngles.size() ? bondAngles[i + 1] : bondAngles[0] + 2 * pi;
+            if (next - bondAngles[i] > best + 1e-6) { best = next - bondAngles[i]; angle = (next + bondAngles[i]) / 2; }
+        }
+        return QPointF(std::cos(angle), std::sin(angle));
+    }
 }
 
 RenderScene::RenderScene(QObject* parent) 
@@ -91,6 +165,7 @@ RenderScene::RenderScene(QObject* parent)
     , m_fontSubstituted(false)
     , m_regularFontMetrics(QFont())
     , m_boldFontMetrics(QFont())
+    , m_mapFontMetrics(QFont())
 {
 }
 
@@ -142,6 +217,8 @@ bool RenderScene::build(const RenderPrimitives& prims,
     // Try to create the font
     m_regularFont = QFont(m_requestedFontFamily, drawingStyle.fontSize);
     m_boldFont = QFont(m_requestedFontFamily, drawingStyle.fontSize, QFont::Bold);
+    m_mapFont = m_regularFont;
+    m_mapFont.setPointSizeF(drawingStyle.fontSize * 0.7);
     
     // Check if font family was substituted
     QFontInfo regularInfo(m_regularFont);
@@ -160,6 +237,7 @@ bool RenderScene::build(const RenderPrimitives& prims,
     pointDevice.setDotsPerMeterY(qRound(kPtsPerInch / 0.0254));
     m_regularFontMetrics = QFontMetricsF(m_regularFont, &pointDevice);
     m_boldFontMetrics = QFontMetricsF(m_boldFont, &pointDevice);
+    m_mapFontMetrics = QFontMetricsF(m_mapFont, &pointDevice);
 
     // Expand bounds to cover every painted primitive, not just atom
     // positions -- an annotation, image, or bracket placed away from the
@@ -207,6 +285,11 @@ bool RenderScene::build(const RenderPrimitives& prims,
             const QSizeF sz = measureText(QString::number(atom.isotope));
             includeBox(atom.x - (halfLabelPt + sz.width() / 2) * ptToModelUnits, superY, sz);
         }
+        if (atom.aam > 0) {
+            const QPointF at = mapNumberOffsetPt(atom) * ptToModelUnits;
+            includeBox(atom.x + at.x(), atom.y + at.y(),
+                       m_mapFontMetrics.size(Qt::TextSingleLine, QString::number(atom.aam)));
+        }
         if (atom.isRGroup) {
             const double radius = kRGroupCircleRadius * 0.5;
             includeRect(atom.x - radius, atom.y - radius, atom.x + radius, atom.y + radius);
@@ -230,7 +313,24 @@ bool RenderScene::build(const RenderPrimitives& prims,
         includeRect(sg.x - halfW, sg.y - halfH, sg.x + halfW, sg.y + halfH);
     }
     for (const TextPrim& text : m_prims.texts) {
-        includeBox(text.x, text.y, measureText(text.content, text.bold) * 2.0);
+        // Left/top anchored, one line per '\n' at 1.25x the font size (matches LabelLayer.qml).
+        const QStringList lines = text.content.split(QLatin1Char('\n'));
+        double maxWidthPt = 0.0;
+        // Measured with the face that paintTexts uses, so a wide italic line is not clipped.
+        QFont italicFont = text.bold ? m_boldFont : m_regularFont;
+        italicFont.setItalic(true);
+        const QFontMetricsF italicMetrics(italicFont, &pointDevice);
+        for (const QString& line : lines) {
+            const double widthPt = text.italic ? italicMetrics.size(Qt::TextSingleLine, line).width()
+                                               : measureText(line, text.bold).width();
+            maxWidthPt = std::max(maxWidthPt, widthPt);
+        }
+        const double lineStepPt = m_regularFont.pointSizeF() * 1.25;
+        const double heightPt = (lines.size() - 1) * lineStepPt + m_regularFontMetrics.height();
+        // Extra 2 pt of width covers italic overhang.
+        includeRect(text.x, text.y,
+                    text.x + (maxWidthPt + 2.0) * ptToModelUnits,
+                    text.y + heightPt * ptToModelUnits);
     }
     for (const ImagePrim& img : m_prims.images) {
         includeRect(img.x, img.y, img.x + img.w, img.y + img.h);
@@ -242,30 +342,47 @@ bool RenderScene::build(const RenderPrimitives& prims,
     for (const RxnArrowPrim& arrow : m_prims.rxnArrows) {
         includePoint(arrow.p1x, arrow.p1y);
         includePoint(arrow.p2x, arrow.p2y);
-        // Arrowhead tip and wing vertices (when filled-triangle), plus outline stroke.
+        // Arrowhead tip and wing vertices, plus outline stroke.
         const QPointF d(arrow.p2x - arrow.p1x, arrow.p2y - arrow.p1y);
         const double len = std::hypot(d.x(), d.y());
-        const double tip = kArrowheadSize + kArrowLineWidth * ptToModelUnits;
         const double halfStroke = kArrowLineWidth * ptToModelUnits / 2.0;
+        const bool curved = arrow.mode == QStringLiteral("curved-mechanism") && arrow.hasCurvature;
+        const bool equilibrium = isEquilibriumMode(arrow.mode);
+        const QPointF p1(arrow.p1x, arrow.p1y);
+        const QPointF p2(arrow.p2x, arrow.p2y);
+        const QPointF ctrl(arrow.curvatureX, arrow.curvatureY);
+        auto includeHead = [&](const QPointF& tipPt, const QPointF& fromPt) {
+            for (const QPointF& vertex : arrowheadPolygon(tipPt, fromPt, kArrowheadSize)) {
+                includeRect(vertex.x() - halfStroke, vertex.y() - halfStroke,
+                            vertex.x() + halfStroke, vertex.y() + halfStroke);
+            }
+        };
+        if (curved) {
+            includeRect(ctrl.x() - halfStroke, ctrl.y() - halfStroke,
+                        ctrl.x() + halfStroke, ctrl.y() + halfStroke);
+            includeHead(p2, ctrl);
+        }
         if (len > 1e-9) {
-            includePoint(arrow.p2x + d.x() / len * tip, arrow.p2y + d.y() / len * tip);
-            if (arrow.mode == QStringLiteral("filled-triangle") || arrow.mode.isEmpty()) {
-                const QPolygonF head = arrowheadPolygon(QPointF(arrow.p2x, arrow.p2y),
-                                                        QPointF(arrow.p1x, arrow.p1y),
-                                                        kArrowheadSize);
-                for (const QPointF& vertex : head) {
-                    includeRect(vertex.x() - halfStroke, vertex.y() - halfStroke,
-                                vertex.x() + halfStroke, vertex.y() + halfStroke);
+            if (!curved) includeHead(p2, p1);
+            if (equilibrium) includeHead(p1, p2);
+            if (arrow.mode == QStringLiteral("retrosynthetic")) {
+                // A very short arrow has no crossbar; its null line would add (0,0).
+                const QLineF bar = retroCrossbar(p1, p2, kArrowheadSize * 0.625);
+                if (!bar.isNull()) {
+                    includePoint(bar.x1(), bar.y1());
+                    includePoint(bar.x2(), bar.y2());
                 }
             }
         }
-        // Conditions text above and below the midpoint (2 pt gap each side).
-        if (arrow.conditionsAbove.isEmpty() && arrow.conditionsBelow.isEmpty()) continue;
-        const QSizeF above = measureText(arrow.conditionsAbove);
-        const QSizeF below = measureText(arrow.conditionsBelow);
-        const double textH = std::max(above.height(), below.height()) + 2.0;
-        includeBox((arrow.p1x + arrow.p2x) / 2, (arrow.p1y + arrow.p2y) / 2,
-                   QSizeF(std::max(above.width(), below.width()), textH * 2));
+        const QPointF mid = (p1 + p2) / 2;
+        auto includeText = [&](const QString& text, bool above) {
+            if (text.isEmpty()) return;
+            const QSizeF size = measureText(text);
+            const QPointF at = mid + arrowTextOffsetPt(p1, p2, size, above) * ptToModelUnits;
+            includeBox(at.x(), at.y(), size);
+        };
+        includeText(arrow.conditionsAbove, true);
+        includeText(arrow.conditionsBelow, false);
     }
     for (const RxnPlusPrim& plus : m_prims.rxnPluses) {
         const double r = kPlusSignSize * 0.5 + kArrowLineWidth * ptToModelUnits * 0.5;
@@ -295,7 +412,8 @@ bool RenderScene::build(const RenderPrimitives& prims,
     // Include stereo wedge/hash wide-end vertices and double/triple-bond offset lines
     // so tapered stereo bonds and outer multiple-bond strokes never clip at frame edges.
     for (const BondPrim& bond : m_prims.bonds) {
-        if (bond.stereo != 1 && bond.stereo != 6 && bond.type != 2 && bond.type != 3) continue;
+        const bool wavy = bond.stereo == 3 || bond.stereo == 4;
+        if (bond.stereo != 1 && bond.stereo != 6 && !wavy && bond.type != 2 && bond.type != 3) continue;
         QPointF p0, p1;
         bool f0 = false, f1 = false;
         for (const AtomPrim& atom : m_prims.atoms) {
@@ -319,6 +437,11 @@ bool RenderScene::build(const RenderPrimitives& prims,
                 includePoint(p1.x() + n.x(), p1.y() + n.y());
                 includePoint(p1.x() - n.x(), p1.y() - n.y());
             }
+        } else if (wavy) {
+            // A quadratic curve reaches at most half of its control point's offset.
+            const double amp = kWavyAmplitudePt * ptToModelUnits / 2.0;
+            includeRect(std::min(p0.x(), p1.x()) - amp, std::min(p0.y(), p1.y()) - amp,
+                        std::max(p0.x(), p1.x()) + amp, std::max(p0.y(), p1.y()) + amp);
         } else if (bond.type == 2) {
             QPointF offset = computeDoubleBondOffset(p0, p1, m_drawingStyle.bondLength);
             if (bond.hasRingCenter) {
@@ -364,8 +487,9 @@ bool RenderScene::build(const RenderPrimitives& prims,
     }
 
     // Pad slightly for stroke cap width so edge-aligned bonds/rings are not shaved by 1px.
+    // QPen defaults to square caps, whose corners reach width * sqrt(2)/2 from the line end.
     if (haveBounds && ptToModelUnits > 0.0) {
-        const double strokePad = (m_drawingStyle.lineWidth * 0.5 + 0.25) * ptToModelUnits;
+        const double strokePad = (m_drawingStyle.lineWidth * 0.7071 + 0.25) * ptToModelUnits;
         m_modelBounds = m_modelBounds.marginsAdded(QMarginsF(strokePad, strokePad, strokePad, strokePad));
     }
 
@@ -550,6 +674,16 @@ void RenderScene::paintAtoms(QPainter* painter, double ptToModel) const {
             painter->restore();
         }
 
+        if (atom.aam > 0) {
+            // Atom-map number, small and beside the atom. R/S labels and attachment-point marks
+            // are editing aids and are left out of an export.
+            painter->save();
+            painter->setPen(monochrome ? QColor(Qt::black) : QColor(QStringLiteral("#B7540A"))); // Theme.badgeAam
+            drawLabel(painter, m_mapFont, pos, QString::number(atom.aam),
+                      Qt::AlignHCenter | Qt::AlignVCenter, mapNumberOffsetPt(atom));
+            painter->restore();
+        }
+
         if (atom.radical > 0) {
             painter->save();
             const QColor rColor = monochrome ? Qt::black
@@ -572,6 +706,53 @@ void RenderScene::paintAtoms(QPainter* painter, double ptToModel) const {
             painter->restore();
         }
     }
+}
+
+QPointF RenderScene::mapNumberOffsetPt(const AtomPrim& atom) const {
+    // The number goes into the widest gap between the bonds, where it touches neither of them.
+    QList<double> angles;
+    for (const BondPrim& bond : m_prims.bonds) {
+        const bool begins = bond.begin == atom.id && !bond.beginIsSgroup;
+        const bool ends = bond.end == atom.id && !bond.endIsSgroup;
+        if (!begins && !ends) continue;
+        const AtomId other = begins ? bond.end : bond.begin;
+        const bool otherIsSgroup = begins ? bond.endIsSgroup : bond.beginIsSgroup;
+        for (const AtomPrim& a : m_prims.atoms) {
+            if (a.id == other && a.isSgroup == otherIsSgroup) {
+                angles.append(std::atan2(a.y - atom.y, a.x - atom.x));
+                break;
+            }
+        }
+    }
+    const QPointF dir = widestGapDirection(angles);
+    const QSizeF number = m_mapFontMetrics.size(Qt::TextSingleLine, QString::number(atom.aam));
+    const double gapPt = 2.0;
+
+    // Half size of what is drawn at the atom itself, on the side the number goes to.
+    const QString label = effectiveAtomLabel(atom);
+    double halfW = label.isEmpty() ? 0.0 : measureText(label).width() / 2;
+    double halfH = label.isEmpty() ? 0.0 : m_regularFontMetrics.ascent() / 2;
+    if (atom.charge != 0 && dir.x() > 0.0 && dir.y() < 0.3) {
+        halfW += measureText(QString(std::abs(atom.charge), atom.charge > 0 ? '+' : '-')).width();
+        halfH = m_regularFontMetrics.ascent();
+    }
+    if (atom.isotope > 0 && dir.x() < 0.0 && dir.y() < 0.3) {
+        halfW += measureText(QString::number(atom.isotope)).width();
+        halfH = m_regularFontMetrics.ascent();
+    }
+    if (atom.radical > 0 && dir.y() < 0.0) halfH = m_regularFontMetrics.height() / 2 + 6.0; // dots above the label
+    if (atom.isRGroup && m_modelToMmScale > 0.0) {
+        const double radiusPt = kRGroupCircleRadius * 0.5 * m_modelToMmScale * kPtsPerInch / kMmPerInch;
+        halfW = std::max(halfW, radiusPt);
+        halfH = std::max(halfH, radiusPt);
+    }
+    if (halfW <= 0.0 && halfH <= 0.0) {
+        return dir * (gapPt + std::abs(dir.x()) * number.width() / 2 + std::abs(dir.y()) * number.height() / 2);
+    }
+    // Move out until the box of the number clears the box of the label.
+    const double alongX = (halfW + number.width() / 2 + gapPt) / std::max(1e-6, std::abs(dir.x()));
+    const double alongY = (halfH + m_mapFontMetrics.ascent() / 2 + gapPt) / std::max(1e-6, std::abs(dir.y()));
+    return dir * std::min(alongX, alongY);
 }
 
 void RenderScene::paintBonds(QPainter* painter, double ptToModel) const {
@@ -667,6 +848,23 @@ void RenderScene::paintBonds(QPainter* painter, double ptToModel) const {
                 QPointF hn = (len > 1e-9) ? QPointF(d.y() / len * hw, -d.x() / len * hw) : QPointF();
                 painter->drawLine(c + hn, c - hn);
             }
+        } else if (bond.stereo == 3 || bond.stereo == 4) {
+            // Wavy bond (unspecified configuration): the same alternating curves as the live
+            // canvas (MoleculeLayer.qml).
+            const QPointF d = endPos - startPos;
+            const double len = std::hypot(d.x(), d.y());
+            const int waves = ptToModel > 0.0
+                ? std::clamp(static_cast<int>(len / (kWavySpacingPt * ptToModel)), 2, 200) : 2;
+            const double amp = kWavyAmplitudePt * ptToModel;
+            const QPointF n = (len > 1e-9) ? QPointF(d.y() / len * amp, -d.x() / len * amp) : QPointF();
+            QPainterPath path(startPos);
+            for (int j = 0; j < waves; ++j) {
+                path.quadTo(startPos + d * ((j + 0.5) / waves) + (j % 2 == 0 ? n : -n),
+                            startPos + d * (double(j + 1) / waves));
+            }
+            painter->setPen(QPen(color, lineWidth));
+            painter->setBrush(Qt::NoBrush);
+            painter->drawPath(path);
         } else {
             // Plain, double, or triple bond: unchanged QPen-based line(s).
             QPen pen(color, lineWidth);
@@ -682,7 +880,8 @@ void RenderScene::paintBonds(QPainter* painter, double ptToModel) const {
                         offset = -offset;
                     }
                 }
-                painter->drawLine(startPos + offset, endPos + offset);
+                const QPointF cut = (endPos - startPos) * kDoubleBondShrink;
+                painter->drawLine(startPos + offset + cut, endPos + offset - cut);
             }
             if (bond.type == 3) {
                 QPointF offset1 = computeDoubleBondOffset(startPos, endPos, bondLength);
@@ -786,8 +985,13 @@ void RenderScene::paintTexts(QPainter* painter) const {
             font.setItalic(true);
         }
         painter->setPen(Qt::black);
-        drawLabel(painter, font, QPointF(text.x, text.y), text.content,
-                  Qt::AlignHCenter | Qt::AlignBaseline);
+        // Left/top anchored like the canvas; lines are 1.25x the font size apart.
+        const QStringList lines = text.content.split(QLatin1Char('\n'));
+        const double lineStepPt = font.pointSizeF() * 1.25;
+        for (int i = 0; i < lines.size(); ++i) {
+            drawLabel(painter, font, QPointF(text.x, text.y), lines[i],
+                      Qt::AlignLeft | Qt::AlignTop, QPointF(0, i * lineStepPt));
+        }
         
         painter->restore();
     }
@@ -833,25 +1037,53 @@ void RenderScene::paintRxnArrows(QPainter* painter, double ptToModel) const {
         painter->setPen(QPen(Qt::black, lineWidth));
         painter->setBrush(Qt::black);
         
+        // Same kinds as the canvas; an empty or unknown mode gets the default filled triangle.
+        const QString& mode = arrow.mode;
+        const bool curved = mode == QStringLiteral("curved-mechanism") && arrow.hasCurvature;
+        const QPointF ctrl(arrow.curvatureX, arrow.curvatureY);
+
         // Draw line
-        painter->drawLine(p1, p2);
-        
-        // Draw arrowhead
-        if (arrow.mode == QStringLiteral("filled-triangle")) {
+        if (curved) {
+            QPainterPath shaft(p1);
+            shaft.quadTo(ctrl, p2);
+            painter->setBrush(Qt::NoBrush);
+            painter->drawPath(shaft);
+            painter->setBrush(Qt::black);
+        } else if (mode == QStringLiteral("curved-mechanism") || mode == QStringLiteral("open-angle")) {
+            painter->drawLine(p1, p2);
+        } else {
+            // The shaft stops inside a filled head, so its square end does not show at the tip.
+            const QLineF shaft = isEquilibriumMode(mode)
+                ? shortenedShaft(p1, p2, arrowheadSize * 0.6, arrowheadSize * 0.6)
+                : shortenedShaft(p1, p2, 0.0, arrowheadSize * 0.9);
+            if (!shaft.isNull()) painter->drawLine(shaft);
+        }
+
+        // Draw arrowhead(s)
+        if (mode == QStringLiteral("curved-mechanism") || mode == QStringLiteral("open-angle")) {
+            drawOpenArrowhead(painter, p2, curved ? ctrl : p1, arrowheadSize);
+        } else if (mode == QStringLiteral("equilibrium-FF")) {
+            drawArrowhead(painter, p2, p1, kEquilibriumHeadSize);
+            drawArrowhead(painter, p1, p2, kEquilibriumHeadSize);
+        } else if (mode == QStringLiteral("equilibrium-FH")) {
             drawArrowhead(painter, p2, p1, arrowheadSize);
+            drawOpenArrowhead(painter, p1, p2, kEquilibriumHeadSize);
+        } else {
+            drawArrowhead(painter, p2, p1, arrowheadSize);
+            if (mode == QStringLiteral("retrosynthetic")) {
+                const QLineF bar = retroCrossbar(p1, p2, arrowheadSize * 0.625);
+                if (!bar.isNull()) painter->drawLine(bar);
+            }
         }
         
-        // Conditions sit above and below the middle of the arrow.
         const QPointF mid = (p1 + p2) / 2;
-        const double gapPt = 2.0;
-        if (!arrow.conditionsAbove.isEmpty()) {
-            drawLabel(painter, m_regularFont, mid, arrow.conditionsAbove,
-                      Qt::AlignHCenter | Qt::AlignBottom, QPointF(0, -gapPt));
-        }
-        if (!arrow.conditionsBelow.isEmpty()) {
-            drawLabel(painter, m_regularFont, mid, arrow.conditionsBelow,
-                      Qt::AlignHCenter | Qt::AlignTop, QPointF(0, gapPt));
-        }
+        auto drawText = [&](const QString& text, bool above) {
+            if (text.isEmpty()) return;
+            drawLabel(painter, m_regularFont, mid, text, Qt::AlignHCenter | Qt::AlignVCenter,
+                      arrowTextOffsetPt(p1, p2, measureText(text), above));
+        };
+        drawText(arrow.conditionsAbove, true);
+        drawText(arrow.conditionsBelow, false);
         
         painter->restore();
     }

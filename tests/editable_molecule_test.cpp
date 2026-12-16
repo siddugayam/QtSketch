@@ -5,6 +5,7 @@
 // one property the design depends on (indigoClone preserves indices).
 #include <cstdio>
 #include <cstring>
+#include <string>
 #include <algorithm>
 #include <QPointF>
 #include <QJsonDocument>
@@ -423,6 +424,24 @@ static void test_attachmentPointAccessors() {
     AtomId invalid = 9999;
     CHECK(!m.setAtomAttachmentOrder(invalid, 1), "invalid id: setAtomAttachmentOrder fails cleanly");
     CHECK(m.atomAttachmentOrder(invalid) == 0, "invalid id: atomAttachmentOrder returns sentinel 0");
+
+    // The attachment point takes one hydrogen at once, as it does after saving and reopening.
+    EditableMolecule h;
+    const AtomId lone = h.addAtom(QStringLiteral("C"), 0, 0);
+    const AtomId other = h.addAtom(QStringLiteral("N"), 5, 0);
+    CHECK(h.implicitHydrogenCount(lone) == 4 && h.implicitHydrogenCount(other) == 3, "setup: CH4 and NH3");
+    h.setAtomAttachmentOrder(lone, 1);
+    const int shown = h.implicitHydrogenCount(lone);
+    EditableMolecule reopened(h.toMolfile().value);
+    CHECK(shown == 3, "CH4 with an attachment point is shown as CH3");
+    CHECK(reopened.implicitHydrogenCount(reopened.atomIdsInIndigoOrder()[0]) == shown,
+          "the count is the same after saving and reopening");
+    h.setAtomAttachmentOrder(other, 2);
+    CHECK(h.implicitHydrogenCount(lone) == 3 && h.implicitHydrogenCount(other) == 2,
+          "a second attachment point leaves the first count as it was");
+    h.setAtomAttachmentOrder(lone, 0);
+    CHECK(h.implicitHydrogenCount(lone) == 4 && h.implicitHydrogenCount(other) == 2,
+          "clearing an attachment point gives its hydrogen back");
 }
 
 static void test_sgroupMembershipSpike() {
@@ -548,6 +567,21 @@ static void test_atomQueryList() {
     AtomId invalid = 9999;
     CHECK(!m.setAtomQueryList(invalid, QStringLiteral("C"), false), "invalid id: setAtomQueryList fails cleanly");
     CHECK(!m.clearAtomQueryList(invalid, QStringLiteral("C")), "invalid id: clearAtomQueryList fails cleanly");
+
+    // A list atom in a molfile has no isotope and no explicit valence, so the list drops both at once.
+    EditableMolecule iso;
+    const AtomId c = iso.addAtom(QStringLiteral("C"), 0, 0);
+    iso.setAtomIsotope(c, 13);
+    iso.setAtomExplicitValence(c, 4);
+    CHECK(iso.atomIsotope(c) == 13 && iso.atomExplicitValence(c) == 4, "setup: 13C with valence 4");
+    CHECK(iso.setAtomQueryList(c, QStringLiteral("N,O"), false), "setup: the atom becomes a list");
+    CHECK(iso.atomIsotope(c) == 0, "an atom list has no isotope");
+    CHECK(iso.atomExplicitValence(c) < 0, "an atom list has no explicit valence");
+    iso.clearAtomQueryList(c, QStringLiteral("C"));
+    iso.setAtomIsotope(c, 13);
+    iso.setAtomExplicitValence(c, 4);
+    CHECK(iso.setAtomQueryListFromNumbers(c, {7, 8}, false) && iso.atomIsotope(c) == 0 && iso.atomExplicitValence(c) < 0,
+          "the same holds for a list set from atomic numbers");
 }
 
 static void test_bondStereoInvertSpike() {
@@ -811,6 +845,17 @@ static void test_mergeOverlappingAtomsAndFindBond() {
         CHECK(m.findBond(b, a) == ab, "findBond finds the same bond in (b,a) order");
         CHECK(m.findBond(a, c) == -1, "findBond returns -1 for a non-adjacent pair");
         CHECK(m.findBond(9999, a) == -1, "findBond returns -1 for an invalid id");
+    }
+
+    // keepCandidatesApart: a surviving host atom absorbs at most one candidate atom.
+    {
+        EditableMolecule m;
+        AtomId target = m.addAtom(QStringLiteral("C"), 0.0, 0.0);
+        AtomId candA = m.addAtom(QStringLiteral("C"), 0.02, 0.0);
+        AtomId candB = m.addAtom(QStringLiteral("C"), 0.03, 0.0);
+        m.mergeOverlappingAtoms(0.1, {candA, candB}, /*keepCandidatesApart=*/true);
+        CHECK(m.atomIds().contains(target) && m.atomCount() == 2,
+              "keepCandidatesApart allows at most one candidate absorbed per surviving atom");
     }
 }
 
@@ -1173,6 +1218,15 @@ static void test_stereoCipAccessors() {
         CHECK(m.stereocenterGroup(9999) == 0, "invalid id: stereocenterGroup returns 0");
         CHECK(m.bondStereoDirection(9999) == 0, "invalid id: bondStereoDirection returns 0");
         CHECK(m.atomCipDescriptor(9999) == 0, "invalid id: atomCipDescriptor returns 0");
+    }
+    {
+        // Aromatic bond notation must not change the ranking: phenyl outranks cyclohexyl.
+        for (const char* smi : { "C[C@H](C1CCCCC1)c1ccccc1", "C[C@H](C1CCCCC1)C1=CC=CC=C1" }) {
+            EditableMolecule ar(QString::fromLatin1(smi));
+            const QList<AtomId> ids = ar.atomIdsInIndigoOrder();
+            CHECK(ids.size() == 14 && ar.atomCipDescriptor(ids[1]) == 5,
+                  "1-cyclohexyl-1-phenylethane centre is R for aromatic and Kekule input");
+        }
     }
 }
 
@@ -2422,11 +2476,163 @@ static void test_round3SweepRegressions() {
     }
 }
 
+// Run Indigo fold/unfold hydrogens on a molfile, as IndigoService does for the foldH/unfoldH ops.
+static QString indigoHydrogenOp(const QString& molfile, bool unfold) {
+    int h = indigoLoadMoleculeFromString(molfile.toUtf8().constData());
+    if (h < 0) return QString();
+    QString out;
+    if ((unfold ? indigoUnfoldHydrogens(h) : indigoFoldHydrogens(h)) >= 0) {
+        const char* mf = indigoMolfile(h);
+        if (mf) out = QString::fromUtf8(mf);
+    }
+    indigoFree(h);
+    return out;
+}
+
+static AtomId findAtomBySymbol(const EditableMolecule& m, const QString& sym) {
+    for (AtomId a : m.atomIdsInIndigoOrder()) if (m.atomSymbol(a) == sym) return a;
+    return -1;
+}
+
+static void test_loadFromHydrogenOpsKeepMetadata() {
+    std::printf("--- Test: loadFrom keeps AAM, roles, reacting centres and E/Z intent across unfold/fold H ---\n");
+    EditableMolecule m(QStringLiteral("ClC=CBr"));
+    CHECK(m.isValid() && m.atomCount() == 4, "setup: ClC=CBr loads");
+    const AtomId cl = findAtomBySymbol(m, "Cl");
+    const AtomId br = findAtomBySymbol(m, "Br");
+    m.setAtomAAM(br, 7);
+    m.setAtomRxnRole(cl, 1);
+    QList<AtomId> carbons;
+    for (AtomId a : m.atomIdsInIndigoOrder()) if (m.atomSymbol(a) == "C") carbons.append(a);
+    const BondId dbl = m.findBond(carbons[0], carbons[1]);
+    CHECK(dbl >= 0 && m.bondOrder(dbl) == 2, "setup: found the C=C bond");
+    m.setBondReactingCenter(dbl, 4);
+    m.setEzIntentByBondOrder({ { m.bondIdsInIndigoOrder().indexOf(dbl), 5 } });
+
+    // Checks that the metadata sits on the right atoms and bond, whatever the atom count.
+    auto verify = [&](const char* tag) {
+        const AtomId nbr = findAtomBySymbol(m, "Br");
+        const AtomId ncl = findAtomBySymbol(m, "Cl");
+        CHECK(nbr >= 0 && m.atomAAM(nbr) == 7, (std::string(tag) + ": AAM stays on Br").c_str());
+        CHECK(ncl >= 0 && m.atomRxnRole(ncl) == 1, (std::string(tag) + ": role stays on Cl").c_str());
+        QList<AtomId> cs;
+        for (AtomId a : m.atomIdsInIndigoOrder()) if (m.atomSymbol(a) == "C") cs.append(a);
+        const BondId nb = cs.size() == 2 ? m.findBond(cs[0], cs[1]) : -1;
+        CHECK(nb >= 0 && m.bondReactingCenter(nb) == 4, (std::string(tag) + ": reacting centre stays on C=C").c_str());
+        const QMap<int, int> ez = m.ezIntentByBondOrder();
+        CHECK(nb >= 0 && ez.size() == 1 && ez.constBegin().key() == m.bondIdsInIndigoOrder().indexOf(nb) &&
+              ez.constBegin().value() == 5, (std::string(tag) + ": E/Z intent stays on the C=C bond").c_str());
+    };
+
+    const QString unfolded = indigoHydrogenOp(m.toMolfile().value, true);
+    CHECK(!unfolded.isEmpty(), "Indigo unfold produced a molfile");
+    CHECK(m.loadFrom(unfolded, true, true), "loadFrom accepts the unfolded molfile");
+    CHECK(m.atomCount() > 4, "unfold added hydrogens");
+    verify("unfold");
+
+    const QString folded = indigoHydrogenOp(m.toMolfile().value, false);
+    CHECK(!folded.isEmpty(), "Indigo fold produced a molfile");
+    CHECK(m.loadFrom(folded, true, true), "loadFrom accepts the folded molfile");
+    CHECK(m.atomCount() == 4, "fold removed the hydrogens");
+    verify("fold");
+
+    // Unverifiable correspondence: nothing is carried over, nothing is guessed.
+    CHECK(m.loadFrom(QStringLiteral("ClC=CI"), true, true), "loadFrom accepts a different structure");
+    CHECK(m.atomAAM(findAtomBySymbol(m, "I")) == 0 && m.atomRxnRole(findAtomBySymbol(m, "Cl")) == -1,
+          "same atom count but different elements: AAM and roles are not restored");
+    // Same elements in the same order but a different bond graph: nothing is carried over.
+    {
+        EditableMolecule g(QStringLiteral("CCCO"));
+        const QList<AtomId> ids = g.atomIdsInIndigoOrder();
+        g.setAtomAAM(ids[0], 5);
+        CHECK(g.loadFrom(QStringLiteral("CC(C)O"), true, true), "loadFrom accepts a same-size isomer");
+        bool anyAam = false;
+        for (AtomId a : g.atomIdsInIndigoOrder()) anyAam = anyAam || g.atomAAM(a) != 0;
+        CHECK(!anyAam, "same elements but different bonds: AAM is not restored");
+        EditableMolecule h(QStringLiteral("CCCO"));
+        h.setAtomAAM(h.atomIdsInIndigoOrder()[0], 5);
+        CHECK(h.loadFrom(h.toMolfile().value, true, true) && h.atomAAM(h.atomIdsInIndigoOrder()[0]) == 5,
+              "same bond graph: AAM is restored");
+
+        // Same elements and endpoint pairs, but bond order changed (C=C -> C-C): nothing is carried over.
+        EditableMolecule bo(QStringLiteral("CC=CC"));
+        const QList<AtomId> boAtoms = bo.atomIdsInIndigoOrder();
+        const BondId midBond = bo.findBond(boAtoms[1], boAtoms[2]);
+        bo.setBondReactingCenter(midBond, 4);
+        CHECK(bo.loadFrom(QStringLiteral("CCCC"), true, true), "loadFrom accepts single-bond isomer");
+        bool anyRc = false;
+        for (BondId bid : bo.bondIdsInIndigoOrder()) anyRc = anyRc || bo.bondReactingCenter(bid) != 0;
+        CHECK(!anyRc, "same endpoint pairs but changed bond order: reacting center is not restored");
+
+        // Aromatize (Kekule 1/2 -> aromatic 4) and dearomatize still preserve metadata on benzene.
+        EditableMolecule bz(QStringLiteral("C1=CC=CC=C1"));
+        bz.setAtomAAM(bz.atomIdsInIndigoOrder()[0], 11);
+        CHECK(bz.loadFrom(QStringLiteral("c1ccccc1"), true, true) && bz.atomAAM(bz.atomIdsInIndigoOrder()[0]) == 11,
+              "Kekule <-> aromatic reload still preserves metadata");
+    }
+    m.setAtomAAM(findAtomBySymbol(m, "I"), 9);
+    CHECK(m.loadFrom(QStringLiteral("ClC=CC(Br)I"), true, true), "loadFrom accepts a larger heavy-atom structure");
+    CHECK(m.atomAAM(findAtomBySymbol(m, "I")) == 0, "different heavy-atom count: AAM is not restored");
+    {
+        // Changing only bond orders across loadFrom keeps atom metadata (AAM/rxnRole)
+        // while clearing bond-level metadata (bondReactingCenter).
+        EditableMolecule bm;
+        bm.loadFrom(QStringLiteral("CC=CC"));
+        const QList<AtomId> atoms = bm.atomIdsInIndigoOrder();
+        const QList<BondId> bonds = bm.bondIds();
+        bm.setAtomAAM(atoms[0], 42);
+        bm.setAtomRxnRole(atoms[1], 1);
+        for (BondId bid : bonds) {
+            if (bm.bondOrder(bid) == 2) bm.setBondReactingCenter(bid, 4);
+        }
+        QString mf = bm.toMolfile().value;
+        mf.replace(QStringLiteral("  2  3  2  "), QStringLiteral("  2  3  1  "));
+        CHECK(bm.loadFrom(mf, true, true), "loadFrom succeeds with bond order changed from 2 to 1");
+        CHECK(bm.atomAAM(bm.atomIdsInIndigoOrder()[0]) == 42 &&
+                  bm.atomRxnRole(bm.atomIdsInIndigoOrder()[1]) == 1,
+              "loadFrom preserves atom AAM and rxnRole when bond order changes");
+        bool anyRc = false;
+        for (BondId bid : bm.bondIds()) {
+            if (bm.bondReactingCenter(bid) != 0) anyRc = true;
+        }
+        CHECK(!anyRc, "loadFrom clears bondReactingCenter when bond order changes");
+    }
+    {
+        // Only the changed bond loses its marks, not the bonds of the rest of the drawing.
+        EditableMolecule m;
+        m.loadFrom(QStringLiteral("CC=CC.CC=CC"));
+        const auto bond = [&m](int a, int b) {
+            const QList<AtomId> atoms = m.atomIdsInIndigoOrder();
+            return m.findBond(atoms[a], atoms[b]);
+        };
+        const int kept = int(m.bondIdsInIndigoOrder().indexOf(bond(1, 2)));
+        m.setEzIntentByBondOrder({{kept, INDIGO_TRANS}});
+        m.setBondReactingCenter(bond(1, 2), 4);
+        m.setBondReactingCenter(bond(5, 6), 4);
+        QString text = m.toMolfile().value;
+        text.replace(QStringLiteral("  6  7  2  "), QStringLiteral("  6  7  1  "));
+        CHECK(m.loadFrom(text, true, true) && m.bondOrder(bond(5, 6)) == 1, "setup: one double bond became single");
+        CHECK(m.ezIntentByBondOrder().value(kept) == INDIGO_TRANS, "the other double bond keeps its E/Z intent");
+        CHECK(m.bondReactingCenter(bond(1, 2)) == 4, "and its reacting center");
+        CHECK(m.bondReactingCenter(bond(5, 6)) == 0, "the changed bond loses its reacting center");
+    }
+}
+
+static void test_namingMolfileOfLargeStructure() {
+    std::printf("--- Test: molfileForNaming works above the 999-atom V2000 limit ---\n");
+    EditableMolecule small(QStringLiteral("CCO"));
+    CHECK(!small.molfileForNaming().isEmpty(), "small structure still gives a naming molfile");
+    EditableMolecule big(QString(1000, QLatin1Char('C')));
+    CHECK(big.isValid() && big.atomCount() == 1000, "setup: 1000-atom chain loads");
+    CHECK(!big.molfileForNaming().isEmpty(), "a 1000-atom structure still gives a naming molfile");
+}
+
 int main() {
     unsigned long long session = indigoAllocSessionId();
     indigoSetSessionId(session);
 
     spike_idBehavior();
+    test_namingMolfileOfLargeStructure();
     test_constructionAndMolfile();
     test_toKetJson();
     test_atomBondCrud();
@@ -2477,6 +2683,7 @@ int main() {
     test_setBondStereo();
     test_ezStereoIntent();
     test_loadFromClearsEzIntent();
+    test_loadFromHydrogenOpsKeepMetadata();
     
     // Phase 3: scaleAllCoordinates tests
     test_scaleAllCoordinates();

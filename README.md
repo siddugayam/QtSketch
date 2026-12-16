@@ -2,14 +2,14 @@
 
 **Fast, native desktop editor for chemical structures, reactions, and biopolymers**
 
-[![Download macOS DMG](https://img.shields.io/badge/Download%20macOS-Apple%20Silicon%20(.dmg%20%7C%2051%20MB)-000000?logo=apple&logoColor=white)](releases/QtSketch-0.1-arm64.dmg)
+[![Download macOS DMG](https://img.shields.io/badge/Download%20macOS-Apple%20Silicon%20(.dmg%20%7C%2055%20MB)-000000?logo=apple&logoColor=white)](releases/QtSketch-0.1-arm64.dmg)
 [![Linux AppImage](https://img.shields.io/badge/Linux-x86__64%20%7C%20arm64%20(.AppImage)-FCC624?logo=linux&logoColor=black)](#-quick-setup-and-build-macos-and-linux)
 [![Windows x64](https://img.shields.io/badge/Windows-x64%20(MinGW%20%7C%20MSVC)-0078D6?logo=windows&logoColor=white)](#-building-on-windows-mingw)
 [![Qt 6](https://img.shields.io/badge/Qt-6.6%2B%20%7C%20QML-41CD52?logo=qt&logoColor=white)](https://www.qt.io/)
 [![C++20](https://img.shields.io/badge/C%2B%2B-20-00599C?logo=cplusplus&logoColor=white)](https://isocpp.org/)
 [![Indigo](https://img.shields.io/badge/Indigo-1.45.0-007ACC)](https://github.com/epam/Indigo)
 [![Imago OCR](https://img.shields.io/badge/Imago-Structure%20OCR-5C2D91)](https://github.com/epam/Imago)
-[![CTest](https://img.shields.io/badge/CTest-29%2F29%20passing-brightgreen)](#-tests)
+[![CTest](https://img.shields.io/badge/CTest-30%2F30%20passing-brightgreen)](#-tests)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 
 ---
@@ -20,7 +20,7 @@
 
 | Installer | Architecture | Format & Size | SHA-256 Checksum |
 | :--- | :--- | :--- | :--- |
-| 🍎 **[QtSketch-0.1-arm64.dmg](releases/QtSketch-0.1-arm64.dmg)** | macOS Apple Silicon (`arm64`) | Self-contained `.dmg` (`51 MB`, LZMA) | [`QtSketch-0.1-arm64.dmg.sha256`](releases/QtSketch-0.1-arm64.dmg.sha256) |
+| 🍎 **[QtSketch-0.1-arm64.dmg](releases/QtSketch-0.1-arm64.dmg)** | macOS Apple Silicon (`arm64`) | Self-contained `.dmg` (`55 MB`, LZMA) | [`QtSketch-0.1-arm64.dmg.sha256`](releases/QtSketch-0.1-arm64.dmg.sha256) |
 | 🐧 **Linux `.AppImage`** | `x86_64` & `arm64` | Built via `./install_and_build.sh` or [GitHub Releases](../../releases) | Generated `.sha256` |
 
 ---
@@ -42,7 +42,7 @@
 
 | Platform | Toolchain | Indigo | Imago OCR | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| 🍎 **macOS `arm64`** | Homebrew Qt 6, Xcode CLT | EPAM `epam.indigo` 1.45.0 wheel | ✅ `packaging/macos/build_imago.sh` | Prebuilt `.dmg` in [`releases/`](releases/), native macOS window chrome, `29/29` tests pass |
+| 🍎 **macOS `arm64`** | Homebrew Qt 6, Xcode CLT | EPAM `epam.indigo` 1.45.0 wheel | ✅ `packaging/macos/build_imago.sh` | Prebuilt `.dmg` in [`releases/`](releases/), native macOS window chrome, `30/30` tests pass |
 | 🐧 **Linux `x86_64`, `arm64`** | System Qt 6.6+ or Qt 6.8 (`aqtinstall`), native or Docker | EPAM `epam.indigo` 1.45.0 wheel | ✅ `packaging/linux/build_imago.sh` | One-step `./install_and_build.sh`, Docker `.AppImage`, and GitHub Actions CI |
 | 🪟 **Windows `x64`** *(MinGW)* | Qt 6.6+ MinGW 64-bit kit | MinGW build in `indigo/` | ✅ `imago/lib/imago.dll` | Primary Windows development & release toolchain |
 | 🪟 **Windows `x64`** *(MSVC)* | Qt 6.6+ MSVC kit | EPAM `indigo-libs-windows-x86_64` | ➖ Optional (`QTSKETCH_WITH_IMAGO=OFF`) | CMake MSVC configuration supported |
@@ -51,7 +51,7 @@
 
 ## ⚡ Quick Setup and Build (macOS and Linux)
 
-[`install_and_build.sh`](install_and_build.sh) installs missing OS packages, fetches Indigo (with SHA-256 verification), compiles Imago from source, builds QtSketch, runs all 29 CTest suites, and packages a self-contained `.dmg` (macOS) or `.AppImage` (Linux):
+[`install_and_build.sh`](install_and_build.sh) installs missing OS packages, fetches Indigo (with SHA-256 verification), compiles Imago from source, builds QtSketch, runs all 32 registered CTest tests, and packages a self-contained `.dmg` (macOS) or `.AppImage` (Linux):
 
 ```bash
 ./install_and_build.sh
@@ -172,7 +172,7 @@ If you switch generators or toolchains, delete `build\CMakeCache.txt` and `build
 
 ## 🧪 Tests
 
-**29 automated CTest suites** are registered with CMake and built alongside the app:
+**32 automated CTest tests** (31 C++ test executables plus a Python UI static check, registered when Python 3 is found) are registered with CMake and built alongside the app:
 
 ```bash
 QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
@@ -200,7 +200,7 @@ QtSketch/
 ├── templates/             Chemical ring & functional-group template library
 ├── assets/, icons/,       Monomer library (monomer_library.ket), 250+ SVG icons, icon font
 │   fonts/
-├── tests/                 29 CTest executables and IUPAC Blue Book golden datasets
+├── tests/                 30 CTest executables and IUPAC Blue Book golden datasets
 ├── install_and_build.sh   One-command OS setup, build, test, and .dmg/.AppImage packager
 ├── releases/              Prebuilt macOS Apple Silicon .dmg installer and SHA-256 checksum
 ├── packaging/

@@ -1,5 +1,6 @@
 // src/app/render/ExportManager.cpp
 #include "ExportManager.h"
+#include "../IndigoLoad.h"
 #include "Exporter.h"
 #include "RenderScene.h"
 #include "molecule/RenderPrimitives.h"
@@ -354,7 +355,7 @@ void ExportManager::exportReactionGridToFile(const QString& molfile, const QUrl&
         indigoRendererInit(sid);
 
         try {
-            int rx = indigoLoadReactionFromString(molfile.toUtf8().constData());
+            int rx = loadReactionTolerant(molfile.toUtf8().constData());
             if (rx >= 0) {
                 int arr = indigoCreateArray();
                 QList<int> owned;
@@ -415,21 +416,27 @@ void ExportManager::exportBatchGridToFile(const QStringList& molfiles, const QUr
         try {
             int arr = indigoCreateArray();
             QList<int> loadedMols;
+            int totalStructures = 0;
+            int renderedStructures = 0;
 
             for (const QString& molfile : molfiles) {
                 if (molfile.trimmed().isEmpty()) continue;
+                ++totalStructures;
                 if (isReactionPayload(molfile)) {
-                    int rx = indigoLoadReactionFromString(molfile.toUtf8().constData());
+                    int rx = loadReactionTolerant(molfile.toUtf8().constData());
                     if (rx >= 0) {
+                        const int before = loadedMols.size();
                         appendReactionComponentsToArray(rx, arr, loadedMols);
+                        if (loadedMols.size() > before) ++renderedStructures;
                         indigoFree(rx);
                     }
                 } else {
-                    int mol = indigoLoadMoleculeFromString(molfile.toUtf8().constData());
+                    int mol = loadMoleculeTolerant(molfile.toUtf8().constData());
                     if (mol >= 0) {
-                        if (indigoHasCoord(mol) <= 0) indigoLayout(mol);
+                        if (needs2dLayout(mol)) indigoLayout(mol);
                         indigoArrayAdd(arr, mol);
                         loadedMols.append(mol);
+                        ++renderedStructures;
                     }
                 }
             }
@@ -443,6 +450,11 @@ void ExportManager::exportBatchGridToFile(const QStringList& molfiles, const QUr
                 success = (res >= 0);
                 if (!success) {
                     error = QString::fromUtf8(indigoGetLastError());
+                } else if (renderedStructures < totalStructures) {
+                    // Success with a note: the caller shows `error` only when success is false.
+                    error = QStringLiteral("Exported %1 of %2 structures; %3 could not be rendered")
+                                .arg(renderedStructures).arg(totalStructures)
+                                .arg(totalStructures - renderedStructures);
                 }
             } else {
                 error = "Failed to load any molecules";

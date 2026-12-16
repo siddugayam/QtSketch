@@ -543,7 +543,7 @@ def main():
     print(f"Wrote {len(csv_rows)} rows to {args.output}")
     
     # Verify counts
-    expected_count = 1115
+    expected_count = 1123
     if len(csv_rows) != expected_count:
         print(f"WARNING: Row count {len(csv_rows)} != expected {expected_count}")
     else:

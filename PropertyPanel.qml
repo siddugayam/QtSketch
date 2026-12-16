@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import "js/PageSizes.js" as PageSizes
 
 Rectangle {
     id: root
@@ -115,7 +116,7 @@ Rectangle {
     readonly property bool calcFailed: root.molMW < 0 || root.molMono < 0
 
     function _fmtNum(v, decimals, suffix, canBeNegative) {
-        if (root.calcFailed || (!canBeNegative && v < 0)) return "—"
+        if (root.calcFailed || isNaN(v) || (!canBeNegative && v < 0)) return "—"
         return v.toFixed(decimals) + (suffix || "")
     }
     function _fmtInt(v) { return (root.calcFailed || v < 0) ? "—" : v.toString() }
@@ -308,20 +309,16 @@ Rectangle {
                 id: pageSizeCombo
                 Layout.fillWidth: true
                 Layout.preferredHeight: Theme.controlHeight
-                model: ["A4", "A3", "A5", "Letter"]
+                model: PageSizes.names()
+                // A landscape or custom page has no entry in the list; its size is shown instead.
+                displayText: root.win ? PageSizes.label(root.win.pageMm.w, root.win.pageMm.h) : currentText
                 Accessible.name: "Page size"
-                onActivated: {
-                    if (root.win && root.win.uiSettings) {
-                        root.win.uiSettings.pageSize = currentText
-                        if (typeof root.win.syncActivePageSettings === "function")
-                            root.win.syncActivePageSettings()
-                    }
-                }
+                onActivated: if (root.win) root.win.choosePageSize(currentText)
             }
             Binding {
                 target: pageSizeCombo
                 property: "currentIndex"
-                value: (root.win && root.win.uiSettings) ? Math.max(0, pageSizeCombo.model.indexOf(root.win.uiSettings.pageSize)) : 0
+                value: root.win ? PageSizes.names().indexOf(PageSizes.nameFor(root.win.pageMm.w, root.win.pageMm.h)) : 0
             }
         }
 
@@ -717,6 +714,8 @@ Rectangle {
                         cursorShape: Qt.PointingHandCursor
                         onClicked: {
                             if (root.canvas && root.canvas.sketch) {
+                                // Commit a half-typed panel field to its own atom before the selection moves.
+                                root.canvas.forceActiveFocus()
                                 // set before selectItem(), which updates the canvas synchronously
                                 root.canvas._needsCentering = true
                                 if (modelData.type === "atom") {
