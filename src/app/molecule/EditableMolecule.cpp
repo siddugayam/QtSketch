@@ -7,6 +7,7 @@
 #include <limits>
 #include <utility>
 #include <cmath>
+#include <QRegularExpression>
 #include <QSet>
 #include <map>
 #include "../BondStereoPerception.h"
@@ -2566,104 +2567,106 @@ QList<SGroupId> EditableMolecule::sgroupIdsInIndigoOrder() const {
 }
 
 bool EditableMolecule::setBondStereo(BondId id, Direction dir) {
-    if (m_mol < 0 || !m_bondIdx.contains(id)) return false;
+    return setBondStereos({{id, dir}});
+}
+
+bool EditableMolecule::setBondStereos(const QList<QPair<BondId, Direction>>& changes) {
+    if (m_mol < 0 || changes.isEmpty()) return false;
     activateSession();
-    if (bondOrder(id) != 1) return false;
+    for (const auto& change : changes)
+        if (!m_bondIdx.contains(change.first) || bondOrder(change.first) != 1) return false;
 
     // Capture pre-mutation order BEFORE touching anything -- this is what makes the
-    // post-reload remap below safe. See this method's own header comment for why these
+    // post-reload remap below safe. See setBondStereo's own header comment for why these
     // order-list helpers are used instead of rebuildIndexTables() (sub-project 6b already
     // proved a sorted-by-id remap unreliable for this exact class of problem).
-    QList<AtomId> oldAtomOrder = atomIdsInIndigoOrder();
-    QList<BondId> oldBondOrder = bondIdsInIndigoOrder();
-    QList<SGroupId> oldSgroupOrder = sgroupIdsInIndigoOrder();
+    const QList<AtomId> oldAtomOrder = atomIdsInIndigoOrder();
+    const QList<BondId> oldBondOrder = bondIdsInIndigoOrder();
+    const QList<SGroupId> oldSgroupOrder = sgroupIdsInIndigoOrder();
 
-    struct SavedStereoGroup { int ord; int type; int group; };
-    QVector<SavedStereoGroup> savedStereoGroups;
-    for (int i = 0; i < oldAtomOrder.size(); ++i) {
-        const int st = stereocenterType(oldAtomOrder[i]);
-        if (st == INDIGO_OR || st == INDIGO_AND) {
-            savedStereoGroups.append({i, st, stereocenterGroup(oldAtomOrder[i])});
-        }
+    // The direction every single bond gets. Unchanged bonds are written as well, as they are now.
+    QHash<int, Direction> directions;
+    for (int i = 0; i < oldBondOrder.size(); ++i)
+        if (bondOrder(oldBondOrder[i]) == 1) directions.insert(i, bondStereoDirectionEnum(oldBondOrder[i]));
+    for (const auto& change : changes) directions.insert(oldBondOrder.indexOf(change.first), change.second);
+
+    bool hasStereoGroups = false;
+    for (AtomId id : oldAtomOrder) {
+        const int type = stereocenterType(id);
+        hasStereoGroups = hasStereoGroups || type == INDIGO_OR || type == INDIGO_AND;
     }
 
-    // Found by direct testing during this sub-project's own execution (not anticipated in the
-    // approved spec): once a molecule has a REAL perceived stereocenter, Indigo's own
-    // toMolfile()/indigoMolfile() switches to V3000 output on every SUBSEQUENT call, because
-    // V2000 cannot represent the "enhanced stereo" (STERAC/STEABS) collection block Indigo
-    // attaches once real chirality exists. Without forcing V2000 back on, the very first
-    // setBondStereo call on a molecule succeeds (toMolfile() is still V2000 at that point), but
-    // EVERY later call -- including undo/redo re-applying a direction, which is this feature's
-    // core promised use case -- would hit the V3000 guard below and silently no-op. This option
-    // forces V2000 output regardless of any enhanced-stereo collection Indigo would otherwise
-    // attach; confirmed by direct probe (indigoSetOption returns 1/success in this vendored
-    // build, and the previously-failing chained Up->Down->Either->None sequence passes with it).
-    indigoSetOption("molfile-saving-mode", "2000");
+    // The molfile with those directions, loaded again; -1 on failure.
+    const auto loadPatched = [&](bool v3000) {
+        // Not left to Indigo: it switches to V3000 by itself once a molecule has a real stereocenter.
+        indigoSetOption("molfile-saving-mode", v3000 ? "3000" : "2000");
+        const StringResult mf = toMolfile();
+        indigoSetOption("molfile-saving-mode", "auto");
+        if (!mf.success) return -1;
 
-    StringResult mf = toMolfile();
-    indigoSetOption("molfile-saving-mode", "auto");
-    if (!mf.success) return false;
-
-    QStringList lines = mf.value.split(QLatin1Char('\n'));
-    // V3000 guard: this method's line-patching below assumes V2000's fixed-width,
-    // one-line-per-bond layout. Bail with no mutation rather than misinterpret a
-    // differently-structured V3000 "M  V30 ..." block as if it were a V2000 bond line. Kept as a
-    // defensive check even with the option above forcing V2000, in case some future molecule
-    // shape (e.g. one this port can't yet construct) still triggers V3000 despite the option.
-    if (lines.size() < 4 || !lines[3].contains(QStringLiteral("V2000"))) return false;
-
-    int bondLineIndex = 4 + atomCount() + oldBondOrder.indexOf(id);
-    if (bondLineIndex < 0 || bondLineIndex >= lines.size()) return false;
-
-    const QString& line = lines[bondLineIndex];
-    if (line.size() < 12) return false;
-    // Fields are fixed 3-char-wide, right-justified: [0:3)=begin atom, [3:6)=end atom,
-    // [6:9)=bond type, [9:12)=stereo (the one field this method changes). Kept byte-identical
-    // otherwise so every other line -- other bonds, sgroup M blocks, coordinates -- passes
-    // through untouched exactly as Indigo itself emitted it.
-    QString patchedLine = line.left(9) + QStringLiteral("%1").arg(directionToV2000Code(dir), 3) + line.mid(12);
-    lines[bondLineIndex] = patchedLine;
-
-    QString patchedText = lines.join(QLatin1Char('\n'));
-    // Setting a single wedge/hash/wavy bond flag on an atom that does not YET have a full
-    // differentiated substituent pattern (e.g. a plain two-atom fragment the user just started
-    // drawing) is completely normal mid-draw -- the flag is what LATER perception uses to
-    // decide the atom is a stereocenter as the user keeps building, not a precondition for it.
-    // Indigo's molfile loader disagrees by default: it runs full stereocenter perception on
-    // load and throws "direction of bond #N makes no sense" the moment a stereo-flagged bond
-    // doesn't yet form a valid stereocenter (confirmed by direct probe -- this is exactly what
-    // silently dropped every wedge/hash/wavy bond drawn via the BOND_UP/DOWN/UPDOWN tools:
-    // this reload failed, indigoLoadMoleculeFromString returned <0, this function returned
-    // false, and the caller (DocumentState::addBond) never checks that return value, so the
-    // bond silently stayed a plain unstyled single bond with no error shown anywhere).
-    // "ignore-stereochemistry-errors" (indigo_options.cpp) is Indigo's own documented escape
-    // hatch for exactly this: molfile_loader_postload.cpp's stereocenter-validation pass skips
-    // the throw and calls addStereocentersIgnoreBad() instead when this option is set, which is
-    // the right semantics for a live editor. Scoped tightly around just this one reload and
-    // restored to strict afterward so it doesn't loosen validation for anything else loaded on
-    // this document's session later (e.g. a pasted fragment or an imported file with a
-    // genuinely malformed stereo bond should still be caught).
-    indigoSetOptionBool("ignore-stereochemistry-errors", 1);
-    int newHandle = indigoLoadMoleculeFromString(patchedText.toUtf8().constData());
-    indigoSetOptionBool("ignore-stereochemistry-errors", 0);
-    if (newHandle < 0) {
-        m_lastError = QString::fromUtf8(indigoGetLastError());
-        return false;
-    }
-
-    adoptReloaded(newHandle, oldAtomOrder, oldBondOrder, oldSgroupOrder);
-    // Restore enhanced stereo groups (ABS/OR/AND) lost during the V2000 round trip.
-    for (const SavedStereoGroup& sg : savedStereoGroups) {
-        int a = indigoGetAtom(m_mol, sg.ord);
-        if (a >= 0) {
-            const int reloadedType = indigoStereocenterType(a);
-            if (reloadedType != 0 && reloadedType != INDIGO_EITHER) {
-                indigoChangeStereocenterType(a, sg.type);
-                indigoSetStereocenterGroup(a, sg.group);
+        QStringList lines = mf.value.split(QLatin1Char('\n'));
+        if (lines.size() < 4) return -1;
+        if (!v3000 && !lines[3].contains(QStringLiteral("V2000"))) return -1;
+        const int firstBondLine = v3000 ? int(lines.indexOf(QStringLiteral("M  V30 BEGIN BOND"))) + 1
+                                        : 4 + int(oldAtomOrder.size());
+        if (firstBondLine <= 0 || firstBondLine + oldBondOrder.size() > lines.size()) return -1;
+        static const QRegularExpression cfg(QStringLiteral(" CFG=\\d+"));
+        for (auto it = directions.cbegin(); it != directions.cend(); ++it) {
+            QString& line = lines[firstBondLine + it.key()];
+            const Direction dir = it.value();
+            if (v3000) {
+                // "M  V30 <index> <type> <atom> <atom> [CFG=<stereo>] ..."
+                if (!line.startsWith(QStringLiteral("M  V30 %1 ").arg(it.key() + 1)) || line.endsWith(QLatin1Char('-'))) return -1;
+                line.remove(cfg);
+                const int code = dir == Direction::Up ? 1 : dir == Direction::Either ? 2 : dir == Direction::Down ? 3 : 0;
+                if (code != 0) line += QStringLiteral(" CFG=%1").arg(code);
+            } else {
+                // Fields are fixed 3-char-wide, right-justified: [0:3)=begin atom, [3:6)=end atom,
+                // [6:9)=bond type, [9:12)=stereo (the one field this method changes).
+                if (line.size() < 12) return -1;
+                line = line.left(9) + QStringLiteral("%1").arg(directionToV2000Code(dir), 3) + line.mid(12);
             }
-            indigoFree(a);
         }
+
+        // A single wedge/hash/wavy bond on an atom that does not YET have a full differentiated
+        // substituent pattern (e.g. a plain two-atom fragment the user just started drawing) is
+        // normal mid-draw. Indigo's molfile loader disagrees by default: it throws "direction of
+        // bond #N makes no sense" the moment a stereo-flagged bond does not yet form a valid
+        // stereocenter, and the bond would silently stay plain. "ignore-stereochemistry-errors"
+        // makes it skip that bond instead. Scoped around just this one reload, so that a pasted
+        // fragment or an imported file with a genuinely malformed stereo bond is still caught.
+        indigoSetOptionBool("ignore-stereochemistry-errors", 1);
+        const int handle = indigoLoadMoleculeFromString(lines.join(QLatin1Char('\n')).toUtf8().constData());
+        indigoSetOptionBool("ignore-stereochemistry-errors", 0);
+        if (handle < 0) m_lastError = QString::fromUtf8(indigoGetLastError());
+        return handle;
+    };
+
+    int newHandle = loadPatched(false);
+    if (newHandle < 0) return false;
+    if (hasStereoGroups) {
+        // Only V3000 holds OR and AND groups. Setting them again after a V2000 round trip makes
+        // Indigo place all wedges anew, on bonds of its own choice. But V3000 keeps an atom in its
+        // group even when no wedge marks it any more, so V2000 tells which centers are left.
+        const int grouped = loadPatched(true);
+        if (grouped < 0) { indigoFree(newHandle); return false; }
+        const auto centerType = [](int molecule, int index) {
+            const int atom = indigoGetAtom(molecule, index);
+            const int type = atom < 0 ? 0 : indigoStereocenterType(atom);
+            if (atom >= 0) indigoFree(atom);
+            return type;
+        };
+        for (int i = 0; i < oldAtomOrder.size(); ++i) {
+            const int left = centerType(newHandle, i);
+            if ((left != 0 && left != INDIGO_EITHER) || centerType(grouped, i) == 0) continue;
+            const int atom = indigoGetAtom(grouped, i);
+            indigoResetStereo(atom);
+            indigoFree(atom);
+        }
+        indigoFree(newHandle);
+        newHandle = grouped;
     }
+    adoptReloaded(newHandle, oldAtomOrder, oldBondOrder, oldSgroupOrder);
     return true;
 }
 

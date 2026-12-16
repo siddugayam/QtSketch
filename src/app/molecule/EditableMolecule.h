@@ -425,20 +425,23 @@ public:
 
     // Sets or clears a SINGLE bond's wedge/hash/either stereo direction. Indigo exposes no live
     // per-bond wedge setter (confirmed absent from the vendored indigo.h). This works by patching
-    // the bond's V2000 stereo flag directly in a fresh toMolfile() serialization and reloading
+    // the bond's stereo flag directly in a fresh toMolfile() serialization and reloading
     // through indigoLoadMoleculeFromString, which lets Indigo re-perceive real chirality from the
     // wedge plus the molecule's existing 2D coordinates, exactly like any MDL-format toolkit.
     // Returns false, with no mutation and no history entry expected by callers, if `id` isn't a
     // real bond, if the bond's order isn't exactly 1 (wedge/hash is only meaningful on single
     // bonds -- double-bond cis/trans is a separate, unrelated mechanism, out of scope here), or
-    // if this molecule's toMolfile() ever emits V3000 instead of V2000 (unconfirmed whether any
-    // molecule this port can construct triggers that -- guarded defensively, not assumed
-    // impossible). Does NOT check whether the bond's atom already has a different bond wedged;
+    // if the molfile does not have the expected layout. A molecule with OR or AND stereo groups
+    // goes through V3000, because V2000 cannot hold them.
+    // Does NOT check whether the bond's atom already has a different bond wedged;
     // calling this on a second bond of an already-wedged stereocenter is allowed and will not
     // fail, but is the caller's responsibility to avoid if it matters (a future UI wedge tool
     // would enforce at-most-one-wedge-per-stereocenter itself, matching how Sketcher does it by
     // flipping rather than adding a second wedge -- not attempted at this primitive level).
     bool setBondStereo(BondId id, Direction dir);
+    // The same for several bonds in one step. One call per bond is not the same thing: between two
+    // calls a center can hold a half-finished set of wedges that contradict each other.
+    bool setBondStereos(const QList<QPair<BondId, Direction>>& changes);
 
     // CIP descriptor (R/S/r/s/E/Z, or NONE/UNKNOWN) as Indigo's own CIPDesc enum value, cast to
     // int (molecule_cip_calculator.h: NONE=0, UNKNOWN=1, s=2, r=3, S=4, R=5, E=6, Z=7). Computed

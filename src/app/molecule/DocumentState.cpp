@@ -1381,8 +1381,8 @@ void DocumentState::applyDiscreteTransform(DiscreteTransform mode) {
             }
             mol.setAtomPos(p.id, nx, ny);
         }
-        // After the move: setBondStereo re-reads the stereocenters from the new coordinates.
-        for (const auto& [bid, dir] : swappedWedges) mol.setBondStereo(bid, dir);
+        // After the move: setBondStereos re-reads the stereocenters from the new coordinates.
+        if (!swappedWedges.isEmpty()) mol.setBondStereos(swappedWedges);
     };
     cmd.invert = [&mol, oldPos, before]() {
         if (before) { mol.restore(*before); return; }

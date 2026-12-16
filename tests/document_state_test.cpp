@@ -5472,6 +5472,78 @@ static void test_sweep7Regressions() {
         }
     }
     {
+        // A flip mirrors the drawing and swaps its wedges: the molecule, its stereo groups and the
+        // wedged bonds stay the same. So do the other centers when one wedge is drawn anew.
+        for (const char* smiles : {"C[C@H](N)C(=O)N[C@@H](CO)C(=O)O |a:1,&1:6|", "C[C@H](N)C(=O)N[C@@H](CO)C(=O)O |o1:1,o2:6|",
+                                   "C[C@H](N)C(=O)N[C@@H](CO)C(=O)O |o1:1,6|", "C[C@H](F)Cl.C[C@@H](O)Br.CC[C@@H](N)I |o1:1,o2:5,&3:10|",
+                                   "C[C@@H](O)[C@H](N)C(=O)O |&1:1,3|", "C[C@H](N)C(=O)N[C@@H](CO)C(=O)O"}) {
+            DocumentState doc;
+            const int h = indigoLoadMoleculeFromString(smiles);
+            indigoLayout(h);
+            doc.deserializeMol(QString::fromUtf8(indigoMolfile(h)), true);
+            indigoFree(h);
+            const EditableMolecule& mol = doc.molecule();
+            const auto groups = [&mol]() {
+                QString all;
+                for (AtomId id : mol.atomIds())
+                    if (const int type = mol.stereocenterType(id))
+                        all += QStringLiteral("%1:%2/%3 ").arg(id).arg(type).arg(type == INDIGO_ABS ? 0 : mol.stereocenterGroup(id));
+                return all;
+            };
+            const auto canonical = [&mol]() {
+                const QString text = mol.toMolfile().value;
+                const int m = indigoLoadMoleculeFromString(text.toUtf8().constData());
+                const QString result = m < 0 ? QStringLiteral("unreadable") : QString::fromUtf8(indigoCanonicalSmiles(m));
+                if (m >= 0) indigoFree(m);
+                return result;
+            };
+            const auto wedges = [&mol](bool swapped) {
+                QString all;
+                for (BondId id : mol.bondIds()) {
+                    const int dir = mol.bondStereoDirection(id);
+                    if (dir != INDIGO_UP && dir != INDIGO_DOWN) continue;
+                    all += QStringLiteral("%1:%2 ").arg(id).arg(swapped ? INDIGO_UP + INDIGO_DOWN - dir : dir);
+                }
+                return all;
+            };
+            const QString groupsBefore = groups(), molBefore = canonical(), wedgesBefore = wedges(false), wedgesSwapped = wedges(true);
+            CHECK(groupsBefore.count(QLatin1Char(' ')) >= 2 && !wedgesBefore.isEmpty(), "setup: at least two stereocenters");
+            doc.selectAll();
+            doc.flipSelectionHorizontal();
+            CHECK(groups() == groupsBefore, "a flip keeps every stereo group");
+            CHECK(canonical() == molBefore, "a flip keeps the molecule");
+            CHECK(wedges(false) == wedgesSwapped, "a flip swaps the wedges and leaves them on their bonds");
+            doc.undo();
+            CHECK(groups() == groupsBefore && wedges(false) == wedgesBefore, "undo of the flip");
+            doc.redo();
+            CHECK(groups() == groupsBefore && canonical() == molBefore, "redo of the flip");
+            doc.undo();
+
+            BondId first = -1;
+            for (BondId id : mol.bondIds())
+                if (first < 0 && mol.bondStereoDirection(id) != 0) first = id;
+            doc.setBondStereo(first, mol.bondStereoDirection(first) == INDIGO_UP ? EditableMolecule::Direction::Down
+                                                                                : EditableMolecule::Direction::Up);
+            CHECK(groups() == groupsBefore, "drawing one wedge anew keeps every stereo group");
+            CHECK(wedges(false).count(QLatin1Char(' ')) == wedgesBefore.count(QLatin1Char(' ')) && wedges(false) != wedgesBefore
+                      && mol.bondStereoDirection(first) != 0,
+                  "and no wedge moves to another bond");
+
+            // A center that no wedge marks any more leaves its group; the others stay.
+            for (const auto dir : {EditableMolecule::Direction::None, EditableMolecule::Direction::Either}) {
+                doc.setBondStereo(first, dir);
+                int left = 0;
+                for (AtomId id : mol.atomIds()) {
+                    const int type = mol.stereocenterType(id);
+                    left += type != 0 && type != INDIGO_EITHER;
+                }
+                CHECK(left == groupsBefore.count(QLatin1Char(' ')) - 1, "a center without its wedge is no longer one");
+                doc.undo();
+                CHECK(groups() == groupsBefore, "undo gives it back");
+            }
+        }
+    }
+    {
         // Setting an attachment point loads the structure again; the stereo groups must stay.
         DocumentState doc;
         const int h = indigoLoadMoleculeFromString("CC[C@H](F)Cl.C[C@@H](O)Br |o1:2,&1:6|");
