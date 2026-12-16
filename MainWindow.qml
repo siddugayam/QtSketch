@@ -1431,9 +1431,10 @@ ApplicationWindow {
                 if (handler) handler(data);
             }
             function onStateUpdated(state, selection, dirty, undoState, redoState, result) {
-                // Undo, redo and Settings can change the page. A background reply that arrives during a
-                // margin drag must not put the old margin back.
-                if (!window._marginDragActive && activeCanvas && activeCanvas.sketch === activeSketch)
+                // Undo, redo and Settings can change the page. Async check/stereo/selection replies
+                // that arrive during a margin drag must not put the old margin back.
+                const asyncOnly = result === "checkUpdated" || result === "stereoUpdated" || result === "selectionOnly"
+                if ((!window._marginDragActive || !asyncOnly) && activeCanvas && activeCanvas.sketch === activeSketch)
                     window.syncUiFromDocumentPageSettings(activeSketch.getPageSettings())
                 if (result !== "stereoUpdated" && result !== "checkUpdated" && result !== "selectionOnly") {
                     propUpdateTimer.restart()
@@ -2705,7 +2706,7 @@ ApplicationWindow {
     function endMarginDrag(commit) {
         _marginDragActive = false
         if (commit) commitPageSettings()
-        else if (activeSketch) syncUiFromDocumentPageSettings(activeSketch.getPageSettings())
+        if (activeSketch) syncUiFromDocumentPageSettings(activeSketch.getPageSettings())
     }
     function commitPageSettings() {
         if (activeSketch) activeSketch.setPageSettings(pageSettingsFromUi())
