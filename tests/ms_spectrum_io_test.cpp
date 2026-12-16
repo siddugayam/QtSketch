@@ -1464,9 +1464,51 @@ static void test_negativeIntensitiesAreClamped() {
           "MSP: a negative m/z is refused");
     CHECK(!ms::DtaReader::readBytes(QByteArrayLiteral("1001.5 2\n-100 10\n")).ok, "DTA: a negative m/z is refused");
 
+    // The summary values of the file follow the clamped peaks.
+    const auto withSummary = [&mzml](const std::vector<double>& intensity, const QByteArray& basePeak, const QByteArray& tic) {
+        QByteArray xml = mzml({100.0, 200.0, 300.0}, intensity);
+        xml.replace("<precursorList", "<cvParam accession=\"MS:1000505\" value=\"" + basePeak + "\"/>"
+                                      "<cvParam accession=\"MS:1000285\" value=\"" + tic + "\"/><precursorList");
+        return ms::MzmlReader::readBytes(xml);
+    };
+    const auto negative = withSummary({-2.0, -5.0, -3.0}, "-2", "-10");
+    CHECK(negative.ok && negative.experiment.spectra.front().basePeakIntensity == 0.0 &&
+              negative.experiment.spectra.front().tic == 0.0,
+          "mzML: a negative base peak intensity and total ion current are not kept");
+    const auto positive = withSummary({10.0, -0.5, 5.0}, "11", "14.5");
+    CHECK(positive.ok && positive.experiment.spectra.front().basePeakIntensity == 11.0 &&
+              positive.experiment.spectra.front().tic == 14.5,
+          "mzML: a valid summary value of the file is kept");
+
     const auto clean = ms::DtaReader::readBytes(QByteArrayLiteral("1001.5 2\n100 10\n200 0\n"));
     CHECK(clean.ok && !anyContainsWarning(clean.warnings, QStringLiteral("negative")),
           "a file without negative intensities gets no such warning");
+}
+
+static void test_skippedArraysAreCounted() {
+    std::printf("--- Test 14: arrays skipped in every scan give one warning per reason ---\n");
+    const auto array = [](const QByteArray& params, const QByteArray& binary) {
+        return "<binaryDataArray>" + params + binary + "</binaryDataArray>";
+    };
+    const auto cv = [](const char* accession) { return QByteArray("<cvParam accession=\"") + accession + "\" name=\"n\"/>"; };
+    const QByteArray plain = cv("MS:1000523") + cv("MS:1000576");
+    const QByteArray one = "<binary>" + makeRawFloatBytes({1.0}, true, false) + "</binary>";
+    QByteArray spectra;
+    const int scans = 200;
+    for (int i = 0; i < scans; ++i) {
+        spectra += "<spectrum index=\"" + QByteArray::number(i) + "\" id=\"scan=" + QByteArray::number(i + 1) +
+                   "\" defaultArrayLength=\"1\"><cvParam accession=\"MS:1000511\" value=\"1\"/><binaryDataArrayList count=\"6\">" +
+                   array(plain + cv("MS:1000514"), one) + array(plain + cv("MS:1000515"), one) + array(plain, one) +
+                   array(cv("MS:1002314") + cv("MS:1000517"), "<binary>AAAA</binary>") +
+                   array(plain + cv("MS:1000516"), QByteArray()) +
+                   array(plain + cv("MS:1000517"), "<binary>@@@CORRUPT@@@</binary>") + "</binaryDataArrayList></spectrum>";
+    }
+    const auto r = ms::MzmlReader::readBytes("<?xml version=\"1.0\"?><mzML><run><spectrumList count=\"200\">" + spectra +
+                                             "</spectrumList></run></mzML>");
+    CHECK(r.ok && r.experiment.spectra.size() == scans, "every scan is imported");
+    CHECK(r.warnings.filter(QStringLiteral("skipped")).size() == 4, "one warning for each of the four reasons");
+    CHECK(r.warnings.filter(QStringLiteral("skipped")).filter(QStringLiteral("200 ")).filter(QStringLiteral("scan=1'")).size() == 4,
+          "each gives the count and the first spectrum");
 }
 
 int main(int argc, char** argv) {
@@ -1486,6 +1528,7 @@ int main(int argc, char** argv) {
     test_cancellationAndStaleImports();
     test_importExportRobustness();
     test_negativeIntensitiesAreClamped();
+    test_skippedArraysAreCounted();
 
     std::printf("\nSummary: %d passed, %d failed.\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

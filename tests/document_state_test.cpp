@@ -5449,6 +5449,14 @@ static void test_sweep7Regressions() {
         doc.molecule().atomPos(b, bx, by);
         CHECK(std::abs(ax - 0.0) < 1e-6 && std::abs(bx - 20.0) < 1e-6,
               "dragging with only a rect-crossing bond selected leaves endpoints stationary");
+
+        doc.undo();
+        doc.markClean();
+        CHECK(doc.canRedo(), "setup: there is a step to redo");
+        doc.selectByRect(5.0, -5.0, 15.0, 5.0);
+        doc.moveSelectionLive(1.0, 0.0);
+        doc.commitMove();
+        CHECK(!doc.isDirty() && doc.canRedo(), "a move that moves nothing is no edit and keeps Redo");
     }
     {
         // setBondStereo round-trip must preserve existing ABS/OR/AND enhanced stereo groups.

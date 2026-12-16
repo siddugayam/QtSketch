@@ -123,6 +123,14 @@ static void test_dataFieldsAndCounts() {
     mol.setSdfFields({{QStringLiteral("A\nB"), QStringLiteral("x\n\n$$$$\ny")}, {QString(), QStringLiteral("no name")}});
     CHECK(again.loadFromSdfText(mol.toSdfRecord().value) && again.recordCount() == 1 && again.fieldsAt(0).size() == 1,
           "a value cannot end the record or the field early");
+    const SdfFields close{{QStringLiteral("Batch  ID"), QStringLiteral("1")}, {QStringLiteral("Batch ID"), QStringLiteral("2")}};
+    mol.setSdfFields(close);
+    CHECK(again.loadFromSdfText(mol.toSdfRecord().value) && again.fieldsAt(0) == close,
+          "names that differ only in their spaces stay apart");
+    mol.setSdfFields({{QStringLiteral("a<b>c"), QStringLiteral("1")}, {QStringLiteral("D"), QStringLiteral("2")}});
+    CHECK(again.loadFromSdfText(mol.toSdfRecord().value) && again.fieldsAt(0).size() == 2 &&
+              again.fieldsAt(0).at(0).second == QLatin1String("1") && again.fieldsAt(0).at(1).first == QLatin1String("D"),
+          "an angle bracket in a name does not break the record");
 }
 
 static void test_workingSet() {

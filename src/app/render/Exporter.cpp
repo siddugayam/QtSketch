@@ -415,7 +415,7 @@ QImage PngExporter::exportToImage(const RenderScene& scene) {
     }
     // An invalid colour (e.g. an unparseable option string) would fill black; use white instead.
     image.fill(m_backgroundColor.isValid() ? m_backgroundColor : QColor(Qt::white));
-    const double effectiveDpi = std::max(1.0, m_dpi * rasterScale);
+    const double effectiveDpi = m_dpi * rasterScale;
     image.setDotsPerMeterX(std::max(1, qRound(effectiveDpi / 0.0254)));
     image.setDotsPerMeterY(std::max(1, qRound(effectiveDpi / 0.0254)));
 

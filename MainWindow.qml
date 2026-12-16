@@ -1431,8 +1431,9 @@ ApplicationWindow {
                 if (handler) handler(data);
             }
             function onStateUpdated(state, selection, dirty, undoState, redoState, result) {
-                // Undo, redo and Settings can change the page.
-                if (activeCanvas && activeCanvas.sketch === activeSketch)
+                // Undo, redo and Settings can change the page. A background reply that arrives during a
+                // margin drag must not put the old margin back.
+                if (!window._marginDragActive && activeCanvas && activeCanvas.sketch === activeSketch)
                     window.syncUiFromDocumentPageSettings(activeSketch.getPageSettings())
                 if (result !== "stereoUpdated" && result !== "checkUpdated" && result !== "selectionOnly") {
                     propUpdateTimer.restart()
@@ -1756,6 +1757,7 @@ ApplicationWindow {
                             property real marginStartX: 0
 
                             onPressed: (mouse) => {
+                                window._marginDragActive = true
                                 let parentPos = mapToItem(parent, mouse.x, mouse.y)
                                 dragStartX = parentPos.x
                                 marginStartX = window.pageMargins.left
@@ -1781,7 +1783,8 @@ ApplicationWindow {
                                     window.pageMargins = margins
                                 }
                             }
-                            onReleased: window.commitPageSettings()
+                            onReleased: window.endMarginDrag(true)
+                            onCanceled: window.endMarginDrag(false)
                         }
 
                         MouseArea {
@@ -1799,6 +1802,7 @@ ApplicationWindow {
                             property real marginStartX: 0
 
                             onPressed: (mouse) => {
+                                window._marginDragActive = true
                                 let parentPos = mapToItem(parent, mouse.x, mouse.y)
                                 dragStartX = parentPos.x
                                 marginStartX = window.pageMargins.right
@@ -1824,7 +1828,8 @@ ApplicationWindow {
                                     window.pageMargins = margins
                                 }
                             }
-                            onReleased: window.commitPageSettings()
+                            onReleased: window.endMarginDrag(true)
+                            onCanceled: window.endMarginDrag(false)
                         }
                     }
                 }
@@ -1965,6 +1970,7 @@ ApplicationWindow {
                                 property real marginStartY: 0
 
                                 onPressed: (mouse) => {
+                                    window._marginDragActive = true
                                     let parentPos = mapToItem(parent, mouse.x, mouse.y)
                                     dragStartY = parentPos.y
                                     marginStartY = window.pageMargins.top
@@ -1990,7 +1996,8 @@ ApplicationWindow {
                                         window.pageMargins = margins
                                     }
                                 }
-                                onReleased: window.commitPageSettings()
+                                onReleased: window.endMarginDrag(true)
+                                onCanceled: window.endMarginDrag(false)
                             }
 
                             MouseArea {
@@ -2008,6 +2015,7 @@ ApplicationWindow {
                                 property real marginStartY: 0
 
                                 onPressed: (mouse) => {
+                                    window._marginDragActive = true
                                     let parentPos = mapToItem(parent, mouse.x, mouse.y)
                                     dragStartY = parentPos.y
                                     marginStartY = window.pageMargins.bottom
@@ -2033,7 +2041,8 @@ ApplicationWindow {
                                         window.pageMargins = margins
                                     }
                                 }
-                                onReleased: window.commitPageSettings()
+                                onReleased: window.endMarginDrag(true)
+                                onCanceled: window.endMarginDrag(false)
                             }
                         }
                     }
@@ -2692,6 +2701,12 @@ ApplicationWindow {
         activeSketch.syncPageSettingsDirect(pageSettingsFromUi())
     }
     // A change by the user (ruler margins, page-size box): one undo step, and the tab is modified.
+    property bool _marginDragActive: false
+    function endMarginDrag(commit) {
+        _marginDragActive = false
+        if (commit) commitPageSettings()
+        else if (activeSketch) syncUiFromDocumentPageSettings(activeSketch.getPageSettings())
+    }
     function commitPageSettings() {
         if (activeSketch) activeSketch.setPageSettings(pageSettingsFromUi())
     }

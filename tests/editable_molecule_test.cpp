@@ -2597,6 +2597,25 @@ static void test_loadFromHydrogenOpsKeepMetadata() {
         }
         CHECK(!anyRc, "loadFrom clears bondReactingCenter when bond order changes");
     }
+    {
+        // Only the changed bond loses its marks, not the bonds of the rest of the drawing.
+        EditableMolecule m;
+        m.loadFrom(QStringLiteral("CC=CC.CC=CC"));
+        const auto bond = [&m](int a, int b) {
+            const QList<AtomId> atoms = m.atomIdsInIndigoOrder();
+            return m.findBond(atoms[a], atoms[b]);
+        };
+        const int kept = int(m.bondIdsInIndigoOrder().indexOf(bond(1, 2)));
+        m.setEzIntentByBondOrder({{kept, INDIGO_TRANS}});
+        m.setBondReactingCenter(bond(1, 2), 4);
+        m.setBondReactingCenter(bond(5, 6), 4);
+        QString text = m.toMolfile().value;
+        text.replace(QStringLiteral("  6  7  2  "), QStringLiteral("  6  7  1  "));
+        CHECK(m.loadFrom(text, true, true) && m.bondOrder(bond(5, 6)) == 1, "setup: one double bond became single");
+        CHECK(m.ezIntentByBondOrder().value(kept) == INDIGO_TRANS, "the other double bond keeps its E/Z intent");
+        CHECK(m.bondReactingCenter(bond(1, 2)) == 4, "and its reacting center");
+        CHECK(m.bondReactingCenter(bond(5, 6)) == 0, "the changed bond loses its reacting center");
+    }
 }
 
 static void test_namingMolfileOfLargeStructure() {

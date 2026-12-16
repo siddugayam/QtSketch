@@ -172,9 +172,13 @@ bool EditableMolecule::loadFrom(const QString& molfileOrSmiles, bool preserveEzI
     // and bond graph checked). Different count (hydrogens added or removed): heavy atoms are paired in order and
     // the heavy-atom bond graph must be identical. Any failed check leaves the map empty and no
     // metadata is carried over (E/Z is then re-inferred from geometry).
-    const QList<AtomId> newAtoms = atomIdsInIndigoOrder();
+    const QList<AtomId> newAtoms = oldAtoms.isEmpty() ? QList<AtomId>() : atomIdsInIndigoOrder();
     QVector<int> atomMap;
-    bool bondOrdersOk = false;
+    const auto bondOrdersMatch = [](int a, int b) {
+        if (a == b) return true;
+        // Aromatize/dearomatize converts Kekule (1/2) <-> aromatic (4) without changing the molecule.
+        return (a == 4 && (b == 1 || b == 2)) || (b == 4 && (a == 1 || a == 2));
+    };
     if (!oldAtoms.isEmpty()) {
         QStringList newSymbols;
         for (AtomId aid : newAtoms) newSymbols.append(atomSymbol(aid));
@@ -188,28 +192,14 @@ bool EditableMolecule::loadFrom(const QString& molfileOrSmiles, bool preserveEzI
             }
             return true;
         };
-        auto bondOrdersMatch = [](int a, int b) {
-            if (a == b) return true;
-            // Aromatize/dearomatize converts Kekule (1/2) <-> aromatic (4) without changing the molecule.
-            return (a == 4 && (b == 1 || b == 2)) || (b == 4 && (a == 1 || a == 2));
-        };
-        auto bondGraphsMatch = [&](const QHash<QPair<int, int>, int>& lhs,
-                                   const QHash<QPair<int, int>, int>& rhs) {
-            if (lhs.size() != rhs.size()) return false;
-            for (auto it = lhs.constBegin(); it != lhs.constEnd(); ++it) {
-                auto rit = rhs.constFind(it.key());
-                if (rit == rhs.constEnd() || !bondOrdersMatch(it.value(), rit.value())) return false;
-            }
-            return true;
-        };
         if (newAtoms.size() == oldAtoms.size()) {
             for (int i = 0; i < map.size() && ok; ++i) {
                 ok = (oldSymbols[i] == newSymbols[i]);
                 map[i] = i;
             }
             if (ok) {
-                // Verify the endpoint graph before restoring atom-level metadata; require matching
-                // bond orders additionally before restoring bond-specific metadata.
+                // Verify the endpoint graph before restoring atom-level metadata. The order of a bond
+                // is checked further down, for each bond whose own metadata is restored.
                 QHash<AtomId, int> newAtomToOrd;
                 for (int i = 0; i < newAtoms.size(); ++i) newAtomToOrd.insert(newAtoms[i], i);
                 QHash<QPair<int, int>, int> newBonds;
@@ -221,7 +211,6 @@ bool EditableMolecule::loadFrom(const QString& molfileOrSmiles, bool preserveEzI
                     newBonds.insert(qMakePair(std::min(na, nb), std::max(na, nb)), bondOrder(bid));
                 }
                 ok = bondEndpointSetsMatch(oldBonds, newBonds);
-                bondOrdersOk = ok && bondGraphsMatch(oldBonds, newBonds);
             }
         } else {
             QList<int> oldHeavy, newHeavy;
@@ -252,21 +241,26 @@ bool EditableMolecule::loadFrom(const QString& molfileOrSmiles, bool preserveEzI
                     newBonds.insert(qMakePair(std::min(na, nb), std::max(na, nb)), bondOrder(bid));
                 }
                 ok = bondEndpointSetsMatch(mappedOld, newBonds);
-                bondOrdersOk = ok && bondGraphsMatch(mappedOld, newBonds);
             }
         }
         if (ok) atomMap = map;
     }
 
-    // E/Z intent: re-key by the mapped endpoints of each old bond when bond orders also match.
+    // The new bond between the atoms of an old one; -1 when there is none or its order changed.
+    const auto sameBond = [&](int ordA, int ordB) -> BondId {
+        if (atomMap[ordA] < 0 || atomMap[ordB] < 0) return -1;
+        const BondId bond = findBond(newAtoms[atomMap[ordA]], newAtoms[atomMap[ordB]]);
+        const int oldOrder = oldBonds.value(qMakePair(std::min(ordA, ordB), std::max(ordA, ordB)));
+        return bond >= 0 && bondOrdersMatch(oldOrder, bondOrder(bond)) ? bond : -1;
+    };
+
+    // E/Z intent: re-key by the mapped endpoints of each old bond.
     QMap<int, int> preservedOrdToStereo;
-    if (!atomMap.isEmpty() && bondOrdersOk && !preservedEz.isEmpty()) {
+    if (!atomMap.isEmpty() && !preservedEz.isEmpty()) {
         const QList<BondId> newBonds = bondIdsInIndigoOrder();
         for (const PreservedEz& ez : preservedEz) {
-            if (atomMap[ez.ordA] < 0 || atomMap[ez.ordB] < 0) continue;
-            const BondId nb = findBond(newAtoms[atomMap[ez.ordA]], newAtoms[atomMap[ez.ordB]]);
-            const int nord = newBonds.indexOf(nb);
-            if (nb >= 0 && nord >= 0) preservedOrdToStereo.insert(nord, ez.stereo);
+            const int nord = newBonds.indexOf(sameBond(ez.ordA, ez.ordB));
+            if (nord >= 0) preservedOrdToStereo.insert(nord, ez.stereo);
         }
     }
     captureEzIntent(preservedOrdToStereo);
@@ -283,12 +277,9 @@ bool EditableMolecule::loadFrom(const QString& molfileOrSmiles, bool preserveEzI
                 if (atomMap[it.key()] >= 0)
                     setAtomQueryListFromNumbers(newAtoms[atomMap[it.key()]], it.value().atomicNumbers, it.value().notList);
             }
-            if (bondOrdersOk) {
-                for (const PreservedBondRC& brc : preservedBondRCs) {
-                    if (atomMap[brc.ordA] < 0 || atomMap[brc.ordB] < 0) continue;
-                    const BondId newBid = findBond(newAtoms[atomMap[brc.ordA]], newAtoms[atomMap[brc.ordB]]);
-                    if (newBid >= 0) m_ext.bondReactingCenters.insert(newBid, brc.rc);
-                }
+            for (const PreservedBondRC& brc : preservedBondRCs) {
+                const BondId newBid = sameBond(brc.ordA, brc.ordB);
+                if (newBid >= 0) m_ext.bondReactingCenters.insert(newBid, brc.rc);
             }
         }
         const QList<SGroupId> newSgroups = sgroupIdsInIndigoOrder();
@@ -496,8 +487,11 @@ StringResult EditableMolecule::toSdfRecord() const {
     if (!r.success) return r;
     if (!r.value.endsWith(QLatin1Char('\n'))) r.value += QLatin1Char('\n');
     for (const auto& field : m_ext.sdfFields) {
-        const QString name = field.first.simplified();
-        if (name.isEmpty()) continue;
+        // The name stands between angle brackets on one line.
+        QString name = field.first.trimmed();
+        for (QChar& c : name)
+            if (c == QLatin1Char('<') || c == QLatin1Char('>') || c.category() == QChar::Other_Control) c = QLatin1Char(' ');
+        if (name.trimmed().isEmpty()) continue;
         r.value += QStringLiteral(">  <") + name + QStringLiteral(">\n");
         // An empty line ends a value and "$$$$" ends the record, so neither may stand in a value.
         for (const QString& line : field.second.split(QLatin1Char('\n'))) {

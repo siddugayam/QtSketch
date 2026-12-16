@@ -8,6 +8,7 @@
 #include <QFile>
 #include <QJsonObject>
 #include <QTemporaryDir>
+#include "indigo.h"
 #include "app/molecule/ProjectFile.h"
 #include "app/molecule/BiopolymerState.h"
 #include "app/molecule/EditableMolecule.h"
@@ -547,6 +548,32 @@ static void test_ezIntentLegacyAndCurrent() {
     const QMap<int, int> lez = legacyBack.ezIntentByBondOrder();
     for (auto it = lez.constBegin(); it != lez.constEnd(); ++it) if (it.value() == 5) anyFive = true;
     CHECK(!anyFive, "legacy BondId-keyed intent is dropped, not guessed onto a bond");
+
+    // One double bond and one entry: a cis or trans value belongs to it, a wedge of another bond does not.
+    EditableMolecule one("CC=CC");
+    const int ord = doubleBondOrdinals(one).first();
+    for (const int value : {INDIGO_CIS, INDIGO_TRANS, INDIGO_UP, INDIGO_DOWN}) {
+        QJsonObject file = ProjectFile::toJson(one, style, page);
+        file.remove("ezIntentByOrd");
+        file["ezIntent"] = QJsonObject{{QStringLiteral("1"), value}};
+        EditableMolecule loaded;
+        CHECK(ProjectFile::fromJson(file, loaded, s2, p2), "legacy file with one entry loads");
+        const bool applied = loaded.ezIntentByBondOrder().value(ord) == value;
+        CHECK(applied == (value == INDIGO_CIS || value == INDIGO_TRANS), "only a cis or trans value becomes E/Z intent");
+    }
+}
+
+static void test_sdfFieldsInProjectFile() {
+    std::printf("--- Test: SDF fields of a project file ---\n");
+    DrawingStyle style;
+    PageSettings page;
+    QJsonObject file = ProjectFile::toJson(EditableMolecule("CCO"), style, page);
+    file["sdfFields"] = QJsonArray{QJsonArray{"ID", 7}, QJsonArray{"EMPTY", ""}, QJsonArray{"NAME", "x"},
+                                   QJsonArray{"FLAG", true}, QJsonArray{"SHORT"}, QJsonArray{"OBJ", QJsonObject{}}, 5};
+    EditableMolecule loaded;
+    CHECK(ProjectFile::fromJson(file, loaded, style, page), "a file with damaged SDF fields still opens");
+    const SdfFields expected{{"ID", "7"}, {"EMPTY", ""}, {"NAME", "x"}, {"FLAG", "true"}};
+    CHECK(loaded.sdfFields() == expected, "a number is kept as text, and an unusable entry is left out, not blanked");
 }
 
 static QJsonObject bioProjectJson(const QJsonArray& atomOrds, const QJsonValue& bondOrd) {
@@ -674,6 +701,7 @@ int main() {
     test_loadRejectsCorruptMolfile();
     test_loadRejectsNonStringMolfile();
     test_ezIntentLegacyAndCurrent();
+    test_sdfFieldsInProjectFile();
     test_loadRejectsOutOfRangeBiopolymerOrdinals();
     test_loadRejectsUnsupportedVersion();
     test_loadIgnoresNonPositiveScaleValues();

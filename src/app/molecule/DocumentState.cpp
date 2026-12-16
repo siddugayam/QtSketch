@@ -1880,6 +1880,10 @@ void DocumentState::moveSelectionLive(double dx, double dy) {
         for (RxnPlusId id : m_selection.rxnPluses) m_dragPlusIds.append(id);
         m_dragMultitailIds.clear();
         for (MultitailArrowId id : m_selection.multitailArrows) m_dragMultitailIds.append(id);
+        if (m_dragAtomIds.isEmpty() && m_dragArrowIds.isEmpty() && m_dragPlusIds.isEmpty() && m_dragMultitailIds.isEmpty()) {
+            m_moveGestureActive = false;
+            return;
+        }
 
         m_dragHasOrigBBox = false;
         double minX = 0, minY = 0, maxX = 0, maxY = 0;

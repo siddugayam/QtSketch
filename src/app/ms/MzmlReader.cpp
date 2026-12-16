@@ -28,32 +28,55 @@ bool decodeSupplementaryBinaryArray(const QString& base64Payload,
                                     int arrayLen,
                                     MzmlFloatPrecision precision,
                                     MzmlCompressionMode compression,
-                                    const QString& specId,
                                     QString& errorOut) {
-    QString decErr;
     if (precision == MzmlFloatPrecision::Int32 || precision == MzmlFloatPrecision::Int64) {
         QByteArray dummyRaw;
         const int intBytes = (precision == MzmlFloatPrecision::Int64) ? 8 : 4;
-        if (!MzmlBinaryCodec::decodeRawBinaryPayload(base64Payload, arrayLen, intBytes, compression, dummyRaw, decErr)) {
-            errorOut = QStringLiteral("Spectrum '%1': %2").arg(specId, decErr);
+        if (!MzmlBinaryCodec::decodeRawBinaryPayload(base64Payload, arrayLen, intBytes, compression, dummyRaw, errorOut)) {
             return false;
         }
         return true;
     }
     std::vector<double> dummyDecoded;
-    if (!MzmlBinaryCodec::decodeBase64Floats(base64Payload, arrayLen, precision, compression, dummyDecoded, decErr)) {
-        errorOut = QStringLiteral("Spectrum '%1': %2").arg(specId, decErr);
+    if (!MzmlBinaryCodec::decodeBase64Floats(base64Payload, arrayLen, precision, compression, dummyDecoded, errorOut)) {
         return false;
     }
     return true;
 }
+
+// Binary arrays that were left out. The same array is often missing from every scan, so each
+// reason gives one warning for the whole file.
+struct MzmlSkippedArrays {
+    struct Reason { QString text; QString firstSpectrum; int count; };
+    QList<Reason> reasons;
+
+    void add(const QString& text, const QString& spectrumId) {
+        for (Reason& reason : reasons) {
+            if (reason.text != text) continue;
+            ++reason.count;
+            return;
+        }
+        reasons.append({text, spectrumId, 1});
+    }
+    void appendWarnings(QStringList& warnings) const {
+        constexpr int kMaxListed = 10;
+        int rest = 0;
+        for (int i = 0; i < reasons.size(); ++i) {
+            const Reason& reason = reasons[i];
+            if (i >= kMaxListed) { rest += reason.count; continue; }
+            warnings.append(QStringLiteral("mzML: %1; the array was skipped %2 time(s), first in spectrum '%3'.")
+                                .arg(reason.text).arg(reason.count).arg(reason.firstSpectrum));
+        }
+        if (rest > 0) warnings.append(QStringLiteral("mzML: %1 more binary array(s) were skipped for other reasons.").arg(rest));
+    }
+};
 
 bool parseBinaryDataArrayElement(QXmlStreamReader& xml,
                                  int defaultArrayLength,
                                  const QHash<QString, MzmlParamBlock>& refGroups,
                                  MSSpectrum& spec,
                                  SpectrumArraySink& sink,
-                                 QStringList& warnings,
+                                 MzmlSkippedArrays& skippedArrays,
                                  QString& errorOut) {
     const QString& specId = spec.id;
     int arrayLen = defaultArrayLength;
@@ -125,13 +148,13 @@ bool parseBinaryDataArrayElement(QXmlStreamReader& xml,
 
     // Only the m/z and intensity arrays are essential; other arrays are skipped with a warning.
     if (role == ArrayRole::Unknown) {
-        warnings.append(QStringLiteral("mzML: spectrum '%1' has a binaryDataArray without a recognized array-type CV; the array was skipped.").arg(specId));
+        skippedArrays.add(QStringLiteral("a binaryDataArray has no recognized array-type CV"), specId);
         return true;
     }
     // MS-Numpress is not decoded. That is fatal for m/z and intensity only.
     if (role == ArrayRole::Supplementary && !numpressAccession.isEmpty()) {
-        warnings.append(QStringLiteral("mzML: spectrum '%1' supplementary array '%2' uses MS-Numpress encoding (%3), which is not supported; the array was skipped.")
-                            .arg(specId, suppArrayName, numpressAccession));
+        skippedArrays.add(QStringLiteral("supplementary array '%1' uses MS-Numpress encoding (%2), which is not supported")
+                              .arg(suppArrayName, numpressAccession), specId);
         return true;
     }
     if (!numpressAccession.isEmpty()) {
@@ -140,17 +163,16 @@ bool parseBinaryDataArrayElement(QXmlStreamReader& xml,
     }
     if (role == ArrayRole::Supplementary &&
         (!sawBinaryTag || compression == MzmlCompressionMode::Unsupported)) {
-        warnings.append(QStringLiteral("mzML: spectrum '%1' supplementary array '%2' has no <binary> element or an unsupported compression; the array was skipped.")
-                            .arg(specId, suppArrayName));
+        skippedArrays.add(QStringLiteral("supplementary array '%1' has no <binary> element or an unsupported compression")
+                              .arg(suppArrayName), specId);
         return true;
     }
     if (!sawBinaryTag) { errorOut = QStringLiteral("Missing <binary> element in spectrum '%1'").arg(specId); return false; }
     if (compression == MzmlCompressionMode::Unsupported) { errorOut = QStringLiteral("Unsupported binary compression in spectrum '%1'").arg(specId); return false; }
     if (role == ArrayRole::Supplementary) {
         QString suppErr;
-        if (!decodeSupplementaryBinaryArray(base64Payload, arrayLen, precision, compression, specId, suppErr)) {
-            warnings.append(QStringLiteral("mzML: spectrum '%1' supplementary array '%2' could not be decoded and was skipped (%3).")
-                                .arg(specId, suppArrayName, suppErr));
+        if (!decodeSupplementaryBinaryArray(base64Payload, arrayLen, precision, compression, suppErr)) {
+            skippedArrays.add(QStringLiteral("supplementary array '%1' could not be decoded (%2)").arg(suppArrayName, suppErr), specId);
             return true;
         }
         QString key = QStringLiteral("supplementary_array:") + suppArrayName;
@@ -197,7 +219,7 @@ bool parseSpectrumElement(QXmlStreamReader& xml,
                           MSSpectrum& spec,
                           MzmlIgnoredCvs& ignored,
                           int& negativeIntensityCount,
-                          QStringList& warnings,
+                          MzmlSkippedArrays& skippedArrays,
                           QString& errorOut) {
     const QXmlStreamAttributes sAttrs = xml.attributes();
     spec.id = sAttrs.value(QLatin1String("id")).toString();
@@ -291,7 +313,7 @@ bool parseSpectrumElement(QXmlStreamReader& xml,
             prec.peakIntensity = clampNegativeIntensity(prec.peakIntensity, negativeIntensityCount);
             spec.precursors.push_back(std::move(prec));
         } else if (sTag == QLatin1String("binaryDataArray")) {
-            if (!parseBinaryDataArrayElement(xml, defaultArrayLength, refGroups, spec, sink, warnings, errorOut)) {
+            if (!parseBinaryDataArrayElement(xml, defaultArrayLength, refGroups, spec, sink, skippedArrays, errorOut)) {
                 return false;
             }
         }
@@ -316,6 +338,15 @@ bool parseSpectrumElement(QXmlStreamReader& xml,
         }
         spec.peaks[i] = MSPeak{nextPeakId++, sink.mz[i],
                                clampNegativeIntensity(sink.intensity[i], negativeIntensityCount), {}};
+    }
+    // A negative summary value of the file belongs to the values before they were set to 0.
+    if (spec.hasBasePeakIntensity && spec.basePeakIntensity < 0.0) {
+        spec.basePeakIntensity = clampNegativeIntensity(spec.basePeakIntensity, negativeIntensityCount);
+        spec.hasBasePeakIntensity = spec.peaks.empty();
+    }
+    if (spec.hasTic && spec.tic < 0.0) {
+        spec.tic = clampNegativeIntensity(spec.tic, negativeIntensityCount);
+        spec.hasTic = spec.peaks.empty();
     }
     spec.recomputeSummaryMetrics();
     return true;
@@ -363,6 +394,7 @@ MSIOResult MzmlReader::parseDevice(QIODevice* device,
     qint64 nextPeakId = 1;
     int negativeIntensityCount = 0;
     MzmlIgnoredCvs ignoredCvs;
+    MzmlSkippedArrays skippedArrays;
     int chromatogramCount = 0;
     int suppArrayCount = 0;
     int suppSpectrumCount = 0;
@@ -418,7 +450,7 @@ MSIOResult MzmlReader::parseDevice(QIODevice* device,
         } else if (tag == QLatin1String("spectrum")) {
             MSSpectrum spec;
             if (!parseSpectrumElement(xml, refGroups, cancelFlag, static_cast<int>(exp.spectra.size()), nextPeakId, spec, ignoredCvs,
-                                      negativeIntensityCount, res.warnings, res.error)) {
+                                      negativeIntensityCount, skippedArrays, res.error)) {
                 return res;
             }
             int suppInSpectrum = 0;
@@ -487,6 +519,7 @@ MSIOResult MzmlReader::parseDevice(QIODevice* device,
     if (exp.spectra.empty()) {
         res.warnings.append(QStringLiteral("mzML: file contains no spectra."));
     }
+    skippedArrays.appendWarnings(res.warnings);
     appendNegativeIntensityWarning(res.warnings, QStringLiteral("mzML"), negativeIntensityCount);
     res.ok = true;
     res.experiment = std::move(exp);

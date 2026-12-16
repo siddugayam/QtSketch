@@ -168,6 +168,10 @@ def page_size_belongs_to_the_document():
     require("commitPageSettings()" in qml_block(win, "function choosePageSize(name)"))
     require("syncUiFromDocumentPageSettings" in qml_block(win, "function onStateUpdated("))
     require("uiSettings.pageSize" not in read("PropertyPanel.qml"))
+    # A reply that arrives while a margin is dragged leaves the dragged margin alone.
+    require("!window._marginDragActive" in qml_block(win, "function onStateUpdated("))
+    require(win.count("window._marginDragActive = true") == 4 and win.count("window.endMarginDrag(true)") == 4
+            and win.count("window.endMarginDrag(false)") == 4, "all four margin handles mark the drag")
 
 
 @rule

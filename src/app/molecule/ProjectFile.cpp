@@ -2,6 +2,7 @@
 #include "ProjectFile.h"
 #include "EditableMolecule.h"
 #include "BiopolymerState.h"
+#include "indigo.h"
 #include <cmath>
 #include <QFile>
 #include <QSaveFile>
@@ -1013,6 +1014,7 @@ bool ProjectFile::fromJson(const QJsonObject& json,
     } else if (json.contains(kEzIntent)) {
         // Legacy BondId-keyed `ezIntent`: migrate unambiguously when there is a single double bond
         // and single entry; otherwise warn instead of guessing sparse IDs onto the wrong bond.
+        // The same list held the wedges of single bonds, so only a cis or trans value counts.
         const QList<BondId> loadedBonds = molecule.bondIdsInIndigoOrder();
         QList<int> doubleBondOrds;
         for (int i = 0; i < loadedBonds.size(); ++i) {
@@ -1024,8 +1026,9 @@ bool ProjectFile::fromJson(const QJsonObject& json,
             auto it = ezIntentV1.constBegin();
             bool ok = false;
             it.key().toInt(&ok);
-            if (ok) {
-                molecule.setEzIntentByBondOrder({{doubleBondOrds[0], it.value().toInt(0)}});
+            const int stereo = it.value().toInt(0);
+            if (ok && (stereo == INDIGO_CIS || stereo == INDIGO_TRANS)) {
+                molecule.setEzIntentByBondOrder({{doubleBondOrds[0], stereo}});
                 applied = true;
             }
         }
@@ -1072,7 +1075,12 @@ bool ProjectFile::fromJson(const QJsonObject& json,
     SdfFields sdfFields;
     for (const QJsonValue& v : json[kSdfFields].toArray()) {
         const QJsonArray pair = v.toArray();
-        if (pair.size() == 2) sdfFields.append({pair[0].toString(), pair[1].toString()});
+        const QJsonValue value = pair.at(1);
+        // A number or a truth value is kept as its text.
+        if (pair.size() == 2 && pair.at(0).isString() && (value.isString() || value.isDouble() || value.isBool()))
+            sdfFields.append({pair.at(0).toString(), value.toVariant().toString()});
+        else
+            qWarning() << "ProjectFile::fromJson: an SDF data field is not a name with a text value and was left out";
     }
     molecule.setSdfFields(sdfFields);
     if (json.contains(QStringLiteral("atomRxnRoles"))) {
