@@ -44,33 +44,6 @@ bool decodeSupplementaryBinaryArray(const QString& base64Payload,
     return true;
 }
 
-// Binary arrays that were left out. The same array is often missing from every scan, so each
-// reason gives one warning for the whole file.
-struct MzmlSkippedArrays {
-    struct Reason { QString text; QString firstSpectrum; int count; };
-    QList<Reason> reasons;
-
-    void add(const QString& text, const QString& spectrumId) {
-        for (Reason& reason : reasons) {
-            if (reason.text != text) continue;
-            ++reason.count;
-            return;
-        }
-        reasons.append({text, spectrumId, 1});
-    }
-    void appendWarnings(QStringList& warnings) const {
-        constexpr int kMaxListed = 10;
-        int rest = 0;
-        for (int i = 0; i < reasons.size(); ++i) {
-            const Reason& reason = reasons[i];
-            if (i >= kMaxListed) { rest += reason.count; continue; }
-            warnings.append(QStringLiteral("mzML: %1; the array was skipped %2 time(s), first in spectrum '%3'.")
-                                .arg(reason.text).arg(reason.count).arg(reason.firstSpectrum));
-        }
-        if (rest > 0) warnings.append(QStringLiteral("mzML: %1 more binary array(s) were skipped for other reasons.").arg(rest));
-    }
-};
-
 bool parseBinaryDataArrayElement(QXmlStreamReader& xml,
                                  int defaultArrayLength,
                                  const QHash<QString, MzmlParamBlock>& refGroups,
