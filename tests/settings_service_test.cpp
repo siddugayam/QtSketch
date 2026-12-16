@@ -5,6 +5,8 @@
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QList>
+#include <QFile>
+#include <QDir>
 #include "app/molecule/SettingsService.h"
 #include "app/molecule/DrawingStyle.h"
 #include "app/molecule/PageSettings.h"
@@ -251,6 +253,24 @@ int main() {
     service.resetDraftToDefaults();
     CHECK(qFuzzyCompare(service.getDraftDrawingStyleJson()["modelToMmScale"].toDouble(), 4.25),
           "resetDraftToDefaults preserves original document modelToMmScale");
+
+    // Test 12: a failed preset write is reported, not swallowed
+    std::printf("--- Test 12: failed preset write ---\n");
+    {
+        const QString presetsFile = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
+                                    + "/presets/drawing_style_presets.json";
+        QFile::remove(presetsFile);
+        QDir().mkpath(presetsFile); // a directory where the file should go: the write cannot succeed
+        service.initializeDraft(DrawingStyle::defaults(), PageSettings::defaults());
+        QSignalSpy failSpy(&service, &SettingsService::presetError);
+        CHECK(!service.savePreset("UnwritablePreset"), "savePreset returns false when the file cannot be written");
+        CHECK(failSpy.count() == 1, "savePreset emits presetError on a failed write");
+        CHECK(!service.deletePreset(service.getPresets().size() - 1),
+              "deletePreset returns false while the file still cannot be written");
+        QDir().rmdir(presetsFile);
+        CHECK(service.savePreset("WritablePreset"), "savePreset succeeds again once the path is writable");
+        CHECK(service.deletePreset(service.getPresets().size() - 1), "delete the test preset");
+    }
 
     std::printf("\nSummary: %d passed, %d failed.\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

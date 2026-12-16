@@ -13,7 +13,9 @@
 namespace BioInputGuards {
 
 // Returns false and lists the offending codes in badChars if the IDT text holds
-// an ambiguity base outside a /modification/ block.
+// an ambiguity base outside a /modification/ block. A '/' with no partner (an
+// unterminated modification, which would hide the rest of the text from the
+// check) is rejected with badChars set to "/".
 inline bool idtIsSafe(const QString &text, QString &badChars) {
     static const QSet<QChar> ambiguity = {
         'R','Y','K','M','S','W','H','B','V','D','N'
@@ -23,6 +25,10 @@ inline bool idtIsSafe(const QString &text, QString &badChars) {
     for (QChar ch : text) {
         if (ch == QLatin1Char('/')) { inMod = !inMod; continue; }
         if (!inMod && ambiguity.contains(ch)) bad.insert(ch);
+    }
+    if (inMod) {
+        badChars = QStringLiteral("/");
+        return false;
     }
     if (bad.isEmpty()) return true;
     QStringList list;
@@ -34,11 +40,18 @@ inline bool idtIsSafe(const QString &text, QString &badChars) {
 
 // Returns false if a HELM simple-polymer block {...} holds a parenthesised
 // group containing ',' or '+'. Inline SMILES [..] and quoted text are skipped.
+// An unterminated quote is rejected, since it would hide the rest of the text.
 inline bool helmIsSafe(const QString &text) {
     int braceDepth = 0, parenDepth = 0, bracketDepth = 0;
     bool inQuote = false;
+    bool escaped = false;
     for (QChar ch : text) {
-        if (inQuote) { if (ch == QLatin1Char('"')) inQuote = false; continue; }
+        if (inQuote) {
+            if (escaped) { escaped = false; continue; }
+            if (ch == QLatin1Char('\\')) { escaped = true; continue; }
+            if (ch == QLatin1Char('"')) inQuote = false;
+            continue;
+        }
         if (ch == QLatin1Char('"')) { inQuote = true; continue; }
         if (ch == QLatin1Char('[')) { ++bracketDepth; continue; }
         if (ch == QLatin1Char(']')) { if (bracketDepth > 0) --bracketDepth; continue; }
@@ -50,6 +63,7 @@ inline bool helmIsSafe(const QString &text) {
         if (ch == QLatin1Char(')')) { if (parenDepth > 0) --parenDepth; continue; }
         if (parenDepth > 0 && (ch == QLatin1Char(',') || ch == QLatin1Char('+'))) return false;
     }
+    if (inQuote) return false;
     return true;
 }
 

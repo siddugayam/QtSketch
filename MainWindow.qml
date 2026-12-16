@@ -6,6 +6,8 @@ import QtQuick.Dialogs
 import QtCore
 import "js/Selection.js" as Selection
 import "js/ToolLabels.js" as ToolLabels
+import "js/PageSizes.js" as PageSizes
+import "js/RecentFiles.js" as RecentFiles
 
 ApplicationWindow {
     id: window
@@ -158,12 +160,14 @@ ApplicationWindow {
     }
 
     property bool isProcessing: false
-    property bool explicitCheckPending: false
+    property int _explicitCheckReqId: 0
     property real canvasScaleX: 1.0
     property real canvasScaleY: 1.0
     property real zoomLevel: 1.0
     property real pixelsPerCm: 37.8
     property var pageMargins: ({ left: 2.0, right: 2.0, top: 2.0, bottom: 2.0 })
+    // Page of the active document, in millimetres (see syncUiFromDocumentPageSettings).
+    property var pageMm: ({ w: 210, h: 297 })
 
     // The currently-visible ChemCanvas instance and its bound document. Resolved once the
     // per-document Repeater below has instantiated at least one activeCanvas.
@@ -190,14 +194,16 @@ ApplicationWindow {
             AppController.setV8Process(activeCanvas.sketch)
             const docId = DocumentManager.activeDocId
             if (!docFilePaths[docId] && !dirtyDocs[docId] && !canvasHasAnyContent(activeCanvas.sketch)) {
-                window.syncActivePageSettings()
+                window.initPageSettings()
             } else {
                 window.syncUiFromDocumentPageSettings(activeCanvas.sketch.getPageSettings())
             }
             // Properties/stereo/check badges only refresh for the active document —
             // kick the debounce so a newly focused tab isn't stale until its next edit.
             propUpdateTimer.restart()
-            activeCanvas.sketch.sendCommand("getClipboardPreview", [])
+            // A paste armed by a copy stays in the tab where the copy was made: after a tab
+            // switch a click on the canvas must not paste. Paste and Ctrl+V still work.
+            activeCanvas.clipboardPreview = null
         }
     }
 
@@ -226,7 +232,7 @@ ApplicationWindow {
         if (docId < 0) return
         if (docFilePaths[docId]) {
             delete docFilePaths[docId]
-            docTitles[docId] = nextUntitledTitle()
+            delete docTitles[docId]   // titleFor() gives it a fresh "Untitled N"
             titleRev++
         }
     }
@@ -239,22 +245,10 @@ ApplicationWindow {
     }
 
     function addRecentFile(fileUrl) {
-        if (!fileUrl) return
-        var path = fileUrl.toString()
-        if (path === "") return
-        var files = uiSettings.recentFilesJoined ? uiSettings.recentFilesJoined.split("|") : []
-        var idx = files.indexOf(path)
-        if (idx !== -1) files.splice(idx, 1)
-        files.unshift(path)
-        if (files.length > 5) files = files.slice(0, 5)
-        uiSettings.recentFilesJoined = files.join("|")
+        if (fileUrl) uiSettings.recentFiles = RecentFiles.add(uiSettings.recentFiles, fileUrl.toString())
     }
     function removeRecentFile(fileUrl) {
-        var files = uiSettings.recentFilesJoined ? uiSettings.recentFilesJoined.split("|") : []
-        var idx = files.indexOf(fileUrl.toString())
-        if (idx === -1) return
-        files.splice(idx, 1)
-        uiSettings.recentFilesJoined = files.join("|")
+        uiSettings.recentFiles = RecentFiles.remove(uiSettings.recentFiles, fileUrl.toString())
     }
     // Declared on window (root), not a nested Item, and called everywhere as
     // window.executeStructureOp(...) — the Structure menu's MenuItemRow children get
@@ -272,9 +266,7 @@ ApplicationWindow {
         if (!activeSketch) return
         if (op === "check") {
             if (window.isProcessing) return
-            window.explicitCheckPending = true
             window.tagAsync("calc_props")
-            window.tagAsync("check")
             activeSketch.requestSerialize("check")
             return
         }
@@ -333,6 +325,9 @@ ApplicationWindow {
     function asyncTarget(kind, label) {
         const t = _asyncTags[kind]
         if (!t) return activeCanvas
+        return tagCanvas(t, label)
+    }
+    function tagCanvas(t, label) {
         const sketch = DocumentManager.documentFor(t.docId)
         let canvas = null
         if (sketch && sketch.editRevision() === t.rev) {
@@ -348,6 +343,31 @@ ApplicationWindow {
             messageDialogsGroup.workerErrorDialog.open()
         }
         return canvas
+    }
+    // calc_props, name and substructure-search replies carry the id of the request that produced them, so a
+    // slow reply for one tab cannot land in another. Only the latest calc
+    // request may update the panels; the check command gets an id too but
+    // does not supersede a calculation.
+    property int _calcSeq: 0
+    property int _calcLatest: 0
+    property var _calcTags: ({})
+    // Latest name and substructure-search requests; replies to older ones are dropped.
+    property int _iupacRequest: 0
+    property int _smartsRequest: 0
+    function newCalcRequest(supersede) {
+        const id = ++_calcSeq
+        const t = _calcTags
+        t[id] = activeSketch ? { docId: DocumentManager.activeDocId, rev: activeSketch.editRevision() } : null
+        delete t[id - 16]
+        _calcTags = t
+        if (supersede) _calcLatest = id
+        return id
+    }
+    // Canvas for a calc reply, or null when the reply is stale or its document changed.
+    function calcTarget(id, isCalc) {
+        if (isCalc && id !== _calcLatest) return null
+        const t = _calcTags[id]
+        return t ? tagCanvas(t, "") : null
     }
     // Start a background job unless one is already running. Tags are kept per
     // kind, so a second job could re-tag the first one's reply to another tab.
@@ -410,9 +430,28 @@ ApplicationWindow {
         return !!canvas
     }
 
+    // A batch file that loaded in part (record limit, or a read error part-way) still opens,
+    // and a batch tool may use only some of its records; this says what was left out.
+    function showNote(what, note) {
+        if (!note) return
+        messageDialogsGroup.noticeDialog.text = what + ": " + note
+        messageDialogsGroup.noticeDialog.open()
+    }
+
     // Mark clean only after the write succeeds.
     function finishPlainSave(data) {
-        const ok = !!data && fileIO.write(window.pendingSaveUrl, data)
+        if (!data) {
+            cancelAfterSave()
+            const isRxn = window.pendingSaveUrl.toString().toLowerCase().endsWith(".rxn")
+            messageDialogsGroup.workerErrorDialog.errorText =
+                "Save failed: the document could not be converted to this file type. " +
+                (isRxn ? "A reaction file needs a reaction arrow. " : "") +
+                "Choose another type with Save As; a QtSketch project (.qtsketch) keeps everything. Nothing was written."
+            messageDialogsGroup.workerErrorDialog.severe = false
+            messageDialogsGroup.workerErrorDialog.open()
+            return
+        }
+        const ok = fileIO.write(window.pendingSaveUrl, data)
         if (!ok) {
             cancelAfterSave()
             messageDialogsGroup.workerErrorDialog.errorText =
@@ -463,12 +502,70 @@ ApplicationWindow {
                     messageDialogsGroup.workerErrorDialog.open()
                 }
             } else {
-                pendingSaveUrl = path
-                activeSketch.requestStructure(fmt, "save")
+                requestPlainSave(path, fmt)
             }
         } else {
             fileDialogsGroup.saveDialog.open()
         }
+    }
+
+    // MOL, SDF and RXN files hold only the chemistry. Lists what a save in one of
+    // them would leave out, for example "2 text labels, 1 image"; "" when nothing.
+    function lossySaveSummary(fmt) {
+        if (fmt !== "mol" && fmt !== "sdf" && fmt !== "rxn") return ""
+        // The property panel fills its copy of the SDF fields about 0.6 s after a tab
+        // switch or a record load. Ask the document now, so a quick save still warns.
+        if (activeSketch) activeSketch.sendCommand("getSdfProps", [])
+        const p = activeSketch ? activeSketch.primitives : null
+        const parts = []
+        function add(n, one, many) { if (n > 0) parts.push(n + " " + (n === 1 ? one : many)) }
+        if (p) {
+            add(p.texts ? p.texts.length : 0, "text label", "text labels")
+            add(p.images ? p.images.length : 0, "image", "images")
+            add(p.brackets ? p.brackets.length : 0, "bracket", "brackets")
+            // A MOL or SDF file has no arrows or plus signs. An RXN file holds one
+            // reaction, so it keeps one arrow and no multitail arrow.
+            const arrows = p.rxnArrows ? p.rxnArrows.length : 0
+            if (fmt === "rxn") {
+                add(arrows - 1, "extra reaction arrow", "extra reaction arrows")
+            } else {
+                add(arrows, "reaction arrow", "reaction arrows")
+                add(p.rxnPluses ? p.rxnPluses.length : 0, "plus sign", "plus signs")
+            }
+            add(p.multitailArrows ? p.multitailArrows.length : 0, "multitail arrow", "multitail arrows")
+        }
+        // An SDF file holds the data fields.
+        if (fmt !== "sdf") {
+            add(propPanel && propPanel.sdfProps ? Object.keys(propPanel.sdfProps).length : 0,
+                "SDF data field", "SDF data fields")
+        }
+        return parts.join(", ")
+    }
+    // used by dialogs/FileDialogs.qml and dialogs/MessageDialogs.qml
+    property url _lossySaveUrl
+    property string _lossySaveFmt: ""
+    // docId -> "fmt:what is lost" the user already agreed to save without.
+    property var _lossySaveAccepted: ({})
+    // Writes a MOL, SDF, RXN or KET file. Asks first when the format would drop content.
+    function requestPlainSave(fileUrl, fmt) {
+        if (!activeSketch) { cancelAfterSave(); return }
+        const lost = lossySaveSummary(fmt)
+        // Ask once per document for the same loss, not on every Ctrl+S.
+        if (lost === "" || _lossySaveAccepted[DocumentManager.activeDocId] === fmt + ":" + lost) {
+            writePlainSave(fileUrl, fmt)
+            return
+        }
+        _lossySaveUrl = fileUrl
+        _lossySaveFmt = fmt
+        messageDialogsGroup.lossySaveDialog.lostText = lost
+        messageDialogsGroup.lossySaveDialog.formatName = fmt.toUpperCase()
+        messageDialogsGroup.lossySaveDialog.open()
+    }
+    function writePlainSave(fileUrl, fmt) {
+        if (!activeSketch) { cancelAfterSave(); return }
+        // finishPlainSave records the file name once the write succeeds.
+        pendingSaveUrl = fileUrl
+        activeSketch.requestStructure(fmt, "save")
     }
 
     // Dialog ids below are declared deep in this file's own scope, which is
@@ -608,14 +705,19 @@ ApplicationWindow {
         category: "ui"
         property bool compactDensity: true
         property bool cpkColorsEnabled: true
-        property string recentFilesJoined: ""
+        property string recentFiles: "[]"       // JSON array, see js/RecentFiles.js
+        property string recentFilesJoined: ""   // read once by Component.onCompleted, then empty
         property bool fgFullStructure: true
         property string panelState: "docked"
         property real floatingPanelX: -1
         property real floatingPanelY: -1
-        property string pageSize: "A4"
+        property string pageSize: "A4"          // for new documents; each document keeps its own size
     }
     Component.onCompleted: {
+        if (uiSettings.recentFilesJoined !== "") {
+            uiSettings.recentFiles = RecentFiles.fromJoined(uiSettings.recentFilesJoined)
+            uiSettings.recentFilesJoined = ""
+        }
         Theme.compactDensity = uiSettings.compactDensity
         Theme.cpkColorsEnabled = uiSettings.cpkColorsEnabled
         AppController.fgFullStructure = uiSettings.fgFullStructure
@@ -700,6 +802,8 @@ ApplicationWindow {
     color: Theme.background
 
     property bool _forceQuit: false
+    // used by dialogs/MessageDialogs.qml
+    property int _quitDirtyCount: 0
 
     onClosing: function(close_event) {
         if (window._forceQuit) return
@@ -715,6 +819,13 @@ ApplicationWindow {
             window._pendingCloseDocId = -1
             // Show the dirty tab the prompt's Save will act on.
             DocumentManager.activeDocId = item.modelData
+            // Discard drops every unsaved tab, so the prompt states how many there are.
+            var dirtyCount = 0
+            for (var k = 0; k < canvasRepeater.count; k++) {
+                var c = canvasRepeater.itemAt(k)
+                if (c && c.isDirty) dirtyCount++
+            }
+            window._quitDirtyCount = dirtyCount
             messageDialogsGroup.unsavedChangesDialog.open()
         } else {
             // Clean exit. Only remove the autosave files for documents that
@@ -827,9 +938,10 @@ ApplicationWindow {
             function onCommonScaffoldFinished(result, error) {
                 window.isProcessing = false
                 if (result) {
-                    window.applyJobResult("scaffold", "Find Common Scaffold", result)
+                    if (window.applyJobResult("scaffold", "Find Common Scaffold", result))
+                        window.showNote("Find Common Scaffold", window._pendingBatchNote)
                 } else {
-                    messageDialogsGroup.workerErrorDialog.errorText = "Find Common Scaffold: " + (error || "unknown error")
+                    messageDialogsGroup.workerErrorDialog.errorText = "Find Common Scaffold: " + (error || "unknown error") + window.batchNoteSuffix()
                     messageDialogsGroup.workerErrorDialog.severe = false
                     messageDialogsGroup.workerErrorDialog.open()
                 }
@@ -837,20 +949,24 @@ ApplicationWindow {
             function onRgroupDecompositionFinished(result, error) {
                 window.isProcessing = false
                 if (result) {
-                    window.applyJobResult("rgroup", "Decompose to R-Groups", result)
+                    if (window.applyJobResult("rgroup", "Decompose to R-Groups", result))
+                        window.showNote("Decompose to R-Groups", window._pendingBatchNote)
                 } else {
-                    messageDialogsGroup.workerErrorDialog.errorText = "Decompose to R-Groups: " + (error || "unknown error")
+                    messageDialogsGroup.workerErrorDialog.errorText = "Decompose to R-Groups: " + (error || "unknown error") + window.batchNoteSuffix()
                     messageDialogsGroup.workerErrorDialog.severe = false
                     messageDialogsGroup.workerErrorDialog.open()
                 }
             }
             function onRgroupPerMoleculeDecompositionFinished(resultsJson, error) {
                 window.isProcessing = false
-                if (resultsJson) {
-                    window._rgroupPerMoleculeResults = JSON.parse(resultsJson)
+                let rgResults = []
+                try { rgResults = resultsJson ? JSON.parse(resultsJson) : [] } catch (e) { rgResults = [] }
+                if (rgResults.length > 0) {
+                    window._rgroupPerMoleculeResults = rgResults
                     taskDialogsGroup.rgroupPerMoleculeResultsDialog.open()
+                    window.showNote("Decompose to R-Groups (per-molecule)", window._pendingBatchNote)
                 } else {
-                    messageDialogsGroup.workerErrorDialog.errorText = "Decompose to R-Groups (per-molecule): " + (error || "unknown error")
+                    messageDialogsGroup.workerErrorDialog.errorText = "Decompose to R-Groups (per-molecule): " + (error || "no record could be decomposed") + window.batchNoteSuffix()
                     messageDialogsGroup.workerErrorDialog.severe = false
                     messageDialogsGroup.workerErrorDialog.open()
                 }
@@ -862,11 +978,14 @@ ApplicationWindow {
                         const arr = JSON.parse(resultJson)
                         arr.sort((a, b) => b.score - a.score)
                         const labels = window._pendingBatchLabels || []
-                        const lines = arr.map((r, i) => {
+                        const head = []
+                        if (window._pendingBatchNote) head.push(window._pendingBatchNote)
+                        if (arr.length > 500) head.push("The 500 best of " + arr.length + " molecules are shown.")
+                        const lines = arr.slice(0, 500).map((r, i) => {
                             const name = labels[r.index] || ("Record " + (r.index + 1))
                             return (i + 1) + ". " + name + " — " + (r.score * 100).toFixed(1) + "%"
                         })
-                        messageDialogsGroup.similarityRankResultDialog.text = lines.join("\n")
+                        messageDialogsGroup.similarityRankResultDialog.text = head.concat(lines).join("\n")
                         messageDialogsGroup.similarityRankResultDialog.open()
                     } catch (e) {
                         messageDialogsGroup.workerErrorDialog.errorText = "Rank by Similarity: failed to parse results."
@@ -890,24 +1009,16 @@ ApplicationWindow {
                     messageDialogsGroup.workerErrorDialog.open()
                 }
             }
-            function onRdfBatchParsed(recordsJson, error) {
-                if (recordsJson && activeSketch) {
+            // An SDF, RDF, SMILES, CML or CDX file was read (see loadFromFile).
+            function onBatchParsed(count, note) {
+                if (count > 0 && activeSketch) {
                     if (!window.batchTargetIsActive()) { window.isProcessing = false; return }
-                    activeSketch.sendCommand("deserializeRdfBatch", [recordsJson])
+                    activeSketch.takeBatch(indigoSvc)
+                    window.showNote("Open file", note)
                 } else {
                     window.isProcessing = false
-                    messageDialogsGroup.workerErrorDialog.errorText = "Open RDF: " + (error || "unknown error")
-                    messageDialogsGroup.workerErrorDialog.severe = false
-                    messageDialogsGroup.workerErrorDialog.open()
-                }
-            }
-            function onIndigoBatchParsed(recordsJson, error) {
-                if (recordsJson && activeSketch) {
-                    if (!window.batchTargetIsActive()) { window.isProcessing = false; return }
-                    activeSketch.sendCommand("deserializeIndigoBatch", [recordsJson])
-                } else {
-                    window.isProcessing = false
-                    messageDialogsGroup.workerErrorDialog.errorText = "Open batch file: " + (error || "unknown error")
+                    messageDialogsGroup.workerErrorDialog.errorText = "Open failed: no valid chemical records were found in " +
+                        pendingSdfBatchUrl + "." + (note ? " " + note : "")
                     messageDialogsGroup.workerErrorDialog.severe = false
                     messageDialogsGroup.workerErrorDialog.open()
                 }
@@ -940,44 +1051,40 @@ ApplicationWindow {
                 window.isProcessing = false
                 window.applyJobResult("standardize", "Standardize", newMol)
             }
-            function onSmilesFinished(smiles) {
-                if (smiles) indigoSvc.copyToClipboard(smiles)
-            }
-            function onCanonicalSmilesFinished(smiles) {
-                if (smiles) indigoSvc.copyToClipboard(smiles)
-            }
-            function onInchiFinished(inchi) {
-                if (inchi) indigoSvc.copyToClipboard(inchi)
-            }
-            function onInchiKeyFinished(inchiKey) {
-                if (inchiKey) indigoSvc.copyToClipboard(inchiKey)
-            }
-            function onHashFinished(hash) {
-                if (hash) indigoSvc.copyToClipboard(hash)
-            }
+            function onSmilesFinished(smiles) { window.copyOrReport("SMILES", smiles) }
+            function onCanonicalSmilesFinished(smiles) { window.copyOrReport("Canonical SMILES", smiles) }
+            function onInchiFinished(inchi) { window.copyOrReport("InChI", inchi) }
+            function onInchiKeyFinished(inchiKey) { window.copyOrReport("InChIKey", inchiKey) }
+            function onHashFinished(hash) { window.copyOrReport("Hash", hash) }
             function onSimilarityFinished(result) {
                 if (result) {
                     messageDialogsGroup.similarityResultDialog.text = "Tanimoto similarity: " + result
                     messageDialogsGroup.similarityResultDialog.open()
+                } else {
+                    messageDialogsGroup.workerErrorDialog.errorText =
+                        "Compare Similarity: no result. One of the two structures is empty or could not be read."
+                    messageDialogsGroup.workerErrorDialog.severe = false
+                    messageDialogsGroup.workerErrorDialog.open()
                 }
             }
-            function onMassCompositionFinished(result) {
-                if (result) indigoSvc.copyToClipboard(result)
-            }
+            function onMassCompositionFinished(result) { window.copyOrReport("Mass Composition", result) }
             function onPkaValuesFinished(result) {
-                if (result) indigoSvc.copyToClipboard(result)
+                window.copyOrReport("pKa Values", result,
+                             "The structure has no ionisable group, or could not be converted.")
             }
             function onRenderFinished(success, error) {
                 // Grid and batch exports also write PNG and other formats; name the real one.
                 const m = window.pendingRenderUrl.toString().toLowerCase().match(/\.([a-z0-9]+)$/)
                 const ext = m ? m[1].toUpperCase() : ""
+                const note = window._pendingRenderNote
+                window._pendingRenderNote = ""
                 if (!success) {
                     messageDialogsGroup.workerErrorDialog.errorText = (ext ? ext + " export" : "Export") + " failed: " + error
                     messageDialogsGroup.workerErrorDialog.severe = false
                     messageDialogsGroup.workerErrorDialog.open()
-                } else if (error) {
+                } else if (error || note) {
                     // Partial success, e.g. some batch records could not be read.
-                    messageDialogsGroup.workerErrorDialog.errorText = "Export finished: " + error
+                    messageDialogsGroup.workerErrorDialog.errorText = "Export finished: " + [note, error].filter(t => t).join(" ")
                     messageDialogsGroup.workerErrorDialog.severe = false
                     messageDialogsGroup.workerErrorDialog.open()
                 }
@@ -1002,8 +1109,8 @@ ApplicationWindow {
                     messageDialogsGroup.workerErrorDialog.open()
                 }
             }
-            function onPropertiesReady(mw, mono, mf, atoms, bonds, tpsa, logp, hba, hbd, rotBonds, molarRefractivity, pka, heavyAtoms, isChiral, mostAbundantMass, fragmentCount, ringCount) {
-                if (window.asyncTarget("calc_props", "") !== activeCanvas) return
+            function onPropertiesReady(requestId, mw, mono, mf, atoms, bonds, tpsa, logp, hba, hbd, rotBonds, molarRefractivity, pka, heavyAtoms, isChiral, mostAbundantMass, fragmentCount, ringCount) {
+                if (!activeCanvas || window.calcTarget(requestId, true) !== activeCanvas) return
                 propPanel.molMW       = mw
                 propPanel.molMono     = mono
                 propPanel.molFormula  = mf
@@ -1030,16 +1137,16 @@ ApplicationWindow {
                     molRingCount: ringCount
                 })
             }
-            function onStereoDescriptorsReady(jsonMap) {
-                if (window.asyncTarget("calc_props", "") !== activeCanvas) return
+            function onStereoDescriptorsReady(requestId, jsonMap) {
+                if (!activeCanvas || window.calcTarget(requestId, true) !== activeCanvas) return
                 if (activeSketch) activeSketch.setStereoDescriptors(jsonMap)
             }
-            function onCheckIssuesReady(structuredJson) {
-                if (window.asyncTarget("calc_props", "") !== activeCanvas) return
+            function onCheckIssuesReady(requestId, structuredJson) {
+                if (!activeCanvas || window.calcTarget(requestId, requestId === window._calcLatest) !== activeCanvas) return
                 if (activeSketch) activeSketch.setCheckIssues(structuredJson)
             }
-            function onSubstructureSearchFinished(resultJson) {
-                if (window.asyncTarget("smarts", "") !== activeCanvas) return
+            function onSubstructureSearchFinished(resultJson, requestId) {
+                if (requestId !== window._smartsRequest || !activeCanvas || window.calcTarget(requestId, false) !== activeCanvas) return
                 const parsed = JSON.parse(resultJson)
                 if (parsed.error) {
                     smartsSearchPopup.statusIsError = true
@@ -1050,20 +1157,21 @@ ApplicationWindow {
                 smartsSearchPopup.statusText = parsed.matchCount + " match" + (parsed.matchCount === 1 ? "" : "es") + (parsed.truncated ? " (showing first 200)" : "") + " found"
                 if (activeSketch) activeSketch.sendCommand("selectSubstructureMatches", [JSON.stringify(parsed)])
             }
-            function onCheckFinished(report) {
+            function onCheckFinished(requestId, report) {
                 // Inline check warnings (badges, red bonds) are driven by checkIssuesReady,
                 // which fires silently on every calc_props cycle. The modal dialog is
-                // explicit-only: opened solely when the user clicks the Validate button.
-                if (window.explicitCheckPending) {
-                    if (window.asyncTarget("check", "") !== activeCanvas) return
-                    window.explicitCheckPending = false
-                    taskDialogsGroup.checkResultDialog.reportText = report
-                    taskDialogsGroup.checkResultDialog.open()
-                }
+                // explicit-only: opened solely when the matching explicit Validate reply arrives.
+                if (requestId <= 0 || requestId !== window._explicitCheckReqId) return
+                window._explicitCheckReqId = 0
+                const target = window.calcTarget(requestId, false)
+                if (!target || target !== activeCanvas) return
+                taskDialogsGroup.checkResultDialog.reportText = report
+                taskDialogsGroup.checkResultDialog.open()
             }
-            function onIupacNameReady(name, error) {
+            function onIupacNameReady(name, error, requestId) {
+                if (requestId !== window._iupacRequest) return   // a newer request is running
                 // Drop a name computed for another tab or an older structure.
-                const target = window.asyncTarget("iupac", "")
+                const target = window.calcTarget(requestId, false)
                 if (!target || target !== activeCanvas) { name = ""; error = "" }
                 propPanel.iupacLoading = false
                 propPanel.iupacName = name
@@ -1075,14 +1183,36 @@ ApplicationWindow {
             function onBiopolymerLoaded(molfile) {
                 window.isProcessing = false
                 const pendingUrl = window._pendingBioImportUrl
-                const tTag = window._asyncTags["biopolymer"]
                 window._pendingBioImportUrl = ""
-                if (window.applyJobResult("biopolymer", "Load biopolymer", molfile)) {
-                    if (pendingUrl.toString() !== "" && tTag && tTag.docId !== undefined) {
-                        window.setImportedDocTitle(tTag.docId, pendingUrl)
+                if (!molfile) {
+                    window.applyJobResult("biopolymer", "Load biopolymer", molfile)
+                    return
+                }
+                const origTag = window._asyncTags["biopolymer"]
+                const origCanvas = window.asyncTarget("biopolymer", "Load biopolymer")
+                if (!origCanvas) return
+
+                let addedId = -1
+                let targetDocId = origTag ? origTag.docId : DocumentManager.activeDocId
+                if (pendingUrl.toString() !== "") {
+                    const origSketch = DocumentManager.documentFor(targetDocId)
+                    const origNeedsNewTab = origCanvas.isDirty || (!docFilePaths[targetDocId] && window.canvasHasAnyContent(origSketch))
+                    if (origNeedsNewTab) {
+                        window._tabBeforeOpen = DocumentManager.activeDocId
+                        DocumentManager.addDocument()
+                        addedId = DocumentManager.activeDocId
+                        targetDocId = addedId
+                        window.tagAsync("biopolymer")
                     }
                 }
-                biopolymerDialog.onLoadSuccess()
+                if (window.applyJobResult("biopolymer", "Load biopolymer", molfile)) {
+                    if (pendingUrl.toString() !== "" && targetDocId >= 0) {
+                        window.setImportedDocTitle(targetDocId, pendingUrl)
+                    }
+                    biopolymerDialog.onLoadSuccess()
+                } else {
+                    window.dropFreshTab(addedId)
+                }
             }
             function onBiopolymerLoadError(error) {
                 window.isProcessing = false
@@ -1166,13 +1296,17 @@ ApplicationWindow {
                 foldH: (data) => { window.isProcessing = true; window.tagAsync("foldH"); indigoSvc.foldHydrogens(data); },
                 normalize: (data) => { window.isProcessing = true; window.tagAsync("normalize"); indigoSvc.normalize(data); },
                 standardize: (data) => { window.isProcessing = true; window.tagAsync("standardize"); indigoSvc.standardize(data); },
-                check: (data) => indigoSvc.checkStructure(data),
-                iupac_name: (data) => { window.tagAsync("iupac"); indigoSvc.generateIupacName(data); },
+                check: (data) => {
+                    const reqId = window.newCalcRequest(false);
+                    window._explicitCheckReqId = reqId;
+                    indigoSvc.checkStructure(data, reqId);
+                },
+                iupac_name: (data) => { window._iupacRequest = window.newCalcRequest(false); indigoSvc.generateIupacName(data, window._iupacRequest); },
                 calc_props: (data) => {
-                    window.tagAsync("calc_props");
-                    indigoSvc.calcProperties(data);
-                    indigoSvc.calcStereoDescriptors(data);
-                    indigoSvc.checkStructure(data);
+                    const calcId = window.newCalcRequest(true);
+                    indigoSvc.calcProperties(data, calcId);
+                    indigoSvc.calcStereoDescriptors(data, calcId);
+                    indigoSvc.checkStructure(data, calcId);
                     if (activeSketch) {
                         activeSketch.sendCommand("getMoleculeName", []);
                         activeSketch.sendCommand("getSdfProps", []);
@@ -1204,7 +1338,7 @@ ApplicationWindow {
                         messageDialogsGroup.workerErrorDialog.severe = false;
                         messageDialogsGroup.workerErrorDialog.open();
                     } else if (parsed.count === 1) {
-                        if (activeSketch) activeSketch.sendCommand("loadSdfBatchRecord", [0]);
+                        window.loadBatchRecord(0);
                     } else {
                         sdfRecordPicker.recordCount = parsed.count;
                         sdfRecordPicker.model = parsed.records;
@@ -1224,6 +1358,8 @@ ApplicationWindow {
                         const batchPath = pendingSdfBatchUrl ? pendingSdfBatchUrl.toString().toLowerCase() : "";
                         if (batchPath.endsWith(".sdf") && window.pendingSdfBatchCount <= 1) {
                             setDocFile(DocumentManager.activeDocId, pendingSdfBatchUrl);
+                            // Just read from disk: not unsaved work.
+                            activeCanvas.setClean();
                         } else if (pendingSdfBatchUrl) {
                             setImportedDocTitle(DocumentManager.activeDocId, pendingSdfBatchUrl);
                         }
@@ -1231,12 +1367,14 @@ ApplicationWindow {
                 },
                 sdf_batch_molfiles: (data) => {
                     const parsed = JSON.parse(data);
+                    window._pendingBatchNote = parsed.note || "";
                     if (parsed.molfiles && parsed.molfiles.length >= 2) {
                         if (window._pendingBatchAction === "export_grid") {
                             window._pendingBatchGridMolfiles = parsed.molfiles;
                             fileDialogsGroup.batchGridSaveDialog.open();
                         } else if (window._pendingBatchAction === "export_file") {
                             window._pendingBatchGridMolfiles = parsed.molfiles;
+                            window._pendingBatchPropsJson = parsed.props ? JSON.stringify(parsed.props) : "";
                             fileDialogsGroup.batchFileSaveDialog.open();
                         } else if (window._pendingBatchAction === "align") {
                             window.tagAsync("batchAlign");
@@ -1263,14 +1401,14 @@ ApplicationWindow {
                     } else {
                         // Exports never set the busy flag; do not clear another job's.
                         if (!window._pendingBatchAction.startsWith("export_")) window.isProcessing = false;
-                        messageDialogsGroup.workerErrorDialog.errorText = "Batch structure analysis: not enough valid structures in this batch.";
+                        messageDialogsGroup.workerErrorDialog.errorText = "Batch structure analysis: not enough valid structures in this batch." + window.batchNoteSuffix();
                         messageDialogsGroup.workerErrorDialog.severe = false;
                         messageDialogsGroup.workerErrorDialog.open();
                     }
                 },
                 smarts_search: (data) => {
-                    window.tagAsync("smarts");
-                    indigoSvc.substructureSearch(data, window.pendingSmartsQuery);
+                    window._smartsRequest = window.newCalcRequest(false);
+                    indigoSvc.substructureSearch(data, window.pendingSmartsQuery, window._smartsRequest);
                 },
                 mol_name: (data) => {
                     propPanel.molName = data;
@@ -1293,6 +1431,10 @@ ApplicationWindow {
                 if (handler) handler(data);
             }
             function onStateUpdated(state, selection, dirty, undoState, redoState, result) {
+                // Undo, redo and Settings can change the page. A background reply that arrives during a
+                // margin drag must not put the old margin back.
+                if (!window._marginDragActive && activeCanvas && activeCanvas.sketch === activeSketch)
+                    window.syncUiFromDocumentPageSettings(activeSketch.getPageSettings())
                 if (result !== "stereoUpdated" && result !== "checkUpdated" && result !== "selectionOnly") {
                     propUpdateTimer.restart()
                     // A generated name is only valid for the exact structure it was
@@ -1505,7 +1647,7 @@ ApplicationWindow {
                         property real zoom: window.zoomLevel
                         property real docX: docRect.x
                         property var margins: window.pageMargins
-                        property string pageSize: uiSettings.pageSize
+                        property var pageMm: window.pageMm
 
                         readonly property real cmPixels: window.pixelsPerCm * zoom
                         readonly property real startX: docX - scrollX
@@ -1545,7 +1687,7 @@ ApplicationWindow {
                         onDocXChanged: requestPaint()
                         onWidthChanged: requestPaint()
                         onMarginsChanged: requestPaint()
-                        onPageSizeChanged: requestPaint()
+                        onPageMmChanged: requestPaint()
 
                         onPaint: {
                             const d = dpr;
@@ -1582,7 +1724,7 @@ ApplicationWindow {
                             ctx.globalAlpha = 0.15;
                             ctx.fillStyle = Theme.rulerColor;
 
-                            const pWidthMm = window.pageSizeMm(uiSettings.pageSize).w;
+                            const pWidthMm = window.pageMm.w;
                             const marginLeftPx = startX + (window.pageMargins.left * cmPixels);
                             const marginRightPx = startX + ((pWidthMm/10 - window.pageMargins.right) * cmPixels);
                             const pageWidthPx = startX + ((pWidthMm/10) * cmPixels);
@@ -1615,6 +1757,7 @@ ApplicationWindow {
                             property real marginStartX: 0
 
                             onPressed: (mouse) => {
+                                window._marginDragActive = true
                                 let parentPos = mapToItem(parent, mouse.x, mouse.y)
                                 dragStartX = parentPos.x
                                 marginStartX = window.pageMargins.left
@@ -1627,7 +1770,7 @@ ApplicationWindow {
                                     let deltaCm = deltaX / parent.cmPixels
                                     let newMargin = marginStartX + deltaCm
 
-                                    let pWidthCm = window.pageSizeMm(uiSettings.pageSize).w / 10
+                                    let pWidthCm = window.pageMm.w / 10
                                     let maxMargin = pWidthCm - window.pageMargins.right - 1.0
                                     newMargin = Math.max(0.0, Math.min(newMargin, maxMargin))
 
@@ -1640,7 +1783,8 @@ ApplicationWindow {
                                     window.pageMargins = margins
                                 }
                             }
-                            onReleased: window.syncActivePageSettings()
+                            onReleased: window.endMarginDrag(true)
+                            onCanceled: window.endMarginDrag(false)
                         }
 
                         MouseArea {
@@ -1648,7 +1792,7 @@ ApplicationWindow {
                             width: 6
                             height: parent.height
                             x: {
-                                let pWidthCm = window.pageSizeMm(uiSettings.pageSize).w / 10
+                                let pWidthCm = window.pageMm.w / 10
                                 return parent.startX + ((pWidthCm - window.pageMargins.right) * parent.cmPixels) - 3
                             }
                             y: 0
@@ -1658,6 +1802,7 @@ ApplicationWindow {
                             property real marginStartX: 0
 
                             onPressed: (mouse) => {
+                                window._marginDragActive = true
                                 let parentPos = mapToItem(parent, mouse.x, mouse.y)
                                 dragStartX = parentPos.x
                                 marginStartX = window.pageMargins.right
@@ -1670,7 +1815,7 @@ ApplicationWindow {
                                     let deltaCm = deltaX / parent.cmPixels
                                     let newMargin = marginStartX - deltaCm
 
-                                    let pWidthCm = window.pageSizeMm(uiSettings.pageSize).w / 10
+                                    let pWidthCm = window.pageMm.w / 10
                                     let maxMargin = pWidthCm - window.pageMargins.left - 1.0
                                     newMargin = Math.max(0.0, Math.min(newMargin, maxMargin))
 
@@ -1683,7 +1828,8 @@ ApplicationWindow {
                                     window.pageMargins = margins
                                 }
                             }
-                            onReleased: window.syncActivePageSettings()
+                            onReleased: window.endMarginDrag(true)
+                            onCanceled: window.endMarginDrag(false)
                         }
                     }
                 }
@@ -1714,7 +1860,7 @@ ApplicationWindow {
                             property real zoom: window.zoomLevel
                             property real docY: docRect.y
                             property var margins: window.pageMargins
-                            property string pageSize: uiSettings.pageSize
+                            property var pageMm: window.pageMm
 
                             readonly property real cmPixels: window.pixelsPerCm * zoom
                             readonly property real startY: docY - scrollY
@@ -1754,7 +1900,7 @@ ApplicationWindow {
                             onDocYChanged: requestPaint()
                             onHeightChanged: requestPaint()
                             onMarginsChanged: requestPaint()
-                            onPageSizeChanged: requestPaint()
+                            onPageMmChanged: requestPaint()
 
                             onPaint: {
                                 const d = dpr;
@@ -1791,7 +1937,7 @@ ApplicationWindow {
                                 ctx.globalAlpha = 0.15;
                                 ctx.fillStyle = Theme.rulerColor;
 
-                                const pHeightMm = window.pageSizeMm(uiSettings.pageSize).h;
+                                const pHeightMm = window.pageMm.h;
                                 const marginTopPx = startY + (window.pageMargins.top * cmPixels);
                                 const marginBottomPx = startY + ((pHeightMm/10 - window.pageMargins.bottom) * cmPixels);
                                 const pageHeightPx = startY + ((pHeightMm/10) * cmPixels);
@@ -1824,6 +1970,7 @@ ApplicationWindow {
                                 property real marginStartY: 0
 
                                 onPressed: (mouse) => {
+                                    window._marginDragActive = true
                                     let parentPos = mapToItem(parent, mouse.x, mouse.y)
                                     dragStartY = parentPos.y
                                     marginStartY = window.pageMargins.top
@@ -1836,7 +1983,7 @@ ApplicationWindow {
                                         let deltaCm = deltaY / parent.cmPixels
                                         let newMargin = marginStartY + deltaCm
 
-                                        let pHeightCm = window.pageSizeMm(uiSettings.pageSize).h / 10
+                                        let pHeightCm = window.pageMm.h / 10
                                         let maxMargin = pHeightCm - window.pageMargins.bottom - 1.0
                                         newMargin = Math.max(0.0, Math.min(newMargin, maxMargin))
 
@@ -1849,7 +1996,8 @@ ApplicationWindow {
                                         window.pageMargins = margins
                                     }
                                 }
-                                onReleased: window.syncActivePageSettings()
+                                onReleased: window.endMarginDrag(true)
+                                onCanceled: window.endMarginDrag(false)
                             }
 
                             MouseArea {
@@ -1858,7 +2006,7 @@ ApplicationWindow {
                                 height: 6
                                 x: 0
                                 y: {
-                                    const pHeightCm = window.pageSizeMm(uiSettings.pageSize).h / 10
+                                    const pHeightCm = window.pageMm.h / 10
                                     return parent.startY + ((pHeightCm - window.pageMargins.bottom) * parent.cmPixels) - 3
                                 }
                                 cursorShape: Qt.SizeVerCursor
@@ -1867,6 +2015,7 @@ ApplicationWindow {
                                 property real marginStartY: 0
 
                                 onPressed: (mouse) => {
+                                    window._marginDragActive = true
                                     let parentPos = mapToItem(parent, mouse.x, mouse.y)
                                     dragStartY = parentPos.y
                                     marginStartY = window.pageMargins.bottom
@@ -1879,7 +2028,7 @@ ApplicationWindow {
                                         let deltaCm = deltaY / parent.cmPixels
                                         let newMargin = marginStartY - deltaCm
 
-                                        let pHeightCm = window.pageSizeMm(uiSettings.pageSize).h / 10
+                                        let pHeightCm = window.pageMm.h / 10
                                         let maxMargin = pHeightCm - window.pageMargins.top - 1.0
                                         newMargin = Math.max(0.0, Math.min(newMargin, maxMargin))
 
@@ -1892,7 +2041,8 @@ ApplicationWindow {
                                         window.pageMargins = margins
                                     }
                                 }
-                                onReleased: window.syncActivePageSettings()
+                                onReleased: window.endMarginDrag(true)
+                                onCanceled: window.endMarginDrag(false)
                             }
                         }
                     }
@@ -1945,24 +2095,8 @@ ApplicationWindow {
 
                             Rectangle {
                                 id: docRect
-                                width: {
-                                    switch(uiSettings.pageSize) {
-                                        case "A4": return 794;
-                                        case "A3": return 1123;
-                                        case "A5": return 559;
-                                        case "Letter": return 816;
-                                        default: return 794;
-                                    }
-                                }
-                                height: {
-                                    switch(uiSettings.pageSize) {
-                                        case "A4": return 1123;
-                                        case "A3": return 1587;
-                                        case "A5": return 794;
-                                        case "Letter": return 1056;
-                                        default: return 1123;
-                                    }
-                                }
+                                width: Math.round(window.pageMm.w * window.pixelsPerCm / 10)
+                                height: Math.round(window.pageMm.h * window.pixelsPerCm / 10)
                                 color: Theme.surface
                                 scale: window.zoomLevel
                                 transformOrigin: Item.TopLeft
@@ -1987,6 +2121,7 @@ ApplicationWindow {
                                             d[modelData] = isDirty
                                             window.dirtyDocs = d
                                         }
+                                        onCopyImageFailed: window.reportCopyImage()
                                         Component.onCompleted: {
                                             if (modelData === DocumentManager.activeDocId) window.activeCanvas = canvasInstance
                                         }
@@ -2444,8 +2579,15 @@ ApplicationWindow {
     property string _pendingBatchAction: "scaffold"
     property var _pendingBatchLabels: []
     property var _pendingBatchGridMolfiles: []
+    // used by dialogs/FileDialogs.qml: SDF data fields for Export Batch to File
+    property string _pendingBatchPropsJson: ""
+    // What the running batch tool leaves out ("" for nothing), shown with its result.
+    property string _pendingBatchNote: ""
+    property string _pendingRenderNote: ""
+    function batchNoteSuffix() { return _pendingBatchNote ? " " + _pendingBatchNote : "" }
     property string pendingSimilarityRefMolfile: ""
     property var _rgroupPerMoleculeResults: []
+    property var _rgroupResultsDocId: -1
 
     FileIO {
         id: fileIO
@@ -2454,7 +2596,7 @@ ApplicationWindow {
     SdfRecordPicker {
         id: sdfRecordPicker
         onRecordChosen: function(index) {
-            if (activeSketch) activeSketch.sendCommand("loadSdfBatchRecord", [index])
+            window.loadBatchRecord(index)
         }
         onFindScaffoldRequested: {
             if (!activeSketch || !window.beginJob()) return
@@ -2471,6 +2613,8 @@ ApplicationWindow {
         onDecomposePerMoleculeRequested: {
             if (!activeSketch || !window.beginJob()) return
             _pendingBatchAction = "decompose_permolecule"
+            // The tab that starts the job; results load only into this tab.
+            window._rgroupResultsDocId = DocumentManager.activeDocId
             if (activeSketch) activeSketch.sendCommand("getSdfBatchMolfiles")
             sdfRecordPicker.close()
         }
@@ -2478,13 +2622,15 @@ ApplicationWindow {
             if (!activeSketch || !window.beginJob()) return
             _pendingBatchAction = "similarity"
             window.pendingSimilarityRefMolfile = activeCanvas ? activeCanvas.getMolfile() : ""
-            if (activeSketch) activeSketch.sendCommand("getSdfBatchMolfiles")
+            // A ranking of only some of the records would be misleading, so it takes them all.
+            if (activeSketch) activeSketch.sendCommand("getSdfBatchMolfiles", ["molecules"])
             sdfRecordPicker.close()
         }
         onAlignToScaffoldRequested: {
             if (!activeSketch || !window.beginJob()) return
             _pendingBatchAction = "align"
-            if (activeSketch) activeSketch.sendCommand("getSdfBatchMolfiles")
+            // Realign needs one aligned structure per record, so send them all (not the first 500).
+            if (activeSketch) activeSketch.sendCommand("getSdfBatchMolfiles", ["all"])
         }
         onExportGridRequested: {
             _pendingBatchAction = "export_grid"
@@ -2493,7 +2639,8 @@ ApplicationWindow {
         }
         onExportBatchFileRequested: {
             _pendingBatchAction = "export_file"
-            if (activeSketch) activeSketch.sendCommand("getSdfBatchMolfiles")
+            // A file export writes every record, not only the first 500 shown in the picker.
+            if (activeSketch) activeSketch.sendCommand("getSdfBatchMolfiles", ["all"])
             sdfRecordPicker.close()
         }
     }
@@ -2513,16 +2660,6 @@ ApplicationWindow {
     property string pendingSimilarityRef: ""
     property double pendingIonizePh: 7.4
 
-    function pageSizeMm(name) {
-        switch (name) {
-            case "A4": return { w: 210, h: 297 }
-            case "A3": return { w: 297, h: 420 }
-            case "A5": return { w: 148, h: 210 }
-            case "Letter": return { w: 215.9, h: 279.4 }
-            default: return { w: 210, h: 297 }
-        }
-    }
-
     function printToPdf() {
         if (!activeCanvas) return
         fileDialogsGroup.pdfSaveDialog.open()
@@ -2539,34 +2676,45 @@ ApplicationWindow {
         if (!ps) return
         const w = ps.widthMm || 210
         const h = ps.heightMm || 297
-        const sizes = ["A4", "A3", "A5", "Letter"]
-        for (let i = 0; i < sizes.length; ++i) {
-            const ref = pageSizeMm(sizes[i])
-            if ((Math.abs(w - ref.w) < 0.6 && Math.abs(h - ref.h) < 0.6) ||
-                (Math.abs(w - ref.h) < 0.6 && Math.abs(h - ref.w) < 0.6)) {
-                if (uiSettings.pageSize !== sizes[i]) uiSettings.pageSize = sizes[i]
-                break
-            }
-        }
-        window.pageMargins = {
-            left: (ps.marginLeftMm !== undefined ? ps.marginLeftMm : 20) / 10.0,
-            right: (ps.marginRightMm !== undefined ? ps.marginRightMm : 20) / 10.0,
-            top: (ps.marginTopMm !== undefined ? ps.marginTopMm : 20) / 10.0,
-            bottom: (ps.marginBottomMm !== undefined ? ps.marginBottomMm : 20) / 10.0
-        }
+        if (pageMm.w !== w || pageMm.h !== h) pageMm = { w: w, h: h }
+        const cm = (mm) => (mm !== undefined ? mm : 20) / 10.0
+        const m = { left: cm(ps.marginLeftMm), right: cm(ps.marginRightMm),
+                    top: cm(ps.marginTopMm), bottom: cm(ps.marginBottomMm) }
+        if (pageMargins.left !== m.left || pageMargins.right !== m.right ||
+            pageMargins.top !== m.top || pageMargins.bottom !== m.bottom) pageMargins = m
     }
 
-    function syncActivePageSettings() {
+    function pageSettingsFromUi() {
+        return {
+            widthMm: pageMm.w,
+            heightMm: pageMm.h,
+            marginLeftMm: pageMargins.left * 10,
+            marginRightMm: pageMargins.right * 10,
+            marginTopMm: pageMargins.top * 10,
+            marginBottomMm: pageMargins.bottom * 10
+        }
+    }
+    // An empty tab that was never saved takes the size last chosen, without an undo step.
+    function initPageSettings() {
         if (!activeSketch) return
-        const sz = window.pageSizeMm(uiSettings.pageSize)
-        activeSketch.syncPageSettingsDirect({
-            widthMm: sz.w,
-            heightMm: sz.h,
-            marginLeftMm: window.pageMargins.left * 10,
-            marginRightMm: window.pageMargins.right * 10,
-            marginTopMm: window.pageMargins.top * 10,
-            marginBottomMm: window.pageMargins.bottom * 10
-        })
+        pageMm = PageSizes.sizeMm(uiSettings.pageSize)
+        activeSketch.syncPageSettingsDirect(pageSettingsFromUi())
+    }
+    // A change by the user (ruler margins, page-size box): one undo step, and the tab is modified.
+    property bool _marginDragActive: false
+    function endMarginDrag(commit) {
+        _marginDragActive = false
+        if (commit) commitPageSettings()
+        else if (activeSketch) syncUiFromDocumentPageSettings(activeSketch.getPageSettings())
+    }
+    function commitPageSettings() {
+        if (activeSketch) activeSketch.setPageSettings(pageSettingsFromUi())
+    }
+    // used by PropertyPanel.qml
+    function choosePageSize(name) {
+        uiSettings.pageSize = name
+        pageMm = PageSizes.sizeMm(name)
+        commitPageSettings()
     }
 
     function exportCurrentDocument(projectJson, format) {
@@ -2583,12 +2731,20 @@ ApplicationWindow {
         })
     }
 
+    function reportCopyImage() {
+        messageDialogsGroup.workerErrorDialog.errorText = "Copy as Image: nothing was copied. "
+            + (canvasHasAnyContent(activeSketch) ? "The picture could not be drawn." : "The canvas is empty.")
+        messageDialogsGroup.workerErrorDialog.severe = false
+        messageDialogsGroup.workerErrorDialog.open()
+    }
+
     Connections {
         target: ExportManager
         function onExportFinished(success, error) {
-            if (!success) {
+            // A successful export can still carry a note (e.g. some structures were skipped).
+            if (!success || error) {
                 messageDialogsGroup.workerErrorDialog.errorText =
-                    "Export failed: " + error
+                    success ? error : "Export failed: " + error
                 messageDialogsGroup.workerErrorDialog.severe = false
                 messageDialogsGroup.workerErrorDialog.open()
             }
@@ -2611,10 +2767,78 @@ ApplicationWindow {
         return "PEPTIDE"
     }
 
+    // An empty result means the conversion failed; say so, or the user pastes stale text.
+    function copyOrReport(what, text, why) {
+        if (text) { indigoSvc.copyToClipboard(text); return }
+        messageDialogsGroup.workerErrorDialog.errorText = "Copy " + what + ": nothing was copied. " +
+            (why || "The structure could not be converted (an empty canvas, a reaction, or R-group or query features).")
+        messageDialogsGroup.workerErrorDialog.severe = false
+        messageDialogsGroup.workerErrorDialog.open()
+    }
+
+    // Opening a file must not replace unsaved work: when the active tab is dirty, or holds
+    // content that was never saved, add a tab and return its id (-1 when the tab is reused).
+    property int _tabBeforeOpen: -1
+    function freshTabIfUnsaved() {
+        const curId = DocumentManager.activeDocId
+        if (dirtyDocs[curId] || (!docFilePaths[curId] && canvasHasAnyContent(activeSketch))) {
+            _tabBeforeOpen = curId
+            return DocumentManager.addDocument()
+        }
+        return -1
+    }
+    // The open failed: remove the tab added for it and return to the tab the user was in.
+    function dropFreshTab(addedId) {
+        if (addedId < 0) return
+        DocumentManager.closeDocument(addedId)
+        delete docFilePaths[addedId]
+        delete docTitles[addedId]
+        if (_tabBeforeOpen >= 0 && DocumentManager.documentFor(_tabBeforeOpen))
+            DocumentManager.activeDocId = _tabBeforeOpen
+    }
+
+    // Loads one record of the batch held by the active tab. Unsaved work stays in its own tab,
+    // which keeps the batch too; a record loaded here and not edited since is simply replaced.
+    property var _batchRecordTab: null
+    function loadBatchRecord(index) {
+        const source = activeSketch
+        if (!source) return
+        const last = _batchRecordTab
+        const replaceable = last && last.docId === DocumentManager.activeDocId && last.rev === source.editRevision()
+        const addedId = replaceable ? -1 : freshTabIfUnsaved()
+        if (addedId >= 0) activeSketch.copySdfBatchFrom(source)
+        activeSketch.sendCommand("loadSdfBatchRecord", [index])
+        if (addedId >= 0 && !canvasHasAnyContent(activeSketch)) {
+            dropFreshTab(addedId)
+            messageDialogsGroup.workerErrorDialog.errorText = "Record " + (index + 1) + " holds no structure. Your drawing was not changed."
+            messageDialogsGroup.workerErrorDialog.severe = false
+            messageDialogsGroup.workerErrorDialog.open()
+            return
+        }
+        _batchRecordTab = { docId: DocumentManager.activeDocId, rev: activeSketch.editRevision() }
+    }
+
+    // A second spectrum job cancels the first, so an import must not start during an export.
+    function importSpectrum(fileUrl) {
+        if (!activeSketch || !activeSketch.ms) return false
+        if (activeSketch.ms.busy) {
+            messageDialogsGroup.workerErrorDialog.errorText =
+                "Another spectrum file is still being read or written. Try again when it finishes."
+            messageDialogsGroup.workerErrorDialog.severe = false
+            messageDialogsGroup.workerErrorDialog.open()
+            return false
+        }
+        activeSketch.ms.importFromUrl(fileUrl)
+        return true
+    }
+
     function showOpenReadError(fileUrl) {
-        removeRecentFile(fileUrl)
+        const there = fileIO.exists(fileUrl)
+        if (!there) removeRecentFile(fileUrl)
         messageDialogsGroup.workerErrorDialog.errorText =
-            "Open failed: could not read " + fileUrl + ". The file may be missing, empty, or inaccessible."
+            "Open failed: could not read " + fileUrl + (there
+                ? ". The file exists but is empty, larger than the 50 MB limit, or not readable."
+                : ". The file may be missing, empty, or inaccessible.")
         messageDialogsGroup.workerErrorDialog.severe = false
         messageDialogsGroup.workerErrorDialog.open()
     }
@@ -2624,11 +2848,7 @@ ApplicationWindow {
         if (fileStrEarly.endsWith(".mzml") || fileStrEarly.endsWith(".mgf") ||
             fileStrEarly.endsWith(".dta") || fileStrEarly.endsWith(".msp")) {
             window.msPanelVisible = true
-            if (activeSketch && activeSketch.ms) {
-                activeSketch.ms.importFromUrl(fileUrl)
-                return true
-            }
-            return false
+            return importSpectrum(fileUrl)
         }
         if (refuseIfBusy()) return false
         if (fileStrEarly.endsWith(".rdf")) {
@@ -2662,11 +2882,15 @@ ApplicationWindow {
                 return false
             }
             if (!activeSketch) return false
-            const ok = activeSketch.replaceWithReaction(data)
+            const rxnTabId = window.freshTabIfUnsaved()
+            const ok = activeSketch ? activeSketch.replaceWithReaction(data) : false
+            if (!ok) window.dropFreshTab(rxnTabId)
             if (ok) {
                 if (activeCanvas) activeCanvas.fitToMolecule()
                 window.centerViewOnPage()
                 setImportedDocTitle(DocumentManager.activeDocId, fileUrl)
+                // Just read from disk: not unsaved work.
+                if (activeCanvas) activeCanvas.setClean()
             } else {
                 messageDialogsGroup.workerErrorDialog.errorText =
                     "Open Reaction: the file does not contain a valid reaction. The canvas was left unchanged."
@@ -2707,7 +2931,9 @@ ApplicationWindow {
 
             if (fmt === "sdf" && activeSketch) {
                 pendingSdfBatchUrl = fileUrl
-                activeSketch.sendCommand("deserializeSdfBatch", [data])
+                window.isProcessing = true
+                window.tagAsync("batch")
+                indigoSvc.parseSdfBatch(data)
                 return true
             } else if (fmt === "qtsketch" && activeSketch) {
                 // loadProject takes a QUrl directly now -- toString() kept the
@@ -2715,13 +2941,17 @@ ApplicationWindow {
                 // Only treat the document as opened -- i.e. only update the save
                 // destination -- if the load actually succeeded; on failure the
                 // previously open document (and its own file path) must stay put.
-                const loaded = activeSketch.loadProject(fileUrl)
+                // A project load clears the undo history, so unsaved work in this tab
+                // could not be recovered: open the project in a new tab instead.
+                const addedId = window.freshTabIfUnsaved()
+                const loaded = activeSketch ? activeSketch.loadProject(fileUrl) : false
                 if (loaded) {
                     window.syncUiFromDocumentPageSettings(activeSketch.getPageSettings())
                     if (activeCanvas) activeCanvas.fitToMolecule()
                     window.centerViewOnPage()
                     setDocFile(DocumentManager.activeDocId, fileUrl)
                 } else {
+                    window.dropFreshTab(addedId)
                     messageDialogsGroup.workerErrorDialog.errorText =
                         "Open failed: could not load the project file " + fileUrl + ". The previously open document is unchanged."
                     messageDialogsGroup.workerErrorDialog.severe = false
@@ -2729,7 +2959,9 @@ ApplicationWindow {
                 }
                 return loaded
             } else if (activeCanvas) {
-                if (!activeCanvas.loadStructure(fmt, data)) {
+                const molTabId = window.freshTabIfUnsaved()
+                if (!activeCanvas || !activeCanvas.loadStructure(fmt, data)) {
+                    window.dropFreshTab(molTabId)
                     messageDialogsGroup.workerErrorDialog.errorText =
                         "Open failed: could not read a structure from " + fileUrl + "."
                     messageDialogsGroup.workerErrorDialog.severe = false
@@ -2738,6 +2970,8 @@ ApplicationWindow {
                 }
                 window.centerViewOnPage()
                 setDocFile(DocumentManager.activeDocId, fileUrl)
+                // Just read from disk: not unsaved work (undo still restores the old content).
+                activeCanvas.setClean()
                 return true
             }
         }

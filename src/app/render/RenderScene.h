@@ -81,6 +81,9 @@ private:
                    const QString& text, Qt::Alignment align,
                    const QPointF& offsetPt = QPointF()) const;
 
+    // Middle of an atom's map number, as an offset in points from the atom.
+    QPointF mapNumberOffsetPt(const AtomPrim& atom) const;
+
     // Helper for bond rendering
     QPointF computeDoubleBondOffset(const QPointF& start, const QPointF& end, double bondLength) const;
 
@@ -118,8 +121,10 @@ private:
     
     QFont m_regularFont;
     QFont m_boldFont;
+    QFont m_mapFont;   // atom-map numbers
     QFontMetricsF m_regularFontMetrics;
     QFontMetricsF m_boldFontMetrics;
+    QFontMetricsF m_mapFontMetrics;
 };
 
 #endif // RENDERSCENE_H

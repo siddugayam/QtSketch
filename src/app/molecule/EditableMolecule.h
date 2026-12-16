@@ -169,6 +169,12 @@ public:
     int bondCount() const;
     StringResult toMolfile() const;
     StringResult toRxnfile() const;
+    // One SDF record: the molfile, the data fields and the closing "$$$$".
+    StringResult toSdfRecord() const;
+    // Data fields of the SDF record this structure came from. They go when another structure is
+    // loaded, stay through edits, and are part of undo, like everything in ExtensionData.
+    const SdfFields& sdfFields() const { return m_ext.sdfFields; }
+    void setSdfFields(const SdfFields& fields) { m_ext.sdfFields = fields; }
 
     // Real KET-format JSON export via Indigo's own indigoJson() (already proven correct via its
     // use in IndigoService.cpp) -- C++ equivalent of chem-core.js's getClipboardAsKet. Returns an
@@ -188,8 +194,10 @@ public:
     // entirely rather than surfacing it to the caller. Error StringResult if any id is unknown
     // or the resulting submolecule has zero atoms.
     // forNaming=true extracts from the same E/Z-safe clone molfileForNaming() uses.
+    // atomOrder, when given, receives the atom ids in the order the molfile lists them.
     StringResult submoleculeMolfile(const QList<AtomId>& atomIds, const QList<BondId>& bondIds,
-                                    bool forNaming = false) const;
+                                    bool forNaming = false,
+                                    QList<AtomId>* atomOrder = nullptr) const;
 
     // Replaces this object's content IN PLACE, in its OWN existing Indigo session (never
     // touches m_session) -- this is what keeps snapshot()/restore() undo-compatible across a
@@ -417,20 +425,23 @@ public:
 
     // Sets or clears a SINGLE bond's wedge/hash/either stereo direction. Indigo exposes no live
     // per-bond wedge setter (confirmed absent from the vendored indigo.h). This works by patching
-    // the bond's V2000 stereo flag directly in a fresh toMolfile() serialization and reloading
+    // the bond's stereo flag directly in a fresh toMolfile() serialization and reloading
     // through indigoLoadMoleculeFromString, which lets Indigo re-perceive real chirality from the
     // wedge plus the molecule's existing 2D coordinates, exactly like any MDL-format toolkit.
     // Returns false, with no mutation and no history entry expected by callers, if `id` isn't a
     // real bond, if the bond's order isn't exactly 1 (wedge/hash is only meaningful on single
     // bonds -- double-bond cis/trans is a separate, unrelated mechanism, out of scope here), or
-    // if this molecule's toMolfile() ever emits V3000 instead of V2000 (unconfirmed whether any
-    // molecule this port can construct triggers that -- guarded defensively, not assumed
-    // impossible). Does NOT check whether the bond's atom already has a different bond wedged;
+    // if the molfile does not have the expected layout. A molecule with OR or AND stereo groups
+    // goes through V3000, because V2000 cannot hold them.
+    // Does NOT check whether the bond's atom already has a different bond wedged;
     // calling this on a second bond of an already-wedged stereocenter is allowed and will not
     // fail, but is the caller's responsibility to avoid if it matters (a future UI wedge tool
     // would enforce at-most-one-wedge-per-stereocenter itself, matching how Sketcher does it by
     // flipping rather than adding a second wedge -- not attempted at this primitive level).
     bool setBondStereo(BondId id, Direction dir);
+    // The same for several bonds in one step. One call per bond is not the same thing: between two
+    // calls a center can hold a half-finished set of wedges that contradict each other.
+    bool setBondStereos(const QList<QPair<BondId, Direction>>& changes);
 
     // CIP descriptor (R/S/r/s/E/Z, or NONE/UNKNOWN) as Indigo's own CIPDesc enum value, cast to
     // int (molecule_cip_calculator.h: NONE=0, UNKNOWN=1, s=2, r=3, S=4, R=5, E=6, Z=7). Computed
@@ -469,7 +480,10 @@ public:
         QHash<AtomId, AtomId> mergedAway;   // doomed id -> kept id
         QList<BondId> createdBonds;         // NEW replacement bonds created while rewiring
     };
-    MergeResult mergeOverlappingAtoms(double tolerance = 0.1, const QList<AtomId>& candidateAtoms = {});
+    // keepCandidatesApart: merge candidates only with other atoms, never with each other. Atoms of
+    // one template can overlap in the flat drawing of a cage and are still different atoms.
+    MergeResult mergeOverlappingAtoms(double tolerance = 0.1, const QList<AtomId>& candidateAtoms = {},
+                                      bool keepCandidatesApart = false);
 
     // Rewires `doomed`'s incident bonds onto `kept` (creating each as a new
     // bond, or dropping it as a rejected-seam parallel edge), then removes
@@ -611,6 +625,11 @@ private:
     static Direction directionFromIndigoBondStereo(int indigoValue);
     int allocVertexId();             // shared monotonic counter so AtomId and SGroupId never collide
     void assignFreshAtomBondIds();   // extracted from the constructor's own loop, shared with loadFrom
+    // Replaces m_mol with the same structure loaded again and gives its atoms, bonds and groups,
+    // which keep their order, the ids they had before.
+    void adoptReloaded(int newHandle, const QList<AtomId>& oldAtomOrder,
+                       const QList<BondId>& oldBondOrder, const QList<SGroupId>& oldSgroupOrder);
+    void reloadForHydrogenCounts();
     void purgeAtomSidecars(AtomId id);
     void purgeBondSidecars(BondId id);
 };

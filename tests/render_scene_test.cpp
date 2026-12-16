@@ -14,6 +14,7 @@
 #include "app/molecule/PageSettings.h"
 #include <QTemporaryDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QSvgRenderer>
 
 static int g_pass = 0, g_fail = 0;
@@ -78,6 +79,45 @@ int main(int argc, char** argv) {
     CHECK(bounds.top() <= 0.0, "modelBounds top is correct");
     CHECK(bounds.right() >= 1.5, "modelBounds right is correct");
     CHECK(bounds.bottom() >= 0.0, "modelBounds bottom is correct");
+
+    // A wavy bond is drawn as a wave, not as the plain line of an ordinary bond.
+    {
+        RenderPrimitives plainPrims = prims;
+        for (AtomPrim& atom : plainPrims.atoms) atom.label.clear();
+        RenderPrimitives wavyPrims = plainPrims;
+        wavyPrims.bonds[0].stereo = 4;
+        auto inkRows = [&](const RenderPrimitives& p) {
+            RenderScene s;
+            s.build(p, style, page);
+            // 1200 DPI at the true size, so that widths given in points have their real proportion.
+            const double pxPerUnit = s.modelToMmScale() * 1200.0 / 25.4;
+            QImage img(int(1.5 * pxPerUnit) + 100, 200, QImage::Format_RGB32);
+            img.setDotsPerMeterX(int(1200 / 0.0254));
+            img.setDotsPerMeterY(int(1200 / 0.0254));
+            img.fill(Qt::white);
+            QPainter painter(&img);
+            painter.translate(50, 100);
+            painter.scale(pxPerUnit, pxPerUnit);
+            s.paint(&painter);
+            painter.end();
+            // Number of pixel rows with ink: the line width for a straight bond.
+            int rows = 0;
+            for (int y = 0; y < img.height(); ++y) {
+                bool ink = false;
+                for (int x = 60; x < img.width() - 60 && !ink; ++x) ink = qGray(img.pixel(x, y)) < 128;
+                rows += ink;
+            }
+            return rows;
+        };
+        const int plain = inkRows(plainPrims), wavy = inkRows(wavyPrims);
+        CHECK(plain > 0 && wavy > plain + 10, "a wavy bond is painted as a wave");
+        RenderScene plainScene, wavyScene;
+        style.bondLength = 0.01;   // keeps the minimum frame size below the wave
+        plainScene.build(plainPrims, style, page);
+        wavyScene.build(wavyPrims, style, page);
+        CHECK(wavyScene.modelBounds().height() > plainScene.modelBounds().height(), "the frame includes the height of the wave");
+        style.bondLength = DrawingStyle().bondLength;
+    }
 
     // Test 2: mmBounds scales modelBounds by modelToMmScale
     std::printf("--- Test 2: mmBounds scaling ---\n");
@@ -388,6 +428,12 @@ int main(int argc, char** argv) {
         { QPainter sp(&svgImg); renderer.render(&sp); }
         inkBox(svgImg, minX, maxX, minY, maxY);
         CHECK(renderer.isValid() && maxX >= minX, "SVG: the O label is drawn");
+
+        const QString pdfPath = dir.filePath("label.pdf");
+        PdfExporter pdf;
+        CHECK(pdf.exportToFile(s, pdfPath), "PDF export succeeds");
+        QFile pf(pdfPath);
+        CHECK(pf.open(QIODevice::ReadOnly) && pf.read(5) == "%PDF-", "PDF: the file has a PDF header");
     }
 
     // Test 12: outer double/triple bond offset lines on unlabelled carbons stay unclipped.
@@ -554,8 +600,8 @@ int main(int argc, char** argv) {
         RenderScene s;
         CHECK(s.build(p, style, page), "diagonal multitail arrow builds");
         const QRectF bounds = s.modelBounds();
-        CHECK(bounds.right() > 3.3 && bounds.top() < -4.4,
-              "multitail arrow bounds include the tip and its stroke");
+        CHECK(bounds.right() > 3.0 && bounds.right() < 3.15 && bounds.top() < -4.0 && bounds.top() > -4.15,
+              "multitail arrow bounds end at the tip and its stroke");
         // The vertical head has wings extending past both sides of its shaft.
         p.multitailArrows[0].headOffsetX = 0.0;
         DrawingStyle arrowStyle = style;
@@ -643,6 +689,200 @@ int main(int argc, char** argv) {
         QImage wideImg(widePngPath);
         CHECK(!wideImg.isNull() && wideImg.width() <= 16384 && wideImg.height() <= 16384,
               "downscaled wide PNG stays within 16384 px raster dimension cap");
+    }
+
+    // Test 15: text annotation bounds, arrow-kind bounds, background fallback, write failures
+    std::printf("--- Test 15: text/arrow export fixes and exporter error paths ---\n");
+    {
+        QTemporaryDir dir;
+        CHECK(dir.isValid(), "temp dir for Test 15");
+
+        auto textScene = [&](const QString& content, RenderScene& out) {
+            RenderPrimitives p;
+            TextPrim t; t.id = 0; t.x = 10.0; t.y = 10.0; t.content = content; t.bold = false; t.italic = false;
+            p.texts.append(t);
+            return out.build(p, style, page);
+        };
+        RenderScene oneLine, threeLines;
+        CHECK(textScene(QStringLiteral("Hello"), oneLine) && textScene(QStringLiteral("Hello\nHello\nHello"), threeLines),
+              "text-only scenes build");
+        CHECK(oneLine.modelBounds().left() > 9.0 && oneLine.modelBounds().left() <= 10.0,
+              "text annotation bounds are left-anchored at x, not centred");
+        CHECK(threeLines.modelBounds().height() > oneLine.modelBounds().height() * 2.0,
+              "multi-line text bounds cover every line");
+
+        auto arrowScene = [&](const QString& mode, RenderScene& out) {
+            RenderPrimitives p;
+            RxnArrowPrim a; a.id = 0; a.p1x = 0.0; a.p1y = 0.0; a.p2x = 3.0; a.p2y = 0.0; a.mode = mode;
+            p.rxnArrows.append(a);
+            return out.build(p, style, page);
+        };
+        RenderScene filled, equilibrium, openAngle;
+        CHECK(arrowScene(QStringLiteral("filled-triangle"), filled)
+                  && arrowScene(QStringLiteral("equilibrium-FF"), equilibrium)
+                  && arrowScene(QStringLiteral("open-angle"), openAngle),
+              "arrow-kind scenes build");
+        // Every head ends at the arrow's own end point, as on the canvas.
+        CHECK(filled.modelBounds().right() > 3.0 && filled.modelBounds().right() < 3.15
+                  && equilibrium.modelBounds().left() < 0.0 && equilibrium.modelBounds().left() > -0.15,
+              "filled arrowheads do not extend past the end points");
+        CHECK(equilibrium.modelBounds().height() > 0.4, "equilibrium arrow bounds include the head wings");
+        CHECK(openAngle.modelBounds().right() > 3.0 && openAngle.modelBounds().right() < 3.15 &&
+                  openAngle.modelBounds().top() < -0.29 &&
+                  openAngle.modelBounds().bottom() > 0.29,
+              "open-angle arrow places its apex at the endpoint and includes rear wings");
+
+        // ---- What the painted picture holds (points are in model units) ----
+        PngExporter painter300;
+        painter300.setResolution(300);
+        auto inkAt = [](const RenderScene& sc, const QImage& img, double x, double y) {
+            const double k = sc.modelToMmScale() * 300.0 / 25.4;
+            const int px = qRound((x - sc.modelBounds().left()) * k), py = qRound((y - sc.modelBounds().top()) * k);
+            for (int dy = -1; dy <= 1; ++dy)
+                for (int dx = -1; dx <= 1; ++dx)
+                    if (img.rect().contains(px + dx, py + dy) && qGray(img.pixel(px + dx, py + dy)) < 128) return true;
+            return false;
+        };
+        auto inkInRect = [&](const RenderScene& sc, const QImage& img, double x0, double y0, double x1, double y1) {
+            for (double y = y0; y <= y1; y += 0.02)
+                for (double x = x0; x <= x1; x += 0.02)
+                    if (inkAt(sc, img, x, y)) return true;
+            return false;
+        };
+        {
+            const QImage img = painter300.exportToImage(equilibrium);
+            CHECK(!img.isNull() && inkAt(equilibrium, img, 1.5, 0.0), "the equilibrium arrow has a shaft");
+            CHECK(inkAt(equilibrium, img, 0.30, 0.1) && inkAt(equilibrium, img, 2.70, 0.1),
+                  "both equilibrium heads lie inside the arrow");
+        }
+        // Text beside an arrow: always next to the line, never across it.
+        auto textArrow = [&](double x2, double y2, RenderScene& out) {
+            RenderPrimitives p;
+            RxnArrowPrim a; a.id = 0; a.p1x = 0.0; a.p1y = 0.0; a.p2x = x2; a.p2y = y2;
+            a.mode = QStringLiteral("filled-triangle");
+            a.conditionsAbove = QStringLiteral("reagent");
+            p.rxnArrows.append(a);
+            return out.build(p, style, page);
+        };
+        {
+            RenderScene vertical, slanted;
+            CHECK(textArrow(0.0, 6.0, vertical) && textArrow(6.0, 6.0, slanted), "arrows with text build");
+            const QImage img = painter300.exportToImage(vertical);
+            CHECK(!inkInRect(vertical, img, 0.08, 2.0, 0.13, 4.0) && !inkInRect(vertical, img, -1.0, 2.0, -0.08, 4.0)
+                      && inkInRect(vertical, img, 0.2, 2.5, 1.5, 3.5),
+                  "text of a vertical arrow stands beside the line");
+            const QImage diag = painter300.exportToImage(slanted);
+            bool clear = true;
+            for (double t = 1.5; t < 4.5; t += 0.02)
+                if (inkAt(slanted, diag, t + 0.08, t - 0.08) || inkAt(slanted, diag, t - 0.08, t + 0.08)) clear = false;
+            CHECK(clear, "text of a slanted arrow does not touch the line");
+            CHECK(vertical.modelBounds().right() > 1.0 && vertical.modelBounds().left() > -0.45,
+                  "the bounds follow the text to its side of the arrow");
+        }
+        // Double bond: second line 0.18 from the first and 15% shorter at each end, as on the canvas.
+        auto twoCarbons = [&](int order, int aam, const QString& label) {
+            RenderPrimitives p;
+            AtomPrim a0; a0.id = 1; a0.x = 0.0; a0.y = 0.0; a0.element = label; a0.label = label; a0.aam = aam;
+            AtomPrim a1; a1.id = 2; a1.x = 1.5; a1.y = 0.0; a1.element = "C"; a1.label = "C";
+            BondPrim b; b.id = 1; b.begin = 1; b.end = 2; b.type = order;
+            p.atoms = {a0, a1};
+            p.bonds.append(b);
+            return p;
+        };
+        {
+            RenderScene s2;
+            s2.build(twoCarbons(2, 0, QStringLiteral("C")), style, page);
+            const QImage img = painter300.exportToImage(s2);
+            CHECK(inkAt(s2, img, 0.75, 0.18) && inkAt(s2, img, 0.28, 0.18) && inkAt(s2, img, 1.22, 0.18),
+                  "the second line of a double bond lies 0.18 from the first");
+            CHECK(!inkAt(s2, img, 0.14, 0.18) && !inkAt(s2, img, 1.36, 0.18),
+                  "the second line of a double bond is shortened at both ends");
+        }
+        // Map numbers are exported; R/S labels and attachment-point marks are not.
+        {
+            RenderScene plain, mapped, hetero, heteroMapped, marks;
+            plain.build(twoCarbons(1, 0, QStringLiteral("C")), style, page);
+            mapped.build(twoCarbons(1, 12, QStringLiteral("C")), style, page);
+            hetero.build(twoCarbons(1, 0, QStringLiteral("N")), style, page);
+            heteroMapped.build(twoCarbons(1, 12, QStringLiteral("N")), style, page);
+            const QImage plainImg = painter300.exportToImage(plain);
+            const QImage mappedImg = painter300.exportToImage(mapped);
+            CHECK(mapped.modelBounds().width() > plain.modelBounds().width() + 0.1,
+                  "the bounds include the map number of a plain carbon");
+            CHECK(inkInRect(mapped, mappedImg, -0.9, -0.3, -0.06, 0.3), "a plain carbon shows its map number");
+            CHECK(heteroMapped.modelBounds().top() <= hetero.modelBounds().top()
+                      && painter300.exportToImage(heteroMapped) != painter300.exportToImage(hetero),
+                  "a labelled atom shows its map number");
+            RenderPrimitives p = twoCarbons(1, 0, QStringLiteral("N"));
+            p.atoms[0].cipLabel = QStringLiteral("R");
+            p.atoms[0].attachmentPoints = 1;
+            marks.build(p, style, page);
+            CHECK(painter300.exportToImage(marks) == painter300.exportToImage(hetero),
+                  "R/S labels and attachment-point marks are left out");
+            CHECK(!plainImg.isNull(), "setup: the plain picture renders");
+        }
+
+        // Curved mechanism arrow with coinciding endpoints still includes control point & head bounds.
+        {
+            RenderPrimitives p;
+            RxnArrowPrim a; a.id = 0; a.p1x = 0.0; a.p1y = 0.0; a.p2x = 0.0; a.p2y = 0.0;
+            a.mode = QStringLiteral("curved-mechanism");
+            a.hasCurvature = true; a.curvatureX = 0.0; a.curvatureY = -3.0;
+            p.rxnArrows.append(a);
+            RenderScene curvedLoop;
+            CHECK(curvedLoop.build(p, style, page) && curvedLoop.modelBounds().top() <= -3.0,
+                  "coincident-endpoint curved arrow includes its control point in bounds");
+        }
+
+        // A retrosynthetic arrow too short for a crossbar, far from the origin: the
+        // bounds must stay near the arrow and not reach back to (0,0).
+        {
+            RenderPrimitives p;
+            RxnArrowPrim a; a.id = 0; a.p1x = 100.0; a.p1y = 100.0; a.p2x = 100.0001; a.p2y = 100.0;
+            a.mode = QStringLiteral("retrosynthetic");
+            p.rxnArrows.append(a);
+            RenderScene tiny;
+            CHECK(tiny.build(p, style, page) && tiny.modelBounds().left() > 90.0 && tiny.modelBounds().top() > 90.0,
+                  "a very short retrosynthetic arrow does not stretch the bounds to the origin");
+        }
+
+        // An italic annotation builds and exports. Its width is measured with the italic
+        // face; whether that differs from the upright face depends on the font, so the
+        // width itself is not asserted here.
+        {
+            RenderPrimitives p;
+            TextPrim t; t.id = 0; t.x = 10.0; t.y = 10.0; t.content = QString(60, QLatin1Char('W')); t.bold = false; t.italic = true;
+            p.texts.append(t);
+            RenderScene italic;
+            PngExporter png;
+            const QString path = dir.filePath("italic.png");
+            CHECK(italic.build(p, style, page) && png.exportToFile(italic, path) && !QImage(path).isNull(),
+                  "an italic text annotation builds and exports");
+        }
+
+        PngExporter bgPng;
+        QVariantMap opts;
+        opts["backgroundColor"] = QStringLiteral("not-a-colour");
+        bgPng.setExportOptions(opts);
+        const QString bgPath = dir.filePath("bad_bg.png");
+        CHECK(bgPng.exportToFile(filled, bgPath), "PNG export with an invalid background colour succeeds");
+        QImage bgImg(bgPath);
+        CHECK(!bgImg.isNull() && bgImg.pixelColor(0, 0) == QColor(Qt::white),
+              "invalid PNG background colour falls back to white, not black");
+
+        const QString badSvg = dir.filePath("no_such_dir/out.svg");
+        const QString badPdf = dir.filePath("no_such_dir/out.pdf");
+        SvgExporter svgBad;
+        PdfExporter pdfBad;
+        CHECK(!svgBad.exportToFile(filled, badSvg) && !svgBad.lastError().isEmpty(),
+              "SVG export to an unwritable path returns false with an error");
+        CHECK(!pdfBad.exportToFile(filled, badPdf) && !pdfBad.lastError().isEmpty(),
+              "PDF export to an unwritable path returns false with an error");
+
+        PngExporter pngExp;
+        const QImage img = pngExp.exportToImage(filled);
+        CHECK(!img.isNull() && img.width() > 0 && img.height() > 0 && pngExp.lastError().isEmpty(),
+              "PngExporter::exportToImage renders a non-empty QImage");
     }
 
     std::printf("\nSummary: %d passed, %d failed.\n", g_pass, g_fail);

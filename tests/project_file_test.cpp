@@ -6,7 +6,9 @@
 #include <cmath>
 #include <QDir>
 #include <QFile>
+#include <QJsonObject>
 #include <QTemporaryDir>
+#include "indigo.h"
 #include "app/molecule/ProjectFile.h"
 #include "app/molecule/BiopolymerState.h"
 #include "app/molecule/EditableMolecule.h"
@@ -491,8 +493,202 @@ static void test_emptyMolfileClearsPreexistingMoleculeAndRoundTripsMetadata() {
     }
 }
 
+static void test_loadRejectsNonStringMolfile() {
+    std::printf("--- Test: load rejects a non-string molfile and keeps the previous structure ---\n");
+    EditableMolecule src("CCO");
+    DrawingStyle style;
+    PageSettings page;
+    QJsonObject json = ProjectFile::toJson(src, style, page);
+    QJsonObject chem = json["chemistry"].toObject();
+    chem["molfile"] = 123;
+    json["chemistry"] = chem;
+
+    EditableMolecule live("CCCC");
+    const int atomsBefore = live.atomCount();
+    DrawingStyle loadedStyle;
+    PageSettings loadedPage;
+    CHECK(!ProjectFile::fromJson(json, live, loadedStyle, loadedPage), "fromJson fails when molfile is not a string");
+    CHECK(live.atomCount() == atomsBefore, "failed load keeps the previous structure");
+}
+
+static QList<int> doubleBondOrdinals(const EditableMolecule& m) {
+    QList<int> out;
+    const QList<BondId> bonds = m.bondIdsInIndigoOrder();
+    for (int i = 0; i < bonds.size(); ++i) if (m.bondOrder(bonds[i]) == 2) out.append(i);
+    return out;
+}
+
+static void test_ezIntentLegacyAndCurrent() {
+    std::printf("--- Test: legacy BondId-keyed E/Z intent is not applied by ordinal; current intent round-trips ---\n");
+    EditableMolecule src("CC=CC=CC");
+    DrawingStyle style;
+    PageSettings page;
+    const QList<int> dbl = doubleBondOrdinals(src);
+    CHECK(dbl.size() == 2, "setup: two double bonds");
+    src.setEzIntentByBondOrder({ { dbl[1], 5 } });
+
+    // Current file: ezIntentByOrd round-trips.
+    QJsonObject cur = ProjectFile::toJson(src, style, page);
+    EditableMolecule back;
+    DrawingStyle s2;
+    PageSettings p2;
+    CHECK(ProjectFile::fromJson(cur, back, s2, p2), "current file loads");
+    const QMap<int, int> ez = back.ezIntentByBondOrder();
+    CHECK(ez.value(dbl[1], -1) == 5 && ez.value(dbl[0], -1) != 5, "current file: intent lands on the same double bond");
+
+    // Legacy file: only BondId keys, ids that look like ordinals but are not proven to be.
+    QJsonObject legacy = cur;
+    legacy.remove("ezIntentByOrd");
+    QJsonObject v1;
+    v1[QString::number(dbl[0] + 1)] = 5;
+    legacy["ezIntent"] = v1;
+    EditableMolecule legacyBack;
+    CHECK(ProjectFile::fromJson(legacy, legacyBack, s2, p2), "legacy file loads");
+    bool anyFive = false;
+    const QMap<int, int> lez = legacyBack.ezIntentByBondOrder();
+    for (auto it = lez.constBegin(); it != lez.constEnd(); ++it) if (it.value() == 5) anyFive = true;
+    CHECK(!anyFive, "legacy BondId-keyed intent is dropped, not guessed onto a bond");
+
+    // One double bond and one entry: a cis or trans value belongs to it, a wedge of another bond does not.
+    EditableMolecule one("CC=CC");
+    const int ord = doubleBondOrdinals(one).first();
+    for (const int value : {INDIGO_CIS, INDIGO_TRANS, INDIGO_UP, INDIGO_DOWN}) {
+        QJsonObject file = ProjectFile::toJson(one, style, page);
+        file.remove("ezIntentByOrd");
+        file["ezIntent"] = QJsonObject{{QStringLiteral("1"), value}};
+        EditableMolecule loaded;
+        CHECK(ProjectFile::fromJson(file, loaded, s2, p2), "legacy file with one entry loads");
+        const bool applied = loaded.ezIntentByBondOrder().value(ord) == value;
+        CHECK(applied == (value == INDIGO_CIS || value == INDIGO_TRANS), "only a cis or trans value becomes E/Z intent");
+    }
+}
+
+static void test_sdfFieldsInProjectFile() {
+    std::printf("--- Test: SDF fields of a project file ---\n");
+    DrawingStyle style;
+    PageSettings page;
+    QJsonObject file = ProjectFile::toJson(EditableMolecule("CCO"), style, page);
+    file["sdfFields"] = QJsonArray{QJsonArray{"ID", 7}, QJsonArray{"EMPTY", ""}, QJsonArray{"NAME", "x"},
+                                   QJsonArray{"FLAG", true}, QJsonArray{"SHORT"}, QJsonArray{"OBJ", QJsonObject{}}, 5};
+    EditableMolecule loaded;
+    CHECK(ProjectFile::fromJson(file, loaded, style, page), "a file with damaged SDF fields still opens");
+    const SdfFields expected{{"ID", "7"}, {"EMPTY", ""}, {"NAME", "x"}, {"FLAG", "true"}};
+    CHECK(loaded.sdfFields() == expected, "a number is kept as text, and an unusable entry is left out, not blanked");
+}
+
+static QJsonObject bioProjectJson(const QJsonArray& atomOrds, const QJsonValue& bondOrd) {
+    EditableMolecule src("CCO");
+    DrawingStyle style;
+    PageSettings page;
+    QJsonObject json = ProjectFile::toJson(src, style, page);
+    QJsonObject res;
+    res["id"] = 1;
+    res["symbol"] = "A";
+    res["alias"] = "Ala";
+    res["monomerClass"] = "AA";
+    res["ambiguous"] = false;
+    res["sequencePosition"] = 0;
+    res["atomOrds"] = atomOrds;
+    QJsonObject chain;
+    chain["id"] = 1;
+    chain["name"] = "Chain1";
+    chain["polymerType"] = "PEPTIDE";
+    chain["residues"] = QJsonArray{res};
+    QJsonObject bio;
+    bio["chains"] = QJsonArray{chain};
+    if (!bondOrd.isUndefined()) {
+        QJsonObject conn;
+        conn["fromResidueId"] = 1;
+        conn["toResidueId"] = 1;
+        conn["bondOrd"] = bondOrd;
+        conn["type"] = "peptide";
+        bio["connections"] = QJsonArray{conn};
+    }
+    json["biopolymer"] = bio;
+    return json;
+}
+
+static void test_loadRejectsOutOfRangeBiopolymerOrdinals() {
+    std::printf("--- Test: biopolymer atomOrds / bondOrd out of range fail the load ---\n");
+    DrawingStyle style;
+    PageSettings page;
+    {
+        EditableMolecule live("CCCC");
+        BiopolymerState bio;
+        CHECK(ProjectFile::fromJsonWithBiopolymer(bioProjectJson(QJsonArray{0, 1}, QJsonValue(QJsonValue::Undefined)),
+                                                  live, style, page, bio),
+              "in-range atomOrds load");
+        CHECK(bio.atomsOwnedByResidue(1).size() == 2, "in-range atomOrds give the residue both atoms");
+    }
+    {
+        EditableMolecule live("CCCC");
+        BiopolymerState bio;
+        CHECK(!ProjectFile::fromJsonWithBiopolymer(bioProjectJson(QJsonArray{0, 99}, QJsonValue(QJsonValue::Undefined)),
+                                                   live, style, page, bio),
+              "an out-of-range atomOrds entry fails the load instead of truncating the residue");
+        CHECK(live.atomCount() == 4, "failed load keeps the previous molecule");
+    }
+    {
+        EditableMolecule live("CCCC");
+        BiopolymerState bio;
+        CHECK(!ProjectFile::fromJsonWithBiopolymer(bioProjectJson(QJsonArray{0, 1}, 99), live, style, page, bio),
+              "an out-of-range bondOrd fails the load instead of dropping the connection");
+        CHECK(live.atomCount() == 4, "failed connection load keeps the previous molecule");
+    }
+    {
+        EditableMolecule live("CCCC");
+        BiopolymerState bio;
+        QJsonObject j = bioProjectJson(QJsonArray{0, 1}, QJsonValue(QJsonValue::Undefined));
+        QJsonObject b = j["biopolymer"].toObject();
+        QJsonArray ch = b["chains"].toArray();
+        QJsonObject c0 = ch[0].toObject();
+        QJsonArray rs = c0["residues"].toArray();
+        QJsonObject r0 = rs[0].toObject();
+        r0["atomOrds"] = QStringLiteral("not-an-array");
+        rs[0] = r0;
+        c0["residues"] = rs;
+        ch[0] = c0;
+        b["chains"] = ch;
+        j["biopolymer"] = b;
+        CHECK(!ProjectFile::fromJsonWithBiopolymer(j, live, style, page, bio) && live.atomCount() == 4,
+              "non-array biopolymer atomOrds fails the load and rolls back");
+
+        r0["atomOrds"] = QJsonArray{0, QStringLiteral("bad")};
+        rs[0] = r0;
+        c0["residues"] = rs;
+        ch[0] = c0;
+        b["chains"] = ch;
+        j["biopolymer"] = b;
+        CHECK(!ProjectFile::fromJsonWithBiopolymer(j, live, style, page, bio) && live.atomCount() == 4,
+              "non-numeric biopolymer atomOrds entry fails the load and rolls back");
+    }
+}
+
+// Sweep 7 (12 Dec 2026): projects that saved without complaint but could not be opened again.
+static void test_wedgeOnNonStereocenterAndBareArrowReload() {
+    std::printf("--- Test: a wedge away from a stereocenter, and an arrow without tails, reload ---\n");
+    DrawingStyle style;
+    PageSettings page;
+    for (const auto direction : {EditableMolecule::Direction::Up, EditableMolecule::Direction::Down,
+                                 EditableMolecule::Direction::Either}) {
+        EditableMolecule mol("C1CCCCC1");
+        CHECK(mol.setBondStereo(mol.bondIds()[0], direction), "setup: direction set on a cyclohexane bond");
+        EditableMolecule loaded;
+        CHECK(ProjectFile::fromJson(ProjectFile::toJson(mol, style, page), loaded, style, page),
+              "the project opens again");
+        CHECK(loaded.atomCount() == 6 && loaded.bondCount() == 6, "with the whole ring");
+    }
+    EditableMolecule mol("C");
+    mol.addMultitailArrow({3.0, 1.0});
+    CHECK(mol.multitailArrowCount() == 1, "setup: one arrow without tails");
+    EditableMolecule loaded;
+    CHECK(ProjectFile::fromJson(ProjectFile::toJson(mol, style, page), loaded, style, page), "project opens");
+    CHECK(loaded.multitailArrowCount() == 1, "the arrow is kept");
+}
+
 int main() {
     std::printf("Running ProjectFile tests...\n");
+    test_wedgeOnNonStereocenterAndBareArrowReload();
     test_rgroupsRoundTrip();
     test_sgroupStateRoundTrip();
     test_saveLoadRoundTrip();
@@ -503,6 +699,10 @@ int main() {
     test_loadRejectsMissingFormatVersion();
     test_loadRejectsMissingChemistry();
     test_loadRejectsCorruptMolfile();
+    test_loadRejectsNonStringMolfile();
+    test_ezIntentLegacyAndCurrent();
+    test_sdfFieldsInProjectFile();
+    test_loadRejectsOutOfRangeBiopolymerOrdinals();
     test_loadRejectsUnsupportedVersion();
     test_loadIgnoresNonPositiveScaleValues();
     test_emptyMolfileClearsPreexistingMoleculeAndRoundTripsMetadata();

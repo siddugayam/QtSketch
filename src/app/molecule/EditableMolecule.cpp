@@ -1,11 +1,13 @@
 // src/app/molecule/EditableMolecule.cpp
 #include "EditableMolecule.h"
+#include "../IndigoLoad.h"
 #include "MoleculeSnapshot.h"
 #include "indigo.h"
 #include <algorithm>
 #include <limits>
 #include <utility>
 #include <cmath>
+#include <QRegularExpression>
 #include <QSet>
 #include <map>
 #include "../BondStereoPerception.h"
@@ -17,7 +19,7 @@ EditableMolecule::EditableMolecule(const QString& initialStructure) {
     if (initialStructure.isEmpty()) {
         m_mol = indigoCreateMolecule();
     } else {
-        m_mol = indigoLoadMoleculeFromString(initialStructure.toUtf8().constData());
+        m_mol = loadMoleculeTolerant(initialStructure.toUtf8().constData());
     }
     if (m_mol < 0) {
         m_lastError = QString::fromUtf8(indigoGetLastError());
@@ -77,50 +79,52 @@ void EditableMolecule::assignFreshAtomBondIds() {
 bool EditableMolecule::loadFrom(const QString& molfileOrSmiles, bool preserveEzIntent, bool preserveExtensionData) {
     activateSession();
 
-    // Key preserved E/Z intent by 0-based ordinal position in bondIdsInIndigoOrder(),
-    // NOT sparse m_bondIdx (which can have gaps after bond deletions, whereas the
-    // reloaded molfile always renumbers bonds sequentially 0..M-1).
-    QMap<int, int> preservedOrdToStereo;
-    if (preserveEzIntent && m_mol >= 0) {
-        const QList<BondId> oldBonds = bondIdsInIndigoOrder();
-        for (int ord = 0; ord < oldBonds.size(); ++ord) {
-            auto ezIt = m_ezWasSpecified.constFind(oldBonds[ord]);
-            if (ezIt != m_ezWasSpecified.constEnd()) {
-                preservedOrdToStereo.insert(ord, ezIt.value());
-            }
-        }
-    }
-
+    // Old atoms are described by Indigo-order ordinal. Atom and bond metadata is carried over
+    // through a verified old-to-new atom map (see below), never by raw bond ordinal, because
+    // adding or removing explicit hydrogens shifts ordinals.
     QList<AtomId> oldAtoms;
+    QStringList oldSymbols;
+    struct PreservedEz { int ordA; int ordB; int stereo; };
+    QList<PreservedEz> preservedEz;
+    QSet<QPair<int, int>> oldBondPairs;
+    QHash<QPair<int, int>, int> oldBonds;
     QMap<int, int> preservedOrdAam;
     QMap<int, int> preservedOrdRxnRoles;
     QMap<int, AtomQueryList> preservedOrdQueryLists;
     struct PreservedBondRC { int ordA; int ordB; int rc; };
     QList<PreservedBondRC> preservedBondRCs;
-    int oldBondCount = 0;
     QList<bool> preservedSgroupExpanded;
     QList<QString> preservedSgroupLabels;
     ExtensionData preservedExt;
-    if (preserveExtensionData && m_mol >= 0) {
+    if ((preserveEzIntent || preserveExtensionData) && m_mol >= 0) {
         oldAtoms = atomIdsInIndigoOrder();
         QHash<AtomId, int> oldAtomToOrd;
         for (int ord = 0; ord < oldAtoms.size(); ++ord) {
             const AtomId aid = oldAtoms[ord];
             oldAtomToOrd.insert(aid, ord);
+            oldSymbols.append(atomSymbol(aid));
+        }
+        for (BondId bid : bondIdsInIndigoOrder()) {
+            AtomId ea = -1, eb = -1;
+            if (!bondEndpoints(bid, ea, eb) || !oldAtomToOrd.contains(ea) || !oldAtomToOrd.contains(eb)) continue;
+            const int oa = oldAtomToOrd.value(ea), ob = oldAtomToOrd.value(eb);
+            const QPair<int, int> bp = qMakePair(std::min(oa, ob), std::max(oa, ob));
+            oldBondPairs.insert(bp);
+            oldBonds.insert(bp, bondOrder(bid));
+            if (preserveEzIntent) {
+                auto ezIt = m_ezWasSpecified.constFind(bid);
+                if (ezIt != m_ezWasSpecified.constEnd()) preservedEz.append({ oa, ob, ezIt.value() });
+            }
+            const int rc = m_ext.bondReactingCenters.value(bid, 0);
+            if (preserveExtensionData && rc != 0) preservedBondRCs.append({ oa, ob, rc });
+        }
+    }
+    if (preserveExtensionData && m_mol >= 0) {
+        for (int ord = 0; ord < oldAtoms.size(); ++ord) {
+            const AtomId aid = oldAtoms[ord];
             if (m_ext.atomAAM.contains(aid)) preservedOrdAam.insert(ord, m_ext.atomAAM.value(aid));
             if (m_ext.atomRxnRoles.contains(aid)) preservedOrdRxnRoles.insert(ord, m_ext.atomRxnRoles.value(aid));
             if (m_ext.atomQueryLists.contains(aid)) preservedOrdQueryLists.insert(ord, m_ext.atomQueryLists.value(aid));
-        }
-        const QList<BondId> oldBonds = bondIdsInIndigoOrder();
-        oldBondCount = oldBonds.size();
-        for (BondId bid : oldBonds) {
-            const int rc = m_ext.bondReactingCenters.value(bid, 0);
-            if (rc != 0) {
-                AtomId ea = -1, eb = -1;
-                if (bondEndpoints(bid, ea, eb) && oldAtomToOrd.contains(ea) && oldAtomToOrd.contains(eb)) {
-                    preservedBondRCs.append({ oldAtomToOrd.value(ea), oldAtomToOrd.value(eb), rc });
-                }
-            }
         }
         for (SGroupId sid : sgroupIdsInIndigoOrder()) {
             preservedSgroupExpanded.append(sgroupExpanded(sid));
@@ -140,7 +144,7 @@ bool EditableMolecule::loadFrom(const QString& molfileOrSmiles, bool preserveEzI
         preservedExt.atomQueryLists.clear();
     }
 
-    int fresh = indigoLoadMoleculeFromString(molfileOrSmiles.toUtf8().constData());
+    int fresh = loadMoleculeTolerant(molfileOrSmiles.toUtf8().constData());
     if (fresh < 0) {
         m_lastError = QString::fromUtf8(indigoGetLastError());
         return false;
@@ -163,27 +167,119 @@ bool EditableMolecule::loadFrom(const QString& molfileOrSmiles, bool preserveEzI
     m_ext.nextImageId = std::max(m_ext.nextImageId, prevCounters.nextImageId);
     m_ezWasSpecified.clear();
     assignFreshAtomBondIds();
+
+    // Build the old-to-new atom map. Same atom count: positional (same order assumed, element
+    // and bond graph checked). Different count (hydrogens added or removed): heavy atoms are paired in order and
+    // the heavy-atom bond graph must be identical. Any failed check leaves the map empty and no
+    // metadata is carried over (E/Z is then re-inferred from geometry).
+    const QList<AtomId> newAtoms = oldAtoms.isEmpty() ? QList<AtomId>() : atomIdsInIndigoOrder();
+    QVector<int> atomMap;
+    const auto bondOrdersMatch = [](int a, int b) {
+        if (a == b) return true;
+        // Aromatize/dearomatize converts Kekule (1/2) <-> aromatic (4) without changing the molecule.
+        return (a == 4 && (b == 1 || b == 2)) || (b == 4 && (a == 1 || a == 2));
+    };
+    if (!oldAtoms.isEmpty()) {
+        QStringList newSymbols;
+        for (AtomId aid : newAtoms) newSymbols.append(atomSymbol(aid));
+        bool ok = true;
+        QVector<int> map(oldAtoms.size(), -1);
+        auto bondEndpointSetsMatch = [&](const QHash<QPair<int, int>, int>& lhs,
+                                         const QHash<QPair<int, int>, int>& rhs) {
+            if (lhs.size() != rhs.size()) return false;
+            for (auto it = lhs.constBegin(); it != lhs.constEnd(); ++it) {
+                if (!rhs.contains(it.key())) return false;
+            }
+            return true;
+        };
+        if (newAtoms.size() == oldAtoms.size()) {
+            for (int i = 0; i < map.size() && ok; ++i) {
+                ok = (oldSymbols[i] == newSymbols[i]);
+                map[i] = i;
+            }
+            if (ok) {
+                // Verify the endpoint graph before restoring atom-level metadata. The order of a bond
+                // is checked further down, for each bond whose own metadata is restored.
+                QHash<AtomId, int> newAtomToOrd;
+                for (int i = 0; i < newAtoms.size(); ++i) newAtomToOrd.insert(newAtoms[i], i);
+                QHash<QPair<int, int>, int> newBonds;
+                for (BondId bid : bondIdsInIndigoOrder()) {
+                    AtomId ea = -1, eb = -1;
+                    if (!bondEndpoints(bid, ea, eb)) continue;
+                    const int na = newAtomToOrd.value(ea, -1), nb = newAtomToOrd.value(eb, -1);
+                    if (na < 0 || nb < 0) continue;
+                    newBonds.insert(qMakePair(std::min(na, nb), std::max(na, nb)), bondOrder(bid));
+                }
+                ok = bondEndpointSetsMatch(oldBonds, newBonds);
+            }
+        } else {
+            QList<int> oldHeavy, newHeavy;
+            for (int i = 0; i < oldSymbols.size(); ++i) if (oldSymbols[i] != QLatin1String("H")) oldHeavy.append(i);
+            for (int i = 0; i < newSymbols.size(); ++i) if (newSymbols[i] != QLatin1String("H")) newHeavy.append(i);
+            ok = (oldHeavy.size() == newHeavy.size());
+            for (int k = 0; ok && k < oldHeavy.size(); ++k) {
+                ok = (oldSymbols[oldHeavy[k]] == newSymbols[newHeavy[k]]);
+                if (ok) map[oldHeavy[k]] = newHeavy[k];
+            }
+            if (ok) {
+                QHash<AtomId, int> newAtomToOrd;
+                for (int i = 0; i < newAtoms.size(); ++i) newAtomToOrd.insert(newAtoms[i], i);
+                QHash<QPair<int, int>, int> mappedOld, newBonds;
+                for (auto it = oldBonds.constBegin(); it != oldBonds.constEnd(); ++it) {
+                    const QPair<int, int>& pr = it.key();
+                    if (map[pr.first] >= 0 && map[pr.second] >= 0) {
+                        mappedOld.insert(qMakePair(std::min(map[pr.first], map[pr.second]),
+                                                   std::max(map[pr.first], map[pr.second])),
+                                         it.value());
+                    }
+                }
+                for (BondId bid : bondIdsInIndigoOrder()) {
+                    AtomId ea = -1, eb = -1;
+                    if (!bondEndpoints(bid, ea, eb)) continue;
+                    const int na = newAtomToOrd.value(ea, -1), nb = newAtomToOrd.value(eb, -1);
+                    if (na < 0 || nb < 0 || newSymbols[na] == QLatin1String("H") || newSymbols[nb] == QLatin1String("H")) continue;
+                    newBonds.insert(qMakePair(std::min(na, nb), std::max(na, nb)), bondOrder(bid));
+                }
+                ok = bondEndpointSetsMatch(mappedOld, newBonds);
+            }
+        }
+        if (ok) atomMap = map;
+    }
+
+    // The new bond between the atoms of an old one; -1 when there is none or its order changed.
+    const auto sameBond = [&](int ordA, int ordB) -> BondId {
+        if (atomMap[ordA] < 0 || atomMap[ordB] < 0) return -1;
+        const BondId bond = findBond(newAtoms[atomMap[ordA]], newAtoms[atomMap[ordB]]);
+        const int oldOrder = oldBonds.value(qMakePair(std::min(ordA, ordB), std::max(ordA, ordB)));
+        return bond >= 0 && bondOrdersMatch(oldOrder, bondOrder(bond)) ? bond : -1;
+    };
+
+    // E/Z intent: re-key by the mapped endpoints of each old bond.
+    QMap<int, int> preservedOrdToStereo;
+    if (!atomMap.isEmpty() && !preservedEz.isEmpty()) {
+        const QList<BondId> newBonds = bondIdsInIndigoOrder();
+        for (const PreservedEz& ez : preservedEz) {
+            const int nord = newBonds.indexOf(sameBond(ez.ordA, ez.ordB));
+            if (nord >= 0) preservedOrdToStereo.insert(nord, ez.stereo);
+        }
+    }
     captureEzIntent(preservedOrdToStereo);
 
     if (preserveExtensionData) {
-        const QList<AtomId> newAtoms = atomIdsInIndigoOrder();
-        if (newAtoms.size() == oldAtoms.size()) {
+        if (!atomMap.isEmpty()) {
             for (auto it = preservedOrdAam.constBegin(); it != preservedOrdAam.constEnd(); ++it) {
-                m_ext.atomAAM.insert(newAtoms[it.key()], it.value());
+                if (atomMap[it.key()] >= 0) m_ext.atomAAM.insert(newAtoms[atomMap[it.key()]], it.value());
             }
             for (auto it = preservedOrdRxnRoles.constBegin(); it != preservedOrdRxnRoles.constEnd(); ++it) {
-                m_ext.atomRxnRoles.insert(newAtoms[it.key()], it.value());
+                if (atomMap[it.key()] >= 0) m_ext.atomRxnRoles.insert(newAtoms[atomMap[it.key()]], it.value());
             }
             for (auto it = preservedOrdQueryLists.constBegin(); it != preservedOrdQueryLists.constEnd(); ++it) {
-                setAtomQueryListFromNumbers(newAtoms[it.key()], it.value().atomicNumbers, it.value().notList);
+                if (atomMap[it.key()] >= 0)
+                    setAtomQueryListFromNumbers(newAtoms[atomMap[it.key()]], it.value().atomicNumbers, it.value().notList);
             }
-            if (bondCount() == oldBondCount) {
-                for (const PreservedBondRC& brc : preservedBondRCs) {
-                    const BondId newBid = findBond(newAtoms[brc.ordA], newAtoms[brc.ordB]);
-                    if (newBid >= 0) {
-                        m_ext.bondReactingCenters.insert(newBid, brc.rc);
-                    }
-                }
+            for (const PreservedBondRC& brc : preservedBondRCs) {
+                const BondId newBid = sameBond(brc.ordA, brc.ordB);
+                if (newBid >= 0) m_ext.bondReactingCenters.insert(newBid, brc.rc);
             }
         }
         const QList<SGroupId> newSgroups = sgroupIdsInIndigoOrder();
@@ -384,6 +480,29 @@ QList<EditableMolecule::ReactionComponentSlice> EditableMolecule::partitionReact
         }
     }
     return slices;
+}
+
+StringResult EditableMolecule::toSdfRecord() const {
+    StringResult r = toMolfile();
+    if (!r.success) return r;
+    if (!r.value.endsWith(QLatin1Char('\n'))) r.value += QLatin1Char('\n');
+    for (const auto& field : m_ext.sdfFields) {
+        // The name stands between angle brackets on one line.
+        QString name = field.first.trimmed();
+        for (QChar& c : name)
+            if (c == QLatin1Char('<') || c == QLatin1Char('>') || c.category() == QChar::Other_Control) c = QLatin1Char(' ');
+        if (name.trimmed().isEmpty()) continue;
+        r.value += QStringLiteral(">  <") + name + QStringLiteral(">\n");
+        // An empty line ends a value and "$$$$" ends the record, so neither may stand in a value.
+        for (const QString& line : field.second.split(QLatin1Char('\n'))) {
+            if (line.trimmed().isEmpty()) continue;
+            if (line.startsWith(QLatin1String("$$$$"))) r.value += QLatin1Char(' ');
+            r.value += line + QLatin1Char('\n');
+        }
+        r.value += QLatin1Char('\n');
+    }
+    r.value += QStringLiteral("$$$$\n");
+    return r;
 }
 
 StringResult EditableMolecule::toRxnfile() const {
@@ -608,7 +727,9 @@ int EditableMolecule::namingClone() const {
     }
 
     const QList<BondId> orderedBonds = bondIdsInIndigoOrder();
-    indigoSetOption("molfile-saving-mode", "2000");
+    // V2000 cannot hold more than 999 atoms or bonds; let Indigo pick the format for larger structures.
+    const bool fitsV2000 = indigoCountAtoms(clone) <= 999 && indigoCountBonds(clone) <= 999;
+    indigoSetOption("molfile-saving-mode", fitsV2000 ? "2000" : "auto");
     const char* rawMf = indigoMolfile(clone);
     const QByteArray mfBytes = rawMf ? QByteArray(rawMf) : QByteArray();
     indigoSetOption("molfile-saving-mode", "auto");
@@ -630,7 +751,7 @@ int EditableMolecule::namingClone() const {
 }
 
 StringResult EditableMolecule::submoleculeMolfile(const QList<AtomId>& atomIds, const QList<BondId>& bondIds,
-                                                  bool forNaming) const {
+                                                  bool forNaming, QList<AtomId>* atomOrder) const {
     StringResult r;
     if (m_mol < 0) { r.error = QStringLiteral("invalid molecule"); return r; }
     activateSession();
@@ -659,6 +780,7 @@ StringResult EditableMolecule::submoleculeMolfile(const QList<AtomId>& atomIds, 
     for (AtomId aid : effectiveAtoms) {
         if (!atomIndexLookup.contains(aid)) { r.error = QStringLiteral("unknown atom id"); return r; }
         vertexIdx.append(atomIndexLookup.value(aid));
+        if (atomOrder) atomOrder->append(aid);
     }
     QList<int> edgeIdx;
     for (BondId bid : bondIds) {
@@ -733,6 +855,51 @@ void EditableMolecule::purgeBondSidecars(BondId id) {
     m_ezWasSpecified.remove(id);
 }
 
+// indigoRemove alone leaves two things behind:
+// - The implicit hydrogen counts of both ends, once they were asked for: erasing one methyl of
+//   dimethylamine kept showing NH. Writing the bond's own order again makes Indigo count anew.
+// - The cis/trans mark of a neighbouring double bond, which still points at the removed
+//   substituent. After cutting CH3-CH in 2-butene every molfile and SMILES export failed
+//   ("array: invalid index"), so the document could not be saved. Loading the structure derives
+//   the mark from the coordinates again where it still applies. A structure without coordinates
+//   is laid out first, because its geometry would otherwise be lost with the mark.
+static int removeBondAndUpdateNeighbours(int mol, int bond) {
+    int ends[2] = { -1, -1 };
+    const int source = indigoSource(bond), destination = indigoDestination(bond);
+    if (source >= 0) { ends[0] = indigoIndex(source); indigoFree(source); }
+    if (destination >= 0) { ends[1] = indigoIndex(destination); indigoFree(destination); }
+
+    // Calls fn for every double bond with a cis/trans mark at either end of the removed bond.
+    auto forEachMarkedBond = [mol, &ends](auto fn) {
+        for (int end : ends) {
+            const int atom = end >= 0 ? indigoGetAtom(mol, end) : -1;
+            if (atom < 0) continue;
+            const int neighbours = indigoIterateNeighbors(atom);
+            int neighbour;
+            while (neighbours >= 0 && (neighbour = indigoNext(neighbours)) > 0) {
+                const int other = indigoBond(neighbour);
+                if (other >= 0) {
+                    const int stereo = indigoBondStereo(other);
+                    if (stereo == INDIGO_CIS || stereo == INDIGO_TRANS) fn(other);
+                    indigoFree(other);
+                }
+                indigoFree(neighbour);
+            }
+            if (neighbours >= 0) indigoFree(neighbours);
+            indigoFree(atom);
+        }
+    };
+    bool marked = false;
+    forEachMarkedBond([&marked](int) { marked = true; });
+    if (marked && indigoHasCoord(mol) <= 0) indigoLayout(mol);
+
+    indigoSetBondOrder(bond, indigoBondOrder(bond));
+    const int removed = indigoRemove(bond);
+    if (removed < 0) return removed;
+    forEachMarkedBond([](int other) { indigoResetStereo(other); });
+    return removed;
+}
+
 bool EditableMolecule::removeAtom(AtomId id) {
     if (m_mol < 0 || !m_atomIdx.contains(id)) return false;
     activateSession();
@@ -743,6 +910,7 @@ bool EditableMolecule::removeAtom(AtomId id) {
     // Record which bond indices die with this atom BEFORE removal, by
     // scanning all bonds for ones touching idx.
     QList<BondId> deadBonds;
+    QList<int> deadBondIdx;
     for (auto it = m_bondIdx.constBegin(); it != m_bondIdx.constEnd(); ++it) {
         int b = indigoGetBond(m_mol, it.value());
         if (b < 0) continue;
@@ -752,7 +920,18 @@ bool EditableMolecule::removeAtom(AtomId id) {
         if (src >= 0) indigoFree(src);
         if (dst >= 0) indigoFree(dst);
         indigoFree(b);
-        if (srcIdx == idx || dstIdx == idx) deadBonds.append(it.key());
+        if (srcIdx == idx || dstIdx == idx) {
+            deadBonds.append(it.key());
+            deadBondIdx.append(it.value());
+        }
+    }
+
+    // Bonds first, so that the neighbours' hydrogens are counted again.
+    for (int bondIdx : deadBondIdx) {
+        int b = indigoGetBond(m_mol, bondIdx);
+        if (b < 0) continue;
+        removeBondAndUpdateNeighbours(m_mol, b);
+        indigoFree(b);
     }
 
     if (indigoRemove(a) < 0) {
@@ -797,7 +976,7 @@ bool EditableMolecule::removeBond(BondId id) {
     activateSession();
     int b = indigoGetBond(m_mol, m_bondIdx.value(id));
     if (b < 0) return false;
-    if (indigoRemove(b) < 0) { indigoFree(b); return false; }
+    if (removeBondAndUpdateNeighbours(m_mol, b) < 0) { indigoFree(b); return false; }
     m_bondIdx.remove(id);
     purgeBondSidecars(id);
     rebuildIndexTables();
@@ -958,7 +1137,8 @@ bool EditableMolecule::setAtomExplicitValence(AtomId id, int valence) {
     activateSession();
     int a = indigoGetAtom(m_mol, m_atomIdx.value(id));
     if (a < 0) return false;
-    bool ok = indigoSetExplicitValence(a, valence) >= 0;
+    // A negative value means "no explicit valence"; storing it as a number would fix the count at 0 H.
+    bool ok = (valence < 0 ? indigoResetExplicitValence(a) : indigoSetExplicitValence(a, valence)) >= 0;
     indigoFree(a);
     return ok;
 }
@@ -1085,9 +1265,44 @@ bool EditableMolecule::setAtomAttachmentOrder(AtomId id, int order) {
         if (a < 0) return false;
         bool ok = indigoSetAttachmentPoint(a, order) >= 0;
         indigoFree(a);
-        return ok;
+        if (!ok) return false;
     }
+    reloadForHydrogenCounts();
     return true;
+}
+
+// An attachment point takes the place of one hydrogen, but Indigo counts it only while loading a
+// file. Loading the structure again gives the count that the saved file will show.
+void EditableMolecule::reloadForHydrogenCounts() {
+    const QList<AtomId> atomOrder = atomIdsInIndigoOrder();
+    const QList<BondId> bondOrder = bondIdsInIndigoOrder();
+    const QList<SGroupId> sgroupOrder = sgroupIdsInIndigoOrder();
+    const StringResult mf = toMolfile();
+    if (!mf.success) return;
+    activateSession();
+    indigoSetOptionBool("ignore-stereochemistry-errors", 1); // see setBondStereo
+    const int reloaded = indigoLoadMoleculeFromString(mf.value.toUtf8().constData());
+    indigoSetOptionBool("ignore-stereochemistry-errors", 0);
+    if (reloaded < 0) return;
+    if (indigoCountAtoms(reloaded) != atomOrder.size() || indigoCountBonds(reloaded) != bondOrder.size()) {
+        indigoFree(reloaded);
+        return;
+    }
+    adoptReloaded(reloaded, atomOrder, bondOrder, sgroupOrder);
+}
+
+// Indigo keeps a hydrogen count per atom and does not drop it when a neighbour is turned
+// into an atom list. A hydrogen atom that becomes a list would still be counted on the atom
+// next to it. Setting each neighbour's charge to its present value makes Indigo count again.
+static void recountNeighbourHydrogens(int atom) {
+    const int neighbours = indigoIterateNeighbors(atom);
+    int neighbour;
+    while (neighbours >= 0 && (neighbour = indigoNext(neighbours)) > 0) {
+        int charge = 0;
+        if (indigoGetCharge(neighbour, &charge) > 0) indigoSetCharge(neighbour, charge);
+        indigoFree(neighbour);
+    }
+    if (neighbours >= 0) indigoFree(neighbours);
 }
 
 bool EditableMolecule::setAtomQueryList(AtomId id, const QString& labelsCsv, bool notList) {
@@ -1111,6 +1326,12 @@ bool EditableMolecule::setAtomQueryList(AtomId id, const QString& labelsCsv, boo
     }
     if (atomicNumbers.isEmpty()) return false;  // matches _makeAtomList returning null on zero valid labels
 
+    return setAtomQueryListFromNumbers(id, atomicNumbers, notList);
+}
+
+bool EditableMolecule::setAtomQueryListFromNumbers(AtomId id, const QList<int>& atomicNumbers, bool notList) {
+    if (m_mol < 0 || !m_atomIdx.contains(id) || atomicNumbers.isEmpty()) return false;
+    activateSession();
     // Cannot go through the public setAtomLabel() here: "L#" is itself a
     // pseudo-atom label (probe-confirmed: indigoResetAtom(a, "L#") makes
     // indigoIsPseudoatom(a) true), and setAtomLabel deliberately REJECTS any
@@ -1121,45 +1342,19 @@ bool EditableMolecule::setAtomQueryList(AtomId id, const QString& labelsCsv, boo
     int a = indigoGetAtom(m_mol, m_atomIdx.value(id));
     if (a < 0) return false;
     int oldCharge = 0; indigoGetCharge(a, &oldCharge);
-    int oldIsotope = indigoIsotope(a); if (oldIsotope < 0) oldIsotope = 0;
     int oldRadical = 0; indigoGetRadical(a, &oldRadical);
-    int oldValence = -1; bool hadValence = indigoGetExplicitValence(a, &oldValence) > 0;
     if (indigoResetAtom(a, "L#") < 0) {
         m_lastError = QString::fromUtf8(indigoGetLastError());
         indigoFree(a);
         return false;
     }
     indigoSetCharge(a, oldCharge);
-    indigoSetIsotope(a, oldIsotope);
     indigoSetRadical(a, oldRadical);
-    if (hadValence) indigoSetExplicitValence(a, oldValence);
-    indigoFree(a);
-
-    AtomQueryList list;
-    list.atomicNumbers = atomicNumbers;
-    list.notList = notList;
-    m_ext.atomQueryLists.insert(id, list);
-    return true;
-}
-
-bool EditableMolecule::setAtomQueryListFromNumbers(AtomId id, const QList<int>& atomicNumbers, bool notList) {
-    if (m_mol < 0 || !m_atomIdx.contains(id) || atomicNumbers.isEmpty()) return false;
-    activateSession();
-    int a = indigoGetAtom(m_mol, m_atomIdx.value(id));
-    if (a < 0) return false;
-    int oldCharge = 0; indigoGetCharge(a, &oldCharge);
-    int oldIsotope = indigoIsotope(a); if (oldIsotope < 0) oldIsotope = 0;
-    int oldRadical = 0; indigoGetRadical(a, &oldRadical);
-    int oldValence = -1; bool hadValence = indigoGetExplicitValence(a, &oldValence) > 0;
-    if (indigoResetAtom(a, "L#") < 0) {
-        m_lastError = QString::fromUtf8(indigoGetLastError());
-        indigoFree(a);
-        return false;
-    }
-    indigoSetCharge(a, oldCharge);
-    indigoSetIsotope(a, oldIsotope);
-    indigoSetRadical(a, oldRadical);
-    if (hadValence) indigoSetExplicitValence(a, oldValence);
+    // A list atom in a molfile has no isotope and no explicit valence, so neither is kept here:
+    // the canvas then shows what the file will hold.
+    indigoSetIsotope(a, 0);
+    indigoResetExplicitValence(a);
+    recountNeighbourHydrogens(a);
     indigoFree(a);
 
     AtomQueryList list;
@@ -1606,7 +1801,8 @@ QList<BondId> EditableMolecule::graftAtomOnto(AtomId doomed, AtomId kept) {
     return createdBonds;
 }
 
-EditableMolecule::MergeResult EditableMolecule::mergeOverlappingAtoms(double tolerance, const QList<AtomId>& candidateAtoms) {
+EditableMolecule::MergeResult EditableMolecule::mergeOverlappingAtoms(double tolerance, const QList<AtomId>& candidateAtoms,
+                                                                      bool keepCandidatesApart) {
     MergeResult result;
     // Ascending id order == insertion order for our never-reused AtomId
     // counter -- the exact invariant fuseOverlappingAtoms relies on to make
@@ -1615,6 +1811,7 @@ EditableMolecule::MergeResult EditableMolecule::mergeOverlappingAtoms(double tol
     QSet<AtomId> doomedSet;
     const QSet<AtomId> candidateSet(candidateAtoms.begin(), candidateAtoms.end());
 
+    QSet<AtomId> survivorAbsorbedCandidate;
     for (int i = 0; i < ids.size(); ++i) {
         AtomId keptId = ids[i];
         if (doomedSet.contains(keptId)) continue;
@@ -1632,6 +1829,11 @@ EditableMolecule::MergeResult EditableMolecule::mergeOverlappingAtoms(double tol
                 continue;
             }
 
+            if (keepCandidatesApart) {
+                if (candidateSet.contains(keptId) && candidateSet.contains(doomedId)) continue;
+                if (candidateSet.contains(doomedId) && survivorAbsorbedCandidate.contains(keptId)) continue;
+            }
+
             double dx = 0, dy = 0;
             if (!atomPos(doomedId, dx, dy)) continue;
             double ddx = kx - dx, ddy = ky - dy;
@@ -1641,6 +1843,9 @@ EditableMolecule::MergeResult EditableMolecule::mergeOverlappingAtoms(double tol
             result.createdBonds.append(newBonds);
             result.mergedAway.insert(doomedId, keptId);
             doomedSet.insert(doomedId);
+            if (keepCandidatesApart && candidateSet.contains(doomedId)) {
+                survivorAbsorbedCandidate.insert(keptId);
+            }
         }
     }
     return result;
@@ -1676,7 +1881,7 @@ EditableMolecule::InsertResult EditableMolecule::insertStructure(const QString& 
     // cross-session handle reuse either fails or silently aliases an
     // unrelated object). Since this handle is a private, fresh reparse (not
     // shared with anything), it's safe to mutate directly and free once done.
-    int clone = indigoLoadMoleculeFromString(sourceMolfile.toUtf8().constData());
+    int clone = loadMoleculeTolerant(sourceMolfile.toUtf8().constData());
     if (clone < 0) return result;
     int atomIter = indigoIterateAtoms(clone);
     if (atomIter >= 0) {
@@ -2191,9 +2396,18 @@ QHash<AtomId, int> EditableMolecule::allAtomCipDescriptors() const {
     QHash<AtomId, int> result;
     if (m_mol < 0) return result;
     activateSession();
-    int clone = indigoClone(m_mol);
+    // Read the structure back from its own molfile, as allBondCipLabels does: Indigo keeps the
+    // parity it found when the structure was loaded. After a substituent is dragged across a
+    // wedge center the drawing, and every file written from it, describes the other enantiomer,
+    // while a plain clone still reported the old R or S.
+    const QByteArray drawing = molfileBytesWithCoords(m_mol);
+    int clone = drawing.isEmpty() ? -1 : loadMoleculeTolerant(drawing.constData());
+    if (clone >= 0 && indigoCountAtoms(clone) != indigoCountAtoms(m_mol)) { indigoFree(clone); clone = -1; }
+    if (clone < 0) clone = indigoClone(m_mol);
     if (clone < 0) return result;
-    if (indigoAddCIPStereoDescriptors(clone) < 0) { indigoFree(clone); return result; }
+    // Indigo's CIP ranking needs Kekule bonds (aromatic bonds get no duplicate atoms).
+    indigoDearomatize(clone);
+    if (addCipDescriptorsBounded(clone) < 0) { indigoFree(clone); return result; }
     // The clone has no index gaps, so walk both molecules in step.
     int liveIter = indigoIterateAtoms(m_mol);
     int cloneIter = indigoIterateAtoms(clone);
@@ -2231,7 +2445,7 @@ QMap<BondId, QString> EditableMolecule::allBondCipLabels() const {
     int mol = -1;
     std::map<std::pair<int, int>, QChar> bondCip;
     try {
-        mol = indigoLoadMoleculeFromString(mfBytes.constData());
+        mol = loadMoleculeTolerant(mfBytes.constData());
         if (mol >= 0) {
             bondCip = computeIndigoBondCIP(mol);
             indigoFree(mol);
@@ -2347,82 +2561,111 @@ QList<SGroupId> EditableMolecule::sgroupIdsInIndigoOrder() const {
 }
 
 bool EditableMolecule::setBondStereo(BondId id, Direction dir) {
-    if (m_mol < 0 || !m_bondIdx.contains(id)) return false;
+    return setBondStereos({{id, dir}});
+}
+
+bool EditableMolecule::setBondStereos(const QList<QPair<BondId, Direction>>& changes) {
+    if (m_mol < 0 || changes.isEmpty()) return false;
     activateSession();
-    if (bondOrder(id) != 1) return false;
+    for (const auto& change : changes)
+        if (!m_bondIdx.contains(change.first) || bondOrder(change.first) != 1) return false;
 
     // Capture pre-mutation order BEFORE touching anything -- this is what makes the
-    // post-reload remap below safe. See this method's own header comment for why these
+    // post-reload remap below safe. See setBondStereo's own header comment for why these
     // order-list helpers are used instead of rebuildIndexTables() (sub-project 6b already
     // proved a sorted-by-id remap unreliable for this exact class of problem).
-    QList<AtomId> oldAtomOrder = atomIdsInIndigoOrder();
-    QList<BondId> oldBondOrder = bondIdsInIndigoOrder();
-    QList<SGroupId> oldSgroupOrder = sgroupIdsInIndigoOrder();
+    const QList<AtomId> oldAtomOrder = atomIdsInIndigoOrder();
+    const QList<BondId> oldBondOrder = bondIdsInIndigoOrder();
+    const QList<SGroupId> oldSgroupOrder = sgroupIdsInIndigoOrder();
 
-    // Found by direct testing during this sub-project's own execution (not anticipated in the
-    // approved spec): once a molecule has a REAL perceived stereocenter, Indigo's own
-    // toMolfile()/indigoMolfile() switches to V3000 output on every SUBSEQUENT call, because
-    // V2000 cannot represent the "enhanced stereo" (STERAC/STEABS) collection block Indigo
-    // attaches once real chirality exists. Without forcing V2000 back on, the very first
-    // setBondStereo call on a molecule succeeds (toMolfile() is still V2000 at that point), but
-    // EVERY later call -- including undo/redo re-applying a direction, which is this feature's
-    // core promised use case -- would hit the V3000 guard below and silently no-op. This option
-    // forces V2000 output regardless of any enhanced-stereo collection Indigo would otherwise
-    // attach; confirmed by direct probe (indigoSetOption returns 1/success in this vendored
-    // build, and the previously-failing chained Up->Down->Either->None sequence passes with it).
-    indigoSetOption("molfile-saving-mode", "2000");
+    // The direction every single bond gets. Unchanged bonds are written as well, as they are now.
+    QHash<int, Direction> directions;
+    for (int i = 0; i < oldBondOrder.size(); ++i)
+        if (bondOrder(oldBondOrder[i]) == 1) directions.insert(i, bondStereoDirectionEnum(oldBondOrder[i]));
+    for (const auto& change : changes) directions.insert(oldBondOrder.indexOf(change.first), change.second);
 
-    StringResult mf = toMolfile();
-    indigoSetOption("molfile-saving-mode", "auto");
-    if (!mf.success) return false;
-
-    QStringList lines = mf.value.split(QLatin1Char('\n'));
-    // V3000 guard: this method's line-patching below assumes V2000's fixed-width,
-    // one-line-per-bond layout. Bail with no mutation rather than misinterpret a
-    // differently-structured V3000 "M  V30 ..." block as if it were a V2000 bond line. Kept as a
-    // defensive check even with the option above forcing V2000, in case some future molecule
-    // shape (e.g. one this port can't yet construct) still triggers V3000 despite the option.
-    if (lines.size() < 4 || !lines[3].contains(QStringLiteral("V2000"))) return false;
-
-    int bondLineIndex = 4 + atomCount() + oldBondOrder.indexOf(id);
-    if (bondLineIndex < 0 || bondLineIndex >= lines.size()) return false;
-
-    const QString& line = lines[bondLineIndex];
-    if (line.size() < 12) return false;
-    // Fields are fixed 3-char-wide, right-justified: [0:3)=begin atom, [3:6)=end atom,
-    // [6:9)=bond type, [9:12)=stereo (the one field this method changes). Kept byte-identical
-    // otherwise so every other line -- other bonds, sgroup M blocks, coordinates -- passes
-    // through untouched exactly as Indigo itself emitted it.
-    QString patchedLine = line.left(9) + QStringLiteral("%1").arg(directionToV2000Code(dir), 3) + line.mid(12);
-    lines[bondLineIndex] = patchedLine;
-
-    QString patchedText = lines.join(QLatin1Char('\n'));
-    // Setting a single wedge/hash/wavy bond flag on an atom that does not YET have a full
-    // differentiated substituent pattern (e.g. a plain two-atom fragment the user just started
-    // drawing) is completely normal mid-draw -- the flag is what LATER perception uses to
-    // decide the atom is a stereocenter as the user keeps building, not a precondition for it.
-    // Indigo's molfile loader disagrees by default: it runs full stereocenter perception on
-    // load and throws "direction of bond #N makes no sense" the moment a stereo-flagged bond
-    // doesn't yet form a valid stereocenter (confirmed by direct probe -- this is exactly what
-    // silently dropped every wedge/hash/wavy bond drawn via the BOND_UP/DOWN/UPDOWN tools:
-    // this reload failed, indigoLoadMoleculeFromString returned <0, this function returned
-    // false, and the caller (DocumentState::addBond) never checks that return value, so the
-    // bond silently stayed a plain unstyled single bond with no error shown anywhere).
-    // "ignore-stereochemistry-errors" (indigo_options.cpp) is Indigo's own documented escape
-    // hatch for exactly this: molfile_loader_postload.cpp's stereocenter-validation pass skips
-    // the throw and calls addStereocentersIgnoreBad() instead when this option is set, which is
-    // the right semantics for a live editor. Scoped tightly around just this one reload and
-    // restored to strict afterward so it doesn't loosen validation for anything else loaded on
-    // this document's session later (e.g. a pasted fragment or an imported file with a
-    // genuinely malformed stereo bond should still be caught).
-    indigoSetOptionBool("ignore-stereochemistry-errors", 1);
-    int newHandle = indigoLoadMoleculeFromString(patchedText.toUtf8().constData());
-    indigoSetOptionBool("ignore-stereochemistry-errors", 0);
-    if (newHandle < 0) {
-        m_lastError = QString::fromUtf8(indigoGetLastError());
-        return false;
+    bool hasStereoGroups = false;
+    for (AtomId id : oldAtomOrder) {
+        const int type = stereocenterType(id);
+        hasStereoGroups = hasStereoGroups || type == INDIGO_OR || type == INDIGO_AND;
     }
 
+    // The molfile with those directions, loaded again; -1 on failure.
+    const auto loadPatched = [&](bool v3000) {
+        // Not left to Indigo: it switches to V3000 by itself once a molecule has a real stereocenter.
+        indigoSetOption("molfile-saving-mode", v3000 ? "3000" : "2000");
+        const StringResult mf = toMolfile();
+        indigoSetOption("molfile-saving-mode", "auto");
+        if (!mf.success) return -1;
+
+        QStringList lines = mf.value.split(QLatin1Char('\n'));
+        if (lines.size() < 4) return -1;
+        if (!v3000 && !lines[3].contains(QStringLiteral("V2000"))) return -1;
+        const int firstBondLine = v3000 ? int(lines.indexOf(QStringLiteral("M  V30 BEGIN BOND"))) + 1
+                                        : 4 + int(oldAtomOrder.size());
+        if (firstBondLine <= 0 || firstBondLine + oldBondOrder.size() > lines.size()) return -1;
+        static const QRegularExpression cfg(QStringLiteral(" CFG=\\d+"));
+        for (auto it = directions.cbegin(); it != directions.cend(); ++it) {
+            QString& line = lines[firstBondLine + it.key()];
+            const Direction dir = it.value();
+            if (v3000) {
+                // "M  V30 <index> <type> <atom> <atom> [CFG=<stereo>] ..."
+                if (!line.startsWith(QStringLiteral("M  V30 %1 ").arg(it.key() + 1)) || line.endsWith(QLatin1Char('-'))) return -1;
+                line.remove(cfg);
+                const int code = dir == Direction::Up ? 1 : dir == Direction::Either ? 2 : dir == Direction::Down ? 3 : 0;
+                if (code != 0) line += QStringLiteral(" CFG=%1").arg(code);
+            } else {
+                // Fields are fixed 3-char-wide, right-justified: [0:3)=begin atom, [3:6)=end atom,
+                // [6:9)=bond type, [9:12)=stereo (the one field this method changes).
+                if (line.size() < 12) return -1;
+                line = line.left(9) + QStringLiteral("%1").arg(directionToV2000Code(dir), 3) + line.mid(12);
+            }
+        }
+
+        // A single wedge/hash/wavy bond on an atom that does not YET have a full differentiated
+        // substituent pattern (e.g. a plain two-atom fragment the user just started drawing) is
+        // normal mid-draw. Indigo's molfile loader disagrees by default: it throws "direction of
+        // bond #N makes no sense" the moment a stereo-flagged bond does not yet form a valid
+        // stereocenter, and the bond would silently stay plain. "ignore-stereochemistry-errors"
+        // makes it skip that bond instead. Scoped around just this one reload, so that a pasted
+        // fragment or an imported file with a genuinely malformed stereo bond is still caught.
+        indigoSetOptionBool("ignore-stereochemistry-errors", 1);
+        const int handle = indigoLoadMoleculeFromString(lines.join(QLatin1Char('\n')).toUtf8().constData());
+        indigoSetOptionBool("ignore-stereochemistry-errors", 0);
+        if (handle < 0) m_lastError = QString::fromUtf8(indigoGetLastError());
+        return handle;
+    };
+
+    int newHandle = loadPatched(false);
+    if (newHandle < 0) return false;
+    if (hasStereoGroups) {
+        // Only V3000 holds OR and AND groups. Setting them again after a V2000 round trip makes
+        // Indigo place all wedges anew, on bonds of its own choice. But V3000 keeps an atom in its
+        // group even when no wedge marks it any more, so V2000 tells which centers are left.
+        const int grouped = loadPatched(true);
+        if (grouped < 0) { indigoFree(newHandle); return false; }
+        const auto centerType = [](int molecule, int index) {
+            const int atom = indigoGetAtom(molecule, index);
+            const int type = atom < 0 ? 0 : indigoStereocenterType(atom);
+            if (atom >= 0) indigoFree(atom);
+            return type;
+        };
+        for (int i = 0; i < oldAtomOrder.size(); ++i) {
+            const int left = centerType(newHandle, i);
+            if ((left != 0 && left != INDIGO_EITHER) || centerType(grouped, i) == 0) continue;
+            const int atom = indigoGetAtom(grouped, i);
+            indigoResetStereo(atom);
+            indigoFree(atom);
+        }
+        indigoFree(newHandle);
+        newHandle = grouped;
+    }
+    adoptReloaded(newHandle, oldAtomOrder, oldBondOrder, oldSgroupOrder);
+    return true;
+}
+
+void EditableMolecule::adoptReloaded(int newHandle, const QList<AtomId>& oldAtomOrder,
+                                     const QList<BondId>& oldBondOrder, const QList<SGroupId>& oldSgroupOrder) {
     if (m_mol >= 0) indigoFree(m_mol);
     m_mol = newHandle;
 
@@ -2452,8 +2695,6 @@ bool EditableMolecule::setBondStereo(BondId id, Direction dir) {
             m_sgroupIdx.insert(oldSgroupOrder[i], newSgroupIndices[i]);
         }
     }
-
-    return true;
 }
 
 bool EditableMolecule::removeSuperatomOnly(SGroupId id) {

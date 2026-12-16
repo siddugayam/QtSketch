@@ -2813,7 +2813,7 @@ static bool nameHasStereoDescriptor(const QString &name) {
 static bool cloneHasEffectiveCipCenter(int clone) {
     if (indigoCountStereocenters(clone) <= 0) return false;
     indigoLayout(clone);
-    if (indigoAddCIPStereoDescriptors(clone) < 0) return true;
+    if (addCipDescriptorsBounded(clone) < 0) return true;
     int stIter = indigoIterateStereocenters(clone);
     if (stIter < 0) return false;
     bool found = false;
@@ -14380,6 +14380,62 @@ bool formatTwoRingHeteroBaseName(
     return true;
 }
 
+// Indigo ranks CIP ligands correctly only on Kekule bonds (an aromatic bond gets no duplicate
+// atom, so e.g. phenyl ranks below cyclohexyl). Labels are therefore computed on a dearomatized
+// clone and returned keyed by the atom index in `mol`. Codes: 2 s, 3 r, 4 S, 5 R.
+static thread_local bool s_cipRankingRefused = false;
+
+static std::map<int, int> cipDescriptorsByAtomIndex(int mol) {
+    std::map<int, int> out;
+    auto atomIndices = [](int m) {
+        std::vector<int> idx;
+        int it = indigoIterateAtoms(m);
+        if (it < 0) return idx;
+        int a = 0;
+        while ((a = indigoNext(it)) > 0) {
+            idx.push_back(indigoIndex(a));
+            indigoFree(a);
+        }
+        indigoFree(it);
+        return idx;
+    };
+    auto collect = [&out](int m, const std::map<int, int> &toMolIdx) {
+        if (addCipDescriptorsBounded(m) < 0) {
+            s_cipRankingRefused = true;
+            return;
+        }
+        int it = indigoIterateStereocenters(m);
+        if (it < 0) return;
+        int a = 0;
+        while ((a = indigoNext(it)) > 0) {
+            const int idx = indigoIndex(a);
+            const int cip = indigoStereocenterCIPDescriptor(a);
+            indigoFree(a);
+            auto mapped = toMolIdx.find(idx);
+            if (mapped != toMolIdx.end()) out[mapped->second] = cip;
+        }
+        indigoFree(it);
+    };
+    const std::vector<int> molIdx = atomIndices(mol);
+    std::map<int, int> identity;
+    for (int i : molIdx) identity[i] = i;
+    int clone = indigoClone(mol);
+    if (clone < 0) { collect(mol, identity); return out; }
+    indigoDearomatize(clone);
+    // A clone keeps the atom order but may renumber, so pair atoms by position.
+    const std::vector<int> cloneIdx = atomIndices(clone);
+    if (cloneIdx.size() != molIdx.size()) {
+        indigoFree(clone);
+        collect(mol, identity);
+        return out;
+    }
+    std::map<int, int> cloneToMol;
+    for (size_t k = 0; k < cloneIdx.size(); ++k) cloneToMol[cloneIdx[k]] = molIdx[k];
+    collect(clone, cloneToMol);
+    indigoFree(clone);
+    return out;
+}
+
 static void computeStereoMapsForFused(
     int mol,
     const Graph &g,
@@ -14389,24 +14445,13 @@ static void computeStereoMapsForFused(
     std::map<std::pair<int, int>, QChar> &outBondStereo)
 {
     if (mol < 0 || !molHasStereoOrCisTrans(mol)) return;
-    indigoAddCIPStereoDescriptors(mol);
-    int stereoIter = indigoIterateStereocenters(mol);
-    if (stereoIter >= 0) {
-        int atom = 0;
-        while ((atom = indigoNext(stereoIter)) != 0) {
-            if (atom == -1) break;
-            int idx = indigoIndex(atom);
-            int cip = indigoStereocenterCIPDescriptor(atom);
-            if (indigoToGraphIdx.count(idx)) {
-                int gid = indigoToGraphIdx.at(idx);
-                if (cip == 2) outStereoByGraphId[gid] = 's';
-                else if (cip == 3) outStereoByGraphId[gid] = 'r';
-                else if (cip == 4) outStereoByGraphId[gid] = 'S';
-                else if (cip == 5) outStereoByGraphId[gid] = 'R';
-            }
-            indigoFree(atom);
-        }
-        indigoFree(stereoIter);
+    for (const auto &[idx, cip] : cipDescriptorsByAtomIndex(mol)) {
+        if (!indigoToGraphIdx.count(idx)) continue;
+        int gid = indigoToGraphIdx.at(idx);
+        if (cip == 2) outStereoByGraphId[gid] = 's';
+        else if (cip == 3) outStereoByGraphId[gid] = 'r';
+        else if (cip == 4) outStereoByGraphId[gid] = 'S';
+        else if (cip == 5) outStereoByGraphId[gid] = 'R';
     }
     std::map<int, int> dummyLocs;
     for (int n : ringUnionNodes) dummyLocs[n] = 1;
@@ -20842,12 +20887,14 @@ IupacResult IupacNamer::generateName(int mol) {
         ~DepthGuard() { --s_depth; }
     };
     const bool hadStereo = (s_depth == 0) && molHasStereoOrCisTrans(mol);
+    if (s_depth == 0) s_cipRankingRefused = false;
     IupacResult result;
     {
         DepthGuard guard;
         result = generateNameImpl(mol);
     }
-    if (hadStereo && result.success && !nameHasStereoDescriptor(result.name) &&
+    if (hadStereo && result.success &&
+        (!nameHasStereoDescriptor(result.name) || s_cipRankingRefused) &&
         molHasEffectiveCipStereo(mol)) {
         return {false, "", "Stereochemistry in this structure is not supported for naming yet."};
     }
@@ -21240,37 +21287,55 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
             info1.type = MAIN;
         }
 
+        auto netCharge = [](int m) {
+            int total = 0;
+            int it = indigoIterateAtoms(m);
+            if (it < 0) return 0;
+            int a = 0;
+            while ((a = indigoNext(it)) > 0) {
+                int c = 0;
+                indigoGetCharge(a, &c);
+                total += c;
+                indigoFree(a);
+            }
+            indigoFree(it);
+            return total;
+        };
+        // A cation with a halide anion is "...ium chloride"; only a neutral base with HX
+        // (or an uncharged drawing of it) is a "hydrochloride".
+        auto halideWordFor = [](int z, bool ionPair) -> QString {
+            QString stem;
+            if (z == 9) stem = "fluoride";
+            else if (z == 17) stem = "chloride";
+            else if (z == 35) stem = "bromide";
+            else if (z == 53) stem = "iodide";
+            if (stem.isEmpty()) return stem;
+            return ionPair ? stem : "hydro" + stem;
+        };
+
         // Try to identify which is main and which is counterion
         if (info0.type == MAIN && info1.type == HALIDE) {
+            const bool ionPair = netCharge(cloned0) == 1 && netCharge(cloned1) == -1;
             IupacResult mainRes = generateName(cloned0);
             indigoFree(cloned0);
             indigoFree(cloned1);
             if (!mainRes.success) {
                 return {false, "", "Cannot name the base component of this salt: " + mainRes.error};
             }
-            QString halideWord;
-            if (info1.halogenZ == 9) halideWord = "hydrofluoride";
-            else if (info1.halogenZ == 17) halideWord = "hydrochloride";
-            else if (info1.halogenZ == 35) halideWord = "hydrobromide";
-            else if (info1.halogenZ == 53) halideWord = "hydroiodide";
-            else halideWord = "";
+            const QString halideWord = halideWordFor(info1.halogenZ, ionPair);
             if (halideWord.isEmpty()) {
                 return {false, "", "Unrecognized halide in salt."};
             }
             return {true, mainRes.name + " " + halideWord, ""};
         } else if (info0.type == HALIDE && info1.type == MAIN) {
+            const bool ionPair = netCharge(cloned1) == 1 && netCharge(cloned0) == -1;
             IupacResult mainRes = generateName(cloned1);
             indigoFree(cloned0);
             indigoFree(cloned1);
             if (!mainRes.success) {
                 return {false, "", "Cannot name the base component of this salt: " + mainRes.error};
             }
-            QString halideWord;
-            if (info0.halogenZ == 9) halideWord = "hydrofluoride";
-            else if (info0.halogenZ == 17) halideWord = "hydrochloride";
-            else if (info0.halogenZ == 35) halideWord = "hydrobromide";
-            else if (info0.halogenZ == 53) halideWord = "hydroiodide";
-            else halideWord = "";
+            const QString halideWord = halideWordFor(info0.halogenZ, ionPair);
             if (halideWord.isEmpty()) {
                 return {false, "", "Unrecognized halide in salt."};
             }
@@ -23782,34 +23847,12 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
     auto ensureStereo = [&]() {
         if (stereoComputed) return;
         stereoComputed = true;
-        indigoAddCIPStereoDescriptors(mol);
-        int stereoIter = indigoIterateStereocenters(mol);
-        if (stereoIter >= 0) {
-            int atom = 0;
-            while ((atom = indigoNext(stereoIter)) != 0) {
-                if (atom == -1) break;
-                int idx = indigoIndex(atom);
-                int cip = indigoStereocenterCIPDescriptor(atom);
-                if (cip == 2) {
-                    if (indigoToGraphIdx.count(idx)) {
-                        stereoByGraphId[indigoToGraphIdx[idx]] = 's';
-                    }
-                } else if (cip == 3) {
-                    if (indigoToGraphIdx.count(idx)) {
-                        stereoByGraphId[indigoToGraphIdx[idx]] = 'r';
-                    }
-                } else if (cip == 4) {
-                    if (indigoToGraphIdx.count(idx)) {
-                        stereoByGraphId[indigoToGraphIdx[idx]] = 'S';
-                    }
-                } else if (cip == 5) {
-                    if (indigoToGraphIdx.count(idx)) {
-                        stereoByGraphId[indigoToGraphIdx[idx]] = 'R';
-                    }
-                }
-                indigoFree(atom);
-            }
-            indigoFree(stereoIter);
+        for (const auto &[idx, cip] : cipDescriptorsByAtomIndex(mol)) {
+            if (!indigoToGraphIdx.count(idx)) continue;
+            if (cip == 2) stereoByGraphId[indigoToGraphIdx[idx]] = 's';
+            else if (cip == 3) stereoByGraphId[indigoToGraphIdx[idx]] = 'r';
+            else if (cip == 4) stereoByGraphId[indigoToGraphIdx[idx]] = 'S';
+            else if (cip == 5) stereoByGraphId[indigoToGraphIdx[idx]] = 'R';
         }
     };
 
@@ -31568,10 +31611,15 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                 locantSubstituents[locant].append("imino");
             }
             if (carbonGroup.count(cNode) && winningType != carbonGroup[cNode]) {
+                // cNode is a chain carbon, so its carbon is already counted in the parent name:
+                // the group is cited as hydroxy/halo/alkoxy plus oxo, not as carboxy/...carbonyl.
                 if (carbonGroup[cNode] == GroupType::ACID) {
-                    locantSubstituents[locant].append("carboxy");
+                    locantSubstituents[locant].append("hydroxy");
+                    locantSubstituents[locant].append("oxo");
                 } else if (carbonGroup[cNode] == GroupType::ACYL_HALIDE) {
-                    locantSubstituents[locant].append(halogenPrefix(acylHalideHalogen[cNode]) + "carbonyl");
+                    const QString halPfx = halogenPrefix(acylHalideHalogen[cNode]);
+                    if (!halPfx.isEmpty()) locantSubstituents[locant].append(halPfx);
+                    locantSubstituents[locant].append("oxo");
                 } else if (carbonGroup[cNode] == GroupType::ESTER) {
                     int alkylRoot = esterAlkylRoot[cNode];
                     int sO = esterOxygen[cNode];
@@ -31581,8 +31629,8 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                     if (alkylName.isEmpty()) {
                         return {false, "", "Unsupported ester alkyl group."};
                     }
-                    alkylName = formatAlkoxycarbonylSubstituent(alkylName);
-                    locantSubstituents[locant].append(alkylName);
+                    locantSubstituents[locant].append(formatOxySubstituentPrefix(alkylName));
+                    locantSubstituents[locant].append("oxo");
                 }
             }
 
@@ -31747,7 +31795,9 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                     }
                 } else {
                     if (z == 8 && order == 1 && g.nodes[nei].neighbors.size() == 1 && winningType == GroupType::ALCOHOL) continue;
-                    if (z == 8 && order == 2 && (winningType == GroupType::ALDEHYDE || winningType == GroupType::KETONE)) continue;
+                    // Under an aldehyde suffix only the aldehyde =O is in the suffix; a chain ketone is "oxo".
+                    if (z == 8 && order == 2 &&
+                        (winningType == GroupType::KETONE || (winningType == GroupType::ALDEHYDE && isPrincipalCarbon))) continue;
                     if (z == 7 && isAzideNitrogen(nei, cNode, g)) continue;
                     if (z == 7 && order == 1 && isHydrazinylNitrogen(nei, cNode, g) &&
                         carbonGroup.count(cNode) && carbonGroup.at(cNode) == GroupType::HYDRAZIDE) {

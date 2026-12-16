@@ -51,6 +51,26 @@ Item {
         fileMode: FileDialog.SaveFile
         nameFilters: ["QtSketch Project (*.qtsketch)", "Molfile (*.mol)", "Reaction (*.rxn)", "SDF (*.sdf)", "Ketcher JSON (*.ket)", "PNG image (*.png)", "SVG image (*.svg)", "All files (*)"]
         onAccepted: {
+            // A name typed without a known extension takes the extension of the chosen
+            // file type; without this it was written as a MOL file whatever the type.
+            let selectedFile = saveDialog.selectedFile
+            const typed = selectedFile.toString()
+            const exts = selectedNameFilter.extensions
+            // "compound.v2" has a dot but no file type the app can write.
+            if (!/\.(qtsketch|mol|rxn|sdf|ket|png|svg)$/i.test(typed)
+                    && exts && exts.length > 0 && exts[0] !== "*" && exts[0] !== "") {
+                const withExt = Qt.url(typed + "." + exts[0])
+                if (win.fileIO.exists(withExt)) {
+                    // The system dialog checked the name as typed, not this one.
+                    win.cancelAfterSave()
+                    win.messageDialogsGroup.workerErrorDialog.errorText =
+                        "Save: " + withExt + " already exists. Type the full file name, with its extension, to replace it."
+                    win.messageDialogsGroup.workerErrorDialog.severe = false
+                    win.messageDialogsGroup.workerErrorDialog.open()
+                    return
+                }
+                selectedFile = withExt
+            }
             const fileStr = selectedFile.toString().toLowerCase()
             if (fileStr.endsWith(".png")) {
                 win.cancelAfterSave()  // an image export does not save the document
@@ -95,10 +115,7 @@ Item {
                     }
                 }
             } else {
-                // finishPlainSave records the file name once the write succeeds.
-                win.pendingSaveUrl = selectedFile
-                if (win.activeSketch) win.activeSketch.requestStructure(fmt, "save")
-                else win.cancelAfterSave()
+                win.requestPlainSave(selectedFile, fmt)
             }
         }
         onRejected: win.cancelAfterSave()
@@ -155,6 +172,7 @@ Item {
             win.pendingRenderUrl = selectedFile
             const fileStr = selectedFile.toString().toLowerCase()
             const format = fileStr.endsWith(".png") ? "png" : "pdf"
+            win._pendingRenderNote = win._pendingBatchNote
             win.indigoSvc.exportBatchGridToFile(win._pendingBatchGridMolfiles, selectedFile, format)
         }
     }
@@ -168,10 +186,11 @@ Item {
             const fileStr = selectedFile.toString().toLowerCase()
             let format = "sdf"
             if (fileStr.endsWith(".rdf")) format = "rdf"
-            else if (fileStr.endsWith(".smi")) format = "smiles"
+            else if (fileStr.endsWith(".smi") || fileStr.endsWith(".smiles")) format = "smiles"
             else if (fileStr.endsWith(".cml")) format = "cml"
             win.pendingRenderUrl = selectedFile
-            win.indigoSvc.exportBatchToFile(win._pendingBatchGridMolfiles, selectedFile, format)
+            win.indigoSvc.exportBatchToFile(win._pendingBatchGridMolfiles, selectedFile, format,
+                                            win._pendingBatchPropsJson)
         }
     }
 
@@ -212,9 +231,7 @@ Item {
         ]
         onAccepted: {
             win.msPanelVisible = true
-            if (win.activeSketch && win.activeSketch.ms) {
-                win.activeSketch.ms.importFromUrl(selectedFile)
-            }
+            win.importSpectrum(selectedFile)
         }
     }
 

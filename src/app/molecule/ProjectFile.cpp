@@ -2,6 +2,7 @@
 #include "ProjectFile.h"
 #include "EditableMolecule.h"
 #include "BiopolymerState.h"
+#include "indigo.h"
 #include <cmath>
 #include <QFile>
 #include <QSaveFile>
@@ -34,6 +35,7 @@ namespace {
     const QString kAtomAAM = QStringLiteral("atomAAM");
     const QString kAtomQueryLists = QStringLiteral("atomQueryLists");
     const QString kBondReactingCenters = QStringLiteral("bondReactingCenters");
+    const QString kSdfFields = QStringLiteral("sdfFields");
     
     // DrawingStyle keys
     const QString kBondLength = QStringLiteral("bondLength");
@@ -592,6 +594,11 @@ QJsonObject ProjectFile::toJson(const EditableMolecule& molecule,
     }
     if (!bondRcObj.isEmpty()) json[kBondReactingCenters] = bondRcObj;
 
+    // SDF data fields as [name, value] pairs, in file order
+    QJsonArray sdfFields;
+    for (const auto& field : molecule.sdfFields()) sdfFields.append(QJsonArray{field.first, field.second});
+    if (!sdfFields.isEmpty()) json[kSdfFields] = sdfFields;
+
     // Explicit reaction component roles keyed by 0-based atom ordinal
     const QList<AtomId> orderedAtomsForRoles = molecule.atomIdsInIndigoOrder();
     QJsonObject rxnRoleObj;
@@ -900,6 +907,13 @@ bool ProjectFile::fromJson(const QJsonObject& json,
     // Load chemistry
     if (json.contains(kChemistry)) {
         QJsonObject chemistry = json[kChemistry].toObject();
+        if (chemistry.contains(kMolfile) && !chemistry[kMolfile].isString()) {
+            molecule.restore(prevMol);
+            drawingStyle = prevStyle;
+            pageSettings = prevPage;
+            qWarning() << "ProjectFile::fromJson: molfile is not a string";
+            return false;
+        }
         if (chemistry.contains(kMolfile)) {
             QString molfile = chemistry[kMolfile].toString();
             if (!molfile.isEmpty()) {
@@ -987,7 +1001,7 @@ bool ProjectFile::fromJson(const QJsonObject& json,
         }
     }
     
-    // Load E/Z intent: prefer explicit 0-based `ezIntentByOrd`, else translate v1 1-based BondIds
+    // Load E/Z intent: use 0-based `ezIntentByOrd`
     if (json.contains(kEzIntentByOrd)) {
         const QJsonObject ezIntentOrd = json[kEzIntentByOrd].toObject();
         QMap<int, int> ordToStereo;
@@ -998,31 +1012,29 @@ bool ProjectFile::fromJson(const QJsonObject& json,
         }
         molecule.setEzIntentByBondOrder(ordToStereo);
     } else if (json.contains(kEzIntent)) {
+        // Legacy BondId-keyed `ezIntent`: migrate unambiguously when there is a single double bond
+        // and single entry; otherwise warn instead of guessing sparse IDs onto the wrong bond.
+        // The same list held the wedges of single bonds, so only a cis or trans value counts.
         const QList<BondId> loadedBonds = molecule.bondIdsInIndigoOrder();
-        QHash<BondId, int> bondIdToOrd;
-        for (int i = 0; i < loadedBonds.size(); ++i) bondIdToOrd.insert(loadedBonds[i], i);
-        const QJsonObject ezIntentV1 = json[kEzIntent].toObject();
-        bool allLive = true;
-        bool allOneBased = true;
-        for (auto it = ezIntentV1.constBegin(); it != ezIntentV1.constEnd(); ++it) {
-            bool ok = false;
-            const int savedBond = it.key().toInt(&ok);
-            if (!ok) continue;
-            if (!bondIdToOrd.contains(savedBond)) allLive = false;
-            if (savedBond < 1 || savedBond > loadedBonds.size()) allOneBased = false;
+        QList<int> doubleBondOrds;
+        for (int i = 0; i < loadedBonds.size(); ++i) {
+            if (molecule.bondOrder(loadedBonds[i]) == 2) doubleBondOrds.append(i);
         }
-        QMap<int, int> ordToStereo;
-        for (auto it = ezIntentV1.constBegin(); it != ezIntentV1.constEnd(); ++it) {
+        const QJsonObject ezIntentV1 = json[kEzIntent].toObject();
+        bool applied = false;
+        if (doubleBondOrds.size() == 1 && ezIntentV1.size() == 1) {
+            auto it = ezIntentV1.constBegin();
             bool ok = false;
-            const int savedBond = it.key().toInt(&ok);
-            if (!ok) continue;
-            if (allOneBased) {
-                ordToStereo.insert(savedBond - 1, it.value().toInt(0));
-            } else if (allLive && bondIdToOrd.contains(savedBond)) {
-                ordToStereo.insert(bondIdToOrd.value(savedBond), it.value().toInt(0));
+            it.key().toInt(&ok);
+            const int stereo = it.value().toInt(0);
+            if (ok && (stereo == INDIGO_CIS || stereo == INDIGO_TRANS)) {
+                molecule.setEzIntentByBondOrder({{doubleBondOrds[0], stereo}});
+                applied = true;
             }
         }
-        molecule.setEzIntentByBondOrder(ordToStereo);
+        if (!applied && !ezIntentV1.isEmpty()) {
+            qWarning() << "ProjectFile::fromJson: legacy ezIntent could not be unambiguously matched to a double bond and was ignored";
+        }
     }
 
     const QList<AtomId> loadedAtoms = molecule.atomIdsInIndigoOrder();
@@ -1060,6 +1072,17 @@ bool ProjectFile::fromJson(const QJsonObject& json,
             }
         }
     }
+    SdfFields sdfFields;
+    for (const QJsonValue& v : json[kSdfFields].toArray()) {
+        const QJsonArray pair = v.toArray();
+        const QJsonValue value = pair.at(1);
+        // A number or a truth value is kept as its text.
+        if (pair.size() == 2 && pair.at(0).isString() && (value.isString() || value.isDouble() || value.isBool()))
+            sdfFields.append({pair.at(0).toString(), value.toVariant().toString()});
+        else
+            qWarning() << "ProjectFile::fromJson: an SDF data field is not a name with a text value and was left out";
+    }
+    molecule.setSdfFields(sdfFields);
     if (json.contains(QStringLiteral("atomRxnRoles"))) {
         const QJsonObject roleObj = json[QStringLiteral("atomRxnRoles")].toObject();
         for (auto it = roleObj.constBegin(); it != roleObj.constEnd(); ++it) {
@@ -1180,7 +1203,8 @@ bool ProjectFile::fromJson(const QJsonObject& json,
                 if (!std::isfinite(pv)) { allFinite = false; break; }
                 points.append(pv);
             }
-            if (allFinite && points.size() >= 4 && (points.size() % 2 == 0)) {
+            // Head point first; an arrow placed and not yet given a tail has only that one point.
+            if (allFinite && points.size() >= 2 && (points.size() % 2 == 0)) {
                 molecule.addMultitailArrow(points);
             }
         }
@@ -1364,9 +1388,19 @@ bool ProjectFile::fromJsonWithBiopolymer(const QJsonObject& json,
 
                     QList<AtomId> atomIds;
                     if (residueObj.contains("atomOrds")) {
+                        if (!residueObj["atomOrds"].isArray()) {
+                            rollbackBase();
+                            qWarning() << "ProjectFile::fromJsonWithBiopolymer: residue atomOrds is not an array";
+                            return false;
+                        }
                         for (const QJsonValue& ordVal : residueObj["atomOrds"].toArray()) {
-                            const int ord = ordVal.toInt(-1);
-                            if (ord >= 0 && ord < loadedAtoms.size()) atomIds.append(loadedAtoms[ord]);
+                            const int ord = ordVal.isDouble() ? ordVal.toInt(-1) : -1;
+                            if (ord < 0 || ord >= loadedAtoms.size()) {
+                                rollbackBase();
+                                qWarning() << "ProjectFile::fromJsonWithBiopolymer: residue atomOrds entry" << ord << "is out of range";
+                                return false;
+                            }
+                            atomIds.append(loadedAtoms[ord]);
                         }
                     } else if (residueObj.contains(kAtomIds)) {
                         for (const QJsonValue& atomIdVal : residueObj[kAtomIds].toArray()) {
@@ -1398,7 +1432,12 @@ bool ProjectFile::fromJsonWithBiopolymer(const QJsonObject& json,
             BondId bondId = -1;
             if (connObj.contains("bondOrd")) {
                 const int ord = connObj["bondOrd"].toInt(-1);
-                if (ord >= 0 && ord < loadedBonds.size()) bondId = loadedBonds[ord];
+                if (ord < 0 || ord >= loadedBonds.size()) {
+                    rollbackBase();
+                    qWarning() << "ProjectFile::fromJsonWithBiopolymer: connection bondOrd" << ord << "is out of range";
+                    return false;
+                }
+                bondId = loadedBonds[ord];
             } else if (connObj.contains(kBondId)) {
                 const int savedBond = connObj[kBondId].toInt(-1);
                 if (allLegacyBondsLive) bondId = savedBond;

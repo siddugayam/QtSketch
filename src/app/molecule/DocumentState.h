@@ -24,6 +24,7 @@
 #include "PlacementEngines.h"
 #include "DrawingStyle.h"
 #include "PageSettings.h"
+#include <QJsonObject>
 #include <vector>
 
 // Forward declaration for workspace (circular dependency)
@@ -161,19 +162,21 @@ public:
     // real `if (_selection.atom_ids.length === 0) return null` guard) or if extraction fails.
     // Deliberately does NOT include any selected rxnArrows/rxnPluses/multitailArrows -- the real
     // _struct.clone(atomSet, bondSet) never touches those entity types either.
-    QString copySelection(bool forNaming = false) const;
+    // forClipboard false: the caller only reads the structure, and what a later paste adds to the
+    // last copied molfile (atom maps, roles, atom lists, reacting centers) must stay as it is.
+    QString copySelection(bool forNaming = false, bool forClipboard = true, QJsonObject* outExtras = nullptr) const;
 
     // 10-state.js's deleteSelection (862-961) / this migration's own sgroup-aware-deletion
-    // gap, deferred since sub-project 3a and explicitly assigned here. Deliberately has NO
-    // "empty selection = no-op" guard -- matches the real function's own actual behavior
-    // (an empty selection is a harmless no-op command, not skipped entirely). See
+    // gap, deferred since sub-project 3a and explicitly assigned here. When nothing real is
+    // selected (empty or only stale ids) it clears the selection and pushes no history step
+    // and does not mark the document dirty. See
     // docs/superpowers/specs/2026-08-03-delete-selection-cpp-design.md for the full design.
     void deleteSelectionEntities();
 
     // 40-serialize.js's cutSelection (96-102): copySelection() then delete the selection if
     // the copy produced real content. The delete itself is what pushes the undo entry --
     // copySelection is a pure read with no history entry, per its own established contract.
-    QString cutSelection();
+    QString cutSelection(QJsonObject* outExtras = nullptr);
 
     // 60-analysis.js's setStereoDescriptors: applies an external CIP-perception result onto
     // stored fields. NOT undoable (no makeCmd in the real function either) -- this applies an
@@ -466,7 +469,9 @@ public:
     // whole-document replacement of an unrelated structure. Passing preserveExtensions=true opts
     // into retaining extension data and E/Z intent ONLY when the reloaded structure comes from a
     // correspondent write-back of the current drawing (e.g. Clean 2D, Aromatize, Standardize).
-    bool deserializeMol(const QString& data, bool centerOnPage = false, bool preserveExtensions = false);
+    // sdfFields: data fields of the SDF record that `data` is; kept with the structure.
+    bool deserializeMol(const QString& data, bool centerOnPage = false, bool preserveExtensions = false,
+                        const SdfFields& sdfFields = {});
     bool replaceWithReaction(const QString& rxnfile);
     bool applyReactionResult(const QString& rxnfile);
     void centerStructure();
@@ -617,7 +622,7 @@ public:
     // insertRecognizedStructure (source = an externally-recognized molfile string) -- the real
     // 30-templates.js's _insertStructAt is exactly this shared helper already. Clamps (cx, cy) to
     // the page bounds first. No-ops (no history entry) on an empty or unparseable sourceMolfile.
-    void insertStructureAt(const QString& sourceMolfile, double cx, double cy);
+    void insertStructureAt(const QString& sourceMolfile, double cx, double cy, const QJsonObject& extras = QJsonObject());
 
     // Imports a full reaction ($RXN-format or reaction-SMILES ">>" text, both auto-detected
     // by indigoLoadReactionFromString) as reactant fragments + a RxnArrow + RxnPlus entities
@@ -762,6 +767,7 @@ private:
         int id;
         double x, y;
     };
+    QSet<AtomId> selectedAtomsWithGroupMembers() const;
     QList<TransformPoint> snapshotSelectionPoints() const;
     static void writeTransformPoint(EditableMolecule& mol, const TransformPoint& pt, double nx, double ny);
 

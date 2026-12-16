@@ -5,11 +5,7 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QJsonDocument>
-#include <QGuiApplication>
-#include <QClipboard>
 #include <QImage>
-#include <QStandardPaths>
-#include <QDir>
 #include <QUrl>
 #include <QPdfWriter>
 #include <QPainter>
@@ -207,12 +203,6 @@ void AppController::clearChainPreview() {
     m_v8->setOverlayState(overlay);
 }
 
-void AppController::copyImageToClipboard(const QUrl &imageUrl) {
-    QImage img(imageUrl.toLocalFile());
-    if (!img.isNull())
-        QGuiApplication::clipboard()->setImage(img);
-}
-
 bool AppController::exportPdf(const QUrl &imageUrl, const QUrl &pdfUrl,
                                double pageWidthMm, double pageHeightMm, double marginMm) {
     QString path = imageUrl.toLocalFile();
@@ -235,8 +225,4 @@ bool AppController::exportPdf(const QUrl &imageUrl, const QUrl &pdfUrl,
                     scaled.width(), scaled.height());
     painter.drawImage(centered, img);
     return painter.end();
-}
-
-QString AppController::tempPngPath() const {
-    return QDir(QStandardPaths::writableLocation(QStandardPaths::TempLocation)).filePath("sketch_export.png");
 }

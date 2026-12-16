@@ -42,9 +42,6 @@ public:
     Q_INVOKABLE void updateChainPreview(double startChemX, double startChemY, double currentChemX, double currentChemY, double bondLength);
     Q_INVOKABLE void clearChainPreview();
 
-    Q_INVOKABLE void copyImageToClipboard(const QUrl &imageUrl);
-    Q_INVOKABLE QString tempPngPath() const;
-
     // Draws the (already-exported) PNG at imageUrl centered on a single PDF page
     // sized pageWidthMm x pageHeightMm with marginMm on every side. Returns true
     // on success. Print-to-PDF instead of a native print dialog: this app is a

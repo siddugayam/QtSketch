@@ -260,8 +260,10 @@ void SpectrumPlotItem::paint(QPainter* painter) {
             painter->drawLine(QPointF(plotRect.left(), py), QPointF(plotRect.right(), py));
         }
         painter->setPen(QColor(0x5D, 0x5D, 0x5D));
+        const int yDecimals = yStep < 1.0
+            ? std::clamp(static_cast<int>(std::ceil(-std::log10(yStep))), 1, 6) : 0;
         const QString yLbl = m_relativeIntensity
-            ? QString::number(yVal, 'f', yStep < 1.0 ? 1 : 0) + QLatin1Char('%')
+            ? QString::number(yVal, 'f', yDecimals) + QLatin1Char('%')
             : QString::number(yVal, 'g', 3);
         painter->drawText(QRectF(2.0, py - 8.0, plotRect.left() - 6.0, 16.0),
                           Qt::AlignRight | Qt::AlignVCenter, yLbl);

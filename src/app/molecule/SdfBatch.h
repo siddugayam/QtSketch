@@ -18,12 +18,23 @@
 #include <QList>
 #include <QHash>
 #include <optional>
+#include "ExtensionData.h"
 
 class SdfBatch {
 public:
     struct ThumbnailAtom { double x, y; QString label; };
     struct ThumbnailBond { double x1, y1, x2, y2; int type; };
     struct Thumbnail { QList<ThumbnailAtom> atoms; QList<ThumbnailBond> bonds; };
+
+    struct BatchRecord {
+        QString molfileText;
+        QString label;
+        SdfFields props;
+        Thumbnail thumbnail;
+    };
+    // Plain data: can be handed to another thread or batch. An SdfBatch itself owns an Indigo
+    // session and stays on the thread that made it.
+    using Records = QList<BatchRecord>;
 
     SdfBatch();
     ~SdfBatch();
@@ -56,36 +67,51 @@ public:
     // matching the real `struct || _sdfBatchRecords[i].struct` fallback.
     bool realign(const QStringList& alignedMolfiles);
 
+    // Records of the last load that could not be read, and Indigo's message for the first of them.
+    int skippedCount() const { return m_skipped; }
+    QString firstSkipError() const { return m_firstSkipError; }
+
+    // The records a batch tool works on: molecules only, the first `limit` of them (0 = all).
+    struct WorkingSet {
+        QStringList molfiles, labels;
+        int reactions = 0;   // reaction records left out; the tools compare molecules
+        int overLimit = 0;   // molecules left out because of the limit
+        QString note() const; // one sentence for the user, empty when nothing was left out
+    };
+    WorkingSet workingSet(int limit) const;
+
+    // Records are plain data, so they can be shared with another batch (its session stays its own).
+    void copyRecordsFrom(const SdfBatch& other) { m_records = other.m_records; }
+    const Records& records() const { return m_records; }
+    void setRecords(const Records& records) { m_records = records; }
+
     int recordCount() const;
     QString molfileAt(int index) const;
     QString labelAt(int index) const;
     QHash<QString, QString> propsAt(int index) const;
+    SdfFields fieldsAt(int index) const;   // the same data fields, in file order
     Thumbnail thumbnailAt(int index) const;
 
 private:
-    struct BatchRecord {
-        QString molfileText;
-        QString label;
-        QHash<QString, QString> props;
-        Thumbnail thumbnail;
-    };
-
     unsigned long long m_session = 0;
-    QList<BatchRecord> m_records;
+    Records m_records;
+    int m_skipped = 0;
+    QString m_firstSkipError;
 
     void activateSession() const;
 
     // Core helper, given an ALREADY-VALID molecule handle. Does NOT free `handle` -- that's the
     // caller's job. Captures molfile text via indigoMolfile(handle), label via indigoName(handle)
     // (falling back to "Record " + (indexForLabel+1) if empty), properties via
-    // indigoIterateProperties(handle) if withProps, and a thumbnail (via a transient
+    // indigoIterateProperties(propsHandle) if that is >= 0, and a thumbnail (via a transient
     // EditableMolecule built from the captured molfile text) if computeThumbnail is true.
-    BatchRecord ingestFromHandle(int handle, int indexForLabel, bool withProps, bool computeThumbnail) const;
+    BatchRecord ingestFromHandle(int handle, int indexForLabel, int propsHandle, bool computeThumbnail) const;
 
     // Parses `text` via indigoLoadMoleculeFromString, and on success delegates to
-    // ingestFromHandle (withProps=false -- this path never has SDF tags) then frees the parse
+    // ingestFromHandle (propsHandle=-1 -- this path never has SDF tags) then frees the parse
     // handle. Returns std::nullopt on a parse failure.
     std::optional<BatchRecord> ingestFromText(const QString& text, int indexForLabel, bool computeThumbnail) const;
+    std::optional<BatchRecord> ingestReactionText(const QString& text, int indexForLabel, bool computeThumbnail) const;
 };
 
 #endif // SDFBATCH_H

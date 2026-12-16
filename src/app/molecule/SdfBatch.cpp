@@ -1,5 +1,6 @@
 // src/app/molecule/SdfBatch.cpp
 #include "SdfBatch.h"
+#include "../IndigoLoad.h"
 #include "EditableMolecule.h"
 #include "RenderPrimitives.h"
 #include "indigo.h"
@@ -48,7 +49,7 @@ static SdfBatch::Thumbnail buildThumbnail(const QString& molfileText) {
     return thumb;
 }
 
-SdfBatch::BatchRecord SdfBatch::ingestFromHandle(int handle, int indexForLabel, bool withProps, bool computeThumbnail) const {
+SdfBatch::BatchRecord SdfBatch::ingestFromHandle(int handle, int indexForLabel, int propsHandle, bool computeThumbnail) const {
     BatchRecord rec;
     const char* mf = indigoMolfile(handle);
     rec.molfileText = mf ? QString::fromUtf8(mf) : QString();
@@ -57,15 +58,16 @@ SdfBatch::BatchRecord SdfBatch::ingestFromHandle(int handle, int indexForLabel, 
     QString qname = name ? QString::fromUtf8(name).trimmed() : QString();
     rec.label = !qname.isEmpty() ? qname : (QStringLiteral("Record ") + QString::number(indexForLabel + 1));
 
-    if (withProps) {
-        int propIter = indigoIterateProperties(handle);
+    if (propsHandle >= 0) {
+        int propIter = indigoIterateProperties(propsHandle);
         if (propIter >= 0) {
             int prop;
             while ((prop = indigoNext(propIter)) > 0) {
                 const char* key = indigoName(prop);
                 if (key) {
-                    const char* val = indigoGetProperty(handle, key);
-                    rec.props.insert(QString::fromUtf8(key), val ? QString::fromUtf8(val) : QString());
+                    const QString name = QString::fromUtf8(key);
+                    const char* val = indigoGetProperty(propsHandle, name.toUtf8().constData());
+                    rec.props.append({name, val ? QString::fromUtf8(val) : QString()});
                 }
                 indigoFree(prop);
             }
@@ -80,11 +82,49 @@ SdfBatch::BatchRecord SdfBatch::ingestFromHandle(int handle, int indexForLabel, 
     return rec;
 }
 
-std::optional<SdfBatch::BatchRecord> SdfBatch::ingestFromText(const QString& text, int indexForLabel, bool computeThumbnail) const {
+// RDF, CML and CDX files can hold reactions. A reaction record keeps its reaction file text,
+// so it opens as a reaction; its thumbnail shows all of its molecules side by side.
+std::optional<SdfBatch::BatchRecord> SdfBatch::ingestReactionText(const QString& text, int indexForLabel, bool computeThumbnail) const {
     activateSession();
-    int handle = indigoLoadMoleculeFromString(text.toUtf8().constData());
+    const int reaction = loadReactionTolerant(text.toUtf8().constData());
+    if (reaction < 0) return std::nullopt;
+    // A reaction without molecules cannot be opened, so it is not listed.
+    if (indigoCountReactants(reaction) + indigoCountProducts(reaction) <= 0) { indigoFree(reaction); return std::nullopt; }
+    BatchRecord rec;
+    rec.molfileText = text;
+    const char* name = indigoName(reaction);
+    const QString qname = name ? QString::fromUtf8(name).trimmed() : QString();
+    rec.label = !qname.isEmpty() ? qname : (QStringLiteral("Reaction ") + QString::number(indexForLabel + 1));
+    QString merged;
+    if (computeThumbnail) {
+        const int all = indigoCreateMolecule();
+        const int parts = indigoIterateMolecules(reaction);
+        int part;
+        while (all >= 0 && parts >= 0 && (part = indigoNext(parts)) > 0) {
+            const int mapping = indigoMerge(all, part);
+            if (mapping >= 0) indigoFree(mapping);
+            indigoFree(part);
+        }
+        if (parts >= 0) indigoFree(parts);
+        if (all >= 0) {
+            const char* mf = indigoMolfile(all);
+            if (mf) merged = QString::fromUtf8(mf);
+            indigoFree(all);
+        }
+    }
+    indigoFree(reaction);
+    // buildThumbnail may leave another session active (see ingestFromText).
+    if (!merged.isEmpty()) rec.thumbnail = buildThumbnail(merged);
+    activateSession();
+    return rec;
+}
+
+std::optional<SdfBatch::BatchRecord> SdfBatch::ingestFromText(const QString& text, int indexForLabel, bool computeThumbnail) const {
+    if (text.trimmed().startsWith(QLatin1String("$RXN"))) return ingestReactionText(text, indexForLabel, computeThumbnail);
+    activateSession();
+    int handle = loadMoleculeTolerant(text.toUtf8().constData());
     if (handle < 0) return std::nullopt;
-    BatchRecord rec = ingestFromHandle(handle, indexForLabel, /*withProps=*/false, computeThumbnail);
+    BatchRecord rec = ingestFromHandle(handle, indexForLabel, /*propsHandle=*/-1, computeThumbnail);
     // ingestFromHandle's thumbnail step may have silently stolen the active session (see
     // loadFromSdfText's loop comment for the full explanation) -- re-activate before freeing
     // `handle`, which belongs to m_session, not whatever session is active now.
@@ -98,12 +138,16 @@ bool SdfBatch::loadFromMolfileList(const QStringList& molfiles) {
     activateSession();
 
     QList<BatchRecord> parsed;
-    int index = 0;
+    int index = 0, skipped = 0;
+    QString firstSkipError;
     for (const QString& text : molfiles) {
         std::optional<BatchRecord> rec = ingestFromText(text, index, index < 500);
         if (rec) { parsed.append(*rec); ++index; }
+        else if (skipped++ == 0) firstSkipError = QString::fromUtf8(indigoGetLastError());
     }
     m_records = parsed;
+    m_skipped = skipped;
+    m_firstSkipError = firstSkipError;
     return true;
 }
 
@@ -122,7 +166,8 @@ bool SdfBatch::loadFromSdfText(const QString& sdfText) {
     if (iter < 0) { indigoFree(reader); return false; }
 
     QList<BatchRecord> parsed;
-    int index = 0;
+    int index = 0, skipped = 0;
+    QString firstSkipError;
     int item;
     while ((item = indigoNext(iter)) > 0) {
         int molHandle = item;
@@ -131,11 +176,11 @@ bool SdfBatch::loadFromSdfText(const QString& sdfText) {
             const char* raw = indigoRawData(item);
             QString text = raw ? QString::fromUtf8(raw) : QString();
             text.remove(kGLine);
-            molHandle = text.isEmpty() ? -1 : indigoLoadMoleculeFromString(text.toUtf8().constData());
+            molHandle = text.isEmpty() ? -1 : loadMoleculeTolerant(text.toUtf8().constData());
             ownsFallbackHandle = true;
         }
         if (molHandle >= 0) {
-            parsed.append(ingestFromHandle(molHandle, index, /*withProps=*/true, index < 500));
+            parsed.append(ingestFromHandle(molHandle, index, /*propsHandle=*/item, index < 500));
             ++index;
             // ingestFromHandle's thumbnail step constructs a transient EditableMolecule, whose
             // constructor allocates and activates ITS OWN Indigo session -- silently stealing the
@@ -145,6 +190,8 @@ bool SdfBatch::loadFromSdfText(const QString& sdfText) {
             // this, only the first record's thumbnail computation succeeds and subsequent records
             // are silently lost.
             activateSession();
+        } else if (skipped++ == 0) {
+            firstSkipError = QString::fromUtf8(indigoGetLastError());
         }
         if (ownsFallbackHandle && molHandle >= 0) indigoFree(molHandle);
         indigoFree(item);
@@ -153,6 +200,8 @@ bool SdfBatch::loadFromSdfText(const QString& sdfText) {
     indigoFree(reader);
 
     m_records = parsed;
+    m_skipped = skipped;
+    m_firstSkipError = firstSkipError;
     return true;
 }
 
@@ -189,9 +238,37 @@ QString SdfBatch::labelAt(int index) const {
     return m_records.at(index).label;
 }
 
-QHash<QString, QString> SdfBatch::propsAt(int index) const {
+SdfFields SdfBatch::fieldsAt(int index) const {
     if (index < 0 || index >= m_records.size()) return {};
     return m_records.at(index).props;
+}
+
+QHash<QString, QString> SdfBatch::propsAt(int index) const {
+    QHash<QString, QString> result;
+    for (const auto& field : fieldsAt(index)) result.insert(field.first, field.second);
+    return result;
+}
+
+SdfBatch::WorkingSet SdfBatch::workingSet(int limit) const {
+    WorkingSet set;
+    for (const BatchRecord& record : m_records) {
+        if (record.molfileText.isEmpty()) continue;
+        if (record.molfileText.trimmed().startsWith(QLatin1String("$RXN"))) { ++set.reactions; continue; }
+        if (limit > 0 && set.molfiles.size() >= limit) { ++set.overLimit; continue; }
+        set.molfiles.append(record.molfileText);
+        set.labels.append(record.label);
+    }
+    return set;
+}
+
+QString SdfBatch::WorkingSet::note() const {
+    QStringList parts;
+    if (overLimit > 0)
+        parts << QStringLiteral("Only the first %1 of %2 molecules were used.").arg(molfiles.size()).arg(molfiles.size() + overLimit);
+    if (reactions > 0)
+        parts << (reactions == 1 ? QStringLiteral("1 reaction record was left out.")
+                                 : QStringLiteral("%1 reaction records were left out.").arg(reactions));
+    return parts.join(QLatin1Char(' '));
 }
 
 SdfBatch::Thumbnail SdfBatch::thumbnailAt(int index) const {

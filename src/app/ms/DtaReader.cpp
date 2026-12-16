@@ -64,6 +64,7 @@ MSIOResult DtaReader::parseDevice(QIODevice* device,
     bool inRecord = false;
     MSSpectrum curSpec;
     qint64 nextPeakId = 1;
+    int negativeIntensityCount = 0;
     qint64 lineNum = 0;
 
     auto finalizeCurrent = [&]() {
@@ -134,7 +135,7 @@ MSIOResult DtaReader::parseDevice(QIODevice* device,
         } else {
             double mz = 0.0;
             double intensity = 0.0;
-            if (!parseDtaDouble(cols[0], mz) || !parseDtaDouble(cols[1], intensity) || mz < 0.0 || intensity < 0.0) {
+            if (!parseDtaDouble(cols[0], mz) || !parseDtaDouble(cols[1], intensity) || mz < 0.0) {
                 res.error = QStringLiteral("DTA line %1: invalid peak pair '%2'")
                                 .arg(lineNum)
                                 .arg(QString::fromUtf8(trimmed.left(80)));
@@ -147,7 +148,7 @@ MSIOResult DtaReader::parseDevice(QIODevice* device,
             MSPeak pk;
             pk.id = nextPeakId++;
             pk.mz = mz;
-            pk.intensity = intensity;
+            pk.intensity = clampNegativeIntensity(intensity, negativeIntensityCount);
             curSpec.peaks.push_back(pk);
         }
     }
@@ -159,6 +160,7 @@ MSIOResult DtaReader::parseDevice(QIODevice* device,
         return res;
     }
 
+    appendNegativeIntensityWarning(res.warnings, QStringLiteral("DTA"), negativeIntensityCount);
     res.ok = true;
     res.experiment = std::move(exp);
     return res;

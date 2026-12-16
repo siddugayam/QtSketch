@@ -1,10 +1,13 @@
 // src/app/render/Exporter.cpp
 #include "Exporter.h"
 #include <QPdfWriter>
+#include <QPageLayout>
 #include <QSvgGenerator>
 #include <QImage>
 #include <QPainter>
 #include <QFile>
+#include <QFileInfo>
+#include <QSaveFile>
 #include <QDebug>
 
 // ============================================================================
@@ -88,8 +91,19 @@ bool PdfExporter::exportToFile(const RenderScene& scene, const QString& filePath
     const double clampedMarginW = effMargins.left() + effMargins.right();
     const double clampedMarginH = effMargins.top() + effMargins.bottom();
 
+    // QPdfWriter/QSvgGenerator do not reliably surface write failures; write through QSaveFile.
+    QSaveFile outFile(filePath);
+    if (!outFile.open(QIODevice::WriteOnly)) {
+        setError(QStringLiteral("Cannot write PDF file: %1").arg(outFile.errorString()));
+        return false;
+    }
+
     // Create PDF writer only after bounds and page size are validated
-    QPdfWriter writer(filePath);
+    QPdfWriter writer(&outFile);
+
+    // The fit and centring maths below assume the painter origin is the page corner and
+    // writer.width()/height() are the full page, so drop Qt's default page margins.
+    writer.setPageMargins(QMarginsF(0, 0, 0, 0), QPageLayout::Millimeter);
     
     // Set page size directly in mm
     writer.setPageSize(QPageSize(QSizeF(pageSizeMm.width(), pageSizeMm.height()), QPageSize::Millimeter));
@@ -150,6 +164,16 @@ bool PdfExporter::exportToFile(const RenderScene& scene, const QString& filePath
 
     painter.restore();
     painter.end();
+
+    if (outFile.error() != QFileDevice::NoError || !outFile.flush() || !outFile.commit()) {
+        outFile.cancelWriting();
+        setError(QStringLiteral("Failed to write PDF file: %1").arg(outFile.errorString()));
+        return false;
+    }
+    if (QFileInfo(filePath).size() <= 0) {
+        setError(QStringLiteral("Failed to write PDF file"));
+        return false;
+    }
 
     return true;
 }
@@ -213,8 +237,9 @@ bool SvgExporter::exportToFile(const RenderScene& scene, const QString& filePath
     QRectF sceneBoundsMm = scene.mmBounds();
     
     // Create SVG generator
+    QSaveFile outFile(filePath);
     QSvgGenerator generator;
-    generator.setFileName(filePath);
+    generator.setOutputDevice(&outFile);
 
     // Query the generator's own logical DPI rather than assuming a fixed 72
     // -- QSvgGenerator does not necessarily default to 72 (same reasoning as
@@ -263,6 +288,12 @@ bool SvgExporter::exportToFile(const RenderScene& scene, const QString& filePath
         }
     }
     
+    // Open QSaveFile before painting so write/flush/commit errors are caught reliably.
+    if (!outFile.open(QIODevice::WriteOnly)) {
+        setError(QStringLiteral("Cannot write SVG file: %1").arg(outFile.errorString()));
+        return false;
+    }
+
     // Create painter
     QPainter painter;
     if (!painter.begin(&generator)) {
@@ -288,6 +319,16 @@ bool SvgExporter::exportToFile(const RenderScene& scene, const QString& filePath
     
     painter.restore();
     painter.end();
+
+    if (outFile.error() != QFileDevice::NoError || !outFile.flush() || !outFile.commit()) {
+        outFile.cancelWriting();
+        setError(QStringLiteral("Failed to write SVG file: %1").arg(outFile.errorString()));
+        return false;
+    }
+    if (QFileInfo(filePath).size() <= 0) {
+        setError(QStringLiteral("Failed to write SVG file"));
+        return false;
+    }
     
     return true;
 }
@@ -330,26 +371,25 @@ PngExporter::PngExporter(QObject* parent)
 PngExporter::~PngExporter() {
 }
 
-bool PngExporter::exportToFile(const RenderScene& scene, const QString& filePath) {
+QImage PngExporter::exportToImage(const RenderScene& scene) {
     clearError();
     if (m_dpi <= 0 || m_dpi > 2400) {
         setError(QStringLiteral("Invalid PNG export resolution (%1 DPI)").arg(m_dpi));
-        return false;
+        return QImage();
     }
-    
-    // Get scene bounds in pixels at the specified DPI
+
     QRectF sceneBoundsPx = scene.pxBounds(m_dpi);
     const double rawW = std::ceil(sceneBoundsPx.width());
     const double rawH = std::ceil(sceneBoundsPx.height());
     if (!std::isfinite(rawW) || !std::isfinite(rawH) || rawW <= 0.0 || rawH <= 0.0) {
         setError(QStringLiteral("Cannot export empty or invalid scene bounds to PNG"));
-        return false;
+        return QImage();
     }
     const QRectF sceneBoundsMm = scene.mmBounds();
     constexpr double kMaxSceneMm = 352777.0; // matches 1,000,000 pt SVG ceiling
     if (sceneBoundsMm.width() > kMaxSceneMm || sceneBoundsMm.height() > kMaxSceneMm) {
         setError(QStringLiteral("PNG export dimensions exceed the supported scene limit"));
-        return false;
+        return QImage();
     }
     constexpr double kMaxSidePx = 16384.0;
     constexpr double kMaxTotalPx = 67108864.0; // 64 MP (~256 MB ARGB32)
@@ -363,65 +403,47 @@ bool PngExporter::exportToFile(const RenderScene& scene, const QString& filePath
         });
     }
 
-    // Round to integer dimensions
     QSize imageSize(
         std::max(1, static_cast<int>(std::floor(rawW * rasterScale))),
         std::max(1, static_cast<int>(std::floor(rawH * rasterScale)))
     );
-    
-    // Create image
+
     QImage image(imageSize, QImage::Format_ARGB32);
     if (image.isNull()) {
         setError(QStringLiteral("Failed to allocate PNG image buffer"));
-        return false;
+        return QImage();
     }
-    image.fill(m_backgroundColor);
-    // Point sizes (fonts, pen widths) scale by the image's DPI, which defaults to 96.
-    const double effectiveDpi = std::max(1.0, m_dpi * rasterScale);
+    // An invalid colour (e.g. an unparseable option string) would fill black; use white instead.
+    image.fill(m_backgroundColor.isValid() ? m_backgroundColor : QColor(Qt::white));
+    const double effectiveDpi = m_dpi * rasterScale;
     image.setDotsPerMeterX(std::max(1, qRound(effectiveDpi / 0.0254)));
     image.setDotsPerMeterY(std::max(1, qRound(effectiveDpi / 0.0254)));
-    
-    // Create painter
+
     QPainter painter(&image);
     if (!painter.isActive()) {
         setError(QStringLiteral("Failed to create PNG painter"));
-        return false;
+        return QImage();
     }
-    
-    // Set up coordinate system
-    // PNG: origin at top-left, y increases downward
-    // Model: y increases upward
-    // We need to flip Y
-    
+
     painter.save();
-    
-    // Set DPI for the painter
     painter.setRenderHint(QPainter::TextAntialiasing);
     painter.setRenderHint(QPainter::Antialiasing);
-    
-    // Scale with the Y flip, then shift so the scene's left/top edge is at pixel 0.
-    // scene.paint() works in raw model units -- the full chain to pixels is
-    // modelUnit -> mm (modelToMmScale) -> pixels (dpi / 25.4). A bare
-    // scale(1, -1) (Y-flip only, no actual magnification) was the most
-    // severe of the three exporters' unit bugs: every export came out at
-    // 1 pixel per model unit regardless of the requested DPI.
-    // Both ChemCanvas.qml and QImage use +Y downward -- preserve orientation without Y-inversion.
     const double pxPerModelUnit = scene.modelToMmScale() * (effectiveDpi / 25.4);
     painter.scale(pxPerModelUnit, pxPerModelUnit);
     painter.translate(-scene.modelBounds().left(), -scene.modelBounds().top());
-
-    // Paint the scene
     scene.paint(&painter);
-    
     painter.restore();
     painter.end();
-    
-    // Save image
+    return image;
+}
+
+bool PngExporter::exportToFile(const RenderScene& scene, const QString& filePath) {
+    const QImage image = exportToImage(scene);
+    if (image.isNull()) return false;
     if (!image.save(filePath, "PNG")) {
         setError(QStringLiteral("Failed to save PNG file"));
         return false;
     }
-    
     return true;
 }
 
