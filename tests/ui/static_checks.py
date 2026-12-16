@@ -174,7 +174,8 @@ def page_size_belongs_to_the_document():
 def copy_as_image_uses_the_export_renderer():
     src = read("ChemCanvas.qml")
     require("grabToImage" not in src)
-    require('requestProjectSerialization("copy_image")' in qml_block(src, "function copyAsImage()"))
+    require("sketch.copyAsImage()" in qml_block(src, "function copyAsImage()"))
+    require("RenderScene scene" in read("src/v8_process.cpp").split("bool V8Process::copyAsImage()")[1])
 
 
 @rule

@@ -34,7 +34,7 @@ Item {
     property var selectedBond: null
     property var selectedRxnArrow: null
     property bool isDirty: false
-    // The canvas image could not be written (Copy as Image, PNG or print grab).
+    signal copyImageFailed()
     property bool canUndo: false
     property bool canRedo: false
     property int selectedImageId: -1
@@ -223,7 +223,6 @@ Item {
                     copyAsImage()
                 } else {
                     sketch.copySelection()
-                    sketch.requestClipboardKet()  // async → clipboard_ket handler writes to OS clipboard
                     sketch.sendCommand("getClipboardPreview", [])
                 }
                 event.accepted = true
@@ -232,7 +231,6 @@ Item {
                 mouse.resetLocalGestureFlags()
                 if (sketch) sketch.cancelLiveDrag()
                 sketch.cutSelection()
-                sketch.requestClipboardKet()
                 sketch.sendCommand("getClipboardPreview", [])
                 refresh()
                 event.accepted = true
@@ -500,27 +498,18 @@ Item {
 
     function copySelection() {
         sketch.copySelection()
-        sketch.requestClipboardKet()
         sketch.sendCommand("getClipboardPreview", [])
     }
 
     function cutSelection() {
         sketch.cutSelection()
-        sketch.requestClipboardKet()
         sketch.sendCommand("getClipboardPreview", [])
         refresh()
     }
 
     function pasteSelection() {
         const pos = _pastePosition()
-        const osText = sketch.getOsClipboardText()
-        let inserted = false
-        if (osText && osText.length > 0 && (osText.indexOf('"root"') >= 0 || osText.indexOf('"atoms"') >= 0)) {
-            inserted = sketch.importKetAtPosition(osText, pos.x, pos.y)
-        }
-        if (!inserted) {
-            sketch.pasteSelection(pos.x, pos.y)
-        }
+        sketch.pasteSelection(pos.x, pos.y)
         refresh()
     }
 
@@ -714,10 +703,10 @@ Item {
     function centerOnMolecule() { fitToMolecule() }
 
     // Drawn by the export renderer, not grabbed from the window: the picture holds the whole
-    // drawing, without selection or warning colours. MainWindow.qml handles the reply.
+    // drawing, without selection or warning colours.
     function copyAsImage() {
         _commitNudge()
-        sketch.requestProjectSerialization("copy_image")
+        if (!sketch || !sketch.copyAsImage()) root.copyImageFailed()
     }
 
     function zoomAt(cx, cy, factor) {
@@ -1999,14 +1988,7 @@ Item {
             visible: contextMenu._hitAtom === null && contextMenu._hitBond === null
             onTriggered: {
                 const pos = canvasToChem(contextMenu._clickX, contextMenu._clickY)
-                const osText = sketch.getOsClipboardText()
-                let inserted = false
-                if (osText && osText.length > 0 && (osText.indexOf('"root"') >= 0 || osText.indexOf('"atoms"') >= 0)) {
-                    inserted = sketch.importKetAtPosition(osText, pos.x, pos.y)
-                }
-                if (!inserted) {
-                    sketch.pasteSelection(pos.x, pos.y)
-                }
+                sketch.pasteSelection(pos.x, pos.y)
                 refresh()
             }
         }

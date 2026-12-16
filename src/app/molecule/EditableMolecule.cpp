@@ -173,11 +173,20 @@ bool EditableMolecule::loadFrom(const QString& molfileOrSmiles, bool preserveEzI
     // metadata is carried over (E/Z is then re-inferred from geometry).
     const QList<AtomId> newAtoms = atomIdsInIndigoOrder();
     QVector<int> atomMap;
+    bool bondOrdersOk = false;
     if (!oldAtoms.isEmpty()) {
         QStringList newSymbols;
         for (AtomId aid : newAtoms) newSymbols.append(atomSymbol(aid));
         bool ok = true;
         QVector<int> map(oldAtoms.size(), -1);
+        auto bondEndpointSetsMatch = [&](const QHash<QPair<int, int>, int>& lhs,
+                                         const QHash<QPair<int, int>, int>& rhs) {
+            if (lhs.size() != rhs.size()) return false;
+            for (auto it = lhs.constBegin(); it != lhs.constEnd(); ++it) {
+                if (!rhs.contains(it.key())) return false;
+            }
+            return true;
+        };
         auto bondOrdersMatch = [](int a, int b) {
             if (a == b) return true;
             // Aromatize/dearomatize converts Kekule (1/2) <-> aromatic (4) without changing the molecule.
@@ -198,7 +207,8 @@ bool EditableMolecule::loadFrom(const QString& molfileOrSmiles, bool preserveEzI
                 map[i] = i;
             }
             if (ok) {
-                // Same elements in the same order is not enough: the bond graph and orders must match too.
+                // Verify the endpoint graph before restoring atom-level metadata; require matching
+                // bond orders additionally before restoring bond-specific metadata.
                 QHash<AtomId, int> newAtomToOrd;
                 for (int i = 0; i < newAtoms.size(); ++i) newAtomToOrd.insert(newAtoms[i], i);
                 QHash<QPair<int, int>, int> newBonds;
@@ -209,7 +219,8 @@ bool EditableMolecule::loadFrom(const QString& molfileOrSmiles, bool preserveEzI
                     if (na < 0 || nb < 0) continue;
                     newBonds.insert(qMakePair(std::min(na, nb), std::max(na, nb)), bondOrder(bid));
                 }
-                ok = bondGraphsMatch(oldBonds, newBonds);
+                ok = bondEndpointSetsMatch(oldBonds, newBonds);
+                bondOrdersOk = ok && bondGraphsMatch(oldBonds, newBonds);
             }
         } else {
             QList<int> oldHeavy, newHeavy;
@@ -239,15 +250,16 @@ bool EditableMolecule::loadFrom(const QString& molfileOrSmiles, bool preserveEzI
                     if (na < 0 || nb < 0 || newSymbols[na] == QLatin1String("H") || newSymbols[nb] == QLatin1String("H")) continue;
                     newBonds.insert(qMakePair(std::min(na, nb), std::max(na, nb)), bondOrder(bid));
                 }
-                ok = bondGraphsMatch(mappedOld, newBonds);
+                ok = bondEndpointSetsMatch(mappedOld, newBonds);
+                bondOrdersOk = ok && bondGraphsMatch(mappedOld, newBonds);
             }
         }
         if (ok) atomMap = map;
     }
 
-    // E/Z intent: re-key by the mapped endpoints of each old bond.
+    // E/Z intent: re-key by the mapped endpoints of each old bond when bond orders also match.
     QMap<int, int> preservedOrdToStereo;
-    if (!atomMap.isEmpty() && !preservedEz.isEmpty()) {
+    if (!atomMap.isEmpty() && bondOrdersOk && !preservedEz.isEmpty()) {
         const QList<BondId> newBonds = bondIdsInIndigoOrder();
         for (const PreservedEz& ez : preservedEz) {
             if (atomMap[ez.ordA] < 0 || atomMap[ez.ordB] < 0) continue;
@@ -270,10 +282,12 @@ bool EditableMolecule::loadFrom(const QString& molfileOrSmiles, bool preserveEzI
                 if (atomMap[it.key()] >= 0)
                     setAtomQueryListFromNumbers(newAtoms[atomMap[it.key()]], it.value().atomicNumbers, it.value().notList);
             }
-            for (const PreservedBondRC& brc : preservedBondRCs) {
-                if (atomMap[brc.ordA] < 0 || atomMap[brc.ordB] < 0) continue;
-                const BondId newBid = findBond(newAtoms[atomMap[brc.ordA]], newAtoms[atomMap[brc.ordB]]);
-                if (newBid >= 0) m_ext.bondReactingCenters.insert(newBid, brc.rc);
+            if (bondOrdersOk) {
+                for (const PreservedBondRC& brc : preservedBondRCs) {
+                    if (atomMap[brc.ordA] < 0 || atomMap[brc.ordB] < 0) continue;
+                    const BondId newBid = findBond(newAtoms[atomMap[brc.ordA]], newAtoms[atomMap[brc.ordB]]);
+                    if (newBid >= 0) m_ext.bondReactingCenters.insert(newBid, brc.rc);
+                }
             }
         }
         const QList<SGroupId> newSgroups = sgroupIdsInIndigoOrder();
@@ -1802,6 +1816,7 @@ EditableMolecule::MergeResult EditableMolecule::mergeOverlappingAtoms(double tol
     QSet<AtomId> doomedSet;
     const QSet<AtomId> candidateSet(candidateAtoms.begin(), candidateAtoms.end());
 
+    QSet<AtomId> survivorAbsorbedCandidate;
     for (int i = 0; i < ids.size(); ++i) {
         AtomId keptId = ids[i];
         if (doomedSet.contains(keptId)) continue;
@@ -1819,7 +1834,10 @@ EditableMolecule::MergeResult EditableMolecule::mergeOverlappingAtoms(double tol
                 continue;
             }
 
-            if (keepCandidatesApart && candidateSet.contains(keptId) && candidateSet.contains(doomedId)) continue;
+            if (keepCandidatesApart) {
+                if (candidateSet.contains(keptId) && candidateSet.contains(doomedId)) continue;
+                if (candidateSet.contains(doomedId) && survivorAbsorbedCandidate.contains(keptId)) continue;
+            }
 
             double dx = 0, dy = 0;
             if (!atomPos(doomedId, dx, dy)) continue;
@@ -1830,6 +1848,9 @@ EditableMolecule::MergeResult EditableMolecule::mergeOverlappingAtoms(double tol
             result.createdBonds.append(newBonds);
             result.mergedAway.insert(doomedId, keptId);
             doomedSet.insert(doomedId);
+            if (keepCandidatesApart && candidateSet.contains(doomedId)) {
+                survivorAbsorbedCandidate.insert(keptId);
+            }
         }
     }
     return result;
@@ -2557,6 +2578,15 @@ bool EditableMolecule::setBondStereo(BondId id, Direction dir) {
     QList<BondId> oldBondOrder = bondIdsInIndigoOrder();
     QList<SGroupId> oldSgroupOrder = sgroupIdsInIndigoOrder();
 
+    struct SavedStereoGroup { int ord; int type; int group; };
+    QVector<SavedStereoGroup> savedStereoGroups;
+    for (int i = 0; i < oldAtomOrder.size(); ++i) {
+        const int st = stereocenterType(oldAtomOrder[i]);
+        if (st == INDIGO_OR || st == INDIGO_AND) {
+            savedStereoGroups.append({i, st, stereocenterGroup(oldAtomOrder[i])});
+        }
+    }
+
     // Found by direct testing during this sub-project's own execution (not anticipated in the
     // approved spec): once a molecule has a REAL perceived stereocenter, Indigo's own
     // toMolfile()/indigoMolfile() switches to V3000 output on every SUBSEQUENT call, because
@@ -2622,6 +2652,18 @@ bool EditableMolecule::setBondStereo(BondId id, Direction dir) {
     }
 
     adoptReloaded(newHandle, oldAtomOrder, oldBondOrder, oldSgroupOrder);
+    // Restore enhanced stereo groups (ABS/OR/AND) lost during the V2000 round trip.
+    for (const SavedStereoGroup& sg : savedStereoGroups) {
+        int a = indigoGetAtom(m_mol, sg.ord);
+        if (a >= 0) {
+            const int reloadedType = indigoStereocenterType(a);
+            if (reloadedType != 0 && reloadedType != INDIGO_EITHER) {
+                indigoChangeStereocenterType(a, sg.type);
+                indigoSetStereocenterGroup(a, sg.group);
+            }
+            indigoFree(a);
+        }
+    }
     return true;
 }
 

@@ -751,7 +751,7 @@ target_include_directories(indigo_service_test PRIVATE
 )
 target_link_libraries(indigo_service_test PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Concurrent molecule_model iupac_naming
     ${INDIGO_LIB} ${INDIGO_INCHI_LIB} ${INDIGO_RENDERER_LIB})
-add_test(NAME indigo_service_test COMMAND indigo_service_test)
+add_test(NAME indigo_service_test COMMAND indigo_service_test WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 
 qt_add_executable(ui_logic_test tests/ui_logic_test.cpp)
 target_compile_definitions(ui_logic_test PRIVATE SKETCH_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")

@@ -256,8 +256,14 @@ void IndigoService::parseRdfBatch(const QUrl &fileUrl) {
                 if (item < 0) {
                     error = QString("Read error in RDF file after %1 record(s): %2")
                                 .arg(count).arg(QString::fromUtf8(indigoGetLastError()));
-                } else if (count >= limit && indigoHasNext(reader) > 0) {
-                    error = QString("This RDF file holds more than %1 records. Only the first %1 were loaded.").arg(limit);
+                } else if (count >= limit) {
+                    const int more = indigoHasNext(reader);
+                    if (more < 0) {
+                        error = QString("Read error in RDF file after %1 record(s): %2")
+                                    .arg(count).arg(QString::fromUtf8(indigoGetLastError()));
+                    } else if (more > 0) {
+                        error = QString("This RDF file holds more than %1 records. Only the first %1 were loaded.").arg(limit);
+                    }
                 }
                 indigoFree(reader);
             } else {
@@ -381,9 +387,15 @@ void IndigoService::parseIndigoBatchFile(const QUrl &fileUrl, const QString &for
                 if (item < 0) {
                     error = QString("Read error in %1 file after %2 record(s): %3")
                                 .arg(format).arg(count).arg(QString::fromUtf8(indigoGetLastError()));
-                } else if (count >= limit && indigoHasNext(reader) > 0) {
-                    error = QString("This %1 file holds more than %2 records. Only the first %2 were loaded.")
-                                .arg(format).arg(limit);
+                } else if (count >= limit) {
+                    const int more = indigoHasNext(reader);
+                    if (more < 0) {
+                        error = QString("Read error in %1 file after %2 record(s): %3")
+                                    .arg(format).arg(count).arg(QString::fromUtf8(indigoGetLastError()));
+                    } else if (more > 0) {
+                        error = QString("This %1 file holds more than %2 records. Only the first %2 were loaded.")
+                                    .arg(format).arg(limit);
+                    }
                 }
                 indigoFree(reader);
                 if (buffer >= 0) indigoFree(buffer);

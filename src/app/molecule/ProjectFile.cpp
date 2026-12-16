@@ -1010,10 +1010,29 @@ bool ProjectFile::fromJson(const QJsonObject& json,
             if (ok) ordToStereo.insert(ord, it.value().toInt(0));
         }
         molecule.setEzIntentByBondOrder(ordToStereo);
+    } else if (json.contains(kEzIntent)) {
+        // Legacy BondId-keyed `ezIntent`: migrate unambiguously when there is a single double bond
+        // and single entry; otherwise warn instead of guessing sparse IDs onto the wrong bond.
+        const QList<BondId> loadedBonds = molecule.bondIdsInIndigoOrder();
+        QList<int> doubleBondOrds;
+        for (int i = 0; i < loadedBonds.size(); ++i) {
+            if (molecule.bondOrder(loadedBonds[i]) == 2) doubleBondOrds.append(i);
+        }
+        const QJsonObject ezIntentV1 = json[kEzIntent].toObject();
+        bool applied = false;
+        if (doubleBondOrds.size() == 1 && ezIntentV1.size() == 1) {
+            auto it = ezIntentV1.constBegin();
+            bool ok = false;
+            it.key().toInt(&ok);
+            if (ok) {
+                molecule.setEzIntentByBondOrder({{doubleBondOrds[0], it.value().toInt(0)}});
+                applied = true;
+            }
+        }
+        if (!applied && !ezIntentV1.isEmpty()) {
+            qWarning() << "ProjectFile::fromJson: legacy ezIntent could not be unambiguously matched to a double bond and was ignored";
+        }
     }
-    // Legacy BondId-keyed `ezIntent` is deliberately not applied: BondIds can be sparse after
-    // deletions and the file stores nothing that proves they equal bond ordinals, so applying
-    // them could put intent on the wrong double bond. E/Z is re-inferred from geometry instead.
 
     const QList<AtomId> loadedAtoms = molecule.atomIdsInIndigoOrder();
     if (json.contains(kAtomAAM)) {
@@ -1361,8 +1380,13 @@ bool ProjectFile::fromJsonWithBiopolymer(const QJsonObject& json,
 
                     QList<AtomId> atomIds;
                     if (residueObj.contains("atomOrds")) {
+                        if (!residueObj["atomOrds"].isArray()) {
+                            rollbackBase();
+                            qWarning() << "ProjectFile::fromJsonWithBiopolymer: residue atomOrds is not an array";
+                            return false;
+                        }
                         for (const QJsonValue& ordVal : residueObj["atomOrds"].toArray()) {
-                            const int ord = ordVal.toInt(-1);
+                            const int ord = ordVal.isDouble() ? ordVal.toInt(-1) : -1;
                             if (ord < 0 || ord >= loadedAtoms.size()) {
                                 rollbackBase();
                                 qWarning() << "ProjectFile::fromJsonWithBiopolymer: residue atomOrds entry" << ord << "is out of range";

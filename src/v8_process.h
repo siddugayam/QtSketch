@@ -162,6 +162,8 @@ public:
     Q_INVOKABLE void requestClipboardKet();
     // Import KET text as a paste at (cx, cy); returns true when a structure was inserted.
     Q_INVOKABLE bool importKetAtPosition(const QString& ket, double cx, double cy);
+    // Renders the active document via RenderScene and copies the rasterized PNG image to the OS clipboard.
+    Q_INVOKABLE bool copyAsImage();
     
     // Project file serialization
     Q_INVOKABLE void requestProjectSerialization(const QString& reqId);
@@ -221,6 +223,7 @@ private:
     QString m_docClipboardMol;   // C++-engine-only clipboard cache: set by copySelection/cutSelection,
                                   // read by pasteSelection. Mirrors the JS worker's module-level
                                   // _clipboard (90-dispatch.js:133-141, 40-serialize.js:120-123).
+    QJsonObject m_docClipboardExtras;
     SdfBatch m_sdfBatch;          // C++-engine-only staged batch, mirrors the JS worker's module-level
                                   // _sdfBatchRecords (40-serialize.js). Chemistry/Indigo work is
                                   // already fully implemented and tested in SdfBatch itself.

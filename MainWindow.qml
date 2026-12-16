@@ -160,7 +160,7 @@ ApplicationWindow {
     }
 
     property bool isProcessing: false
-    property bool explicitCheckPending: false
+    property int _explicitCheckReqId: 0
     property real canvasScaleX: 1.0
     property real canvasScaleY: 1.0
     property real zoomLevel: 1.0
@@ -266,9 +266,7 @@ ApplicationWindow {
         if (!activeSketch) return
         if (op === "check") {
             if (window.isProcessing) return
-            window.explicitCheckPending = true
             window.tagAsync("calc_props")
-            window.tagAsync("check")
             activeSketch.requestSerialize("check")
             return
         }
@@ -1159,17 +1157,16 @@ ApplicationWindow {
                 smartsSearchPopup.statusText = parsed.matchCount + " match" + (parsed.matchCount === 1 ? "" : "es") + (parsed.truncated ? " (showing first 200)" : "") + " found"
                 if (activeSketch) activeSketch.sendCommand("selectSubstructureMatches", [JSON.stringify(parsed)])
             }
-            function onCheckFinished(report) {
+            function onCheckFinished(requestId, report) {
                 // Inline check warnings (badges, red bonds) are driven by checkIssuesReady,
                 // which fires silently on every calc_props cycle. The modal dialog is
-                // explicit-only: opened solely when the user clicks the Validate button.
-                const wasExplicit = window.explicitCheckPending
-                window.explicitCheckPending = false  // also clear when the reply is discarded below
-                if (wasExplicit) {
-                    if (window.asyncTarget("check", "") !== activeCanvas) return
-                    taskDialogsGroup.checkResultDialog.reportText = report
-                    taskDialogsGroup.checkResultDialog.open()
-                }
+                // explicit-only: opened solely when the matching explicit Validate reply arrives.
+                if (requestId <= 0 || requestId !== window._explicitCheckReqId) return
+                window._explicitCheckReqId = 0
+                const target = window.calcTarget(requestId, false)
+                if (!target || target !== activeCanvas) return
+                taskDialogsGroup.checkResultDialog.reportText = report
+                taskDialogsGroup.checkResultDialog.open()
             }
             function onIupacNameReady(name, error, requestId) {
                 if (requestId !== window._iupacRequest) return   // a newer request is running
@@ -1187,16 +1184,30 @@ ApplicationWindow {
                 window.isProcessing = false
                 const pendingUrl = window._pendingBioImportUrl
                 window._pendingBioImportUrl = ""
-                let addedId = -1
-                if (molfile && pendingUrl.toString() !== "") {
-                    // File > Open: unsaved work keeps its own tab.
-                    addedId = window.freshTabIfUnsaved()
-                    window.tagAsync("biopolymer")
+                if (!molfile) {
+                    window.applyJobResult("biopolymer", "Load biopolymer", molfile)
+                    return
                 }
-                const tTag = window._asyncTags["biopolymer"]
+                const origTag = window._asyncTags["biopolymer"]
+                const origCanvas = window.asyncTarget("biopolymer", "Load biopolymer")
+                if (!origCanvas) return
+
+                let addedId = -1
+                let targetDocId = origTag ? origTag.docId : DocumentManager.activeDocId
+                if (pendingUrl.toString() !== "") {
+                    const origSketch = DocumentManager.documentFor(targetDocId)
+                    const origNeedsNewTab = origCanvas.isDirty || (!docFilePaths[targetDocId] && window.canvasHasAnyContent(origSketch))
+                    if (origNeedsNewTab) {
+                        window._tabBeforeOpen = DocumentManager.activeDocId
+                        DocumentManager.addDocument()
+                        addedId = DocumentManager.activeDocId
+                        targetDocId = addedId
+                        window.tagAsync("biopolymer")
+                    }
+                }
                 if (window.applyJobResult("biopolymer", "Load biopolymer", molfile)) {
-                    if (pendingUrl.toString() !== "" && tTag && tTag.docId !== undefined) {
-                        window.setImportedDocTitle(tTag.docId, pendingUrl)
+                    if (pendingUrl.toString() !== "" && targetDocId >= 0) {
+                        window.setImportedDocTitle(targetDocId, pendingUrl)
                     }
                     biopolymerDialog.onLoadSuccess()
                 } else {
@@ -1264,7 +1275,6 @@ ApplicationWindow {
                 render_svg: (data) => window.exportCurrentDocument(data, "svg"),
                 render_pdf: (data) => window.exportCurrentDocument(data, "pdf"),
                 render_png: (data) => window.exportCurrentDocument(data, "png"),
-                copy_image: (data) => window.copyDocumentAsImage(data),
                 render_grid: (data) => indigoSvc.renderReactionGridToFile(data, window.pendingRenderUrl, "pdf"),
                 automap: (data) => { window.tagAsync("mapping"); indigoSvc.autoMapReaction(data); },
                 ionize: (data) => { window.tagAsync("ionize"); indigoSvc.ionizeAtPh(data, window.pendingIonizePh); },
@@ -1286,7 +1296,11 @@ ApplicationWindow {
                 foldH: (data) => { window.isProcessing = true; window.tagAsync("foldH"); indigoSvc.foldHydrogens(data); },
                 normalize: (data) => { window.isProcessing = true; window.tagAsync("normalize"); indigoSvc.normalize(data); },
                 standardize: (data) => { window.isProcessing = true; window.tagAsync("standardize"); indigoSvc.standardize(data); },
-                check: (data) => indigoSvc.checkStructure(data, window.newCalcRequest(false)),
+                check: (data) => {
+                    const reqId = window.newCalcRequest(false);
+                    window._explicitCheckReqId = reqId;
+                    indigoSvc.checkStructure(data, reqId);
+                },
                 iupac_name: (data) => { window._iupacRequest = window.newCalcRequest(false); indigoSvc.generateIupacName(data, window._iupacRequest); },
                 calc_props: (data) => {
                     const calcId = window.newCalcRequest(true);
@@ -2098,6 +2112,7 @@ ApplicationWindow {
                                             d[modelData] = isDirty
                                             window.dirtyDocs = d
                                         }
+                                        onCopyImageFailed: window.reportCopyImage()
                                         Component.onCompleted: {
                                             if (modelData === DocumentManager.activeDocId) window.activeCanvas = canvasInstance
                                         }
@@ -2701,26 +2716,15 @@ ApplicationWindow {
         })
     }
 
-    function copyDocumentAsImage(projectJson) {
-        if (!canvasHasAnyContent(activeSketch)) {
-            reportCopyImage("the canvas is empty.")
-            return
-        }
-        ExportManager.copyProjectToClipboard(projectJson, {
-            showExplicitH: activeCanvas ? activeCanvas.showExplicitH : false
-        })
-    }
-    function reportCopyImage(why) {
-        messageDialogsGroup.workerErrorDialog.errorText = "Copy as Image: nothing was copied, " + why
+    function reportCopyImage() {
+        messageDialogsGroup.workerErrorDialog.errorText = "Copy as Image: nothing was copied. "
+            + (canvasHasAnyContent(activeSketch) ? "The picture could not be drawn." : "The canvas is empty.")
         messageDialogsGroup.workerErrorDialog.severe = false
         messageDialogsGroup.workerErrorDialog.open()
     }
 
     Connections {
         target: ExportManager
-        function onImageCopied(success, error) {
-            if (!success) window.reportCopyImage("the picture could not be drawn (" + error + ").")
-        }
         function onExportFinished(success, error) {
             // A successful export can still carry a note (e.g. some structures were skipped).
             if (!success || error) {

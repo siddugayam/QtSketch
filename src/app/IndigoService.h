@@ -106,7 +106,7 @@ Q_SIGNALS:
                          int heavyAtoms, bool isChiral, double mostAbundantMass,
                          int fragmentCount, int ringCount);
     void stereoDescriptorsReady(int requestId, const QString &jsonMap);
-    void checkFinished(const QString &report);
+    void checkFinished(int requestId, const QString &report);
     void checkIssuesReady(int requestId, const QString &structuredJson);
     void substructureSearchFinished(const QString &result, int requestId);
     void iupacNameReady(const QString &name, const QString &error, int requestId);

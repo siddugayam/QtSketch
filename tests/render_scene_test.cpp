@@ -750,7 +750,7 @@ int main(int argc, char** argv) {
             return false;
         };
         {
-            const QImage img = painter300.renderToImage(equilibrium);
+            const QImage img = painter300.exportToImage(equilibrium);
             CHECK(!img.isNull() && inkAt(equilibrium, img, 1.5, 0.0), "the equilibrium arrow has a shaft");
             CHECK(inkAt(equilibrium, img, 0.30, 0.1) && inkAt(equilibrium, img, 2.70, 0.1),
                   "both equilibrium heads lie inside the arrow");
@@ -767,11 +767,11 @@ int main(int argc, char** argv) {
         {
             RenderScene vertical, slanted;
             CHECK(textArrow(0.0, 6.0, vertical) && textArrow(6.0, 6.0, slanted), "arrows with text build");
-            const QImage img = painter300.renderToImage(vertical);
+            const QImage img = painter300.exportToImage(vertical);
             CHECK(!inkInRect(vertical, img, 0.08, 2.0, 0.13, 4.0) && !inkInRect(vertical, img, -1.0, 2.0, -0.08, 4.0)
                       && inkInRect(vertical, img, 0.2, 2.5, 1.5, 3.5),
                   "text of a vertical arrow stands beside the line");
-            const QImage diag = painter300.renderToImage(slanted);
+            const QImage diag = painter300.exportToImage(slanted);
             bool clear = true;
             for (double t = 1.5; t < 4.5; t += 0.02)
                 if (inkAt(slanted, diag, t + 0.08, t - 0.08) || inkAt(slanted, diag, t - 0.08, t + 0.08)) clear = false;
@@ -792,7 +792,7 @@ int main(int argc, char** argv) {
         {
             RenderScene s2;
             s2.build(twoCarbons(2, 0, QStringLiteral("C")), style, page);
-            const QImage img = painter300.renderToImage(s2);
+            const QImage img = painter300.exportToImage(s2);
             CHECK(inkAt(s2, img, 0.75, 0.18) && inkAt(s2, img, 0.28, 0.18) && inkAt(s2, img, 1.22, 0.18),
                   "the second line of a double bond lies 0.18 from the first");
             CHECK(!inkAt(s2, img, 0.14, 0.18) && !inkAt(s2, img, 1.36, 0.18),
@@ -805,19 +805,19 @@ int main(int argc, char** argv) {
             mapped.build(twoCarbons(1, 12, QStringLiteral("C")), style, page);
             hetero.build(twoCarbons(1, 0, QStringLiteral("N")), style, page);
             heteroMapped.build(twoCarbons(1, 12, QStringLiteral("N")), style, page);
-            const QImage plainImg = painter300.renderToImage(plain);
-            const QImage mappedImg = painter300.renderToImage(mapped);
+            const QImage plainImg = painter300.exportToImage(plain);
+            const QImage mappedImg = painter300.exportToImage(mapped);
             CHECK(mapped.modelBounds().width() > plain.modelBounds().width() + 0.1,
                   "the bounds include the map number of a plain carbon");
             CHECK(inkInRect(mapped, mappedImg, -0.9, -0.3, -0.06, 0.3), "a plain carbon shows its map number");
             CHECK(heteroMapped.modelBounds().top() <= hetero.modelBounds().top()
-                      && painter300.renderToImage(heteroMapped) != painter300.renderToImage(hetero),
+                      && painter300.exportToImage(heteroMapped) != painter300.exportToImage(hetero),
                   "a labelled atom shows its map number");
             RenderPrimitives p = twoCarbons(1, 0, QStringLiteral("N"));
             p.atoms[0].cipLabel = QStringLiteral("R");
             p.atoms[0].attachmentPoints = 1;
             marks.build(p, style, page);
-            CHECK(painter300.renderToImage(marks) == painter300.renderToImage(hetero),
+            CHECK(painter300.exportToImage(marks) == painter300.exportToImage(hetero),
                   "R/S labels and attachment-point marks are left out");
             CHECK(!plainImg.isNull(), "setup: the plain picture renders");
         }
@@ -878,6 +878,11 @@ int main(int argc, char** argv) {
               "SVG export to an unwritable path returns false with an error");
         CHECK(!pdfBad.exportToFile(filled, badPdf) && !pdfBad.lastError().isEmpty(),
               "PDF export to an unwritable path returns false with an error");
+
+        PngExporter pngExp;
+        const QImage img = pngExp.exportToImage(filled);
+        CHECK(!img.isNull() && img.width() > 0 && img.height() > 0 && pngExp.lastError().isEmpty(),
+              "PngExporter::exportToImage renders a non-empty QImage");
     }
 
     std::printf("\nSummary: %d passed, %d failed.\n", g_pass, g_fail);

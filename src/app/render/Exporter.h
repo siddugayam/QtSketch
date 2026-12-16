@@ -53,6 +53,7 @@ public:
     ~PdfExporter();
 
     bool exportToFile(const RenderScene& scene, const QString& filePath) override;
+    QImage exportToImage(const RenderScene& scene);
 
     // Options
     QVariantMap exportOptions() const override;
@@ -81,6 +82,7 @@ public:
     ~SvgExporter();
 
     bool exportToFile(const RenderScene& scene, const QString& filePath) override;
+    QImage exportToImage(const RenderScene& scene);
 
     // Options
     QVariantMap exportOptions() const override;
@@ -104,10 +106,9 @@ public:
     ~PngExporter();
 
     bool exportToFile(const RenderScene& scene, const QString& filePath) override;
-
     // The picture that exportToFile writes, also used by Copy as Image.
     // Null on failure; lastError() then says why.
-    QImage renderToImage(const RenderScene& scene);
+    QImage exportToImage(const RenderScene& scene);
 
     // Options
     QVariantMap exportOptions() const override;

@@ -11,6 +11,7 @@
 #include "indigo.h"
 #include <QFile>
 #include <QDir>
+#include <QJsonObject>
 
 static int g_pass = 0, g_fail = 0;
 #define CHECK(cond, name) do { \
@@ -3602,14 +3603,15 @@ static void test_deleteSelectionEntitiesWholePillRedoAfterUndo() {
     doc.selection().atoms.insert(sid);   // whole-pill selection: the SGroupId stands in
                                           // for its atoms in m_selection.atoms, per spec.
     doc.deleteSelectionEntities();
-    CHECK(mol.sgroupIds().isEmpty(), "first delete: sgroup gone");
+    CHECK(mol.sgroupIds().isEmpty() && mol.atomCount() == 0, "first delete: sgroup and member atoms gone");
 
     doc.undo();
-    CHECK(mol.sgroupIds().size() == 1, "undo: sgroup restored (fresh SGroupId)");
+    CHECK(mol.sgroupIds().size() == 1 && mol.atomCount() == 3,
+          "undo: sgroup and member atoms restored (fresh SGroupId)");
 
     doc.redo();
-    CHECK(mol.sgroupIds().isEmpty(),
-          "REQUIRED regression check: redo after undo removes the RESTORED sgroup's fresh id, "
+    CHECK(mol.sgroupIds().isEmpty() && mol.atomCount() == 0,
+          "REQUIRED regression check: redo after undo removes the RESTORED sgroup's fresh id and atoms, "
           "not the stale original one");
 }
 
@@ -5277,9 +5279,16 @@ static void test_sweep7Regressions() {
         doc.molecule().setBondReactingCenter(bond, 4);
         doc.molecule().setAtomRxnRole(a, 1);
         doc.selectAll();
-        const QString text = doc.copySelection();
+        QJsonObject extras;
+        const QString text = doc.copySelection(false, true, &extras);
+        DocumentState plain;
+        plain.insertStructureAt(text, 0, 0);
+        int plainMaps = 0;
+        for (AtomId id : plain.molecule().atomIds()) plainMaps += plain.molecule().atomAAM(id) == 3;
+        CHECK(plainMaps == 0, "external/plain paste without extras does not inherit internal metadata");
+
         DocumentState other;
-        other.insertStructureAt(text, 0, 0);
+        other.insertStructureAt(text, 0, 0, extras);
         const EditableMolecule& mol = other.molecule();
         int maps = 0, lists = 0, roles = 0, centers = 0;
         for (AtomId id : mol.atomIds()) {
@@ -5343,11 +5352,12 @@ static void test_sweep7Regressions() {
         const AtomId a = doc.addAtom(QStringLiteral("C"), 0, 0), b = doc.addAtom(QStringLiteral("O"), 5, 0);
         doc.setAtomMapping(a, 7);
         doc.selectAtom(a);
-        const QString copied = doc.copySelection();
+        QJsonObject extras;
+        const QString copied = doc.copySelection(false, true, &extras);
         doc.clearSelection();
         doc.selectAtom(b);
         doc.copySelection(/*forNaming=*/false, /*forClipboard=*/false);
-        doc.insertStructureAt(copied, -5, -5);
+        doc.insertStructureAt(copied, -5, -5, extras);
         int mapped = 0;
         for (AtomId id : doc.molecule().atomIds()) if (doc.molecule().atomAAM(id) == 7) ++mapped;
         CHECK(mapped == 2, "paste keeps the atom map after the selection was read as a template");
@@ -5422,6 +5432,61 @@ static void test_sweep7Regressions() {
         cage.insertLibraryTemplateFused(lib, QStringLiteral("fullerene C60"), 0, 0, -1);
         CHECK(cage.molecule().atomCount() == 60 && cage.molecule().bondCount() == 90,
               "C60 keeps its 60 atoms although some overlap in the drawing");
+    }
+    {
+        // Selecting only a crossing bond by rectangle must not drag its unselected endpoints.
+        DocumentState doc;
+        const AtomId a = doc.addAtom(QStringLiteral("C"), 0.0, 0.0);
+        const AtomId b = doc.addAtom(QStringLiteral("C"), 20.0, 0.0);
+        doc.addBond(a, b, 1);
+        doc.selectByRect(5.0, -5.0, 15.0, 5.0);
+        CHECK(doc.selection().bonds.size() == 1 && doc.selection().atoms.isEmpty(),
+              "selectByRect selects crossing bond without selecting endpoints");
+        doc.moveSelectionLive(10.0, 10.0);
+        doc.commitMove();
+        double ax = 0.0, ay = 0.0, bx = 0.0, by = 0.0;
+        doc.molecule().atomPos(a, ax, ay);
+        doc.molecule().atomPos(b, bx, by);
+        CHECK(std::abs(ax - 0.0) < 1e-6 && std::abs(bx - 20.0) < 1e-6,
+              "dragging with only a rect-crossing bond selected leaves endpoints stationary");
+    }
+    {
+        // setBondStereo round-trip must preserve existing ABS/OR/AND enhanced stereo groups.
+        DocumentState doc;
+        const int h = indigoLoadMoleculeFromString("C[C@H](F)Cl.C[C@@H](O)Br |o1:1,&1:5|");
+        indigoLayout(h);
+        doc.deserializeMol(QString::fromUtf8(indigoMolfile(h)), true);
+        indigoFree(h);
+        const QString beforeMf = doc.molecule().toMolfile().value;
+        CHECK(beforeMf.contains(QStringLiteral("STEREL")) && beforeMf.contains(QStringLiteral("STERAC")),
+              "setup: structure with two chiral centers has STEREL (OR1) and STERAC (AND1)");
+        BondId wedgeToClear = -1;
+        for (BondId bid : doc.molecule().bondIds()) {
+            if (doc.molecule().bondStereoDirection(bid) != 0) { wedgeToClear = bid; break; }
+        }
+        CHECK(wedgeToClear >= 0, "setup: found a wedged stereo bond on the first component");
+        if (wedgeToClear >= 0) {
+            doc.setBondStereo(wedgeToClear, EditableMolecule::Direction::None);
+            CHECK(doc.molecule().toMolfile().value.contains(QStringLiteral("STERAC")),
+                  "setBondStereo preserves remaining AND1 enhanced stereo group");
+        }
+    }
+    {
+        // Setting an attachment point loads the structure again; the stereo groups must stay.
+        DocumentState doc;
+        const int h = indigoLoadMoleculeFromString("CC[C@H](F)Cl.C[C@@H](O)Br |o1:2,&1:6|");
+        indigoLayout(h);
+        doc.deserializeMol(QString::fromUtf8(indigoMolfile(h)), true);
+        indigoFree(h);
+        const auto groups = [&doc]() {
+            const QString mf = doc.molecule().toMolfile().value;
+            return mf.contains(QStringLiteral("STEREL")) && mf.contains(QStringLiteral("STERAC"));
+        };
+        CHECK(groups(), "setup: the structure has an OR and an AND stereo group");
+        if (!doc.molecule().atomIds().isEmpty()) {
+            doc.setAttachmentPoint(doc.molecule().atomIdsInIndigoOrder().first(), 1);
+            CHECK(groups(), "an attachment point keeps the OR and AND stereo groups");
+        }
     }
 }
 
