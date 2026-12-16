@@ -194,6 +194,8 @@ qt_add_qml_module(sketch
 
         js/Selection.js
         js/ToolLabels.js
+        js/PageSizes.js
+        js/RecentFiles.js
         js/ThumbnailPainter.js
     RESOURCES
         fonts/materialdesignicons-webfont.ttf
@@ -750,6 +752,11 @@ target_include_directories(indigo_service_test PRIVATE
 target_link_libraries(indigo_service_test PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Concurrent molecule_model iupac_naming
     ${INDIGO_LIB} ${INDIGO_INCHI_LIB} ${INDIGO_RENDERER_LIB})
 add_test(NAME indigo_service_test COMMAND indigo_service_test)
+
+qt_add_executable(ui_logic_test tests/ui_logic_test.cpp)
+target_compile_definitions(ui_logic_test PRIVATE SKETCH_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(ui_logic_test PRIVATE Qt6::Core Qt6::Qml)
+add_test(NAME ui_logic_test COMMAND ui_logic_test)
 
 qt_add_executable(render_primitives_to_variant_test tests/render_primitives_to_variant_test.cpp)
 target_link_libraries(render_primitives_to_variant_test PRIVATE molecule_model)

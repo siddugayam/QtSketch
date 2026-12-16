@@ -304,17 +304,17 @@ void IndigoService::checkStructure(const QString &molfile, int requestId) {
     });
 }
 
-void IndigoService::generateIupacName(const QString &molfile) {
+void IndigoService::generateIupacName(const QString &molfile, int requestId) {
     if (molfile.isEmpty()) {
-        emit iupacNameReady("", "No structure provided.");
+        emit iupacNameReady("", "No structure provided.", requestId);
         return;
     }
     if (isReactionFormat(molfile)) {
-        emit iupacNameReady("", "IUPAC name generation is not supported for reactions.");
+        emit iupacNameReady("", "IUPAC name generation is not supported for reactions.", requestId);
         return;
     }
     QPointer<IndigoService> self = this;
-    (void)QtConcurrent::run([self, molfile]() {
+    (void)QtConcurrent::run([self, molfile, requestId]() {
         QString name, error;
         unsigned long long sid = indigoAllocSessionId();
         indigoSetSessionId(sid);
@@ -339,19 +339,19 @@ void IndigoService::generateIupacName(const QString &molfile) {
         }
         indigoInchiDispose(sid);
         indigoReleaseSessionId(sid);
-        emitOnGuiThread(self, [name, error](IndigoService *s) {
-            emit s->iupacNameReady(name, error);
+        emitOnGuiThread(self, [name, error, requestId](IndigoService *s) {
+            emit s->iupacNameReady(name, error, requestId);
         });
     });
 }
 
-void IndigoService::substructureSearch(const QString &molfile, const QString &smarts) {
+void IndigoService::substructureSearch(const QString &molfile, const QString &smarts, int requestId) {
     if (molfile.isEmpty() || smarts.isEmpty() || isReactionFormat(molfile)) {
-        emit substructureSearchFinished("{\"error\":\"No structure or empty pattern\"}");
+        emit substructureSearchFinished("{\"error\":\"No structure or empty pattern\"}", requestId);
         return;
     }
     QPointer<IndigoService> self = this;
-    (void)QtConcurrent::run([self, molfile, smarts]() {
+    (void)QtConcurrent::run([self, molfile, smarts, requestId]() {
         QString result;
         unsigned long long sid = indigoAllocSessionId();
         indigoSetSessionId(sid);
@@ -414,7 +414,7 @@ void IndigoService::substructureSearch(const QString &molfile, const QString &sm
             result = "{\"error\":\"Unknown exception\"}";
         }
         indigoReleaseSessionId(sid);
-        emitOnGuiThread(self, [result](IndigoService *s) { emit s->substructureSearchFinished(result); });
+        emitOnGuiThread(self, [result, requestId](IndigoService *s) { emit s->substructureSearchFinished(result, requestId); });
     });
 }
 

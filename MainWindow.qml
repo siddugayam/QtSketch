@@ -6,6 +6,8 @@ import QtQuick.Dialogs
 import QtCore
 import "js/Selection.js" as Selection
 import "js/ToolLabels.js" as ToolLabels
+import "js/PageSizes.js" as PageSizes
+import "js/RecentFiles.js" as RecentFiles
 
 ApplicationWindow {
     id: window
@@ -164,6 +166,8 @@ ApplicationWindow {
     property real zoomLevel: 1.0
     property real pixelsPerCm: 37.8
     property var pageMargins: ({ left: 2.0, right: 2.0, top: 2.0, bottom: 2.0 })
+    // Page of the active document, in millimetres (see syncUiFromDocumentPageSettings).
+    property var pageMm: ({ w: 210, h: 297 })
 
     // The currently-visible ChemCanvas instance and its bound document. Resolved once the
     // per-document Repeater below has instantiated at least one activeCanvas.
@@ -190,14 +194,16 @@ ApplicationWindow {
             AppController.setV8Process(activeCanvas.sketch)
             const docId = DocumentManager.activeDocId
             if (!docFilePaths[docId] && !dirtyDocs[docId] && !canvasHasAnyContent(activeCanvas.sketch)) {
-                window.syncActivePageSettings()
+                window.initPageSettings()
             } else {
                 window.syncUiFromDocumentPageSettings(activeCanvas.sketch.getPageSettings())
             }
             // Properties/stereo/check badges only refresh for the active document —
             // kick the debounce so a newly focused tab isn't stale until its next edit.
             propUpdateTimer.restart()
-            activeCanvas.sketch.sendCommand("getClipboardPreview", [])
+            // A paste armed by a copy stays in the tab where the copy was made: after a tab
+            // switch a click on the canvas must not paste. Paste and Ctrl+V still work.
+            activeCanvas.clipboardPreview = null
         }
     }
 
@@ -238,28 +244,11 @@ ApplicationWindow {
         fileIO.remove(appData + "/recovery/autosave_" + rid + ".ket")
     }
 
-    // Recent files are stored joined by "|", which is a legal character in a file
-    // name. Store it percent-encoded so one such file is not split into two entries.
-    function recentFileKey(fileUrl) {
-        return fileUrl.toString().replace(/\|/g, "%7C")
-    }
     function addRecentFile(fileUrl) {
-        if (!fileUrl) return
-        var path = recentFileKey(fileUrl)
-        if (path === "") return
-        var files = uiSettings.recentFilesJoined ? uiSettings.recentFilesJoined.split("|") : []
-        var idx = files.indexOf(path)
-        if (idx !== -1) files.splice(idx, 1)
-        files.unshift(path)
-        if (files.length > 5) files = files.slice(0, 5)
-        uiSettings.recentFilesJoined = files.join("|")
+        if (fileUrl) uiSettings.recentFiles = RecentFiles.add(uiSettings.recentFiles, fileUrl.toString())
     }
     function removeRecentFile(fileUrl) {
-        var files = uiSettings.recentFilesJoined ? uiSettings.recentFilesJoined.split("|") : []
-        var idx = files.indexOf(recentFileKey(fileUrl))
-        if (idx === -1) return
-        files.splice(idx, 1)
-        uiSettings.recentFilesJoined = files.join("|")
+        uiSettings.recentFiles = RecentFiles.remove(uiSettings.recentFiles, fileUrl.toString())
     }
     // Declared on window (root), not a nested Item, and called everywhere as
     // window.executeStructureOp(...) — the Structure menu's MenuItemRow children get
@@ -357,13 +346,16 @@ ApplicationWindow {
         }
         return canvas
     }
-    // calc_props replies carry the id of the request that produced them, so a
+    // calc_props, name and substructure-search replies carry the id of the request that produced them, so a
     // slow reply for one tab cannot land in another. Only the latest calc
     // request may update the panels; the check command gets an id too but
     // does not supersede a calculation.
     property int _calcSeq: 0
     property int _calcLatest: 0
     property var _calcTags: ({})
+    // Latest name and substructure-search requests; replies to older ones are dropped.
+    property int _iupacRequest: 0
+    property int _smartsRequest: 0
     function newCalcRequest(supersede) {
         const id = ++_calcSeq
         const t = _calcTags
@@ -712,14 +704,19 @@ ApplicationWindow {
         category: "ui"
         property bool compactDensity: true
         property bool cpkColorsEnabled: true
-        property string recentFilesJoined: ""
+        property string recentFiles: "[]"       // JSON array, see js/RecentFiles.js
+        property string recentFilesJoined: ""   // read once by Component.onCompleted, then empty
         property bool fgFullStructure: true
         property string panelState: "docked"
         property real floatingPanelX: -1
         property real floatingPanelY: -1
-        property string pageSize: "A4"
+        property string pageSize: "A4"          // for new documents; each document keeps its own size
     }
     Component.onCompleted: {
+        if (uiSettings.recentFilesJoined !== "") {
+            uiSettings.recentFiles = RecentFiles.fromJoined(uiSettings.recentFilesJoined)
+            uiSettings.recentFilesJoined = ""
+        }
         Theme.compactDensity = uiSettings.compactDensity
         Theme.cpkColorsEnabled = uiSettings.cpkColorsEnabled
         AppController.fgFullStructure = uiSettings.fgFullStructure
@@ -1149,8 +1146,8 @@ ApplicationWindow {
                 if (!activeCanvas || window.calcTarget(requestId, requestId === window._calcLatest) !== activeCanvas) return
                 if (activeSketch) activeSketch.setCheckIssues(structuredJson)
             }
-            function onSubstructureSearchFinished(resultJson) {
-                if (window.asyncTarget("smarts", "") !== activeCanvas) return
+            function onSubstructureSearchFinished(resultJson, requestId) {
+                if (requestId !== window._smartsRequest || !activeCanvas || window.calcTarget(requestId, false) !== activeCanvas) return
                 const parsed = JSON.parse(resultJson)
                 if (parsed.error) {
                     smartsSearchPopup.statusIsError = true
@@ -1173,9 +1170,10 @@ ApplicationWindow {
                     taskDialogsGroup.checkResultDialog.open()
                 }
             }
-            function onIupacNameReady(name, error) {
+            function onIupacNameReady(name, error, requestId) {
+                if (requestId !== window._iupacRequest) return   // a newer request is running
                 // Drop a name computed for another tab or an older structure.
-                const target = window.asyncTarget("iupac", "")
+                const target = window.calcTarget(requestId, false)
                 if (!target || target !== activeCanvas) { name = ""; error = "" }
                 propPanel.iupacLoading = false
                 propPanel.iupacName = name
@@ -1288,7 +1286,7 @@ ApplicationWindow {
                 normalize: (data) => { window.isProcessing = true; window.tagAsync("normalize"); indigoSvc.normalize(data); },
                 standardize: (data) => { window.isProcessing = true; window.tagAsync("standardize"); indigoSvc.standardize(data); },
                 check: (data) => indigoSvc.checkStructure(data, window.newCalcRequest(false)),
-                iupac_name: (data) => { window.tagAsync("iupac"); indigoSvc.generateIupacName(data); },
+                iupac_name: (data) => { window._iupacRequest = window.newCalcRequest(false); indigoSvc.generateIupacName(data, window._iupacRequest); },
                 calc_props: (data) => {
                     const calcId = window.newCalcRequest(true);
                     indigoSvc.calcProperties(data, calcId);
@@ -1393,8 +1391,8 @@ ApplicationWindow {
                     }
                 },
                 smarts_search: (data) => {
-                    window.tagAsync("smarts");
-                    indigoSvc.substructureSearch(data, window.pendingSmartsQuery);
+                    window._smartsRequest = window.newCalcRequest(false);
+                    indigoSvc.substructureSearch(data, window.pendingSmartsQuery, window._smartsRequest);
                 },
                 mol_name: (data) => {
                     propPanel.molName = data;
@@ -1417,6 +1415,9 @@ ApplicationWindow {
                 if (handler) handler(data);
             }
             function onStateUpdated(state, selection, dirty, undoState, redoState, result) {
+                // Undo, redo and Settings can change the page.
+                if (activeCanvas && activeCanvas.sketch === activeSketch)
+                    window.syncUiFromDocumentPageSettings(activeSketch.getPageSettings())
                 if (result !== "stereoUpdated" && result !== "checkUpdated" && result !== "selectionOnly") {
                     propUpdateTimer.restart()
                     // A generated name is only valid for the exact structure it was
@@ -1629,7 +1630,7 @@ ApplicationWindow {
                         property real zoom: window.zoomLevel
                         property real docX: docRect.x
                         property var margins: window.pageMargins
-                        property string pageSize: uiSettings.pageSize
+                        property var pageMm: window.pageMm
 
                         readonly property real cmPixels: window.pixelsPerCm * zoom
                         readonly property real startX: docX - scrollX
@@ -1669,7 +1670,7 @@ ApplicationWindow {
                         onDocXChanged: requestPaint()
                         onWidthChanged: requestPaint()
                         onMarginsChanged: requestPaint()
-                        onPageSizeChanged: requestPaint()
+                        onPageMmChanged: requestPaint()
 
                         onPaint: {
                             const d = dpr;
@@ -1706,7 +1707,7 @@ ApplicationWindow {
                             ctx.globalAlpha = 0.15;
                             ctx.fillStyle = Theme.rulerColor;
 
-                            const pWidthMm = window.pageSizeMm(uiSettings.pageSize).w;
+                            const pWidthMm = window.pageMm.w;
                             const marginLeftPx = startX + (window.pageMargins.left * cmPixels);
                             const marginRightPx = startX + ((pWidthMm/10 - window.pageMargins.right) * cmPixels);
                             const pageWidthPx = startX + ((pWidthMm/10) * cmPixels);
@@ -1751,7 +1752,7 @@ ApplicationWindow {
                                     let deltaCm = deltaX / parent.cmPixels
                                     let newMargin = marginStartX + deltaCm
 
-                                    let pWidthCm = window.pageSizeMm(uiSettings.pageSize).w / 10
+                                    let pWidthCm = window.pageMm.w / 10
                                     let maxMargin = pWidthCm - window.pageMargins.right - 1.0
                                     newMargin = Math.max(0.0, Math.min(newMargin, maxMargin))
 
@@ -1764,7 +1765,7 @@ ApplicationWindow {
                                     window.pageMargins = margins
                                 }
                             }
-                            onReleased: window.syncActivePageSettings()
+                            onReleased: window.commitPageSettings()
                         }
 
                         MouseArea {
@@ -1772,7 +1773,7 @@ ApplicationWindow {
                             width: 6
                             height: parent.height
                             x: {
-                                let pWidthCm = window.pageSizeMm(uiSettings.pageSize).w / 10
+                                let pWidthCm = window.pageMm.w / 10
                                 return parent.startX + ((pWidthCm - window.pageMargins.right) * parent.cmPixels) - 3
                             }
                             y: 0
@@ -1794,7 +1795,7 @@ ApplicationWindow {
                                     let deltaCm = deltaX / parent.cmPixels
                                     let newMargin = marginStartX - deltaCm
 
-                                    let pWidthCm = window.pageSizeMm(uiSettings.pageSize).w / 10
+                                    let pWidthCm = window.pageMm.w / 10
                                     let maxMargin = pWidthCm - window.pageMargins.left - 1.0
                                     newMargin = Math.max(0.0, Math.min(newMargin, maxMargin))
 
@@ -1807,7 +1808,7 @@ ApplicationWindow {
                                     window.pageMargins = margins
                                 }
                             }
-                            onReleased: window.syncActivePageSettings()
+                            onReleased: window.commitPageSettings()
                         }
                     }
                 }
@@ -1838,7 +1839,7 @@ ApplicationWindow {
                             property real zoom: window.zoomLevel
                             property real docY: docRect.y
                             property var margins: window.pageMargins
-                            property string pageSize: uiSettings.pageSize
+                            property var pageMm: window.pageMm
 
                             readonly property real cmPixels: window.pixelsPerCm * zoom
                             readonly property real startY: docY - scrollY
@@ -1878,7 +1879,7 @@ ApplicationWindow {
                             onDocYChanged: requestPaint()
                             onHeightChanged: requestPaint()
                             onMarginsChanged: requestPaint()
-                            onPageSizeChanged: requestPaint()
+                            onPageMmChanged: requestPaint()
 
                             onPaint: {
                                 const d = dpr;
@@ -1915,7 +1916,7 @@ ApplicationWindow {
                                 ctx.globalAlpha = 0.15;
                                 ctx.fillStyle = Theme.rulerColor;
 
-                                const pHeightMm = window.pageSizeMm(uiSettings.pageSize).h;
+                                const pHeightMm = window.pageMm.h;
                                 const marginTopPx = startY + (window.pageMargins.top * cmPixels);
                                 const marginBottomPx = startY + ((pHeightMm/10 - window.pageMargins.bottom) * cmPixels);
                                 const pageHeightPx = startY + ((pHeightMm/10) * cmPixels);
@@ -1960,7 +1961,7 @@ ApplicationWindow {
                                         let deltaCm = deltaY / parent.cmPixels
                                         let newMargin = marginStartY + deltaCm
 
-                                        let pHeightCm = window.pageSizeMm(uiSettings.pageSize).h / 10
+                                        let pHeightCm = window.pageMm.h / 10
                                         let maxMargin = pHeightCm - window.pageMargins.bottom - 1.0
                                         newMargin = Math.max(0.0, Math.min(newMargin, maxMargin))
 
@@ -1973,7 +1974,7 @@ ApplicationWindow {
                                         window.pageMargins = margins
                                     }
                                 }
-                                onReleased: window.syncActivePageSettings()
+                                onReleased: window.commitPageSettings()
                             }
 
                             MouseArea {
@@ -1982,7 +1983,7 @@ ApplicationWindow {
                                 height: 6
                                 x: 0
                                 y: {
-                                    const pHeightCm = window.pageSizeMm(uiSettings.pageSize).h / 10
+                                    const pHeightCm = window.pageMm.h / 10
                                     return parent.startY + ((pHeightCm - window.pageMargins.bottom) * parent.cmPixels) - 3
                                 }
                                 cursorShape: Qt.SizeVerCursor
@@ -2003,7 +2004,7 @@ ApplicationWindow {
                                         let deltaCm = deltaY / parent.cmPixels
                                         let newMargin = marginStartY - deltaCm
 
-                                        let pHeightCm = window.pageSizeMm(uiSettings.pageSize).h / 10
+                                        let pHeightCm = window.pageMm.h / 10
                                         let maxMargin = pHeightCm - window.pageMargins.top - 1.0
                                         newMargin = Math.max(0.0, Math.min(newMargin, maxMargin))
 
@@ -2016,7 +2017,7 @@ ApplicationWindow {
                                         window.pageMargins = margins
                                     }
                                 }
-                                onReleased: window.syncActivePageSettings()
+                                onReleased: window.commitPageSettings()
                             }
                         }
                     }
@@ -2069,24 +2070,8 @@ ApplicationWindow {
 
                             Rectangle {
                                 id: docRect
-                                width: {
-                                    switch(uiSettings.pageSize) {
-                                        case "A4": return 794;
-                                        case "A3": return 1123;
-                                        case "A5": return 559;
-                                        case "Letter": return 816;
-                                        default: return 794;
-                                    }
-                                }
-                                height: {
-                                    switch(uiSettings.pageSize) {
-                                        case "A4": return 1123;
-                                        case "A3": return 1587;
-                                        case "A5": return 794;
-                                        case "Letter": return 1056;
-                                        default: return 1123;
-                                    }
-                                }
+                                width: Math.round(window.pageMm.w * window.pixelsPerCm / 10)
+                                height: Math.round(window.pageMm.h * window.pixelsPerCm / 10)
                                 color: Theme.surface
                                 scale: window.zoomLevel
                                 transformOrigin: Item.TopLeft
@@ -2644,16 +2629,6 @@ ApplicationWindow {
     property string pendingSimilarityRef: ""
     property double pendingIonizePh: 7.4
 
-    function pageSizeMm(name) {
-        switch (name) {
-            case "A4": return { w: 210, h: 297 }
-            case "A3": return { w: 297, h: 420 }
-            case "A5": return { w: 148, h: 210 }
-            case "Letter": return { w: 215.9, h: 279.4 }
-            default: return { w: 210, h: 297 }
-        }
-    }
-
     function printToPdf() {
         if (!activeCanvas) return
         fileDialogsGroup.pdfSaveDialog.open()
@@ -2670,34 +2645,39 @@ ApplicationWindow {
         if (!ps) return
         const w = ps.widthMm || 210
         const h = ps.heightMm || 297
-        const sizes = ["A4", "A3", "A5", "Letter"]
-        for (let i = 0; i < sizes.length; ++i) {
-            const ref = pageSizeMm(sizes[i])
-            if ((Math.abs(w - ref.w) < 0.6 && Math.abs(h - ref.h) < 0.6) ||
-                (Math.abs(w - ref.h) < 0.6 && Math.abs(h - ref.w) < 0.6)) {
-                if (uiSettings.pageSize !== sizes[i]) uiSettings.pageSize = sizes[i]
-                break
-            }
-        }
-        window.pageMargins = {
-            left: (ps.marginLeftMm !== undefined ? ps.marginLeftMm : 20) / 10.0,
-            right: (ps.marginRightMm !== undefined ? ps.marginRightMm : 20) / 10.0,
-            top: (ps.marginTopMm !== undefined ? ps.marginTopMm : 20) / 10.0,
-            bottom: (ps.marginBottomMm !== undefined ? ps.marginBottomMm : 20) / 10.0
-        }
+        if (pageMm.w !== w || pageMm.h !== h) pageMm = { w: w, h: h }
+        const cm = (mm) => (mm !== undefined ? mm : 20) / 10.0
+        const m = { left: cm(ps.marginLeftMm), right: cm(ps.marginRightMm),
+                    top: cm(ps.marginTopMm), bottom: cm(ps.marginBottomMm) }
+        if (pageMargins.left !== m.left || pageMargins.right !== m.right ||
+            pageMargins.top !== m.top || pageMargins.bottom !== m.bottom) pageMargins = m
     }
 
-    function syncActivePageSettings() {
+    function pageSettingsFromUi() {
+        return {
+            widthMm: pageMm.w,
+            heightMm: pageMm.h,
+            marginLeftMm: pageMargins.left * 10,
+            marginRightMm: pageMargins.right * 10,
+            marginTopMm: pageMargins.top * 10,
+            marginBottomMm: pageMargins.bottom * 10
+        }
+    }
+    // An empty tab that was never saved takes the size last chosen, without an undo step.
+    function initPageSettings() {
         if (!activeSketch) return
-        const sz = window.pageSizeMm(uiSettings.pageSize)
-        activeSketch.syncPageSettingsDirect({
-            widthMm: sz.w,
-            heightMm: sz.h,
-            marginLeftMm: window.pageMargins.left * 10,
-            marginRightMm: window.pageMargins.right * 10,
-            marginTopMm: window.pageMargins.top * 10,
-            marginBottomMm: window.pageMargins.bottom * 10
-        })
+        pageMm = PageSizes.sizeMm(uiSettings.pageSize)
+        activeSketch.syncPageSettingsDirect(pageSettingsFromUi())
+    }
+    // A change by the user (ruler margins, page-size box): one undo step, and the tab is modified.
+    function commitPageSettings() {
+        if (activeSketch) activeSketch.setPageSettings(pageSettingsFromUi())
+    }
+    // used by PropertyPanel.qml
+    function choosePageSize(name) {
+        uiSettings.pageSize = name
+        pageMm = PageSizes.sizeMm(name)
+        commitPageSettings()
     }
 
     function exportCurrentDocument(projectJson, format) {

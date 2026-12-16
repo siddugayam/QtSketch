@@ -5,6 +5,7 @@
 #include <cmath>
 #include <QEventLoop>
 #include <QFile>
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -173,6 +174,38 @@ static void testBatchFiles() {
           "an RDF file of reactions gives reaction records");
 }
 
+// A reply carries the number of its request, so two requests that overlap cannot be mixed up.
+static void testRequestNumbers() {
+    IndigoService& service = *g_service;
+    QHash<int, QString> names, searches;
+    QEventLoop loop;
+    auto done = [&]() { if (names.size() == 3 && searches.size() == 3) loop.quit(); };
+    QObject::connect(&service, &IndigoService::iupacNameReady, &loop,
+                     [&](const QString& name, const QString& error, int id) { names[id] = name + error; done(); });
+    QObject::connect(&service, &IndigoService::substructureSearchFinished, &loop,
+                     [&](const QString& result, int id) {
+                         const QJsonObject o = QJsonDocument::fromJson(result.toUtf8()).object();
+                         searches[id] = o.contains("error") ? QStringLiteral("error") : QString::number(o["matchCount"].toInt());
+                         done();
+                     });
+    QTimer::singleShot(60000, &loop, &QEventLoop::quit);
+    QTimer::singleShot(0, &loop, [&]() {
+        service.generateIupacName("CCO", 11);
+        service.generateIupacName("CC", 12);
+        service.generateIupacName("", 13);
+        service.substructureSearch("CCO", "[#6]", 21);
+        service.substructureSearch("CCCCC", "[#6]", 22);
+        service.substructureSearch("CCO", "", 23);
+    });
+    loop.exec();
+    CHECK(names.value(11) == QLatin1String("ethanol") && names.value(12) == QLatin1String("ethane"),
+          "each name comes back with the number of its request");
+    CHECK(!names.value(13).isEmpty(), "a refused name request is answered with its number too");
+    CHECK(searches.value(21) == QLatin1String("2") && searches.value(22) == QLatin1String("5"),
+          "each search result comes back with the number of its request");
+    CHECK(searches.value(23) == QLatin1String("error"), "a refused search is answered with its number too");
+}
+
 int main(int argc, char** argv) {
     qputenv("QT_QPA_PLATFORM", "offscreen");
     QGuiApplication app(argc, argv);
@@ -225,6 +258,7 @@ int main(int argc, char** argv) {
     CHECK(got.contains("empty"), "an empty sequence is refused with a message");
 
     testBatchFiles();
+    testRequestNumbers();
 
     std::printf("\nSummary: %d passed, %d failed.\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

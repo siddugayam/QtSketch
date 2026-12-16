@@ -44,8 +44,8 @@ public:
     Q_INVOKABLE void calcProperties(const QString &molfile, int requestId);
     Q_INVOKABLE void calcStereoDescriptors(const QString &molfile, int requestId);
     Q_INVOKABLE void checkStructure(const QString &molfile, int requestId);
-    Q_INVOKABLE void generateIupacName(const QString &molfile);
-    Q_INVOKABLE void substructureSearch(const QString &molfile, const QString &smarts);
+    Q_INVOKABLE void generateIupacName(const QString &molfile, int requestId = 0);
+    Q_INVOKABLE void substructureSearch(const QString &molfile, const QString &smarts, int requestId = 0);
     Q_INVOKABLE void findCommonScaffold(const QStringList &molfiles);
     Q_INVOKABLE void decomposeToRGroups(const QStringList &molfiles);
     Q_INVOKABLE void decomposeToRGroupsPerMolecule(const QStringList &molfiles, const QStringList &labels);
@@ -102,8 +102,8 @@ Q_SIGNALS:
     void stereoDescriptorsReady(int requestId, const QString &jsonMap);
     void checkFinished(const QString &report);
     void checkIssuesReady(int requestId, const QString &structuredJson);
-    void substructureSearchFinished(const QString &result);
-    void iupacNameReady(const QString &name, const QString &error);
+    void substructureSearchFinished(const QString &result, int requestId);
+    void iupacNameReady(const QString &name, const QString &error, int requestId);
 
     void biopolymerLoaded(const QString &molfile);
     void biopolymerLoadError(const QString &error);

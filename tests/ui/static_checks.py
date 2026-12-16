@@ -140,6 +140,43 @@ def property_panel_body_is_scrollable():
     require("ScrollView {" in panel and "id: propScroll" in panel)
 
 
+def qml_block(src, start):
+    """Text from `start` to the brace that closes its first block."""
+    i = src.index(start)
+    depth = 0
+    for j in range(src.index("{", i), len(src)):
+        depth += {"{": 1, "}": -1}.get(src[j], 0)
+        if depth == 0:
+            return src[i:j + 1]
+    raise AssertionError(f"unclosed block: {start}")
+
+
+@rule
+def tab_switch_disarms_paste():
+    # A click on the canvas after a tab switch must not paste (KNOWN_ISSUES 2.2 until 12/2026).
+    body = qml_block(read("MainWindow.qml"), "onActiveCanvasChanged:")
+    require("activeCanvas.clipboardPreview = null" in body)
+    require('sendCommand("getClipboardPreview"' not in body)
+
+
+@rule
+def page_size_belongs_to_the_document():
+    # Rulers, page and size box read the document's page; a user change is one undo step.
+    win = read("MainWindow.qml")
+    require(win.count("uiSettings.pageSize") == 2, "only initPageSettings and choosePageSize use the stored default")
+    require("setPageSettings(" in qml_block(win, "function commitPageSettings()"))
+    require("commitPageSettings()" in qml_block(win, "function choosePageSize(name)"))
+    require("syncUiFromDocumentPageSettings" in qml_block(win, "function onStateUpdated("))
+    require("uiSettings.pageSize" not in read("PropertyPanel.qml"))
+
+
+@rule
+def copy_as_image_uses_the_export_renderer():
+    src = read("ChemCanvas.qml")
+    require("grabToImage" not in src)
+    require('requestProjectSerialization("copy_image")' in qml_block(src, "function copyAsImage()"))
+
+
 @rule
 def tool_labels_cover_all_palette_tools():
     labels_js = read("js/ToolLabels.js")
