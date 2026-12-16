@@ -169,6 +169,72 @@ jobs:
             dist/QtSketch-*.AppImage
             dist/QtSketch-*.AppImage.sha256
 
+  # Build-and-test only: no Windows package is produced, and the release job below does
+  # not depend on this job.
+  windows-x86_64:
+    name: Windows x86_64 (MSVC build & test)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      QT_ROOT: C:\Qt
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Load the MSVC x64 build environment
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw 'No Visual Studio installation with the MSVC x64 tools was found' }
+          $vcvars = Join-Path $vs 'VC\Auxiliary\Build\vcvars64.bat'
+          $before = @{}
+          Get-ChildItem env: | ForEach-Object { $before[$_.Name] = $_.Value }
+          $changed = cmd /c "call `"$vcvars`" >nul 2>&1 && set" | ForEach-Object {
+            if ($_ -match '^([^=]+)=(.*)$' -and $before[$Matches[1]] -ne $Matches[2]) { $_ }
+          }
+          if (-not ($changed -match '^VCToolsVersion=')) { throw "vcvars64.bat did not set up the MSVC environment ($vcvars)" }
+          $changed | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Cache Qt ${{ env.QT_VER }} (Windows x86_64)
+        id: cache-qt
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ env.QT_ROOT }}
+          key: qt-${{ env.QT_VER }}-windows-x86_64-msvc2022-v1
+
+      - name: Install Qt ${{ env.QT_VER }} via aqtinstall
+        if: steps.cache-qt.outputs.cache-hit != 'true'
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -m venv .aqt-venv
+          .aqt-venv\Scripts\python -m pip install --no-cache-dir aqtinstall
+          .aqt-venv\Scripts\aqt install-qt -O "$env:QT_ROOT" windows desktop "$env:QT_VER" win64_msvc2022_64 -m qtshadertools
+
+      - name: Fetch Indigo & build zlib
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          packaging\windows\fetch_indigo.ps1
+          packaging\windows\fetch_zlib.ps1
+
+      - name: Configure & build
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $qt = Join-Path $env:QT_ROOT "$env:QT_VER\msvc2022_64"
+          if (-not (Test-Path -LiteralPath "$qt\bin\qmake.exe")) { throw "Qt not found in $qt" }
+          cmake -S . -B build_win -G Ninja -DCMAKE_CXX_COMPILER=cl "-DCMAKE_PREFIX_PATH=$qt" -DCMAKE_BUILD_TYPE=Release
+          cmake --build build_win -- -k 0
+
+      - name: Test
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          # Qt's offscreen platform plugin on Windows only knows the fonts in this directory.
+          $env:QT_QPA_FONTDIR = Join-Path $env:SystemRoot 'Fonts'
+          $env:PATH = "$(Join-Path $env:QT_ROOT "$env:QT_VER\msvc2022_64\bin");$env:PATH"
+          ctest --test-dir build_win --output-on-failure -j $env:NUMBER_OF_PROCESSORS
+
   release:
     name: Publish GitHub Release
     if: startsWith(github.ref, 'refs/tags/v')
