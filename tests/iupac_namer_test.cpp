@@ -8840,8 +8840,8 @@ int main() {
         std::vector<BranchStereoExactCase> branchStereoExactCases = {
             {"branch stereocenter benzene enantiomer 1", "c1ccccc1[C@@H](C)C=C", "[(2S)-but-3-en-2-yl]benzene"},
             {"branch stereocenter benzene enantiomer 2", "c1ccccc1[C@H](C)C=C", "[(2R)-but-3-en-2-yl]benzene"},
-            {"branch stereocenter explicit hydrogen", "c1ccccc1[C@@H]([H])(C)C=C", "[(2S)-but-3-en-2-yl]benzene"},
-            {"branch stereocenter explicit hydrogen enantiomer 2", "c1ccccc1[C@H]([H])(C)C=C", "[(2R)-but-3-en-2-yl]benzene"},
+            {"branch stereocenter explicit hydrogen", "c1ccccc1[C@@]([H])(C)C=C", "[(2S)-but-3-en-2-yl]benzene"},
+            {"branch stereocenter explicit hydrogen enantiomer 2", "c1ccccc1[C@]([H])(C)C=C", "[(2R)-but-3-en-2-yl]benzene"},
             {"branch stereocenter naphthalene", "c1ccc2cc([C@@H](C)C=C)ccc2c1", "2-[(2S)-but-3-en-2-yl]naphthalene"},
             {"branch stereocenter naphthalene enantiomer 2", "c1ccc2cc([C@H](C)C=C)ccc2c1", "2-[(2R)-but-3-en-2-yl]naphthalene"},
             {"branch stereocenter acyclic acid", "CCCCCCC([C@@H](C)C=C)CCCCCC(=O)O", "7-[(2S)-but-3-en-2-yl]tridecanoic acid"},
@@ -10542,7 +10542,7 @@ int main() {
             // WS5.2: Generalized ester O-alkyl & ring-as-substituent lactam/acridine/hemisuccinate
             {"WS5_CHLORAMPHENICOL_SUCCINIC_ACID",
              "O=C(CCC(OC[C@H]([C@@H](c1ccc([N+]([O-])=O)cc1)O)NC(C(Cl)Cl)=O)=O)O",
-             "4-([(2R,3R)-3-(4-nitrophenyl)-2-[(dichloromethyl)amido]-3-hydroxypropyl])oxy-4-oxobutanoic acid",
+             "4-[((2R,3R)-2-[(dichloromethyl)carbonylamino]-3-hydroxy-3-(4-nitrophenyl)propyl)oxy]-4-oxobutanoic acid",
              false},
             {"WS5_PEMETREXED",
              "Nc1[nH]c(=O)c2c([nH]cc2CCc2ccc(C(N[C@H](C(O)=O)CCC(O)=O)=O)cc2)n1",
@@ -10820,7 +10820,13 @@ int main() {
             const auto fbBonds = computeFallbackBondCIP(m);
             indigoFree(m);
 
-            if (nativeBondsOk && fbAtoms == indigoAtoms && fbBonds == indigoBonds) {
+            const bool expectsBondStereo = (std::string(c.label) == "SULFASALAZINE" ||
+                                            std::string(c.label) == "CIMETIDINE" ||
+                                            std::string(c.label) == "ZIMELDINE");
+            const bool zimeldineExact = (std::string(c.label) != "ZIMELDINE" ||
+                                         fbBonds == std::map<std::pair<int, int>, QChar>{{{3, 4}, QLatin1Char('Z')}});
+            if (nativeBondsOk && fbAtoms == indigoAtoms && fbBonds == indigoBonds &&
+                (!expectsBondStereo || !indigoBonds.empty()) && zimeldineExact) {
                 std::cout << "[PASS] CIP equiv " << c.label << " (atoms=" << fbAtoms.size()
                           << ", bonds=" << fbBonds.size() << ")\n";
                 passed++;
@@ -14220,6 +14226,12 @@ int main() {
             bool ok = true;
             std::string failInfo;
             int verifiedSeeds = 0;
+            std::set<std::vector<int>> seenPerms;
+            {
+                std::vector<int> identity(nAtoms);
+                for (int i = 0; i < nAtoms; ++i) identity[i] = i;
+                seenPerms.insert(std::move(identity));
+            }
             for (int seed = 1; seed <= 25 && verifiedSeeds < 5 && ok; ++seed) {
                 std::vector<int> perm(nAtoms);
                 for (int i = 0; i < nAtoms; ++i) perm[i] = i;
@@ -14231,6 +14243,7 @@ int main() {
                     int j = static_cast<int>((rng * 0x2545F4914F6CDD1DULL) % static_cast<unsigned long long>(i + 1));
                     std::swap(perm[i], perm[j]);
                 }
+                if (!seenPerms.insert(perm).second) continue;
                 int mSub = indigoGetSubmolecule(mOrig, nAtoms, perm.data());
                 int mClone = (mSub > 0) ? indigoClone(mSub) : -1;
                 if (mSub > 0) indigoFree(mSub);
@@ -14369,6 +14382,12 @@ int main() {
             bool ok = true;
             std::string failInfo;
             int verifiedSeeds = 0;
+            std::set<std::vector<int>> seenPerms;
+            {
+                std::vector<int> identity(nAtoms);
+                for (int i = 0; i < nAtoms; ++i) identity[i] = i;
+                seenPerms.insert(std::move(identity));
+            }
             for (int seed = 1; seed <= 25 && verifiedSeeds < 5 && ok; ++seed) {
                 std::vector<int> perm(nAtoms);
                 for (int i = 0; i < nAtoms; ++i) perm[i] = i;
@@ -14380,6 +14399,7 @@ int main() {
                     int j = static_cast<int>((rng * 0x2545F4914F6CDD1DULL) % static_cast<unsigned long long>(i + 1));
                     std::swap(perm[i], perm[j]);
                 }
+                if (!seenPerms.insert(perm).second) continue;
                 int mSub = indigoGetSubmolecule(mOrig, nAtoms, perm.data());
                 int mClone = (mSub > 0) ? indigoClone(mSub) : -1;
                 if (mSub > 0) indigoFree(mSub);
@@ -14655,6 +14675,12 @@ int main() {
             bool ok = true;
             std::string failInfo;
             int verifiedSeeds = 0;
+            std::set<std::vector<int>> seenPerms;
+            {
+                std::vector<int> identity(nAtoms);
+                for (int i = 0; i < nAtoms; ++i) identity[i] = i;
+                seenPerms.insert(std::move(identity));
+            }
             for (int seed = 1; seed <= 25 && verifiedSeeds < 5 && ok; ++seed) {
                 std::vector<int> perm(nAtoms);
                 for (int i = 0; i < nAtoms; ++i) perm[i] = i;
@@ -14666,6 +14692,7 @@ int main() {
                     int j = static_cast<int>((rng * 0x2545F4914F6CDD1DULL) % static_cast<unsigned long long>(i + 1));
                     std::swap(perm[i], perm[j]);
                 }
+                if (!seenPerms.insert(perm).second) continue;
                 int mSub = indigoGetSubmolecule(mOrig, nAtoms, perm.data());
                 int mClone = (mSub > 0) ? indigoClone(mSub) : -1;
                 if (mSub > 0) indigoFree(mSub);
@@ -14794,6 +14821,12 @@ int main() {
             bool ok = true;
             std::string failInfo;
             int verifiedSeeds = 0;
+            std::set<std::vector<int>> seenPerms;
+            {
+                std::vector<int> identity(nAtoms);
+                for (int i = 0; i < nAtoms; ++i) identity[i] = i;
+                seenPerms.insert(std::move(identity));
+            }
             for (int seed = 1; seed <= 25 && verifiedSeeds < 5 && ok; ++seed) {
                 std::vector<int> perm(nAtoms);
                 for (int i = 0; i < nAtoms; ++i) perm[i] = i;
@@ -14805,6 +14838,7 @@ int main() {
                     int j = static_cast<int>((rng * 0x2545F4914F6CDD1DULL) % static_cast<unsigned long long>(i + 1));
                     std::swap(perm[i], perm[j]);
                 }
+                if (!seenPerms.insert(perm).second) continue;
                 int mSub = indigoGetSubmolecule(mOrig, nAtoms, perm.data());
                 int mClone = (mSub > 0) ? indigoClone(mSub) : -1;
                 if (mSub > 0) indigoFree(mSub);
@@ -14950,6 +14984,12 @@ int main() {
             bool ok = true;
             std::string failInfo;
             int verifiedSeeds = 0;
+            std::set<std::vector<int>> seenPerms;
+            {
+                std::vector<int> identity(nAtoms);
+                for (int i = 0; i < nAtoms; ++i) identity[i] = i;
+                seenPerms.insert(std::move(identity));
+            }
             for (int seed = 1; seed <= 25 && verifiedSeeds < 5 && ok; ++seed) {
                 std::vector<int> perm(nAtoms);
                 for (int i = 0; i < nAtoms; ++i) perm[i] = i;
@@ -14961,6 +15001,7 @@ int main() {
                     int j = static_cast<int>((rng * 0x2545F4914F6CDD1DULL) % static_cast<unsigned long long>(i + 1));
                     std::swap(perm[i], perm[j]);
                 }
+                if (!seenPerms.insert(perm).second) continue;
                 int mSub = indigoGetSubmolecule(mOrig, nAtoms, perm.data());
                 int mClone = (mSub > 0) ? indigoClone(mSub) : -1;
                 if (mSub > 0) indigoFree(mSub);
@@ -15029,8 +15070,9 @@ int main() {
         checkApi("getBaseAndFusionPrefixShared", getBaseNameShared(RingType::PYRIDINE) == QStringLiteral("pyridine") && getFusionPrefixShared(RingType::THIOPHENE) == QStringLiteral("thieno"));
         checkApi("hwGeneralRingStem", hwGeneralRingStem(5, {8}, false) == QStringLiteral("ole") && hwGeneralRingStem(6, {8}, true) == QStringLiteral("ane") && hwGeneralRingStem(6, {7}, true) == QStringLiteral("inane") && hwGeneralRingStem(3, {7}, false) == QStringLiteral("irine"));
         checkApi("insertSubstituentSortedInSpan_tris",
-                 insertSubstituentSortedInSpan(QStringLiteral("2,4,6-tris(2-fluoroethyl)benzene"), 0, 25, QStringLiteral("1-methyl"), QStringLiteral("2,4,6-tris(2-fluoroethyl)")) == QStringLiteral("2,4,6-tris(2-fluoroethyl)-1-methylbenzene") ||
-                 insertSubstituentSortedInSpan(QStringLiteral("2,4,6-tris(2-fluoroethyl)benzene"), 0, 25, QStringLiteral("1-methyl")) == QStringLiteral("2,4,6-tris(2-fluoroethyl)-1-methylbenzene"));
+                 insertSubstituentSortedInSpan(QStringLiteral("2,4,6-tris(2-fluoroethyl)benzene"), 0, 25, QStringLiteral("1-methyl"), QStringLiteral("2,4,6-tris(2-fluoroethyl)")) == QStringLiteral("1-methylbenzene") &&
+                 insertSubstituentSortedInSpan(QStringLiteral("2,4,6-tris(2-fluoroethyl)benzene"), 0, 25, QStringLiteral("1-methyl")) == QStringLiteral("2,4,6-tris(2-fluoroethyl)-1-methylbenzene") &&
+                 insertSubstituentSortedInSpan(QStringLiteral("1-bromo-2-[(1R)-1-chloroethyl]benzene"), 0, 30, QStringLiteral("3-methyl")) == QStringLiteral("1-bromo-2-[(1R)-1-chloroethyl]-3-methylbenzene"));
     }
 
     // Batch B1 Regression Tests (PR #25 review findings)
@@ -15063,8 +15105,8 @@ int main() {
                             cip13a.begin()->second == cip12a.begin()->second &&
                             cip13b.begin()->second == cip12b.begin()->second &&
                             cip13a.begin()->second != cip13b.begin()->second);
-            bool okRule2 = (cipIsoA.size() == 1 && cipIsoB.size() == 1 &&
-                            cipIsoA.begin()->second != cipIsoB.begin()->second);
+            bool okRule2 = (cipIsoA == std::map<int, QChar>{{1, QLatin1Char('S')}} &&
+                            cipIsoB == std::map<int, QChar>{{1, QLatin1Char('R')}});
             b1Check("CIP Rule 1 before Rule 2", okRule1);
             b1Check("CIP Rule 2 isotope tie-break", okRule2);
             indigoFree(m13a); indigoFree(m13b); indigoFree(m12a); indigoFree(m12b); indigoFree(mIsoA); indigoFree(mIsoB);
@@ -15077,15 +15119,20 @@ int main() {
                 int m = indigoLoadMoleculeFromString(smi);
                 bool ok = false;
                 if (m >= 0) {
+                    bool coordsOk = true;
                     for (int idx = 0; idx < 4; ++idx) {
                         int a = indigoGetAtom(m, idx);
-                        if (a >= 0) {
-                            indigoSetXYZ(a, p[idx][0], p[idx][1], p[idx][2]);
-                            indigoFree(a);
+                        if (a < 0) {
+                            coordsOk = false;
+                            break;
                         }
+                        if (indigoSetXYZ(a, p[idx][0], p[idx][1], p[idx][2]) < 0) {
+                            coordsOk = false;
+                        }
+                        indigoFree(a);
                     }
                     auto bm = computeFallbackBondCIP(m);
-                    ok = (bm.size() == 1 && bm.begin()->second == expected);
+                    ok = coordsOk && (bm.size() == 1 && bm.begin()->second == expected);
                     indigoFree(m);
                 }
                 b1Check(planeLbl, ok);
@@ -15107,9 +15154,31 @@ int main() {
             int m = indigoLoadMoleculeFromString("C1=CC=CC=C1.Cc1ccc2c(c1)Sc1c(cccc1)/C2=C\\CN(C)C");
             bool ok = false;
             if (m >= 0) {
+                std::pair<int, int> expectedKey{-1, -1};
+                int foundMarked = 0;
+                int bIt = indigoIterateBonds(m);
+                if (bIt >= 0) {
+                    int b = 0;
+                    while ((b = indigoNext(bIt)) > 0) {
+                        int st = indigoBondStereo(b);
+                        if (st == INDIGO_CIS || st == INDIGO_TRANS) {
+                            int src = indigoSource(b);
+                            int dst = indigoDestination(b);
+                            int uIdx = indigoIndex(src);
+                            int vIdx = indigoIndex(dst);
+                            indigoFree(src);
+                            indigoFree(dst);
+                            expectedKey = {std::min(uIdx, vIdx), std::max(uIdx, vIdx)};
+                            foundMarked++;
+                        }
+                        indigoFree(b);
+                    }
+                    indigoFree(bIt);
+                }
                 auto bm = computeIndigoBondCIP(m);
-                ok = (bm.size() == 1 && (bm.begin()->second == QLatin1Char('E') || bm.begin()->second == QLatin1Char('Z')) &&
-                      bm.begin()->first.first >= 6);
+                ok = (foundMarked == 1 && expectedKey.first >= 6 &&
+                      bm.size() == 1 && bm.begin()->first == expectedKey &&
+                      (bm.begin()->second == QLatin1Char('E') || bm.begin()->second == QLatin1Char('Z')));
                 indigoFree(m);
             }
             b1Check("Multi-component bond CIP fallback index mapping", ok);
@@ -15175,7 +15244,7 @@ int main() {
             int m = indigoLoadMoleculeFromString("CC1(C)C=COCC=C1");
             IupacResult r = (m >= 0) ? IupacNamer::generateName(m) : IupacResult{};
             if (m >= 0) indigoFree(m);
-            bool notBareOxepine = !r.success || r.name.contains("dihydro") || !r.name.endsWith("oxepine");
+            bool notBareOxepine = (m >= 0) && (!r.success || r.name.contains("dihydro") || !r.name.endsWith("oxepine"));
             b1Check("Under-unsaturated 7-ring not bare oxepine", notBareOxepine, r.name.toStdString());
         }
 
@@ -15197,7 +15266,7 @@ int main() {
             int m = indigoLoadMoleculeFromString("c12c(cccc2)c3c(ccnc3)c4c1CCC4");
             IupacResult r = (m >= 0) ? IupacNamer::generateName(m) : IupacResult{};
             if (m >= 0) indigoFree(m);
-            b1Check("5-membered saturated carbocycle not cited as benzo", !r.success || !r.name.contains("dibenzo"), r.name.toStdString());
+            b1Check("5-membered saturated carbocycle not cited as benzo", (m >= 0) && (!r.success || !r.name.contains("dibenzo")), r.name.toStdString());
         }
     }
 
@@ -15294,8 +15363,9 @@ int main() {
             IupacResult r2 = (m2 >= 0) ? IupacNamer::generateName(m2) : IupacResult{};
             if (m1 >= 0) indigoFree(m1);
             if (m2 >= 0) indigoFree(m2);
-            bool distinctOrRefused = (!r1.success && !r2.success) ||
-                                     (r1.success && r2.success && r1.name != r2.name && !r1.name.contains("N-oxide") && !r2.name.contains("N-oxide"));
+            bool distinctOrRefused = (m1 >= 0 && m2 >= 0) &&
+                                     ((!r1.success && !r2.success) ||
+                                      (r1.success && r2.success && r1.name != r2.name && !r1.name.contains("N-oxide") && !r2.name.contains("N-oxide")));
             b2Check("Pyridazine-3-thiolate N-oxide regioisomers distinct",
                     distinctOrRefused, (r1.name + " | " + r2.name).toStdString());
         }
@@ -15349,6 +15419,197 @@ int main() {
                 indigoFree(mOrig);
             }
             b2Check("Ortho-exit biphenyl linker determinism", detOk, rOrig.name.toStdString());
+        }
+    }
+
+    // Batch B3 Regression Tests (PR #25 review round 2)
+    {
+        auto b3Check = [&](const char *lbl, bool cond, const std::string &detail = "") {
+            if (cond) {
+                std::cout << "[PASS] B3 " << lbl << "\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] B3 " << lbl << (detail.empty() ? "" : (" (" + detail + ")")) << "\n";
+                failed++;
+            }
+        };
+
+        // 1. Stored cis/trans parity overrides misleading 3D coordinates
+        {
+            int m = indigoLoadMoleculeFromString("F/C=C/F");
+            bool ok = false;
+            if (m >= 0) {
+                const float zXZ_F[4][3] = {
+                    {-0.75f, 0.0f, 1.30f}, {0.0f, 0.0f, 0.0f},
+                    {1.34f, 0.0f, 0.0f},  {2.09f, 0.0f, 1.30f}
+                };
+                for (int idx = 0; idx < 4; ++idx) {
+                    int a = indigoGetAtom(m, idx);
+                    if (a >= 0) {
+                        indigoSetXYZ(a, zXZ_F[idx][0], zXZ_F[idx][1], zXZ_F[idx][2]);
+                        indigoFree(a);
+                    }
+                }
+                std::map<std::pair<int, int>, QChar> nativeBm;
+                const bool nativeOk = computeNativeIndigoBondCIP(m, nativeBm);
+                auto fbBm = computeFallbackBondCIP(m);
+                const std::map<std::pair<int, int>, QChar> expE{{{1, 2}, QLatin1Char('E')}};
+                ok = (nativeOk && nativeBm == expE && fbBm == expE);
+                indigoFree(m);
+            }
+            b3Check("Stored cis/trans parity overrides misleading 3D coords", ok);
+        }
+
+        // 2. Multi-pass synchronous r/s pseudoasymmetry matches native Indigo CIP
+        {
+            auto checkPseudo = [&](const char *lbl, const char *smi, QChar expectedChar) {
+                int m = indigoLoadMoleculeFromString(smi);
+                bool ok = false;
+                if (m >= 0) {
+                    if (indigoAddCIPStereoDescriptors(m) >= 0) {
+                        std::map<int, QChar> nativeAtoms;
+                        int stIt = indigoIterateStereocenters(m);
+                        if (stIt >= 0) {
+                            for (int a = indigoNext(stIt); a > 0; a = indigoNext(stIt)) {
+                                int cip = indigoStereocenterCIPDescriptor(a);
+                                QChar ch;
+                                if (cip == 2) ch = 's';
+                                else if (cip == 3) ch = 'r';
+                                else if (cip == 4) ch = 'S';
+                                else if (cip == 5) ch = 'R';
+                                if (!ch.isNull()) nativeAtoms[indigoIndex(a)] = ch;
+                                indigoFree(a);
+                            }
+                            indigoFree(stIt);
+                        }
+                        auto fbAtoms = computeFallbackAtomCIP(m);
+                        bool hasPseudo = false;
+                        for (const auto &kv : fbAtoms) {
+                            if (kv.second == expectedChar) hasPseudo = true;
+                        }
+                        ok = (!fbAtoms.empty() && fbAtoms == nativeAtoms && hasPseudo);
+                    }
+                    indigoFree(m);
+                }
+                b3Check(lbl, ok);
+            };
+            checkPseudo("2-pass pseudoasymmetric s", "C[C@H](O)[C@H](F)[C@H](O)C", QLatin1Char('s'));
+            checkPseudo("2-pass pseudoasymmetric r", "C[C@H](O)[C@@H](F)[C@H](O)C", QLatin1Char('r'));
+            checkPseudo("3-pass synchronous pseudoasymmetric s",
+                        "I[C@H]([C@](Br)([C@H](F)[C@H](O)C)[C@H](F)[C@@H](O)C)[C@@](Br)([C@@H](F)[C@@H](O)C)[C@@H](F)[C@H](O)C",
+                        QLatin1Char('s'));
+            checkPseudo("3-pass synchronous pseudoasymmetric r",
+                        "I[C@@H]([C@](Br)([C@H](F)[C@H](O)C)[C@H](F)[C@@H](O)C)[C@@](Br)([C@@H](F)[C@@H](O)C)[C@@H](F)[C@H](O)C",
+                        QLatin1Char('r'));
+        }
+
+        // 3. Truncated >24-sphere symmetric-until-tail chain must not fall through
+        {
+            const std::string arm1(26, 'C');
+            const std::string arm2 = std::string(26, 'C') + "Cl";
+            const std::string smi = "F[C@H](" + arm1 + ")" + arm2;
+            int m = indigoLoadMoleculeFromString(smi.c_str());
+            bool ok = false;
+            if (m >= 0) {
+                auto fb = computeFallbackAtomCIP(m);
+                ok = fb.empty();
+                indigoFree(m);
+            }
+            b3Check("Truncated >24-sphere chain CIP returns unresolved", ok);
+        }
+
+        // 4. Pyranones (single indicated-H without dihydro prefix)
+        {
+            int m2 = indigoLoadMoleculeFromString("O=C1C=CC=CO1");
+            int m4 = indigoLoadMoleculeFromString("O=C1C=COC=C1");
+            IupacResult r2 = (m2 >= 0) ? IupacNamer::generateName(m2) : IupacResult{};
+            IupacResult r4 = (m4 >= 0) ? IupacNamer::generateName(m4) : IupacResult{};
+            if (m2 >= 0) indigoFree(m2);
+            if (m4 >= 0) indigoFree(m4);
+            b3Check("2H-pyran-2-one", r2.success && r2.name == "2H-pyran-2-one", r2.name.toStdString());
+            b3Check("4H-pyran-4-one", r4.success && r4.name == "4H-pyran-4-one", r4.name.toStdString());
+        }
+
+        // 5. Mixed dienyne 'a' retention (von Baeyer and spiro)
+        {
+            int mv = indigoLoadMoleculeFromString("C1(C2)C#CC=CC=CC2C1");
+            int ms = indigoLoadMoleculeFromString("C1CC12C=CC=CC#CC2");
+            IupacResult rv = (mv >= 0) ? IupacNamer::generateName(mv) : IupacResult{};
+            IupacResult rs = (ms >= 0) ? IupacNamer::generateName(ms) : IupacResult{};
+            if (mv >= 0) indigoFree(mv);
+            if (ms >= 0) indigoFree(ms);
+            b3Check("Von Baeyer mixed dienyne retains 'a'",
+                    rv.success && rv.name.contains("a-") && rv.name.contains("dien") && rv.name.contains("yne"),
+                    rv.name.toStdString());
+            b3Check("Spiro mixed dienyne retains 'a'",
+                    rs.success && rs.name.contains("a-") && rs.name.contains("dien") && rs.name.contains("yne"),
+                    rs.name.toStdString());
+        }
+
+        // 6. Spiro heteroatom seniority tie-break (O beats S regardless of atom order)
+        {
+            int m1 = indigoLoadMoleculeFromString("O1CC2(CC1)CSCC2");
+            int m2 = indigoLoadMoleculeFromString("S1CC2(CC1)COCC2");
+            IupacResult r1 = (m1 >= 0) ? IupacNamer::generateName(m1) : IupacResult{};
+            IupacResult r2 = (m2 >= 0) ? IupacNamer::generateName(m2) : IupacResult{};
+            if (m1 >= 0) indigoFree(m1);
+            if (m2 >= 0) indigoFree(m2);
+            b3Check("Spiro heteroatom seniority tie-break O < S",
+                    r1.success && r2.success && r1.name == r2.name && r1.name == "2-oxa-7-thiaspiro[4.4]nonane",
+                    (r1.name + " | " + r2.name).toStdString());
+        }
+
+        // 7. Disconnected/hydrogenated inorganic ions excluded from bare ion lookup
+        {
+            int mNa = indigoLoadMoleculeFromString("[Na+].[H][H]");
+            int mOh = indigoLoadMoleculeFromString("[OH-]");
+            IupacResult rNa = (mNa >= 0) ? IupacNamer::generateName(mNa) : IupacResult{};
+            IupacResult rOh = (mOh >= 0) ? IupacNamer::generateName(mOh) : IupacResult{};
+            if (mNa >= 0) indigoFree(mNa);
+            if (mOh >= 0) indigoFree(mOh);
+            b3Check("[Na+].[H][H] not misnamed sodium(1+)",
+                    (mNa >= 0) && (!rNa.success || rNa.name != "sodium(1+)"),
+                    rNa.name.toStdString());
+            b3Check("[OH-] not misnamed oxide",
+                    (mOh >= 0) && (!rOh.success || rOh.name != "oxide"),
+                    rOh.name.toStdString());
+        }
+
+        // 8. Direct-pair stereogenic -ylidene E/Z
+        {
+            int m1 = indigoLoadMoleculeFromString("C[C@H]1CCCC/C1=C2/[C@H](C)CCC2");
+            int m2 = indigoLoadMoleculeFromString("C[C@H]1CCCC/C1=C2\\[C@H](C)CCC2");
+            IupacResult r1 = (m1 >= 0) ? IupacNamer::generateName(m1) : IupacResult{};
+            IupacResult r2 = (m2 >= 0) ? IupacNamer::generateName(m2) : IupacResult{};
+            if (m1 >= 0) indigoFree(m1);
+            if (m2 >= 0) indigoFree(m2);
+            const bool hasEZ1 = r1.name.contains("(E)-") || r1.name.contains("(Z)-");
+            const bool hasEZ2 = r2.name.contains("(E)-") || r2.name.contains("(Z)-");
+            b3Check("Direct-pair stereogenic -ylidene E/Z distinct",
+                    r1.success && r2.success && hasEZ1 && hasEZ2 && r1.name != r2.name,
+                    (r1.name + " | " + r2.name).toStdString());
+        }
+
+        // 9. Multi-hydroxy alkoxide with shifted F-probe falls back to I-probe
+        {
+            int m1 = indigoLoadMoleculeFromString("CCc1c(O)c(C#N)c([O-])c(C)c1");
+            int m2 = indigoLoadMoleculeFromString("CCc1c([O-])c(C#N)c(O)c(C)c1");
+            int m3 = indigoLoadMoleculeFromString("CCCCCCCC1CC(O)CC([O-])C1=O");
+            IupacResult r1 = (m1 >= 0) ? IupacNamer::generateName(m1) : IupacResult{};
+            IupacResult r2 = (m2 >= 0) ? IupacNamer::generateName(m2) : IupacResult{};
+            IupacResult r3 = (m3 >= 0) ? IupacNamer::generateName(m3) : IupacResult{};
+            if (m1 >= 0) indigoFree(m1);
+            if (m2 >= 0) indigoFree(m2);
+            if (m3 >= 0) indigoFree(m3);
+            b3Check("Shifted-F-probe multi-hydroxy alkoxide isomer 1",
+                    r1.success && r1.name == "3-ethyl-2-hydroxy-6-oxido-5-methylbenzenecarbonitrile(1-)",
+                    (r1.name + " / " + r1.error).toStdString());
+            b3Check("Shifted-F-probe multi-hydroxy alkoxide isomer 2",
+                    r2.success && r2.name == "3-ethyl-6-hydroxy-2-oxido-5-methylbenzenecarbonitrile(1-)",
+                    (r2.name + " / " + r2.error).toStdString());
+            b3Check("Shifted-F-probe heptyl hydroxy ketone alkoxide",
+                    r3.success && r3.name == "2-heptyl-4-hydroxy-6-oxidocyclohexan-1-one(1-)",
+                    (r3.name + " / " + r3.error).toStdString());
         }
     }
 

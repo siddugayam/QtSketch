@@ -263,8 +263,13 @@ PolycyclicEvalResult evaluatePolycyclicVonBaeyerSystem(
     auto decompRankLess = [](const DecompCand &a, const DecompCand &b) {
         if (a.cLen != b.cLen) return a.cLen < b.cLen;
         if (a.bLen != b.bLen) return a.bLen < b.bLen;
+        const size_t minIndep = std::min(a.indepLengthsDesc.size(), b.indepLengthsDesc.size());
+        for (size_t k = 0; k < minIndep; ++k) {
+            if (a.indepLengthsDesc[k] != b.indepLengthsDesc[k]) {
+                return a.indepLengthsDesc[k] < b.indepLengthsDesc[k];
+            }
+        }
         if (a.indepCount != b.indepCount) return a.indepCount < b.indepCount;
-        if (a.indepLengthsDesc != b.indepLengthsDesc) return a.indepLengthsDesc < b.indepLengthsDesc;
         if (a.depLengthsDesc != b.depLengthsDesc) return a.depLengthsDesc < b.depLengthsDesc;
         return a.sortedSecondaryLengths < b.sortedSecondaryLengths;
     };

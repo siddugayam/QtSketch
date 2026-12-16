@@ -1205,6 +1205,7 @@ static void emitSymmetryCandidates(int mol,
     std::set<int> origHydroQp;
     int origIhQp = -1;
     std::map<std::pair<int, int>, int> molRingBondOrder;
+    bool molBondDataAvailable = false;
     std::map<int, int> molAtomZ;
     std::set<int> molHasExoDoubleBond;
     if (mol >= 0) {
@@ -1216,7 +1217,8 @@ static void emitSymmetryCandidates(int mol,
         if (molArom >= 0) {
             indigoAromatize(molArom);
             int aIter = indigoIterateAtoms(molArom);
-            if (aIter > 0) {
+            if (aIter >= 0) {
+                molBondDataAvailable = true;
                 int a = 0;
                 while ((a = indigoNext(aIter)) > 0) {
                     int uIdx = indigoIndex(a);
@@ -1225,7 +1227,7 @@ static void emitSymmetryCandidates(int mol,
                         int q1 = uIt->second;
                         molAtomZ[q1] = indigoAtomicNumber(a);
                         int nIter = indigoIterateNeighbors(a);
-                        if (nIter > 0) {
+                        if (nIter >= 0) {
                             int nei = 0;
                             while ((nei = indigoNext(nIter)) > 0) {
                                 int vIdx = indigoIndex(nei);
@@ -1251,6 +1253,7 @@ static void emitSymmetryCandidates(int mol,
             indigoFree(molArom);
         }
     }
+    if (hasHydro && mol >= 0 && !molBondDataAvailable) return;
     if (hasHydro) {
         if (hydroLocants.isEmpty()) return;
         for (int qp = 0; qp < static_cast<int>(sys.peripheralLocants.size()); ++qp) {
@@ -1349,6 +1352,16 @@ static void emitSymmetryCandidates(int mol,
             if (!preservesHydro) {
                 if (molRingBondOrder.empty() || (origIhQp == -1 && refSingleOnlyQp.empty())) continue;
                 if (origIhQp != -1 && molHasExoDoubleBond.count(origIhQp)) continue;
+                if (origIhQp != -1) {
+                    bool exoAtIhLocant = false;
+                    for (int qp = 0; qp < static_cast<int>(aut.size()); ++qp) {
+                        if (aut[qp] == origIhQp && molHasExoDoubleBond.count(qp)) {
+                            exoAtIhLocant = true;
+                            break;
+                        }
+                    }
+                    if (exoAtIhLocant) continue;
+                }
                 const size_t extraRefSat =
                     (origIhQp != -1 && !origHydroQp.count(origIhQp)) ? 1u : refSingleOnlyQp.size();
                 if (molSingleOnlyQp.size() != origHydroQp.size() + extraRefSat) continue;

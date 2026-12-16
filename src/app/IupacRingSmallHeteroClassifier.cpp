@@ -37,24 +37,6 @@ bool classifySmallAndMediumHeteroRing(
 
     if (!ringHeteroNodes.empty() && !heteroAromatic) {
         if (classifySaturatedSmallHeteroRing(ctx, outType, outNameRoot)) return true;
-        // P-22.2.2: 7-membered single-heteroatom rings (AZEPINE, OXEPINE, THIEPINE, SELENEPINE, TELLUREPINE)
-        // All require proper mancude unsaturation and exactly one sp3 position.
-        if (ringHeteroNodes.size() == 1 && ringSize == 7) {
-            if (isValidSevenMemberMancudeHeterocycle(g, ringCycle, ringHeteroNodes[0])) {
-                int hZ = g.nodes[ringHeteroNodes[0]].atomicNumber;
-                if (hZ == 7) {
-                    outType = RingType::AZEPINE; outNameRoot = "azepine"; return true;
-                } else if (hZ == 8) {
-                    outType = RingType::OXEPINE; outNameRoot = "oxepine"; return true;
-                } else if (hZ == 16) {
-                    outType = RingType::THIEPINE; outNameRoot = "thiepine"; return true;
-                } else if (hZ == 34) {
-                    outType = RingType::SELENEPINE; outNameRoot = "selenepine"; return true;
-                } else if (hZ == 52) {
-                    outType = RingType::TELLUREPINE; outNameRoot = "tellurepine"; return true;
-                }
-            }
-        }
         // Theme 4: a monocyclic ring that is neither mancude (heteroAromatic)
         // nor fully saturated (allSingleInRing) may still cite a mancude
         // parent plus a hydro-prefix -- e.g. real 1,2- or 1,4-dihydropyridine
@@ -144,9 +126,10 @@ bool classifySmallAndMediumHeteroRing(
                     outType = mancudeType;
                     outNameRoot = mancudeNameRoot;
                     if (outHydroNodes) {
+                        const bool isPyranClass = (mancudeType == RingType::PYRAN || mancudeType == RingType::THIOPYRAN);
                         std::vector<int> hydroVec;
                         for (int n : srp) {
-                            if (dihydroPyranCase && n == ringHeteroNodes[0]) continue;
+                            if (isPyranClass && n == ringHeteroNodes[0]) continue;
                             hydroVec.push_back(n);
                         }
                         *outHydroNodes = std::move(hydroVec);
@@ -331,7 +314,7 @@ bool classifySmallAndMediumHeteroRing(
         } else if (ringSize == 6 && hZ == 15) {
             outType = RingType::PHOSPHININE; outNameRoot = "phosphinine"; return true;
         } else if (ringSize == 6 && (hZ == 8 || hZ == 16)) {
-            bool hasExoChalc = false;
+            std::vector<int> exoChalcNodes;
             std::set<int> cycleSet(ringCycle.begin(), ringCycle.end());
             for (int u : ringCycle) {
                 for (size_t k = 0; k < g.nodes[u].neighbors.size(); ++k) {
@@ -339,33 +322,25 @@ bool classifySmallAndMediumHeteroRing(
                     if (!cycleSet.count(v) && g.nodes[u].bondOrders[k] == 2 &&
                         (g.nodes[v].atomicNumber == 8 || g.nodes[v].atomicNumber == 16) &&
                         g.nodes[v].neighbors.size() == 1) {
-                        hasExoChalc = true;
+                        exoChalcNodes.push_back(u);
                         break;
                     }
                 }
-                if (hasExoChalc) break;
             }
-            if (hasExoChalc) {
+            if (!exoChalcNodes.empty()) {
                 outType = (hZ == 8) ? RingType::PYRAN : RingType::THIOPYRAN;
                 outNameRoot = (hZ == 8) ? "pyran" : "thiopyran";
+                if (allowSaturated && outHydroNodes && fusionBonds.empty() && exoChalcNodes.size() == 1) {
+                    *outHydroNodes = exoChalcNodes;
+                }
                 return true;
             }
             outErrorMsg = "Heterocycles other than furan, thiophene, pyrrole, pyridine, pyrazole, oxazole, isoxazole, thiazole, isothiazole, imidazole, pyridazine, pyrimidine, and pyrazine are not supported in Phase 2.";
             return false;
         } else if (ringSize == 7) {
-            if (isValidSevenMemberMancudeHeterocycle(g, ringCycle, ringHeteroNodes[0])) {
-                if (hZ == 7) {
-                    outType = RingType::AZEPINE; outNameRoot = "azepine"; return true;
-                } else if (hZ == 8) {
-                    outType = RingType::OXEPINE; outNameRoot = "oxepine"; return true;
-                } else if (hZ == 16) {
-                    outType = RingType::THIEPINE; outNameRoot = "thiepine"; return true;
-                } else if (hZ == 34) {
-                    outType = RingType::SELENEPINE; outNameRoot = "selenepine"; return true;
-                } else if (hZ == 52) {
-                    outType = RingType::TELLUREPINE; outNameRoot = "tellurepine"; return true;
-                }
-            }
+            // Valid 7-membered mancude single-heteroatom rings were already returned by classifyMonocyclicHeteroRing.
+            outErrorMsg = "Heterocycles other than furan, thiophene, pyrrole, pyridine, pyrazole, oxazole, isoxazole, thiazole, isothiazole, imidazole, pyridazine, pyrimidine, and pyrazine are not supported in Phase 2.";
+            return false;
         } else {
             if (tryGeneralHeterocycle(g, ringHeteroNodes, ringSize, outNameRoot)) {
                 outType = RingType::GENERAL_HETEROCYCLE; return true;

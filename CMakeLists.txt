@@ -426,6 +426,7 @@ add_library(iupac_naming_dev STATIC
     src/app/BondStereoPerception.cpp
     src/app/BondStereoPerceptionGraph.cpp
     src/app/BondStereoPerceptionCip.cpp
+    src/app/BondStereoPerceptionCost.cpp
 )
 target_include_directories(iupac_naming_dev PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src
@@ -604,6 +605,7 @@ add_library(molecule_model STATIC
     src/app/BondStereoPerception.cpp
     src/app/BondStereoPerceptionGraph.cpp
     src/app/BondStereoPerceptionCip.cpp
+    src/app/BondStereoPerceptionCost.cpp
     src/app/PlacementUtils.h
     src/app/PlacementUtils.cpp
     src/app/PlacementCleanup.h

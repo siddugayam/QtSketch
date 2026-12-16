@@ -146,43 +146,11 @@ SpiroNumberingResult computeSpiroNumbering(
         return cycle;
     };
 
-    // Build a cycle for the larger ring (excluding spiro atom)
-    auto buildFullRingCycle = [&](const std::set<int> &ring) -> std::vector<int> {
-        std::vector<int> cycle;
-        // Start from any non-spiro atom
-        int start = -1;
-        for (int atom : ring) {
-            if (atom != spiroAtom) {
-                start = atom;
-                break;
-            }
-        }
-        if (start == -1) return cycle;
-
-        cycle.push_back(start);
-        int prev = spiroAtom;  // We came from the spiro atom
-        int curr = start;
-        while (cycle.size() < ring.size() - 1) {  // Build the path excluding spiro atom
-            int next = -1;
-            for (int nei : g.nodes[curr].neighbors) {
-                if (ring.count(nei) && nei != prev && nei != spiroAtom) {
-                    next = nei;
-                    break;
-                }
-            }
-            if (next == -1) break;
-            cycle.push_back(next);
-            prev = curr;
-            curr = next;
-        }
-        return cycle;
-    };
-
     // Try both starting directions in the smaller ring and both directions in the larger ring
     struct Candidate {
         std::map<int, QString> locantMap;
         std::vector<int> heteroatomLocants;
-        std::vector<std::pair<int, int>> heteroatomSeniorityAtLocants;  // (locant, rank)
+        std::vector<std::pair<int, int>> heteroatomSeniorityAtLocants;  // (rank, locant)
         std::vector<std::pair<int, int>> doubleBondLocants;
         std::vector<std::pair<int, int>> tripleBondLocants;
         std::vector<int> principalLocants;
@@ -201,169 +169,143 @@ SpiroNumberingResult computeSpiroNumbering(
 
     // Try both starting atoms in the smaller ring
     for (int startSmall : smallerRingNeighbors) {
-        // Build smaller ring cycle from startSmall, going both directions
-        // Direction 1: from startSmall, next is the other neighbor of spiro
-        // Direction 2: from startSmall, next is NOT the other neighbor
-
-        // Get the two neighbors of startSmall in the smaller ring (excluding spiro)
-        std::vector<int> startSmallNeighbors;
-        for (int nei : g.nodes[startSmall].neighbors) {
-            if (smallerRing->count(nei) && nei != spiroAtom) {
-                startSmallNeighbors.push_back(nei);
+        // Build smaller ring cycle from startSmall
+        std::vector<int> smallCycle;
+        smallCycle.push_back(startSmall);
+        int prev = spiroAtom;
+        int curr = startSmall;
+        while (smallCycle.size() < a) {  // a = non-spiro atoms in smaller ring
+            int next = -1;
+            for (int nei : g.nodes[curr].neighbors) {
+                if (smallerRing->count(nei) && nei != prev && nei != spiroAtom) {
+                    next = nei;
+                    break;
+                }
             }
+            if (next == -1) break;
+            smallCycle.push_back(next);
+            prev = curr;
+            curr = next;
         }
 
-        if (startSmallNeighbors.size() != 1) {
-            // In a ring, each non-spiro atom should have exactly 2 neighbors in the ring
-            // But we're excluding spiro, so we should have 1 neighbor
-            // If the ring has only 3 atoms (2 non-spiro), each non-spiro has only 1 non-spiro neighbor
-            // This is correct
+        if (smallCycle.size() != static_cast<size_t>(a)) {
+            continue;  // Failed to build full cycle
         }
 
-        // For each direction, build the cycle
-        for (int dir = 0; dir < 2; ++dir) {
-            if (startSmallNeighbors.empty()) {
-                // Only 2 atoms in ring (spiro + startSmall) - shouldn't happen for ring size >= 3
-                continue;
-            }
-
-            // Build smaller ring cycle in this direction
-            std::vector<int> smallCycle;
-            smallCycle.push_back(startSmall);
-            int prev = spiroAtom;
-            int curr = startSmall;
-            while (smallCycle.size() < a) {  // a = non-spiro atoms in smaller ring
+        // Now build the larger ring cycle starting from each of its two neighbors
+        for (int startLarge : largerRingNeighbors) {
+            // Build larger ring cycle
+            std::vector<int> largeCycle;
+            largeCycle.push_back(startLarge);
+            prev = spiroAtom;
+            curr = startLarge;
+            while (largeCycle.size() < static_cast<size_t>(b)) {
                 int next = -1;
                 for (int nei : g.nodes[curr].neighbors) {
-                    if (smallerRing->count(nei) && nei != prev && nei != spiroAtom) {
+                    if (largerRing->count(nei) && nei != prev && nei != spiroAtom) {
                         next = nei;
                         break;
                     }
                 }
                 if (next == -1) break;
-                smallCycle.push_back(next);
+                largeCycle.push_back(next);
                 prev = curr;
                 curr = next;
             }
 
-            if (smallCycle.size() != static_cast<size_t>(a)) {
+            if (largeCycle.size() != static_cast<size_t>(b)) {
                 continue;  // Failed to build full cycle
             }
 
-            // Now build the larger ring cycle starting from each of its two neighbors
-            for (int startLarge : largerRingNeighbors) {
-                // Build larger ring cycle
-                std::vector<int> largeCycle;
-                largeCycle.push_back(startLarge);
-                prev = spiroAtom;
-                curr = startLarge;
-                while (largeCycle.size() < static_cast<size_t>(b)) {
-                    int next = -1;
-                    for (int nei : g.nodes[curr].neighbors) {
-                        if (largerRing->count(nei) && nei != prev && nei != spiroAtom) {
-                            next = nei;
-                            break;
-                        }
-                    }
-                    if (next == -1) break;
-                    largeCycle.push_back(next);
-                    prev = curr;
-                    curr = next;
-                }
+            // Build the candidate numbering
+            Candidate cand;
+            cand.candidateIndex = candIdx++;
 
-                if (largeCycle.size() != static_cast<size_t>(b)) {
-                    continue;  // Failed to build full cycle
-                }
+            // Number the smaller ring: 1, 2, ..., a
+            for (size_t i = 0; i < smallCycle.size(); ++i) {
+                cand.locantMap[smallCycle[i]] = QString::number(static_cast<int>(i) + 1);
+            }
 
-                // Build the candidate numbering
-                Candidate cand;
-                cand.candidateIndex = candIdx++;
+            // Spiro atom gets locant a+1
+            cand.locantMap[spiroAtom] = QString::number(a + 1);
 
-                // Number the smaller ring: 1, 2, ..., a
-                for (size_t i = 0; i < smallCycle.size(); ++i) {
-                    cand.locantMap[smallCycle[i]] = QString::number(static_cast<int>(i) + 1);
-                }
+            // Number the larger ring: a+2, a+3, ..., a+b+1
+            for (size_t i = 0; i < largeCycle.size(); ++i) {
+                cand.locantMap[largeCycle[i]] = QString::number(a + 2 + static_cast<int>(i));
+            }
 
-                // Spiro atom gets locant a+1
-                cand.locantMap[spiroAtom] = QString::number(a + 1);
-
-                // Number the larger ring: a+2, a+3, ..., a+b+1
-                for (size_t i = 0; i < largeCycle.size(); ++i) {
-                    cand.locantMap[largeCycle[i]] = QString::number(a + 2 + static_cast<int>(i));
-                }
-
-                // Collect heteroatom information for tie-breaking
-                for (int node : *smallerRing) {
-                    int z = g.nodes[node].atomicNumber;
-                    if (z != 6) {  // Not carbon
-                        auto it = cand.locantMap.find(node);
-                        if (it != cand.locantMap.end()) {
-                            bool ok;
-                            int loc = it->second.toInt(&ok);
-                            if (ok) {
-                                cand.heteroatomLocants.push_back(loc);
-                                cand.heteroatomSeniorityAtLocants.push_back({loc, hwSeniorityRank(z)});
-                            }
-                        }
-                    }
-                }
-                for (int node : *largerRing) {
-                    int z = g.nodes[node].atomicNumber;
-                    if (z != 6) {  // Not carbon
-                        auto it = cand.locantMap.find(node);
-                        if (it != cand.locantMap.end()) {
-                            bool ok;
-                            int loc = it->second.toInt(&ok);
-                            if (ok) {
-                                cand.heteroatomLocants.push_back(loc);
-                                cand.heteroatomSeniorityAtLocants.push_back({loc, hwSeniorityRank(z)});
-                            }
-                        }
-                    }
-                }
-                for (const auto &gb : g.bonds) {
-                    if ((smallerRing->count(gb.u) && smallerRing->count(gb.v)) ||
-                        (largerRing->count(gb.u) && largerRing->count(gb.v))) {
-                        if (gb.order == 2 || gb.order == 3) {
-                            int lu = cand.locantMap[gb.u].toInt();
-                            int lv = cand.locantMap[gb.v].toInt();
-                            std::pair<int, int> bPair{std::min(lu, lv), std::max(lu, lv)};
-                            if (gb.order == 2) cand.doubleBondLocants.push_back(bPair);
-                            else cand.tripleBondLocants.push_back(bPair);
-                        }
-                    }
-                }
-                std::sort(cand.doubleBondLocants.begin(), cand.doubleBondLocants.end());
-                std::sort(cand.tripleBondLocants.begin(), cand.tripleBondLocants.end());
-
-                // Collect principal/attachment-bearing and substituent-bearing node locants
-                for (int node : principalBearingNodes) {
-                    auto it = cand.locantMap.find(node);
-                    if (it != cand.locantMap.end()) {
-                        bool ok;
-                        int loc = it->second.toInt(&ok);
-                        if (ok) cand.principalLocants.push_back(loc);
-                    }
-                }
-                for (int node : substituentBearingNodes) {
+            // Collect heteroatom information for tie-breaking
+            for (int node : *smallerRing) {
+                int z = g.nodes[node].atomicNumber;
+                if (z != 6) {  // Not carbon
                     auto it = cand.locantMap.find(node);
                     if (it != cand.locantMap.end()) {
                         bool ok;
                         int loc = it->second.toInt(&ok);
                         if (ok) {
-                            cand.substituentLocants.push_back(loc);
+                            cand.heteroatomLocants.push_back(loc);
+                            cand.heteroatomSeniorityAtLocants.push_back({hwSeniorityRank(z), loc});
                         }
                     }
                 }
-
-                // Sort for comparison
-                std::sort(cand.heteroatomLocants.begin(), cand.heteroatomLocants.end());
-                std::sort(cand.heteroatomSeniorityAtLocants.begin(), cand.heteroatomSeniorityAtLocants.end());
-                std::sort(cand.principalLocants.begin(), cand.principalLocants.end());
-                std::sort(cand.substituentLocants.begin(), cand.substituentLocants.end());
-
-                candidates.push_back(cand);
             }
+            for (int node : *largerRing) {
+                if (node == spiroAtom) continue;
+                int z = g.nodes[node].atomicNumber;
+                if (z != 6) {  // Not carbon
+                    auto it = cand.locantMap.find(node);
+                    if (it != cand.locantMap.end()) {
+                        bool ok;
+                        int loc = it->second.toInt(&ok);
+                        if (ok) {
+                            cand.heteroatomLocants.push_back(loc);
+                            cand.heteroatomSeniorityAtLocants.push_back({hwSeniorityRank(z), loc});
+                        }
+                    }
+                }
+            }
+            for (const auto &gb : g.bonds) {
+                if ((smallerRing->count(gb.u) && smallerRing->count(gb.v)) ||
+                    (largerRing->count(gb.u) && largerRing->count(gb.v))) {
+                    if (gb.order == 2 || gb.order == 3) {
+                        int lu = cand.locantMap[gb.u].toInt();
+                        int lv = cand.locantMap[gb.v].toInt();
+                        std::pair<int, int> bPair{std::min(lu, lv), std::max(lu, lv)};
+                        if (gb.order == 2) cand.doubleBondLocants.push_back(bPair);
+                        else cand.tripleBondLocants.push_back(bPair);
+                    }
+                }
+            }
+            std::sort(cand.doubleBondLocants.begin(), cand.doubleBondLocants.end());
+            std::sort(cand.tripleBondLocants.begin(), cand.tripleBondLocants.end());
+
+            // Collect principal/attachment-bearing and substituent-bearing node locants
+            for (int node : principalBearingNodes) {
+                auto it = cand.locantMap.find(node);
+                if (it != cand.locantMap.end()) {
+                    bool ok;
+                    int loc = it->second.toInt(&ok);
+                    if (ok) cand.principalLocants.push_back(loc);
+                }
+            }
+            for (int node : substituentBearingNodes) {
+                auto it = cand.locantMap.find(node);
+                if (it != cand.locantMap.end()) {
+                    bool ok;
+                    int loc = it->second.toInt(&ok);
+                    if (ok) {
+                        cand.substituentLocants.push_back(loc);
+                    }
+                }
+            }
+
+            // Sort for comparison
+            std::sort(cand.heteroatomLocants.begin(), cand.heteroatomLocants.end());
+            std::sort(cand.heteroatomSeniorityAtLocants.begin(), cand.heteroatomSeniorityAtLocants.end());
+            std::sort(cand.principalLocants.begin(), cand.principalLocants.end());
+            std::sort(cand.substituentLocants.begin(), cand.substituentLocants.end());
+
+            candidates.push_back(cand);
         }
     }
     }
@@ -460,6 +402,7 @@ SpiroNumberingResult computeSpiroNumbering(
             infix = QString("-%1-%2yne").arg(ls.join(","), multiPrefix(static_cast<int>(tbLocs.size())));
         }
     } else {
+        if (dbLocs.size() > 1) rootStr += "a";
         QStringList ds, ts;
         for (const auto &p : dbLocs) ds.append(formatBondLoc(p));
         for (const auto &p : tbLocs) ts.append(formatBondLoc(p));

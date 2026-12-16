@@ -8,7 +8,6 @@
 #include <QString>
 #include <algorithm>
 #include <cmath>
-#include <functional>
 #include <map>
 #include <set>
 #include <tuple>
@@ -17,11 +16,10 @@
 
 namespace bond_stereo_internal {
 
-bool extractCipMolGraph(int mol, CipMolGraph &out, bool needCoords) {
+bool extractCipMolGraph(int mol, CipMolGraph &out) {
     if (mol < 0) return false;
     int aIter = indigoIterateAtoms(mol);
     if (aIter < 0) return false;
-    bool hasAnyCoords = false;
     for (int a = indigoNext(aIter); a > 0; a = indigoNext(aIter)) {
         const int idx = indigoIndex(a);
         const int dense = static_cast<int>(out.atoms.size());
@@ -40,9 +38,6 @@ bool extractCipMolGraph(int mol, CipMolGraph &out, bool needCoords) {
             info.x = xyz[0];
             info.y = xyz[1];
             info.zCoord = xyz[2];
-            if (std::abs(info.x) > 1e-4 || std::abs(info.y) > 1e-4 || std::abs(info.zCoord) > 1e-4) {
-                hasAnyCoords = true;
-            }
         }
         out.atoms.push_back(std::move(info));
         indigoFree(a);
@@ -120,73 +115,6 @@ bool extractCipMolGraph(int mol, CipMolGraph &out, bool needCoords) {
         indigoFree(rIter);
     }
 
-    if (needCoords && out.atoms.size() >= 2) {
-        auto bondNeedsStereoCoords = [&](const CipBondInfo &b) {
-            if (b.order != 2) return false;
-            if (b.stereo != INDIGO_CIS && b.stereo != INDIGO_TRANS) return false;
-            for (const auto &r : out.smallRings) {
-                if (r.count(b.u) && r.count(b.v)) return false;
-            }
-            return true;
-        };
-        bool hasStereogenicDoubleBond = false;
-        bool hasDegenerateStereoBondCoords = false;
-        for (const auto &b : out.bonds) {
-            if (!bondNeedsStereoCoords(b)) continue;
-            hasStereogenicDoubleBond = true;
-            if (!hasAnyCoords) break;
-            const double dx = out.atoms[b.v].x - out.atoms[b.u].x;
-            const double dy = out.atoms[b.v].y - out.atoms[b.u].y;
-            const double dz = out.atoms[b.v].zCoord - out.atoms[b.u].zCoord;
-            const double d2 = dx * dx + dy * dy + dz * dz;
-            if (d2 < 1e-12) {
-                hasDegenerateStereoBondCoords = true;
-                break;
-            }
-            auto hasCollinearNei = [&](int ep, int oth) {
-                for (int nb : out.atoms[ep].neighbors) {
-                    if (nb == oth || (out.atoms[nb].z <= 1 && out.atoms[nb].isotope == 0)) continue;
-                    const double ax = out.atoms[nb].x - out.atoms[ep].x;
-                    const double ay = out.atoms[nb].y - out.atoms[ep].y;
-                    const double az = out.atoms[nb].zCoord - out.atoms[ep].zCoord;
-                    const double proj = (ax * dx + ay * dy + az * dz) / d2;
-                    const double px = ax - proj * dx;
-                    const double py = ay - proj * dy;
-                    const double pz = az - proj * dz;
-                    if (px * px + py * py + pz * pz < 1e-12) return true;
-                }
-                return false;
-            };
-            if (hasCollinearNei(b.u, b.v) || hasCollinearNei(b.v, b.u)) {
-                hasDegenerateStereoBondCoords = true;
-                break;
-            }
-        }
-        if (hasStereogenicDoubleBond && (!hasAnyCoords || hasDegenerateStereoBondCoords)) {
-            int layoutClone = indigoClone(mol);
-            if (layoutClone >= 0) {
-                if (hasAnyCoords) indigoClearXYZ(layoutClone);
-                indigoLayout(layoutClone);
-                int lIter = indigoIterateAtoms(layoutClone);
-                if (lIter >= 0) {
-                    for (int a = indigoNext(lIter); a > 0; a = indigoNext(lIter)) {
-                        const int idx = indigoIndex(a);
-                        auto it = out.indigoToDense.find(idx);
-                        if (it != out.indigoToDense.end()) {
-                            if (const float *xyz = indigoXYZ(a)) {
-                                out.atoms[it->second].x = xyz[0];
-                                out.atoms[it->second].y = xyz[1];
-                                out.atoms[it->second].zCoord = xyz[2];
-                            }
-                        }
-                        indigoFree(a);
-                    }
-                    indigoFree(lIter);
-                }
-                indigoFree(layoutClone);
-            }
-        }
-    }
     return true;
 }
 
@@ -217,44 +145,58 @@ static bool extractNativeComponentBondCIP(
     int prevOpt,
     std::map<std::pair<int, int>, QChar> &result)
 {
-    indigoDearomatize(sub);
-    const int cipRc = addCipDescriptorsBounded(sub);
+    const int work = indigoClone(sub);
+    if (work < 0) return false;
+    indigoDearomatize(work);
+    const int cipRc = addCipDescriptorsBounded(work);
     if (cipRc < 0) {
+        indigoFree(work);
         indigoSetOptionBool("json-saving-add-stereo-desc", prevOpt);
         return false;
     }
 
     indigoSetOptionBool("json-saving-add-stereo-desc", 1);
-    const char *ketStr = indigoJson(sub);
-    const QByteArray ketBytes = ketStr ? QByteArray(ketStr) : QByteArray();
-    indigoSetOptionBool("json-saving-add-stereo-desc", prevOpt);
-
-    if (!ketBytes.isEmpty()) {
-        const QJsonObject ketRoot = QJsonDocument::fromJson(ketBytes).object();
-        const QJsonArray nodes = ketRoot.value("root").toObject().value("nodes").toArray();
-        for (const QJsonValue &nodeVal : nodes) {
-            const QString ref = nodeVal.toObject().value("$ref").toString();
-            const QJsonObject molObj = ketRoot.value(ref).toObject();
-            if (molObj.value("type").toString() != QLatin1String("molecule")) continue;
-            if (molObj.value("atoms").toArray().size() != compAtoms.size()) continue;
-            const QJsonArray bonds = molObj.value("bonds").toArray();
-            for (const QJsonValue &bondVal : bonds) {
-                const QJsonObject bondObj = bondVal.toObject();
-                const QString label = bondObj.value("cip").toString();
-                if (label != QLatin1String("E") && label != QLatin1String("Z")) continue;
-                const QJsonArray bondAtoms = bondObj.value("atoms").toArray();
-                if (bondAtoms.size() != 2) continue;
-                const int l1 = bondAtoms.at(0).toInt(-1);
-                const int l2 = bondAtoms.at(1).toInt(-1);
-                if (l1 < 0 || l2 < 0 || l1 >= compAtoms.size() || l2 >= compAtoms.size()) continue;
-                const int a1 = compAtoms.at(l1);
-                const int a2 = compAtoms.at(l2);
-                result[{std::min(a1, a2), std::max(a1, a2)}] = (label == QLatin1String("Z")) ? QChar('Z') : QChar('E');
-            }
-            break;
-        }
+    const char *ketStr = indigoJson(work);
+    if (!ketStr) {
+        indigoFree(work);
+        indigoSetOptionBool("json-saving-add-stereo-desc", prevOpt);
+        return false;
     }
-    return true;
+    const QByteArray ketBytes(ketStr);
+    indigoFree(work);
+    indigoSetOptionBool("json-saving-add-stereo-desc", prevOpt);
+    if (ketBytes.isEmpty()) return false;
+
+    QJsonParseError parseErr;
+    const QJsonDocument doc = QJsonDocument::fromJson(ketBytes, &parseErr);
+    if (parseErr.error != QJsonParseError::NoError || !doc.isObject()) return false;
+
+    const QJsonObject ketRoot = doc.object();
+    const QJsonArray nodes = ketRoot.value("root").toObject().value("nodes").toArray();
+    bool foundMolNode = false;
+    for (const QJsonValue &nodeVal : nodes) {
+        const QString ref = nodeVal.toObject().value("$ref").toString();
+        const QJsonObject molObj = ketRoot.value(ref).toObject();
+        if (molObj.value("type").toString() != QLatin1String("molecule")) continue;
+        if (molObj.value("atoms").toArray().size() != compAtoms.size()) continue;
+        foundMolNode = true;
+        const QJsonArray bonds = molObj.value("bonds").toArray();
+        for (const QJsonValue &bondVal : bonds) {
+            const QJsonObject bondObj = bondVal.toObject();
+            const QString label = bondObj.value("cip").toString();
+            if (label != QLatin1String("E") && label != QLatin1String("Z")) continue;
+            const QJsonArray bondAtoms = bondObj.value("atoms").toArray();
+            if (bondAtoms.size() != 2) continue;
+            const int l1 = bondAtoms.at(0).toInt(-1);
+            const int l2 = bondAtoms.at(1).toInt(-1);
+            if (l1 < 0 || l2 < 0 || l1 >= compAtoms.size() || l2 >= compAtoms.size()) continue;
+            const int a1 = compAtoms.at(l1);
+            const int a2 = compAtoms.at(l2);
+            result[{std::min(a1, a2), std::max(a1, a2)}] = (label == QLatin1String("Z")) ? QChar('Z') : QChar('E');
+        }
+        break;
+    }
+    return foundMolNode;
 }
 
 bool computeNativeIndigoBondCIP(int mol, std::map<std::pair<int, int>, QChar> &outBonds) {
@@ -295,128 +237,6 @@ bool computeNativeIndigoBondCIP(int mol, std::map<std::pair<int, int>, QChar> &o
         }
     }
     return true;
-long cipRankingCost(int mol, long cap) {
-    if (indigoCountAtoms(mol) <= 0) return 0;
-    struct Edge { int to; int order; };
-    std::map<int, int> slotOf; // Indigo indices can have gaps
-    std::vector<std::vector<int>> key;
-    int iter = indigoIterateAtoms(mol);
-    for (int a = iter >= 0 ? indigoNext(iter) : 0; a > 0; a = indigoNext(iter)) {
-        int h = 0;
-        indigoCountHydrogens(a, &h);
-        slotOf[indigoIndex(a)] = static_cast<int>(key.size());
-        key.push_back({indigoAtomicNumber(a), indigoIsotope(a), h});
-        indigoFree(a);
-    }
-    if (iter >= 0) indigoFree(iter);
-    const int n = static_cast<int>(key.size());
-
-    std::vector<std::vector<Edge>> graph(n);
-    std::vector<std::pair<int, int>> centers; // atom, neighbour left out of the ranking (or -1)
-    std::vector<std::pair<int, int>> stereoDoubles;
-    iter = indigoIterateBonds(mol);
-    for (int b = iter >= 0 ? indigoNext(iter) : 0; b > 0; b = indigoNext(iter)) {
-        const int s = indigoSource(b), d = indigoDestination(b);
-        const auto si = slotOf.find(indigoIndex(s)), di = slotOf.find(indigoIndex(d));
-        const int order = indigoBondOrder(b);
-        if (si != slotOf.end() && di != slotOf.end()) {
-            graph[si->second].push_back({di->second, order});
-            graph[di->second].push_back({si->second, order});
-            const int stereo = indigoBondStereo(b);
-            if (stereo == INDIGO_CIS || stereo == INDIGO_TRANS) stereoDoubles.push_back({si->second, di->second});
-        }
-        indigoFree(s);
-        indigoFree(d);
-        indigoFree(b);
-    }
-    if (iter >= 0) indigoFree(iter);
-    // Indigo does not rank double bonds inside rings: still connected without the bond means ring.
-    for (const auto& [from, to] : stereoDoubles) {
-        std::vector<char> seen(n, 0);
-        std::vector<int> queue{from};
-        seen[from] = 1;
-        for (size_t i = 0; i < queue.size() && !seen[to]; ++i)
-            for (const Edge& e : graph[queue[i]])
-                if (!seen[e.to] && !(queue[i] == from && e.to == to)) { seen[e.to] = 1; queue.push_back(e.to); }
-        if (seen[to]) continue;
-        centers.push_back({from, to});
-        centers.push_back({to, from});
-    }
-    iter = indigoIterateStereocenters(mol);
-    for (int a = iter >= 0 ? indigoNext(iter) : 0; a > 0; a = indigoNext(iter)) {
-        const auto it = slotOf.find(indigoIndex(a));
-        if (it != slotOf.end()) centers.push_back({it->second, -1});
-        indigoFree(a);
-    }
-    if (iter >= 0) indigoFree(iter);
-    if (centers.empty()) return 0;
-
-    // Walk the same tree of comparisons the ranking walks, counting steps. Comparing two branches
-    // sorts the substituents of both (each sort comparing sub-branches again) and then compares
-    // them pairwise, so the cost grows exponentially with the depth to which branches look alike.
-    enum { Hydrogen = -1, Duplicate = -2 };
-    struct Node { int number; int atom; }; // atom: index, Hydrogen or Duplicate
-    long steps = 0;
-    std::vector<char> onPath(n, 0);
-    auto substituents = [&](const Node& node, int from) {
-        std::vector<Node> out;
-        if (node.atom < 0) return out;
-        for (const Edge& e : graph[node.atom]) {
-            for (int extra = 1; extra < e.order && e.order < 4; ++extra) out.push_back({key[e.to][0], Duplicate});
-            if (e.to == from) continue;
-            out.push_back({key[e.to][0], onPath[e.to] ? static_cast<int>(Duplicate) : e.to});
-        }
-        for (int h = 0; h < key[node.atom][2]; ++h) out.push_back({1, Hydrogen});
-        return out;
-    };
-    std::function<int(const Node&, const Node&, int, int)> compare =
-        [&](const Node& x, const Node& y, int fromX, int fromY) -> int {
-        if (++steps >= cap) return 0;
-        if (x.number != y.number) return x.number < y.number ? -1 : 1;
-        if (x.atom < 0 && y.atom < 0) return 0;
-        auto sortedSubstituents = [&](const Node& node, int from) {
-            if (node.atom >= 0) onPath[node.atom] = 1;
-            std::vector<Node> out = substituents(node, from);
-            // Insertion sort: unlike std::sort it stays safe when the budget ends mid-way.
-            for (size_t i = 1; i < out.size(); ++i)
-                for (size_t j = i; j > 0 && compare(out[j - 1], out[j], node.atom, node.atom) < 0; --j)
-                    std::swap(out[j - 1], out[j]);
-            if (node.atom >= 0) onPath[node.atom] = 0;
-            return out;
-        };
-        const std::vector<Node> sx = sortedSubstituents(x, fromX), sy = sortedSubstituents(y, fromY);
-        for (size_t i = 0; i < std::min(sx.size(), sy.size()); ++i)
-            if (sx[i].number != sy[i].number) return sx[i].number < sy[i].number ? -1 : 1;
-        if (sx.size() != sy.size()) return sx.size() < sy.size() ? -1 : 1;
-        int result = 0;
-        const bool hadX = x.atom >= 0 && onPath[x.atom], hadY = y.atom >= 0 && onPath[y.atom];
-        if (x.atom >= 0) onPath[x.atom] = 1;
-        if (y.atom >= 0) onPath[y.atom] = 1;
-        for (size_t i = 0; i < sx.size() && result == 0 && steps < cap; ++i)
-            result = compare(sx[i], sy[i], x.atom, y.atom);
-        if (x.atom >= 0) onPath[x.atom] = hadX;
-        if (y.atom >= 0) onPath[y.atom] = hadY;
-        return result;
-    };
-    for (const auto& [center, leftOut] : centers) {
-        onPath[center] = 1;
-        std::vector<int> ligands;
-        for (const Edge& e : graph[center]) if (e.to != leftOut) ligands.push_back(e.to);
-        for (size_t i = 0; i < ligands.size(); ++i)
-            for (size_t j = i + 1; j < ligands.size() && steps < cap; ++j)
-                compare({key[ligands[i]][0], ligands[i]}, {key[ligands[j]][0], ligands[j]}, center, center);
-        onPath[center] = 0;
-        if (steps >= cap) return cap;
-    }
-    return steps;
-}
-
-int addCipDescriptorsBounded(int mol) {
-    // Measured on 1,500 random fusions of the library templates: at this limit 35 of the 37 that
-    // ran for more than 5 s are refused, against 3 that would have finished within 0.2 s.
-    constexpr long kMaxRankingSteps = 300000;
-    if (cipRankingCost(mol, kMaxRankingSteps) >= kMaxRankingSteps) return -1;
-    return indigoAddCIPStereoDescriptors(mol);
 }
 
 // Compute E/Z CIP bond descriptors component-by-component so cross-component
@@ -490,7 +310,7 @@ std::map<std::pair<int,int>, QChar> computeIndigoBondCIP(int mol) {
         //     terminus has two equal-Z neighbors and at least one reaches an aromatic atom.
         CipMolGraph subGraph;
         std::set<std::pair<int, int>> indigoOverrideBonds;
-        if (extractCipMolGraph(sub, subGraph, false)) {
+        if (extractCipMolGraph(sub, subGraph)) {
             std::set<std::pair<int, int>> allRingEdges;
             const int rIt = indigoIterateSSSR(sub);
             if (rIt >= 0) {

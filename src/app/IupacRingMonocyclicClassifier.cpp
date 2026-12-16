@@ -155,6 +155,24 @@ bool classifySaturatedSmallHeteroRing(
     return false;
 }
 
+bool classifySevenMemberSingleHeteroMancude(
+    const Graph &g,
+    const std::vector<int> &ringCycle,
+    int heteroNode,
+    RingType &outType,
+    QString &outNameRoot)
+{
+    if (!isValidSevenMemberMancudeHeterocycle(g, ringCycle, heteroNode)) return false;
+    switch (g.nodes[heteroNode].atomicNumber) {
+        case 7:  outType = RingType::AZEPINE;     outNameRoot = "azepine";     return true;
+        case 8:  outType = RingType::OXEPINE;     outNameRoot = "oxepine";     return true;
+        case 16: outType = RingType::THIEPINE;    outNameRoot = "thiepine";    return true;
+        case 34: outType = RingType::SELENEPINE;  outNameRoot = "selenepine";  return true;
+        case 52: outType = RingType::TELLUREPINE; outNameRoot = "tellurepine"; return true;
+        default: return false;
+    }
+}
+
 } // namespace ring_classifier_internal
 
 
@@ -200,21 +218,10 @@ bool classifyMonocyclicHeteroRing(const Graph &g, const std::vector<int> &ringHe
     // P-22.2.2: 7-membered single-heteroatom rings (AZEPINE, OXEPINE, THIEPINE, SELENEPINE, TELLUREPINE)
     // Valid mancude form needs the one sp3 position occupied by either a carbon
     // (cited as indicated-H) or the heteroatom itself (no citation needed).
-    if (ringHeteroNodes.size() == 1 && ringSize == 7) {
-        if (ring_classifier_internal::isValidSevenMemberMancudeHeterocycle(g, ringCycle, ringHeteroNodes[0])) {
-            int hZ = g.nodes[ringHeteroNodes[0]].atomicNumber;
-            if (hZ == 7) {
-                outType = RingType::AZEPINE; outNameRoot = "azepine"; return true;
-            } else if (hZ == 8) {
-                outType = RingType::OXEPINE; outNameRoot = "oxepine"; return true;
-            } else if (hZ == 16) {
-                outType = RingType::THIEPINE; outNameRoot = "thiepine"; return true;
-            } else if (hZ == 34) {
-                outType = RingType::SELENEPINE; outNameRoot = "selenepine"; return true;
-            } else if (hZ == 52) {
-                outType = RingType::TELLUREPINE; outNameRoot = "tellurepine"; return true;
-            }
-        }
+    if (ringHeteroNodes.size() == 1 && ringSize == 7 &&
+        ring_classifier_internal::classifySevenMemberSingleHeteroMancude(
+            g, ringCycle, ringHeteroNodes[0], outType, outNameRoot)) {
+        return true;
     }
 
     // P-22.2.2: 7-membered multi-heteroatom mancude rings (e.g. 1H-1,4-diazepine, 1H-1,5-diazepine)

@@ -324,9 +324,12 @@ QString formatDihydroPyranIndicatedStem(const std::vector<int> &hydroNodes,
             }
         }
     }
-    if (locs.size() != 3 || indH == 0) {
+    if ((locs.size() != 1 && locs.size() != 3) || indH == 0) {
         outErrorMsg = "Unsupported dihydropyran hydrogenation pattern.";
         return "";
+    }
+    if (locs.size() == 1) {
+        return QString::number(indH) + "H-" + baseNameRoot;
     }
     QStringList hydroLocStrs;
     for (int l : locs) {

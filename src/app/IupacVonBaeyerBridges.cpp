@@ -428,6 +428,7 @@ QString buildPolycyclicBaseName(
             infix = QString("-%1-%2yne").arg(lStrs.join(","), multiPrefix(static_cast<int>(tbLocs.size())));
         }
     } else {
+        if (dbLocs.size() > 1) root += "a";
         QStringList dStrs, tStrs;
         for (const auto &p : dbLocs) dStrs.append(formatBondLoc(p));
         for (const auto &p : tbLocs) tStrs.append(formatBondLoc(p));

@@ -928,7 +928,7 @@ static void test_peri_fusion_fr45_and_fusion_carbon_omission() {
     // must omit its peripheral fusion carbon 8a -> [2,1,8-def].
     const char *smi = "n1ccc2ccc3cccc4c3c2c1cc4";
     int m = indigoLoadMoleculeFromString(smi);
-    EXPECT_TRUE(m >= 0);
+    if (m < 0) { EXPECT_TRUE(false); return; }
     indigoAromatize(m);
     auto ctx = loadContext(m);
     FusedRingSystemInput in = detectFusedRingDirections(m);

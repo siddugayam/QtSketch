@@ -260,6 +260,7 @@ std::vector<FusedRingOrientationResult> computeAllPreferredOrientations(const Fu
         std::vector<double> rotation;
         double y_main;
         bool reflected;
+        std::vector<bool> inMainRow;
     };
     std::vector<CandidateResult> allCandidates;
 
@@ -275,39 +276,56 @@ std::vector<FusedRingOrientationResult> computeAllPreferredOrientations(const Fu
                 cur_rotation[i] = reflect ? (-placed[i].rotation - rot) : (placed[i].rotation + rot);
             }
 
-            // Group rings into horizontal rows (same y within tolerance) to
-            // find the largest contiguous row
-            std::vector<std::pair<double,double>> sortedByY = cur_pos;
-            std::sort(sortedByY.begin(), sortedByY.end(), [](auto &a, auto &b){ return a.second < b.second; });
+            // Slide a rowTol window over heights so both reflections find the largest row.
+            std::vector<int> idxByY(num_rings);
+            for (int i = 0; i < num_rings; ++i) idxByY[i] = i;
+            std::sort(idxByY.begin(), idxByY.end(), [&](int a, int b) {
+                if (cur_pos[a].second != cur_pos[b].second) return cur_pos[a].second < cur_pos[b].second;
+                return cur_pos[a].first < cur_pos[b].first;
+            });
 
             int max_block_size = 0;
-            double block_y = 0.0;
-            for (size_t i = 0; i < sortedByY.size(); ) {
-                size_t j = i;
-                while (j < sortedByY.size() && std::abs(sortedByY[j].second - sortedByY[i].second) < rowTol) j++;
-                int blockSize = static_cast<int>(j - i);
-                if (blockSize > max_block_size) {
-                    max_block_size = blockSize;
-                    block_y = sortedByY[i].second;
+            double best_spread = 1e18;
+            size_t best_l = 0, best_r = 0;
+            size_t rIdx = 0;
+            for (size_t lIdx = 0; lIdx < idxByY.size(); ++lIdx) {
+                if (rIdx < lIdx) rIdx = lIdx;
+                while (rIdx < idxByY.size() &&
+                       (cur_pos[idxByY[rIdx]].second - cur_pos[idxByY[lIdx]].second) < rowTol) {
+                    ++rIdx;
                 }
-                i = j;
+                const int blockSize = static_cast<int>(rIdx - lIdx);
+                const double spread = (rIdx > lIdx)
+                    ? (cur_pos[idxByY[rIdx - 1]].second - cur_pos[idxByY[lIdx]].second)
+                    : 0.0;
+                if (blockSize > max_block_size ||
+                    (blockSize == max_block_size && spread + 1e-12 < best_spread)) {
+                    max_block_size = blockSize;
+                    best_spread = spread;
+                    best_l = lIdx;
+                    best_r = rIdx;
+                }
             }
 
-            double y_main = block_y;
-            double x_mid = 0.0;
-            {
-                double sum = 0.0; int cnt = 0;
-                for (auto &p : cur_pos) {
-                    if (std::abs(p.second - y_main) < rowTol) { sum += p.first; cnt++; }
-                }
-                if (cnt > 0) x_mid = sum / cnt;
+            std::vector<bool> in_main_row(num_rings, false);
+            double y_sum = 0.0;
+            double x_sum = 0.0;
+            for (size_t k = best_l; k < best_r; ++k) {
+                const int ri = idxByY[k];
+                in_main_row[ri] = true;
+                y_sum += cur_pos[ri].second;
+                x_sum += cur_pos[ri].first;
             }
+            const double y_main = (max_block_size > 0) ? (y_sum / max_block_size) : 0.0;
+            const double x_mid = (max_block_size > 0) ? (x_sum / max_block_size) : 0.0;
 
             double ur = 0, ll = 0, above = 0;
             for (int i = 0; i < num_rings; i++) {
                 double y_rel = cur_pos[i].second - y_main;
                 double x_rel = cur_pos[i].first - x_mid;
-                bool above_axis = (y_rel > rowTol), below_axis = (y_rel < -rowTol), bisect_h = (std::abs(y_rel) <= rowTol);
+                bool bisect_h = in_main_row[i];
+                bool above_axis = !bisect_h && (y_rel > 0.0);
+                bool below_axis = !bisect_h && (y_rel < 0.0);
                 bool right_axis = (x_rel > 0.1), left_axis = (x_rel < -0.1), bisect_v = (std::abs(x_rel) <= 0.1);
 
                 if (above_axis && right_axis) ur += 1.0;
@@ -325,7 +343,7 @@ std::vector<FusedRingOrientationResult> computeAllPreferredOrientations(const Fu
             }
 
             ScoreTuple cand_score = {max_block_size, ur, -ll, above};
-            allCandidates.push_back({cand_score, cur_pos, cur_rotation, y_main, reflect != 0});
+            allCandidates.push_back({cand_score, cur_pos, cur_rotation, y_main, reflect != 0, std::move(in_main_row)});
         }
     }
 
@@ -354,7 +372,7 @@ std::vector<FusedRingOrientationResult> computeAllPreferredOrientations(const Fu
         std::vector<int> non_main_rings;
         std::vector<int> row_bucket(num_rings, 0);
         for (int i = 0; i < num_rings; ++i) {
-            if (std::abs(c.pos[i].second - c.y_main) > rowTol) {
+            if (!c.inMainRow[i]) {
                 non_main_rings.push_back(i);
             }
         }

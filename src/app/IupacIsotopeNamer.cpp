@@ -64,52 +64,46 @@ QString insertUniqueHeteroatomIsotopeDescriptor(const QString &baseName,
 
 
 QString tryFormatDeuteratedSubstituentName(
-    int mol,
-    const std::vector<std::tuple<int, int, int>> &dAtoms,
-    const QString &baseName) {
+    int mol, const std::vector<std::tuple<int, int, int>> &dAtoms, const QString &baseName) {
     if (dAtoms.empty()) return QString();
     int maxAtomIdx = -1;
-    {
-        int cIt = indigoIterateAtoms(mol);
-        if (cIt >= 0) {
-            int ah = 0;
-            while ((ah = indigoNext(cIt)) != 0) {
-                maxAtomIdx = std::max(maxAtomIdx, indigoIndex(ah));
-                indigoFree(ah);
-            }
-            indigoFree(cIt);
-        }
+    int cIt = indigoIterateAtoms(mol);
+    if (cIt < 0) return QString();
+    int ah = 0;
+    while ((ah = indigoNext(cIt)) > 0) {
+        maxAtomIdx = std::max(maxAtomIdx, indigoIndex(ah));
+        indigoFree(ah);
     }
-    if (maxAtomIdx < 0) return QString();
+    indigoFree(cIt);
+    if (ah < 0 || maxAtomIdx < 0) return QString();
     const int tableSize = maxAtomIdx + 1;
 
     std::vector<std::vector<int>> heavyAdj(tableSize);
     std::vector<int> zOf(tableSize, 0);
-    {
-        int it = indigoIterateAtoms(mol);
-        if (it >= 0) {
-            int ah = 0;
-            while ((ah = indigoNext(it)) != 0) {
-                const int idx = indigoIndex(ah);
-                if (idx >= 0 && idx < tableSize) zOf[idx] = indigoAtomicNumber(ah);
-                int nIt = indigoIterateNeighbors(ah);
-                if (nIt >= 0) {
-                    int nb = 0;
-                    while ((nb = indigoNext(nIt)) != 0) {
-                        const int nIdx = indigoIndex(nb);
-                        if (idx >= 0 && idx < tableSize && nIdx >= 0 && nIdx < tableSize &&
-                            indigoAtomicNumber(nb) != 1) {
-                            heavyAdj[idx].push_back(nIdx);
-                        }
-                        indigoFree(nb);
-                    }
-                    indigoFree(nIt);
+    int it = indigoIterateAtoms(mol);
+    if (it < 0) return QString();
+    ah = 0;
+    while ((ah = indigoNext(it)) > 0) {
+        const int idx = indigoIndex(ah);
+        if (idx >= 0 && idx < tableSize) zOf[idx] = indigoAtomicNumber(ah);
+        int nIt = indigoIterateNeighbors(ah);
+        if (nIt >= 0) {
+            int nb = 0;
+            while ((nb = indigoNext(nIt)) > 0) {
+                const int nIdx = indigoIndex(nb);
+                if (idx >= 0 && idx < tableSize && nIdx >= 0 && nIdx < tableSize &&
+                    indigoAtomicNumber(nb) != 1) {
+                    heavyAdj[idx].push_back(nIdx);
                 }
-                indigoFree(ah);
+                indigoFree(nb);
             }
-            indigoFree(it);
+            indigoFree(nIt);
+            if (nb < 0) { indigoFree(ah); indigoFree(it); return QString(); }
         }
+        indigoFree(ah);
     }
+    indigoFree(it);
+    if (ah < 0) return QString();
 
     std::map<int, std::vector<int>> dListByParent;
     std::vector<int> allDIndices;
@@ -122,11 +116,10 @@ QString tryFormatDeuteratedSubstituentName(
         allDIndices.push_back(dIdx);
         int dh = indigoGetAtom(mol, dIdx);
         if (dh < 0) return QString();
-        int parentIdx = -1, heavyCnt = 0;
+        int parentIdx = -1, heavyCnt = 0, nb = 0;
         int nIt = indigoIterateNeighbors(dh);
         if (nIt >= 0) {
-            int nb = 0;
-            while ((nb = indigoNext(nIt)) != 0) {
+            while ((nb = indigoNext(nIt)) > 0) {
                 if (indigoAtomicNumber(nb) != 1) {
                     parentIdx = indigoIndex(nb);
                     heavyCnt++;
@@ -136,7 +129,7 @@ QString tryFormatDeuteratedSubstituentName(
             indigoFree(nIt);
         }
         indigoFree(dh);
-        if (heavyCnt != 1 || parentIdx < 0 || parentIdx >= tableSize || zOf[parentIdx] != 6) {
+        if (nb < 0 || heavyCnt != 1 || parentIdx < 0 || parentIdx >= tableSize || zOf[parentIdx] != 6) {
             return QString();
         }
         dListByParent[parentIdx].push_back(dIdx);

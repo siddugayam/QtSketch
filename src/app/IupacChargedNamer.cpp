@@ -16,7 +16,7 @@
 #include <utility>
 #include <vector>
 
-std::vector<LocantDepthOccurrence> extractFluoroTokensWithDepth(const QString &nm) {
+static std::vector<LocantDepthOccurrence> extractHalogenTokensWithDepth(const QString &nm, const QString &word) {
     std::vector<LocantDepthOccurrence> out;
     std::vector<int> depthAt(nm.length() + 1, 0);
     int d = 0;
@@ -25,9 +25,11 @@ std::vector<LocantDepthOccurrence> extractFluoroTokensWithDepth(const QString &n
         if (nm[i] == '(' || nm[i] == '[' || nm[i] == '{') d++;
         else if (nm[i] == ')' || nm[i] == ']' || nm[i] == '}') d = std::max(0, d - 1);
     }
-    static const QRegularExpression reFl(QStringLiteral(
-        "(?:^|(?<=[-\\(\\[\\{\\s]))(\\d+[a-z]?(?:,\\d+[a-z]?)*)-(?:(?:di|tri|tetra|penta|hexa|hepta|octa))?fluoro(?!carbonyl|sulfonyl|phosphoryl)"));
-    auto it = reFl.globalMatch(nm);
+    const QRegularExpression reTok(
+        QStringLiteral("(?:^|(?<=[-\\(\\[\\{\\s]))(\\d+[a-z]?(?:,\\d+[a-z]?)*)-(?:(?:di|tri|tetra|penta|hexa|hepta|octa))?") +
+        QRegularExpression::escape(word) +
+        QStringLiteral("(?!carbonyl|sulfonyl|phosphoryl)"));
+    auto it = reTok.globalMatch(nm);
     while (it.hasNext()) {
         auto m = it.next();
         const int sp = m.capturedStart(1);
@@ -40,39 +42,145 @@ std::vector<LocantDepthOccurrence> extractFluoroTokensWithDepth(const QString &n
     return out;
 }
 
+static bool stripSingleSubstituentAtLocantDepth(const QString &nm,
+                                               const QString &locant,
+                                               int targetDepth,
+                                               const QString &word,
+                                               QString &outStripped,
+                                               int *outGroupSize = nullptr) {
+    std::vector<int> depthAt(nm.length() + 1, 0);
+    int d = 0;
+    for (int i = 0; i < nm.length(); ++i) {
+        depthAt[i] = d;
+        if (nm[i] == '(' || nm[i] == '[' || nm[i] == '{') d++;
+        else if (nm[i] == ')' || nm[i] == ']' || nm[i] == '}') d = std::max(0, d - 1);
+    }
+    const QRegularExpression reTok(
+        QStringLiteral("(?:^|(?<=[-\\(\\[\\{\\s]))(\\d+[a-z]?(?:,\\d+[a-z]?)*)-((?:di|tri|tetra|penta|hexa|hepta|octa)?)") +
+        QRegularExpression::escape(word) +
+        QStringLiteral("(?!carbonyl|sulfonyl|phosphoryl)"));
+    struct Hit { int start; int end; QStringList locs; QString mult; };
+    std::vector<Hit> hits;
+    auto it = reTok.globalMatch(nm);
+    while (it.hasNext()) {
+        auto m = it.next();
+        const int ls = m.capturedStart(1);
+        const int dp = (ls >= 0 && ls < static_cast<int>(depthAt.size())) ? depthAt[ls] : 0;
+        if (dp != targetDepth) continue;
+        const QStringList locs = m.captured(1).split(',');
+        if (locs.contains(locant)) {
+            hits.push_back({ls, static_cast<int>(m.capturedEnd()), locs, m.captured(2)});
+        }
+    }
+    if (hits.size() != 1) return false;
+    const Hit &h = hits[0];
+    if (outGroupSize) *outGroupSize = h.locs.size();
+    QString work = nm;
+    if (h.locs.size() == 1 && h.mult.isEmpty()) {
+        if (h.end < work.length() && work[h.end] == '-') {
+            work.remove(h.start, h.end - h.start + 1);
+        } else {
+            work.remove(h.start, h.end - h.start);
+            if (h.start > 0 && work[h.start - 1] == '-' &&
+                (h.start >= work.length() || !work[h.start].isDigit())) {
+                work.remove(h.start - 1, 1);
+            }
+        }
+    } else {
+        QStringList remLocs;
+        bool removedOne = false;
+        for (const QString &l : h.locs) {
+            if (!removedOne && l == locant) { removedOne = true; continue; }
+            remLocs.append(l);
+        }
+        if (!removedOne || remLocs.isEmpty()) return false;
+        const QString newMult = multPrefixForCount(remLocs.size());
+        if (remLocs.size() > 1 && newMult.isEmpty()) return false;
+        const QString kept = remLocs.join(',') + "-" + newMult + word;
+        work.replace(h.start, h.end - h.start, kept);
+    }
+    outStripped = work;
+    return true;
+}
+
+static QString normalizeCipTokensForSkeletonCompare(QString s) {
+    static const QRegularExpression reCip(QStringLiteral(
+        "\\((?:\\d+[a-z]?'?(?:R|S|E|Z|r|s))(?:,\\d+[a-z]?'?(?:R|S|E|Z|r|s))*\\)"));
+    s.replace(reCip, QStringLiteral("(<cip>)"));
+    return s;
+}
+
+std::vector<LocantDepthOccurrence> extractFluoroTokensWithDepth(const QString &nm) {
+    return extractHalogenTokensWithDepth(nm, QStringLiteral("fluoro"));
+}
+
 bool findDeprotonatedHydroxyLocant(int neutMol,
                                           int oIdxInMol,
                                           const QString &neutName,
                                           QString &outLocant,
                                           int &outDepth,
                                           QString *outProbeName) {
-    int probe = indigoClone(neutMol);
-    if (probe < 0) return false;
-    int oH = indigoGetAtom(probe, oIdxInMol);
-    if (oH < 0) { indigoFree(probe); return false; }
-    indigoResetAtom(oH, "F");
-    indigoSetCharge(oH, 0);
-    indigoFree(oH);
-    indigoAromatize(probe);
-    IupacResult probeRes = IupacNamer::generateName(probe);
-    indigoFree(probe);
-    if (!probeRes.success) return false;
-    if (outProbeName) *outProbeName = probeRes.name;
+    auto tryHalogenProbe = [&](const char *elemSym,
+                               const QString &word,
+                               QString &candLoc,
+                               int &candDepth,
+                               int &hyGroupSize,
+                               QString *saveProbeName) -> bool {
+        int probe = indigoClone(neutMol);
+        if (probe < 0) return false;
+        int oH = indigoGetAtom(probe, oIdxInMol);
+        if (oH < 0) { indigoFree(probe); return false; }
+        indigoResetAtom(oH, elemSym);
+        indigoSetCharge(oH, 0);
+        indigoFree(oH);
+        indigoAromatize(probe);
+        IupacResult probeRes = IupacNamer::generateName(probe);
+        indigoFree(probe);
+        if (!probeRes.success) return false;
+        if (saveProbeName) *saveProbeName = probeRes.name;
 
-    auto baseFl = extractFluoroTokensWithDepth(neutName);
-    auto probeFl = extractFluoroTokensWithDepth(probeRes.name);
-    std::map<std::pair<QString, int>, int> baseCounts;
-    for (const auto &occ : baseFl) baseCounts[{occ.locant, occ.depth}]++;
-    std::vector<std::pair<QString, int>> added;
-    for (const auto &occ : probeFl) {
-        auto key = std::make_pair(occ.locant, occ.depth);
-        if (baseCounts[key] > 0) baseCounts[key]--;
-        else added.push_back(key);
+        auto baseTok = extractHalogenTokensWithDepth(neutName, word);
+        auto probeTok = extractHalogenTokensWithDepth(probeRes.name, word);
+        std::map<std::pair<QString, int>, int> baseCounts;
+        for (const auto &occ : baseTok) baseCounts[{occ.locant, occ.depth}]++;
+        std::vector<std::pair<QString, int>> added;
+        for (const auto &occ : probeTok) {
+            auto key = std::make_pair(occ.locant, occ.depth);
+            if (baseCounts[key] > 0) baseCounts[key]--;
+            else added.push_back(key);
+        }
+        if (added.size() != 1) return false;
+
+        QString sNeut, sProbe;
+        if (!stripSingleSubstituentAtLocantDepth(neutName, added[0].first, added[0].second, QStringLiteral("hydroxy"), sNeut, &hyGroupSize)) {
+            return false;
+        }
+        if (!stripSingleSubstituentAtLocantDepth(probeRes.name, added[0].first, added[0].second, word, sProbe)) {
+            return false;
+        }
+        if (normalizeCipTokensForSkeletonCompare(sNeut) != normalizeCipTokensForSkeletonCompare(sProbe)) {
+            return false;
+        }
+        candLoc = added[0].first;
+        candDepth = added[0].second;
+        return true;
+    };
+
+    QString fLoc, iLoc;
+    int fDepth = 0, iDepth = 0;
+    int fHyGroupSize = 0, iHyGroupSize = 0;
+    const bool fOk = tryHalogenProbe("F", QStringLiteral("fluoro"), fLoc, fDepth, fHyGroupSize, outProbeName);
+    if (fOk && fHyGroupSize == 1) {
+        outLocant = fLoc;
+        outDepth = fDepth;
+        return true;
     }
-    if (added.size() != 1) return false;
-    outLocant = added[0].first;
-    outDepth = added[0].second;
-    return true;
+    if (tryHalogenProbe("I", QStringLiteral("iodo"), iLoc, iDepth, iHyGroupSize, outProbeName && !fOk ? outProbeName : nullptr)) {
+        outLocant = iLoc;
+        outDepth = iDepth;
+        return true;
+    }
+    return false;
 }
 
 
@@ -1568,11 +1676,12 @@ bool tryNameAcyclicNitrogenAnion(int mol, int nIdxOrig, IupacResult &outRes) {
         int cIt = indigoIterateAtoms(mol);
         if (cIt >= 0) {
             int ah = 0;
-            while ((ah = indigoNext(cIt)) != 0) {
+            while ((ah = indigoNext(cIt)) > 0) {
                 maxAtomIdx = std::max(maxAtomIdx, indigoIndex(ah));
                 indigoFree(ah);
             }
             indigoFree(cIt);
+            if (ah < 0) return false;
         }
     }
     if (maxAtomIdx < 0) return false;
@@ -1584,13 +1693,13 @@ bool tryNameAcyclicNitrogenAnion(int mol, int nIdxOrig, IupacResult &outRes) {
         int aIt = indigoIterateAtoms(mol);
         if (aIt >= 0) {
             int ah = 0;
-            while ((ah = indigoNext(aIt)) != 0) {
+            while ((ah = indigoNext(aIt)) > 0) {
                 const int idx = indigoIndex(ah);
                 if (idx >= 0 && idx < tableSize) zOf[idx] = indigoAtomicNumber(ah);
                 int nIt = indigoIterateNeighbors(ah);
+                int nb = 0;
                 if (nIt >= 0) {
-                    int nb = 0;
-                    while ((nb = indigoNext(nIt)) != 0) {
+                    while ((nb = indigoNext(nIt)) > 0) {
                         const int nIdx = indigoIndex(nb);
                         if (idx >= 0 && idx < tableSize && nIdx >= 0 && nIdx < tableSize &&
                             indigoAtomicNumber(nb) != 1) {
@@ -1601,8 +1710,13 @@ bool tryNameAcyclicNitrogenAnion(int mol, int nIdxOrig, IupacResult &outRes) {
                     indigoFree(nIt);
                 }
                 indigoFree(ah);
+                if (nb < 0) {
+                    indigoFree(aIt);
+                    return false;
+                }
             }
             indigoFree(aIt);
+            if (ah < 0) return false;
         }
     }
 

@@ -59,17 +59,46 @@ bool isVowel(QChar c) {
 // unchanged.
 QString alphabetizationKey(const QString &pName) {
     QString s = pName;
-    if (s.startsWith("{")) {
-        if (s.endsWith("}")) s = s.mid(1, s.length() - 2);
-        else s = s.mid(1);
+    auto matchingClose = [](const QString &str, int pos) -> int {
+        if (pos < 0 || pos >= str.length()) return -1;
+        const QChar o = str[pos];
+        if (o != '(' && o != '[' && o != '{') return -1;
+        const QChar expectedClose = (o == '(') ? QChar(')') : ((o == '[') ? QChar(']') : QChar('}'));
+        int depth = 0;
+        for (int k = pos; k < str.length(); ++k) {
+            const QChar c = str[k];
+            if (c == '(' || c == '[' || c == '{') depth++;
+            else if (c == ')' || c == ']' || c == '}') {
+                depth--;
+                if (depth == 0) return (c == expectedClose) ? k : -1;
+            }
+        }
+        return -1;
+    };
+    auto stripLeadingLocant = [](QString &str) -> bool {
+        int i = 0;
+        while (i < str.length() &&
+               (str[i].isDigit() || str[i] == ',' ||
+                (i > 0 && str[i - 1].isDigit() && str[i] >= 'a' && str[i] <= 'z'))) {
+            i++;
+        }
+        if (i > 0 && i < str.length() && str[i] == '-') {
+            str = str.mid(i + 1);
+            return true;
+        }
+        return false;
+    };
+    if (s.startsWith('{')) {
+        const int mc = matchingClose(s, 0);
+        s = (mc == s.length() - 1) ? s.mid(1, s.length() - 2) : s.mid(1);
         bool changed = true;
         while (changed && !s.isEmpty()) {
             changed = false;
-            if (s.startsWith("(") || s.startsWith("[") || s.startsWith("{")) {
-                if (s.startsWith("(")) {
-                    int closeParen = s.indexOf(')');
-                    if (closeParen != -1 && closeParen + 1 < s.length() && s[closeParen + 1] == '-') {
-                        s = s.mid(closeParen + 2);
+            if (s.startsWith('(') || s.startsWith('[') || s.startsWith('{')) {
+                if (s.startsWith('(')) {
+                    const int cp = s.indexOf(')');
+                    if (cp != -1 && cp + 1 < s.length() && s[cp + 1] == '-') {
+                        s = s.mid(cp + 2);
                         changed = true;
                         continue;
                     }
@@ -78,32 +107,26 @@ QString alphabetizationKey(const QString &pName) {
                 changed = true;
                 continue;
             }
-            int i = 0;
-            while (i < s.length() && (s[i].isDigit() || s[i] == ',')) i++;
-            if (i > 0 && i < s.length() && s[i] == '-') {
-                s = s.mid(i + 1);
-                changed = true;
-                continue;
-            }
+            if (stripLeadingLocant(s)) changed = true;
         }
         return s;
     }
-    if ((s.startsWith("(") && s.endsWith(")")) || (s.startsWith("[") && s.endsWith("]"))) {
+    const int mc = matchingClose(s, 0);
+    if ((s.startsWith('(') || s.startsWith('[')) && mc == s.length() - 1) {
         s = s.mid(1, s.length() - 2);
-    } else if (s.startsWith("(") || s.startsWith("[")) {
+    } else if (s.startsWith('[')) {
         s = s.mid(1);
+    } else if (s.startsWith('(')) {
+        const bool isStereoPrefix = (mc != -1 && mc + 1 < s.length() && s[mc + 1] == '-');
+        if (!isStereoPrefix) s = s.mid(1);
     }
-    if (s.startsWith("(")) {
-        int closeParen = s.indexOf(')');
-        if (closeParen != -1 && closeParen + 1 < s.length() && s[closeParen + 1] == '-') {
-            s = s.mid(closeParen + 2);
+    if (s.startsWith('(')) {
+        const int cp = s.indexOf(')');
+        if (cp != -1 && cp + 1 < s.length() && s[cp + 1] == '-') {
+            s = s.mid(cp + 2);
         }
     }
-    int i = 0;
-    while (i < s.length() && (s[i].isDigit() || s[i] == ',')) i++;
-    if (i > 0 && i < s.length() && s[i] == '-') {
-        s = s.mid(i + 1);
-    }
+    stripLeadingLocant(s);
     return s;
 }
 
@@ -228,15 +251,7 @@ QString insertSubstituentSortedInSpan(const QString &baseName,
                 auto mm = reMult.match(s);
                 if (mm.hasMatch()) s = s.mid(mm.capturedLength());
             }
-            if ((s.startsWith('(') && s.endsWith(')')) ||
-                (s.startsWith('[') && s.endsWith(']')) ||
-                (s.startsWith('{') && s.endsWith('}'))) {
-                s = s.mid(1, s.length() - 2);
-            }
-            static const QRegularExpression reInnerLoc(QStringLiteral("^\\d+[a-z]?(?:,\\d+[a-z]?)*-"));
-            auto im = reInnerLoc.match(s);
-            if (im.hasMatch()) s = s.mid(im.capturedLength());
-            return alphabetizationKey(s).toLower();
+            return alphabetizationKey(alphabetizationKey(s)).toLower();
         };
         const QString ka = subSortKey(a);
         const QString kb = subSortKey(b);

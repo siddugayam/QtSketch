@@ -44,7 +44,7 @@ struct StereoCompareOpts {
     const std::map<std::pair<int, int>, QChar> *bondCip = nullptr;
 };
 
-bool extractCipMolGraph(int mol, CipMolGraph &out, bool needCoords = true);
+bool extractCipMolGraph(int mol, CipMolGraph &out);
 int compareLigandsCIP(
     const CipMolGraph &cg,
     int rootDense,
@@ -54,5 +54,11 @@ int compareLigandsCIP(
     int firstOrderB,
     const StereoCompareOpts &opts);
 int bondOrderBetween(const CipMolGraph &cg, int u, int v);
+void resolveSymmetric14CyclohexaneAtomCIP(
+    int mol,
+    const std::set<int> &absIndices,
+    std::map<int, QChar> &result,
+    bool postIndigoNormalize,
+    const std::vector<int> &indigoFilled);
 
 } // namespace bond_stereo_internal

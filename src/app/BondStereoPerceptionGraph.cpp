@@ -48,6 +48,7 @@ struct SphereNode {
     int rule4bRank = 0;     // Rule 4b: like(2) > unlike(1) > achiral(0)
     int rule5Rank = 0;      // Rule 5: R/r(2) > S/s(1) > none(0)
     int isReal = 1;         // 1 for real expandable node, 0 for duplicate/virtual leaf
+    int dupRootDist = 1000000; // Distance of duplicate's original atom from root (CIP Rule 1b)
     int denseAtom = -1;
     int parentDense = -1;
     int assignedRank = 0;
@@ -55,34 +56,35 @@ struct SphereNode {
     std::vector<int> path;  // Ancestor dense atoms along root-to-node path
 };
 
-
-
 enum class CipRuleStage {
     Rule1_Constitutional,
+    Rule1b_RootDistance,
     Rule2_Isotope,
     Rule3_EZ,
     Rule4_LikeUnlike,
     Rule5_RS
 };
 
-using NodeKey = std::tuple<int, int, int, int, int, int>;
+using NodeKey = std::tuple<int, int, int, int, int, int, int>;
 
 static NodeKey nodePriorityKey(
     const SphereNode &n, CipRuleStage stage)
 {
     switch (stage) {
         case CipRuleStage::Rule1_Constitutional:
-            return {n.parentRank, -n.zScaled, 0, 0, 0, 0};
+            return {n.parentRank, -n.zScaled, 0, 0, 0, 0, 0};
+        case CipRuleStage::Rule1b_RootDistance:
+            return {n.parentRank, -n.zScaled, n.dupRootDist, 0, 0, 0, 0};
         case CipRuleStage::Rule2_Isotope:
-            return {n.parentRank, -n.zScaled, -n.massMilli, 0, 0, 0};
+            return {n.parentRank, -n.zScaled, n.dupRootDist, -n.massMilli, 0, 0, 0};
         case CipRuleStage::Rule3_EZ:
-            return {n.parentRank, -n.zScaled, -n.massMilli, -n.bondStereoRank, 0, 0};
+            return {n.parentRank, -n.zScaled, n.dupRootDist, -n.massMilli, -n.bondStereoRank, 0, 0};
         case CipRuleStage::Rule4_LikeUnlike:
-            return {n.parentRank, -n.zScaled, -n.massMilli, -n.bondStereoRank, -n.rule4bRank, 0};
+            return {n.parentRank, -n.zScaled, n.dupRootDist, -n.massMilli, -n.bondStereoRank, -n.rule4bRank, 0};
         case CipRuleStage::Rule5_RS:
-            return {n.parentRank, -n.zScaled, -n.massMilli, -n.bondStereoRank, -n.rule4bRank, -n.rule5Rank};
+            return {n.parentRank, -n.zScaled, n.dupRootDist, -n.massMilli, -n.bondStereoRank, -n.rule4bRank, -n.rule5Rank};
     }
-    return {n.parentRank, -n.zScaled, 0, 0, 0, 0};
+    return {n.parentRank, -n.zScaled, 0, 0, 0, 0, 0};
 }
 
 static SphereNode makeInitialSphereNode(
@@ -168,12 +170,19 @@ static void expandSphereNode(
     const int u = pNode.denseAtom;
     const CipAtomInfo &uInfo = cg.atoms[u];
 
-    auto makeDup = [&](int zSc, int iso) {
+    auto ancestorDist = [&](int v) -> int {
+        auto it = std::find(pNode.path.begin(), pNode.path.end(), v);
+        return (it != pNode.path.end())
+            ? static_cast<int>(std::distance(pNode.path.begin(), it))
+            : static_cast<int>(pNode.path.size());
+    };
+    auto makeDup = [&](int zSc, int iso, int rootDist = 1000000) {
         SphereNode dup;
         dup.parentRank = pNode.assignedRank;
         dup.zScaled = zSc;
         dup.massMilli = effectiveMassMilli(zSc / 2, iso);
         dup.isReal = 0;
+        dup.dupRootDist = rootDist;
         dup.inheritedRef = pNode.inheritedRef;
         outChildren.push_back(std::move(dup));
     };
@@ -183,8 +192,9 @@ static void expandSphereNode(
         const int order = uInfo.bondOrders[k];
         if (v == pNode.parentDense) {
             if ((order == 2 || order == 3) && !isDativeChalcogenDoubleBond(cg, u, v, order)) {
+                const int d = ancestorDist(v);
                 for (int r = 0; r < order - 1; ++r) {
-                    makeDup(2 * cg.atoms[v].z, cg.atoms[v].isotope);
+                    makeDup(2 * cg.atoms[v].z, cg.atoms[v].isotope, d);
                 }
             }
             continue;
@@ -193,7 +203,7 @@ static void expandSphereNode(
         const bool inAncestors = std::find(pNode.path.begin(), pNode.path.end(), v) != pNode.path.end();
         if (order == 4) {
             if (inAncestors) {
-                makeDup(2 * cg.atoms[v].z, cg.atoms[v].isotope);
+                makeDup(2 * cg.atoms[v].z, cg.atoms[v].isotope, ancestorDist(v));
             } else {
                 SphereNode realChild;
                 realChild.parentRank = pNode.assignedRank;
@@ -223,8 +233,9 @@ static void expandSphereNode(
                 realChild.path.push_back(v);
                 outChildren.push_back(std::move(realChild));
             }
+            const int dupDist = inAncestors ? ancestorDist(v) : static_cast<int>(pNode.path.size());
             for (int r = 0; r < dupCount; ++r) {
-                makeDup(2 * cg.atoms[v].z, cg.atoms[v].isotope);
+                makeDup(2 * cg.atoms[v].z, cg.atoms[v].isotope, dupDist);
             }
         }
     }
@@ -286,8 +297,10 @@ static int compareLigandsCIPStage(
     int ligandB,
     int firstOrderB,
     const StereoCompareOpts &opts,
-    CipRuleStage stage)
+    CipRuleStage stage,
+    bool &outTruncated)
 {
+    outTruncated = false;
     if (ligandA == ligandB) return 0;
 
     const bool applyStereo = (stage == CipRuleStage::Rule3_EZ ||
@@ -297,7 +310,7 @@ static int compareLigandsCIPStage(
     std::vector<SphereNode> curA{makeInitialSphereNode(cg, rootDense, ligandA, firstOrderA, opts, applyStereo)};
     std::vector<SphereNode> curB{makeInitialSphereNode(cg, rootDense, ligandB, firstOrderB, opts, applyStereo)};
 
-    static constexpr int kMaxSpheres = 14;
+    static constexpr int kMaxSpheres = 24;
     static constexpr size_t kMaxSphereNodes = 6144;
 
     auto childVecCompare = [](const std::vector<NodeKey> &va, const std::vector<NodeKey> &vb) -> int {
@@ -346,6 +359,7 @@ static int compareLigandsCIPStage(
     for (int depth = 0; depth < kMaxSpheres; ++depth) {
         std::vector<ParentPack> packsA, packsB;
         if (!buildPacks(curA, packsA) || !buildPacks(curB, packsB)) {
+            outTruncated = true;
             return 0;
         }
 
@@ -386,6 +400,7 @@ static int compareLigandsCIPStage(
         curA = std::move(nxtA);
         curB = std::move(nxtB);
     }
+    outTruncated = true;
     return 0;
 }
 
@@ -401,20 +416,29 @@ int compareLigandsCIP(
     const StereoCompareOpts &opts)
 {
     if (ligandA == ligandB) return 0;
-    int cmp = compareLigandsCIPStage(cg, rootDense, ligandA, firstOrderA, ligandB, firstOrderB,
-                                     opts, CipRuleStage::Rule1_Constitutional);
-    if (cmp != 0) return cmp;
-    cmp = compareLigandsCIPStage(cg, rootDense, ligandA, firstOrderA, ligandB, firstOrderB,
-                                 opts, CipRuleStage::Rule2_Isotope);
-    if (cmp != 0 || !opts.useStereo) return cmp;
-    cmp = compareLigandsCIPStage(cg, rootDense, ligandA, firstOrderA, ligandB, firstOrderB,
-                                 opts, CipRuleStage::Rule3_EZ);
-    if (cmp != 0) return cmp;
-    cmp = compareLigandsCIPStage(cg, rootDense, ligandA, firstOrderA, ligandB, firstOrderB,
-                                 opts, CipRuleStage::Rule4_LikeUnlike);
-    if (cmp != 0) return cmp;
-    return compareLigandsCIPStage(cg, rootDense, ligandA, firstOrderA, ligandB, firstOrderB,
-                                  opts, CipRuleStage::Rule5_RS);
+    bool truncated = false;
+    const CipRuleStage baseStages[] = {
+        CipRuleStage::Rule1_Constitutional,
+        CipRuleStage::Rule1b_RootDistance,
+        CipRuleStage::Rule2_Isotope,
+    };
+    for (CipRuleStage st : baseStages) {
+        int cmp = compareLigandsCIPStage(cg, rootDense, ligandA, firstOrderA, ligandB, firstOrderB,
+                                         opts, st, truncated);
+        if (cmp != 0 || truncated) return cmp;
+    }
+    if (!opts.useStereo) return 0;
+    const CipRuleStage stereoStages[] = {
+        CipRuleStage::Rule3_EZ,
+        CipRuleStage::Rule4_LikeUnlike,
+        CipRuleStage::Rule5_RS,
+    };
+    for (CipRuleStage st : stereoStages) {
+        int cmp = compareLigandsCIPStage(cg, rootDense, ligandA, firstOrderA, ligandB, firstOrderB,
+                                         opts, st, truncated);
+        if (cmp != 0 || truncated) return cmp;
+    }
+    return 0;
 }
 
 int bondOrderBetween(const CipMolGraph &cg, int u, int v) {
