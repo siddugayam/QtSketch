@@ -16,6 +16,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QSvgRenderer>
+#include <QBuffer>
 
 static int g_pass = 0, g_fail = 0;
 #define CHECK(cond, name) do { \
@@ -883,6 +884,30 @@ int main(int argc, char** argv) {
         const QImage img = pngExp.exportToImage(filled);
         CHECK(!img.isNull() && img.width() > 0 && img.height() > 0 && pngExp.lastError().isEmpty(),
               "PngExporter::exportToImage renders a non-empty QImage");
+
+        // #10: Huge ~304800 mm scene (paintDpi < 1.0) must not crop right/bottom content in exportToImage.
+        {
+            QImage blackPx(1, 1, QImage::Format_ARGB32);
+            blackPx.fill(Qt::black);
+            QByteArray blackPng;
+            { QBuffer buf(&blackPng); buf.open(QIODevice::WriteOnly); blackPx.save(&buf, "PNG"); }
+            RenderPrimitives hp;
+            hp.images = {
+                ImagePrim{0, 0.0, 0.0, 10000.0, 10000.0, blackPng},
+                ImagePrim{1, 80000.0, 80000.0, 10000.0, 10000.0, blackPng},
+            };
+            RenderScene hugeScene;
+            CHECK(hugeScene.build(hp, style, page), "huge ~304800 mm scene builds");
+            PngExporter hugePng;
+            hugePng.setResolution(300);
+            const QImage hugeImg = hugePng.exportToImage(hugeScene);
+            CHECK(!hugeImg.isNull() && hugeImg.width() > 4000 && hugeImg.height() > 4000,
+                  "huge ~304800 mm scene allocates downscaled raster image");
+            const int probeX = (hugeImg.width() * 19) / 20;
+            const int probeY = (hugeImg.height() * 19) / 20;
+            CHECK(qGray(hugeImg.pixel(probeX, probeY)) < 128,
+                  "huge scene with m_dpi*rasterScale < 1 keeps painting aligned to image without right/bottom crop");
+        }
     }
 
     std::printf("\nSummary: %d passed, %d failed.\n", g_pass, g_fail);

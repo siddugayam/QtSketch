@@ -14,6 +14,13 @@ find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 Concu
 qt_standard_project_setup(REQUIRES 6.8)
 qt_policy(SET QTP0004 OLD)
 
+if (MSVC)
+    # MSVC gives every executable a 1 MB stack, while Linux and macOS give the main thread
+    # 8 MB. The IUPAC namer's deep recursion does not fit in 1 MB when built with MSVC
+    # (iupac_namer_test ended in a stack overflow), so reserve the same 8 MB here.
+    add_link_options(/STACK:8388608)
+endif()
+
 option(QTSKETCH_WITH_IMAGO "Link EPAM Imago for image-to-structure recognition when imago/ is present" ON)
 
 if (MSVC)

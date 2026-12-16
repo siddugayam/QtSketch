@@ -298,4 +298,25 @@ bool applyMzmlSpectrumCvs(const std::vector<MzmlCvParam>& specCvs,
     return true;
 }
 
+void MzmlSkippedArrays::add(const QString& text, const QString& spectrumId) {
+    for (Reason& reason : reasons) {
+        if (reason.text != text) continue;
+        ++reason.count;
+        return;
+    }
+    reasons.append({text, spectrumId, 1});
+}
+
+void MzmlSkippedArrays::appendWarnings(QStringList& warnings) const {
+    constexpr int kMaxListed = 10;
+    int rest = 0;
+    for (int i = 0; i < reasons.size(); ++i) {
+        const Reason& reason = reasons[i];
+        if (i >= kMaxListed) { rest += reason.count; continue; }
+        warnings.append(QStringLiteral("mzML: %1; the array was skipped %2 time(s), first in spectrum '%3'.")
+                            .arg(reason.text).arg(reason.count).arg(reason.firstSpectrum));
+    }
+    if (rest > 0) warnings.append(QStringLiteral("mzML: %1 more binary array(s) were skipped for other reasons.").arg(rest));
+}
+
 } // namespace ms
