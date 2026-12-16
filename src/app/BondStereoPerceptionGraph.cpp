@@ -287,28 +287,32 @@ static void expandSphereNode(
     }
 }
 
+struct LigandPairQuery {
+    int rootDense = -1;
+    int ligandA = -1;
+    int firstOrderA = 1;
+    int ligandB = -1;
+    int firstOrderB = 1;
+};
+
 // Returns > 0 if ligandA has HIGHER CIP priority than ligandB,
 // < 0 if ligandB has higher CIP priority, 0 if tied, for a single CIP rule stage.
 static int compareLigandsCIPStage(
     const CipMolGraph &cg,
-    int rootDense,
-    int ligandA,
-    int firstOrderA,
-    int ligandB,
-    int firstOrderB,
+    const LigandPairQuery &q,
     const StereoCompareOpts &opts,
     CipRuleStage stage,
     bool &outTruncated)
 {
     outTruncated = false;
-    if (ligandA == ligandB) return 0;
+    if (q.ligandA == q.ligandB) return 0;
 
     const bool applyStereo = (stage == CipRuleStage::Rule3_EZ ||
                               stage == CipRuleStage::Rule4_LikeUnlike ||
                               stage == CipRuleStage::Rule5_RS);
 
-    std::vector<SphereNode> curA{makeInitialSphereNode(cg, rootDense, ligandA, firstOrderA, opts, applyStereo)};
-    std::vector<SphereNode> curB{makeInitialSphereNode(cg, rootDense, ligandB, firstOrderB, opts, applyStereo)};
+    std::vector<SphereNode> curA{makeInitialSphereNode(cg, q.rootDense, q.ligandA, q.firstOrderA, opts, applyStereo)};
+    std::vector<SphereNode> curB{makeInitialSphereNode(cg, q.rootDense, q.ligandB, q.firstOrderB, opts, applyStereo)};
 
     static constexpr int kMaxSpheres = 24;
     static constexpr size_t kMaxSphereNodes = 6144;
@@ -416,6 +420,7 @@ int compareLigandsCIP(
     const StereoCompareOpts &opts)
 {
     if (ligandA == ligandB) return 0;
+    const LigandPairQuery q{rootDense, ligandA, firstOrderA, ligandB, firstOrderB};
     bool truncated = false;
     const CipRuleStage baseStages[] = {
         CipRuleStage::Rule1_Constitutional,
@@ -423,8 +428,7 @@ int compareLigandsCIP(
         CipRuleStage::Rule2_Isotope,
     };
     for (CipRuleStage st : baseStages) {
-        int cmp = compareLigandsCIPStage(cg, rootDense, ligandA, firstOrderA, ligandB, firstOrderB,
-                                         opts, st, truncated);
+        int cmp = compareLigandsCIPStage(cg, q, opts, st, truncated);
         if (cmp != 0 || truncated) return cmp;
     }
     if (!opts.useStereo) return 0;
@@ -434,8 +438,7 @@ int compareLigandsCIP(
         CipRuleStage::Rule5_RS,
     };
     for (CipRuleStage st : stereoStages) {
-        int cmp = compareLigandsCIPStage(cg, rootDense, ligandA, firstOrderA, ligandB, firstOrderB,
-                                         opts, st, truncated);
+        int cmp = compareLigandsCIPStage(cg, q, opts, st, truncated);
         if (cmp != 0 || truncated) return cmp;
     }
     return 0;

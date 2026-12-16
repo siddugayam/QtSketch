@@ -109,7 +109,7 @@ bool classifySmallAndMediumHeteroRing(
                 }
             }
             bool dihydroCase = (ringHeteroNodes.size() == 1 && srpCount == 2);
-            bool dihydroPyranCase = (ringSize == 6 && ringHeteroNodes.size() == 1 &&
+            bool dihydroPyranCase = (ringHeteroNodes.size() == 1 &&
                                      (g.nodes[ringHeteroNodes[0]].atomicNumber == 8 ||
                                       g.nodes[ringHeteroNodes[0]].atomicNumber == 16) &&
                                      srpCount == 4 && srp.count(ringHeteroNodes[0]));

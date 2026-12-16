@@ -258,7 +258,6 @@ std::vector<FusedRingOrientationResult> computeAllPreferredOrientations(const Fu
         ScoreTuple score;
         std::vector<std::pair<double,double>> pos;
         std::vector<double> rotation;
-        double y_main;
         bool reflected;
         std::vector<bool> inMainRow;
     };
@@ -343,7 +342,7 @@ std::vector<FusedRingOrientationResult> computeAllPreferredOrientations(const Fu
             }
 
             ScoreTuple cand_score = {max_block_size, ur, -ll, above};
-            allCandidates.push_back({cand_score, cur_pos, cur_rotation, y_main, reflect != 0, std::move(in_main_row)});
+            allCandidates.push_back({cand_score, cur_pos, cur_rotation, reflect != 0, std::move(in_main_row)});
         }
     }
 
