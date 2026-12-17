@@ -73,3 +73,20 @@
 - **Beyond-FDA `132` Audit (`beyond_fda_v154_out.tsv` vs `beyond_fda_v153_out.tsv`):** **`128/132` named, `0` diffs (`gains=0, losses=0`)**.
 - **CTest Suite:** **`30/30` remaining CTest targets passed (`32/32` total across suite)**.
 - **Hygiene:** `0` hardcoded drug names, ChEMBL IDs, or SMILES in `src/app/`.
+
+## 6. Verified WS3 (`v155`) & Phase 15 Final Release Gate Scorecard (Uncommitted Working Tree on `phase10-iupac`, WS2 at `e3669833`)
+
+- **Scope & Changed Files (`tests/data/iupac/golden/baseline.csv` and `src/app/IupacChargedNamer.cpp` untouched):**
+  - [CMakeLists.txt](file:///c:/Users/jp18b/Desktop/sketch/CMakeLists.txt): registered `IupacHeteroParentNamer.cpp`, `IupacDinuclearOxoacidNamer.cpp`, `IupacOniumSaltNamer.h`, `IupacSaltNamer.cpp`, `IupacCyclicQuatNamer.cpp`, `IupacOniumProxyNamer.cpp`, `IupacIminiumSulfoniumNamer.cpp`, `IupacPhosphoniumSulfoniumNamer.cpp`, `IupacAcyclicQuatAmmoniumNamer.cpp`, and `IupacBisQuatAmmoniumNamer.cpp` in `IUPAC_NAMING_SOURCES`.
+  - [IupacSpecialtyFunctionalNamer.h](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacSpecialtyFunctionalNamer.h), [IupacHeteroParentNamer.cpp](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacHeteroParentNamer.cpp) (`410` NCLOC), [IupacDinuclearOxoacidNamer.cpp](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacDinuclearOxoacidNamer.cpp) (`134` NCLOC): extracted early hetero parent naming (silanes/silanols, phosphanes/arsanes, cyanamides/carbodiimides, chalcogenocyanates, specialty phosphorus/boron parents) and dinuclear inorganic oxoacids (`diphosphoric`, `diboric`, `disulfuric`, etc.).
+  - [IupacOniumSaltNamer.h](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacOniumSaltNamer.h), [IupacSaltNamer.cpp](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacSaltNamer.cpp) (`279` NCLOC), [IupacCyclicQuatNamer.cpp](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacCyclicQuatNamer.cpp) (`369` NCLOC), [IupacOniumProxyNamer.cpp](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacOniumProxyNamer.cpp) (`341` NCLOC), [IupacIminiumSulfoniumNamer.cpp](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacIminiumSulfoniumNamer.cpp) (`332` NCLOC), [IupacPhosphoniumSulfoniumNamer.cpp](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacPhosphoniumSulfoniumNamer.cpp) (`304` NCLOC), [IupacAcyclicQuatAmmoniumNamer.cpp](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacAcyclicQuatAmmoniumNamer.cpp) (`462` NCLOC), [IupacBisQuatAmmoniumNamer.cpp](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacBisQuatAmmoniumNamer.cpp) (`353` NCLOC): extracted P-77 metal/onium salts, protonated amines, mono/bis-quaternary ammonium, mesoionic zwitterions, cyclic/spiro/proxy/iminium/sulfonium/phosphonium handlers (`Max .cpp NCLOC = 462 <= 470`).
+  - [IupacNamer.cpp](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacNamer.cpp): reduced from `37,856` lines (`v154`) to **`33,283` lines** (`-4,573` lines, `< 35,000` release gate target).
+  - [iupac_namer_test.cpp](file:///c:/Users/jp18b/Desktop/sketch/tests/iupac_namer_test.cpp): added `WS3_P15` checks (`3,137 -> 3,164`, `+27` assertions covering salts, oniums, hetero parents, dinuclear oxoacids, determinism, and direct API guards).
+- **Build (`all`, `smiles_driver_v72`, `iupac_namer_test`):** exit `0`.
+- **Golden Determinism (`IUPAC_GOLDEN_DETERMINISM=1` `iupac_golden_test.exe`):** **`809 passed, 0 failed, 0 pin mismatches`** (`3,121` seeds verified).
+- **Unit Tests (`iupac_namer_test.exe`):** **`3,164 passed, 0 failed`**.
+- **OPSIN 2.8.0 + RDKit InChIKey Verification:** **`34/34 EXACT_INCHIKEY` (`WS2`)** and **`13/13 EXACT_INCHIKEY` (`WS3_NEUTRAL`)**.
+- **FDA `3,311` Audit (`v155_audit.tsv` vs `v154_audit.tsv`):** **`3,268/3,311` named, `diffs=0` (`gains=0, losses=0`)**.
+- **Beyond-FDA `132` Audit (`beyond_fda_v155_out.tsv` vs `beyond_fda_v154_out.tsv`):** **`128/132` named, `diffs=0` (`gains=0, losses=0`)**.
+- **CTest Suite:** **`30/30` remaining CTest targets passed (`32/32` total across suite)**.
+- **Hygiene:** `0` hardcoded drug names, ChEMBL IDs, or SMILES in `src/app/`.

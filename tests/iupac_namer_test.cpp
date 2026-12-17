@@ -1,5 +1,6 @@
 #include "IupacNamer.h"
 #include "IupacSpecialtyFunctionalNamer.h"
+#include "IupacOniumSaltNamer.h"
 #include "GraphTypes.h"
 #include "NameAssembly.h"
 #include "IupacIsotopeNamer.h"
@@ -15891,6 +15892,129 @@ int main() {
             passed++;
         } else {
             std::cout << "[FAIL] WS2_P15 chalcogenocyanatePrefixForZ\n";
+            failed++;
+        }
+    }
+
+    // Phase 15 WS3: Modular Extraction Direct Entrypoint & Regression Guard Suite
+    {
+        struct Ws3P15Case {
+            const char *label;
+            const char *smiles;
+            const char *expected;
+            int minPermSeeds;
+        };
+        const std::vector<Ws3P15Case> ws3Cases = {
+            {"WS3_P15 SALT_NA_BENZOATE", "[Na+].[O-]C(=O)c1ccccc1", "sodium benzenecarboxylate", 5},
+            {"WS3_P15 SALT_CA_DIETHANOATE", "[Ca].CC(=O)O.CC(=O)O", "calcium diethanoate", 5},
+            {"WS3_P15 SALT_HYDROCHLORIDE", "CN.Cl", "methanamine hydrochloride", 0},
+            {"WS3_P15 PROTONATED_METHANAMINIUM", "C[NH3+]", "methanaminium", 0},
+            {"WS3_P15 MONOQUAT_CHOLINE", "C[N+](C)(C)CCO", "2-hydroxy-N,N,N-trimethylethan-1-aminium", 5},
+            {"WS3_P15 BISQUAT_HEXAMETHONIUM", "C[N+](C)(C)CC[N+](C)(C)C", "N1,N1,N1,N2,N2,N2-hexamethylethane-1,2-diaminium", 5},
+            {"WS3_P15 CYCLIC_QUAT_PYRROLIDINIUM", "C[N+]1(C)CCCC1", "1,1-dimethylpyrrolidin-1-ium", 5},
+            {"WS3_P15 PHOSPHONIUM_ME_TRIPH", "C[P+](c1ccccc1)(c2ccccc2)c3ccccc3", "methyl(triphenyl)phosphanium", 5},
+            {"WS3_P15 SULFONIUM_CARBOXYME", "C[S+](C)CC(=O)O", "(carboxymethyl)dimethylsulfanium", 5},
+            {"WS3_P15 PHOSPHANE_ME_DIPH", "CP(c1ccccc1)c2ccccc2", "methyldiphenylphosphane", 5},
+            {"WS3_P15 SILANOL_TRIMETHYL", "C[Si](C)(C)O", "trimethylsilanol", 5},
+            {"WS3_P15 CYANAMIDE_DIMETHYL", "CN(C)C#N", "dimethylcyanamide", 5},
+            {"WS3_P15 OXOACID_DIPHOSPHORIC", "O=P(O)(O)OP(=O)(O)O", "diphosphoric acid", 5},
+            {"WS3_P15 OXOACID_DIBORIC", "OB(O)OB(O)O", "diboric acid", 5},
+        };
+        for (const auto &c : ws3Cases) {
+            int mol = indigoLoadMoleculeFromString(c.smiles);
+            IupacResult r = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            if (mol >= 0) indigoFree(mol);
+            if (r.success && r.name == QString::fromUtf8(c.expected)) {
+                std::cout << "[PASS] " << c.label << ": " << r.name.toStdString() << "\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] " << c.label << ": got success=" << r.success
+                          << " name='" << r.name.toStdString() << "' expected='" << c.expected
+                          << "' err='" << r.error.toStdString() << "'\n";
+                failed++;
+            }
+            if (c.minPermSeeds > 0) {
+                bool detOk = true;
+                std::string detDetail;
+                int mOrig = indigoLoadMoleculeFromString(c.smiles);
+                const int nAtoms = (mOrig > 0) ? indigoCountAtoms(mOrig) : 0;
+                const char *origInchiRaw = (mOrig > 0) ? indigoInchiGetInchi(mOrig) : nullptr;
+                const std::string origKey = origInchiRaw
+                    ? (indigoInchiGetInchiKey(origInchiRaw) ? indigoInchiGetInchiKey(origInchiRaw) : "")
+                    : "";
+                const QString expQ = QString::fromUtf8(c.expected);
+                int verifiedSeeds = 0;
+                std::set<std::vector<int>> seenPerms;
+                if (nAtoms > 0) {
+                    std::vector<int> identity(nAtoms);
+                    for (int i = 0; i < nAtoms; ++i) identity[i] = i;
+                    seenPerms.insert(std::move(identity));
+                }
+                for (int seed = 1; seed <= 30 && verifiedSeeds < c.minPermSeeds && detOk; ++seed) {
+                    std::vector<int> perm(nAtoms);
+                    for (int i = 0; i < nAtoms; ++i) perm[i] = i;
+                    unsigned long long rng = 0x9E3779B97F4A7C15ULL ^ (static_cast<unsigned long long>(seed) * 0xBF58476D1CE4E5B9ULL);
+                    for (int i = nAtoms - 1; i > 0; --i) {
+                        rng ^= rng >> 12;
+                        rng ^= rng << 25;
+                        rng ^= rng >> 27;
+                        int j = static_cast<int>((rng * 0x2545F4914F6CDD1DULL) % static_cast<unsigned long long>(i + 1));
+                        std::swap(perm[i], perm[j]);
+                    }
+                    if (!seenPerms.insert(perm).second) continue;
+                    int mSub = indigoGetSubmolecule(mOrig, nAtoms, perm.data());
+                    int mClone = (mSub > 0) ? indigoClone(mSub) : -1;
+                    if (mSub > 0) indigoFree(mSub);
+                    if (mClone <= 0) { detOk = false; detDetail = "clone failed"; break; }
+                    if (!origKey.empty()) {
+                        const char *pInchiRaw = indigoInchiGetInchi(mClone);
+                        const std::string pKey = pInchiRaw
+                            ? (indigoInchiGetInchiKey(pInchiRaw) ? indigoInchiGetInchiKey(pInchiRaw) : "")
+                            : "";
+                        if (pKey != origKey) { indigoFree(mClone); continue; }
+                    }
+                    verifiedSeeds++;
+                    IupacResult rSeed = IupacNamer::generateName(mClone);
+                    indigoFree(mClone);
+                    if (!rSeed.success || rSeed.name != expQ) {
+                        detOk = false;
+                        detDetail = "seed=" + std::to_string(seed) + " got='" + rSeed.name.toStdString() + "'";
+                        break;
+                    }
+                }
+                if (mOrig >= 0) indigoFree(mOrig);
+                if (detOk && verifiedSeeds < c.minPermSeeds) {
+                    detOk = false;
+                    detDetail = "only " + std::to_string(verifiedSeeds) + " verified";
+                }
+                if (detOk) {
+                    std::cout << "[PASS] " << c.label << " determinism\n";
+                    passed++;
+                } else {
+                    std::cout << "[FAIL] " << c.label << " determinism: " << detDetail << "\n";
+                    failed++;
+                }
+            }
+        }
+        // Direct module helper sanity & negative organosilicon preservation check
+        int mSi = indigoLoadMoleculeFromString("[SiH4]");
+        IupacResult rSi = (mSi >= 0) ? IupacNamer::generateName(mSi) : IupacResult{};
+        if (mSi >= 0) indigoFree(mSi);
+        int mChiralSi = indigoLoadMoleculeFromString("C[Si@](F)(Cl)O");
+        IupacResult rChiralSi = (mChiralSi >= 0) ? IupacNamer::generateName(mChiralSi) : IupacResult{};
+        if (mChiralSi >= 0) indigoFree(mChiralSi);
+        int mSalt = indigoLoadMoleculeFromString("[Na+].[O-]C(=O)c1ccccc1");
+        IupacResult rDirectSalt;
+        bool saltOk = (mSalt >= 0) && tryNameP77MultiComponentSalt(mSalt, 2, rDirectSalt) &&
+                      rDirectSalt.success && rDirectSalt.name == QStringLiteral("sodium benzenecarboxylate");
+        if (mSalt >= 0) indigoFree(mSalt);
+        if (!rSi.success && rSi.error.contains(QLatin1String("Unsupported element (Z=14)")) &&
+            !rChiralSi.success && rChiralSi.error.contains(QLatin1String("Unsupported element (Z=14)")) &&
+            saltOk) {
+            std::cout << "[PASS] WS3_P15 direct salt & negative Si guards\n";
+            passed++;
+        } else {
+            std::cout << "[FAIL] WS3_P15 direct salt & negative Si guards\n";
             failed++;
         }
     }

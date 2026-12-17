@@ -27,3 +27,14 @@ bool isDialkoxyboranylBoron(const Graph &g,
 QString formatDialkoxyboranylPrefix(const SpecialtyNamerContext &ctx,
                                     int bIdx,
                                     int parentCarbonIdx);
+
+struct HeteroParentInput {
+    const Graph &g;
+    int mol = -1;
+    int ringCount = 0;
+    bool hasStereo = false;
+    const std::vector<std::set<int>> &localRings;
+};
+
+bool tryNameEarlyHeteroFunctionalParent(const HeteroParentInput &in, IupacResult &outResult);
+bool tryNameDinuclearInorganicOxoacid(const Graph &g, IupacResult &outResult);

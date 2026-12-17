@@ -125,6 +125,16 @@ set(IUPAC_NAMING_SOURCES
     src/app/IupacFusionNamer.h src/app/IupacFusionNamer.cpp
     src/app/IupacSpecialtyFunctionalNamer.h src/app/IupacSpecialtyFunctionalNamer.cpp
     src/app/IupacSpecialtyInternal.h src/app/IupacSpecialtySulfurDiimineNamer.cpp
+    src/app/IupacHeteroParentNamer.cpp
+    src/app/IupacDinuclearOxoacidNamer.cpp
+    src/app/IupacOniumSaltNamer.h
+    src/app/IupacSaltNamer.cpp
+    src/app/IupacCyclicQuatNamer.cpp
+    src/app/IupacOniumProxyNamer.cpp
+    src/app/IupacIminiumSulfoniumNamer.cpp
+    src/app/IupacPhosphoniumSulfoniumNamer.cpp
+    src/app/IupacAcyclicQuatAmmoniumNamer.cpp
+    src/app/IupacBisQuatAmmoniumNamer.cpp
     src/app/retained/HydrocarbonFamily.h src/app/retained/HydrocarbonFamily.cpp
     src/app/retained/QuinolineFamily.h src/app/retained/QuinolineFamily.cpp
     src/app/retained/IndoleFamily.h src/app/retained/IndoleFamily.cpp
