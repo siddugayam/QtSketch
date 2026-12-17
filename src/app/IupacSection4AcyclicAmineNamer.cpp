@@ -147,7 +147,6 @@ bool nameAcyclicAmineParentChain(const Section4Env &env,
                                  AcyclicAmineParentResult &out) {
     int &outMaxIdx = out.maxIdx;
     QString &outParentName = out.parentName;
-    std::vector<Section4AmineSub> &substituents = out.substituents;
     const Graph &g = env.g;
     std::set<int> allRingAtoms;
     for (const auto &r : sssrRings) allRingAtoms.insert(r.begin(), r.end());
@@ -197,9 +196,9 @@ bool nameAcyclicAmineParentChain(const Section4Env &env,
     } else if (hasNonSingleRingBond) {
         return false;
     } else {
-        int terminalC = -1;
         bool isLinearSingleTerminalRing = (ringAttachments.size() == 1 && !hasNonCarbonAcyclicSub);
         if (isLinearSingleTerminalRing) {
+            int terminalC = -1;
             if (compNodes.size() == 1) {
                 terminalC = bestC;
             } else {
@@ -228,7 +227,7 @@ bool nameAcyclicAmineParentChain(const Section4Env &env,
             const Section4BranchQuery bq{g, env.mol, ra.ringNode, ra.attachC, &sssrRings, {ra.attachC}, nullptr};
             const QString rName = iupacNameSection4Branch(bq);
             if (rName.isEmpty()) return false;
-            substituents.push_back({QString::number(static_cast<int>(compNodes.size())) + QLatin1Char('-') + rName, rName});
+            out.substituents.push_back({QString::number(static_cast<int>(compNodes.size())) + QLatin1Char('-') + rName, rName});
             Section4ChainParentQuery pq{
                 g, env.mol, {bestC}, {bestC}, excludeNodes, {}, Section4ParentKind::Amine, nullptr, nullptr, nullptr
             };

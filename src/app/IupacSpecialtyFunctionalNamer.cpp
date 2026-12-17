@@ -373,5 +373,6 @@ bool tryNameSpecialtyFunctionalParent(const SpecialtyNamerContext &ctx, IupacRes
     if (tryNameSufexOrSulfamoylParent(ctx, outResult)) return true;
     if (tryNameOrganoseleniumOxoacid(ctx, outResult)) return true;
     if (tryNamePhosphorusOrImidateParent(ctx, outResult)) return true;
+    if (tryNameSulfurAzideAnhydrideEsterOrImidoyl(ctx, outResult)) return true;
     return false;
 }

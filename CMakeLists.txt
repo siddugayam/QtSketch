@@ -128,6 +128,7 @@ set(IUPAC_NAMING_SOURCES
     src/app/IupacSpecialtySufexNamer.cpp
     src/app/IupacSpecialtySiliconSeleniumNamer.cpp
     src/app/IupacSpecialtyPhosphorusImidateNamer.cpp
+    src/app/IupacSpecialtySulfurAcylNamer.cpp
     src/app/IupacHeteroParentNamer.cpp
     src/app/IupacDinuclearOxoacidNamer.cpp
     src/app/IupacOniumSaltNamer.h
