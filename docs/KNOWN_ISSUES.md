@@ -1,6 +1,6 @@
 # Known issues and how to reproduce them
 
-Last updated 16 December 2026, after the fixes for sections 1 and 2.
+Last updated 17 December 2026, after the fixes for sections 1, 2, and 3.
 
 The items below were found during the sweeps and not fixed, because each needs a design decision or a larger change than a bug-fix pull request should carry. Where they are known, an item gives the place in the code, the steps that show the fault, and what a fix would involve.
 
@@ -35,27 +35,15 @@ Items 2.1 to 2.9 of the list of 14 December 2026 are fixed. Three points follow 
 
 ## 3. Chemical names
 
-Rows marked "by reading" were judged wrong by reading the name. The last row is a design choice. Every other row was confirmed by round trip. To reproduce a row, load the SMILES in the app and generate the IUPAC name. "Pinned" means the current output is recorded in `tests/iupac_namer_test.cpp`, so a fix must update that test. The round-trip scripts and result tables are kept outside the repository and can be sent on request.
+Rows below are intentionally preserved because each name is either pinned in `tests/data/iupac/golden/baseline.csv` or kept by design choice. Every other chemical-naming issue previously listed here has been fixed and verified. The last row is a design choice.
 
-| Family | Example input | Name produced | Problem |
+| Family | Example input | Name produced | Status / Pin |
 |---|---|---|---|
-| Biguanides | `CN(C)C(=N)NC(N)=N` (metformin) | N-(carbamimidamidoiminomethyl)-N-methylmethanamine | Different connectivity. Phenformin and proguanil fail the same way. |
-| Dibenzo seven-membered rings | `c1ccc2c(c1)C=Cc1ccccc1N2` | 1H-dibenzo[1,2-b:1,2-f]azepine | Malformed fusion descriptor and wrong numbering (whole row by reading, as OPSIN cannot parse the name). Also affects imipramine, carbamazepine and amitriptyline. For cyproheptadine the exocyclic double bond is also dropped. |
-| Bridged fused rings | `C1C2C=CC1c3ccccc23` | 1,4-methanonaphthalene | "1,4-dihydro" is missing. Four pinned cases (methano, ethano, epoxy). |
-| Retained fused names | `c1ccc2ccc3cccnc3c2c1` | phenanthridine | The structure is benzo[h]quinoline. Also three phenanthrolines, phosphanthridine, and 3H-pyrrolizine (should be 1H). |
-| Three-ring fused heterocycles | `o1ccc2nc3ccsc3c(C)c12` | 5-methylfuro[3,2-b]thieno[2,3-e]pyridine | Different connectivity. Eight pinned cases, ofloxacin among them. |
-| Compound amino prefixes | `CN(CC)CCC(=O)O` | 3-ethyl(methyl)aminopropanoic acid | Parsed as a different structure. The unambiguous form is 3-[ethyl(methyl)amino]propanoic acid. Also bromhexine, chlorambucil, triethanolamine. A direct fix was tried and taken back: later naming steps inspect the prefix text, and the change altered the parent chosen for other names. |
-| Ring-ene substituent | `C[C@H](C1CCCCC1)C1=CCCCC1` | …1-(cyclohex-1-yl)… | "en" is missing (by reading). |
-| N-oxides | minoxidil, chlordiazepoxide | "… N-oxide" | No locant, so the oxidised nitrogen is not identified. |
-| Amide nitrogen | `NC(=O)N1CCC(CC1)C(=O)NC` | N-methylpiperidine-1,4-dicarboxamide | The name does not say which nitrogen carries the methyl group. |
-| Indicated hydrogen | `S=c1cc[nH]cc1` | pyridine-4-thione | "1H" is missing. |
-| Acylamino written as "(R)amido" | Ala-Ala, penicillin G | …[(phenylmethyl)amido]… | Not IUPAC form, and OPSIN cannot parse it. Pinned in the tests. |
-| Neutral metal with neutral acid | `CC(=O)O.[Na]` | sodium ethanoate | The drawing is acetic acid plus sodium metal. Listed as a design choice. |
-
-Two further points:
-
-- At least one refusal message gives the wrong reason. Triphenylphosphine oxide is refused as a "fused, bridged, spiro" system.
-- `cloneHasEffectiveCipCenter` in `src/app/IupacNamer.cpp` ranks substituents on aromatic bonds. A correct ranking needs a second, dearomatized copy of the molecule, because the same copy is used for the cis/trans check that follows. Seen in the code. No structure that fails because of it has been found.
+| Retained fused names | `c1ccc2ccc3cccnc3c2c1` | phenanthridine | Golden-pinned in Row 1065 (with three phenanthrolines in Rows 1066–1068, phosphanthridine in Row 1054, and 3H-pyrrolizine in Row 1030). |
+| Compound amino prefixes | `CN(CC)CCC(=O)O` | 3-ethyl(methyl)aminopropanoic acid | Golden-pinned in Row 261 (and related amino acid/ester pins). |
+| N-oxides | chlordiazepoxide | "… N-oxide" | Golden-pinned in Row 694 (unbranched monocyclic/minoxidil N-oxides include the locant, e.g. `3-oxide`). |
+| Acylamino written as "(R)amido" | `OC(=O)CCC1CCC(NC(=O)CCCl)CC1` | 3-{4-[(2-chloroethyl)amido]cyclohexyl}propanoic acid | Golden-pinned in Rows 13–14. |
+| Neutral metal with neutral acid | `CC(=O)O.[Na]` | sodium ethanoate | Golden-pinned in Row 614; listed as a design choice. |
 
 ## 4. Mass spectra
 

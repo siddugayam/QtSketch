@@ -5612,28 +5612,28 @@ int main() {
         }
     }
     {
-        // Phase 30.5 extension: 1,4-methanonaphthalene (P-25.4 specific narrow case)
+        // Phase 30.5 extension: 1,4-dihydro-1,4-methanonaphthalene (P-25.4)
         int m = indigoLoadMoleculeFromString("C1C2C=CC1c3ccccc23");
         IupacResult r = IupacNamer::generateName(m);
         indigoFree(m);
-        if (r.success && r.name == "1,4-methanonaphthalene") {
-            std::cout << "[PASS] 1,4-methanonaphthalene (P-25.4 specific narrow case)\n";
+        if (r.success && r.name == "1,4-dihydro-1,4-methanonaphthalene") {
+            std::cout << "[PASS] 1,4-dihydro-1,4-methanonaphthalene\n";
             passed++;
         } else {
-            std::cout << "[FAIL] 1,4-methanonaphthalene: got success=" << r.success << " name='" << r.name.toStdString() << "' err='" << r.error.toStdString() << "'\n";
+            std::cout << "[FAIL] 1,4-dihydro-1,4-methanonaphthalene: got success=" << r.success << " name='" << r.name.toStdString() << "' err='" << r.error.toStdString() << "'\n";
             failed++;
         }
     }
     {
-        // Phase 30.5: 1,4-ethanonaphthalene
+        // Phase 30.5: 1,4-dihydro-1,4-ethanonaphthalene
         int m = indigoLoadMoleculeFromString("C1CC2C=CC1c3ccccc23");
         IupacResult r = IupacNamer::generateName(m);
         indigoFree(m);
-        if (r.success && r.name == "1,4-ethanonaphthalene") {
-            std::cout << "[PASS] 1,4-ethanonaphthalene\n";
+        if (r.success && r.name == "1,4-dihydro-1,4-ethanonaphthalene") {
+            std::cout << "[PASS] 1,4-dihydro-1,4-ethanonaphthalene\n";
             passed++;
         } else {
-            std::cout << "[FAIL] 1,4-ethanonaphthalene, got success=" << r.success << " name='" << r.name.toStdString() << "' err='" << r.error.toStdString() << "'\n";
+            std::cout << "[FAIL] 1,4-dihydro-1,4-ethanonaphthalene, got success=" << r.success << " name='" << r.name.toStdString() << "' err='" << r.error.toStdString() << "'\n";
             failed++;
         }
     }
@@ -5654,11 +5654,11 @@ int main() {
         int m = indigoLoadMoleculeFromString("O1C2C=CC1c3ccccc23");
         IupacResult r = IupacNamer::generateName(m);
         indigoFree(m);
-        if (r.success && r.name == "1,4-epoxynaphthalene") {
-            std::cout << "[PASS] 1,4-epoxynaphthalene (P-25.4 specific narrow case)\n";
+        if (r.success && r.name == "1,4-dihydro-1,4-epoxynaphthalene") {
+            std::cout << "[PASS] 1,4-dihydro-1,4-epoxynaphthalene\n";
             passed++;
         } else {
-            std::cout << "[FAIL] 1,4-epoxynaphthalene: got success=" << r.success << " name='" << r.name.toStdString() << "' err='" << r.error.toStdString() << "'\n";
+            std::cout << "[FAIL] 1,4-dihydro-1,4-epoxynaphthalene: got success=" << r.success << " name='" << r.name.toStdString() << "' err='" << r.error.toStdString() << "'\n";
             failed++;
         }
     }
@@ -9052,7 +9052,7 @@ int main() {
             {"bridged fused 9,10-dihydro-9,10-methanoanthracene", "c1ccc2c(c1)C1c3ccccc3C2C1", "9,10-dihydro-9,10-methanoanthracene", false, ""},
             {"bridged fused 9,10-dihydro-9,10-epoxyanthracene", "c1ccc2c(c1)C1c3ccccc3C2O1", "9,10-dihydro-9,10-epoxyanthracene", false, ""},
             {"bridged fused 9,10-dihydro-9,10-ethenoanthracene", "c1ccc2c(c1)C1c3ccccc3C2C=C1", "9,10-dihydro-9,10-ethenoanthracene", false, ""},
-            {"bridged fused 5-methyl-1,4-epoxynaphthalene", "Cc1cccc2c1C1C=CC2O1", "5-methyl-1,4-epoxynaphthalene", false, ""},
+            {"bridged fused 5-methyl-1,4-dihydro-1,4-epoxynaphthalene", "Cc1cccc2c1C1C=CC2O1", "5-methyl-1,4-dihydro-1,4-epoxynaphthalene", false, ""},
             {"benzo 7-ring 1H-1-benzazepine", "c1ccc2c(c1)C=CC=CN2", "1H-1-benzazepine", false, ""},
             {"benzo 7-ring 1H-1,4-benzodiazepine", "c1ccc2c(c1)C=NC=CN2", "1H-1,4-benzodiazepine", false, ""},
             {"benzo 7-ring 1H-1,5-benzodiazepine", "c1ccc2c(c1)N=CC=CN2", "1H-1,5-benzodiazepine", false, ""},
@@ -9941,10 +9941,10 @@ int main() {
              "isoselenazolo[5,4-b]pyridine"},
             {"RING_N_DICARBOXAMIDE_ORDER_A",
              "O=C(NC)C1CCN(CC1)C(=O)N",
-             "N-methylpiperidine-1,4-dicarboxamide"},
+             "N^{4}-methylpiperidine-1,4-dicarboxamide"},
             {"RING_N_DICARBOXAMIDE_ORDER_B",
              "NC(=O)N1CCC(CC1)C(=O)NC",
-             "N-methylpiperidine-1,4-dicarboxamide"},
+             "N^{4}-methylpiperidine-1,4-dicarboxamide"},
             // Choline-type rename must not fire on one-carbon names
             {"QUAT_ONE_CARBON_CARBAMATE",
              "C[N+](C)(C)COC(N)=O",
@@ -10203,7 +10203,7 @@ int main() {
             {"CCCc1[nH]c(=S)[nH]c(=O)c1",
              "6-propyl-2-sulfanylidene-1,3-diazin-4-one"},
             {"S=c1cc[nH]cc1",
-             "pyridine-4-thione"},
+             "1H-pyridine-4-thione"},
             {"S=C1CCCN1",
              "pyrrolidine-2-thione"},
             {"S=C1CCCCC1",
@@ -15610,6 +15610,116 @@ int main() {
             b3Check("Shifted-F-probe heptyl hydroxy ketone alkoxide",
                     r3.success && r3.name == "2-heptyl-4-hydroxy-6-oxidocyclohexan-1-one(1-)",
                     (r3.name + " / " + r3.error).toStdString());
+        }
+    }
+
+    // --- Phase 15 WS1 (WS1_P15): Known-Issues Section 3 Closure & 5-Seed Determinism ---
+    {
+        struct Ws1P15Case {
+            const char *label;
+            const char *smiles;
+            const char *expected;
+        };
+        const std::vector<Ws1P15Case> ws1Cases = {
+            {"WS1_P15 BRIDGED_METHANO", "C1C2C=CC1c3ccccc23", "1,4-dihydro-1,4-methanonaphthalene"},
+            {"WS1_P15 BRIDGED_ETHANO", "C1CC2C=CC1c3ccccc23", "1,4-dihydro-1,4-ethanonaphthalene"},
+            {"WS1_P15 BRIDGED_EPOXY", "O1C2C=CC1c3ccccc23", "1,4-dihydro-1,4-epoxynaphthalene"},
+            {"WS1_P15 BRIDGED_ETHENO", "C1=CC2C=CC1c3ccccc23", "1,4-dihydro-1,4-ethenonaphthalene"},
+            {"WS1_P15 METHYL_EPOXYNAPH", "Cc1cccc2c1C1C=CC2O1", "5-methyl-1,4-dihydro-1,4-epoxynaphthalene"},
+            {"WS1_P15 PIP_DICARBOXAMIDE", "NC(=O)N1CCC(CC1)C(=O)NC", "N^{4}-methylpiperidine-1,4-dicarboxamide"},
+            {"WS1_P15 TOL_DICARBOX_N1", "Cc1cc(C(=O)N)ccc1C(=O)NC", "2-methyl-N^{1}-methylbenzene-1,4-dicarboxamide"},
+            {"WS1_P15 TOL_DICARBOX_N4", "Cc1cc(C(=O)NC)ccc1C(=O)N", "2-methyl-N^{4}-methylbenzene-1,4-dicarboxamide"},
+            {"WS1_P15 PYR_DICARBOX_MIX", "CCNC(=O)c1ccc(C(=O)NC)nc1", "N^{5}-ethyl-N^{2}-methylpyridine-2,5-dicarboxamide"},
+            {"WS1_P15 SYM_BENZ_DICARBOX", "CNC(=O)c1ccc(C(=O)N)cc1", "N-methylbenzene-1,4-dicarboxamide"},
+            {"WS1_P15 PYR_4_THIONE", "S=c1cc[nH]cc1", "1H-pyridine-4-thione"},
+            {"WS1_P15 PYR_4_ONE", "O=c1cc[nH]cc1", "1H-pyridin-4-one"},
+            {"WS1_P15 PYR_2_THIONE", "S=c1cccc[nH]1", "1H-pyridine-2-thione"},
+            {"WS1_P15 PYR_2_ONE", "O=c1cccc[nH]1", "1H-pyridin-2-one"},
+            {"WS1_P15 ME_PYR_4_ONE", "Cc1cc(=O)cc[nH]1", "2-methyl-1H-pyridin-4-one"},
+            {"WS1_P15 DEFERIPRONE_CTRL", "Cc1[n](C)ccc(=O)c1O", "3-hydroxy-1,2-dimethylpyridin-4-one"},
+            {"WS1_P15 CIP_ISOLATION", "C[C@H](C)c1ccc(/C=C/C)cc1", "1-(1-methylethyl)-4-[(1E)-prop-1-en-1-yl]benzene"},
+        };
+        for (const auto &c : ws1Cases) {
+            int mol = indigoLoadMoleculeFromString(c.smiles);
+            IupacResult r = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            if (mol >= 0) indigoFree(mol);
+            if (r.success && r.name == QString::fromUtf8(c.expected)) {
+                std::cout << "[PASS] " << c.label << ": " << r.name.toStdString() << "\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] " << c.label << ": got success=" << r.success
+                          << " name='" << r.name.toStdString() << "' expected='" << c.expected
+                          << "' err='" << r.error.toStdString() << "'\n";
+                failed++;
+            }
+
+            bool detOk = true;
+            std::string detDetail;
+            int mOrig = indigoLoadMoleculeFromString(c.smiles);
+            const int nAtoms = (mOrig > 0) ? indigoCountAtoms(mOrig) : 0;
+            const char *origInchiRaw = (mOrig > 0) ? indigoInchiGetInchi(mOrig) : nullptr;
+            const std::string origKey = origInchiRaw
+                ? (indigoInchiGetInchiKey(origInchiRaw) ? indigoInchiGetInchiKey(origInchiRaw) : "")
+                : "";
+            const QString expQ = QString::fromUtf8(c.expected);
+            int verifiedSeeds = 0;
+            std::set<std::vector<int>> seenPerms;
+            if (nAtoms > 0) {
+                std::vector<int> identity(nAtoms);
+                for (int i = 0; i < nAtoms; ++i) identity[i] = i;
+                seenPerms.insert(std::move(identity));
+            }
+            for (int seed = 1; seed <= 30 && verifiedSeeds < 5 && detOk; ++seed) {
+                std::vector<int> perm(nAtoms);
+                for (int i = 0; i < nAtoms; ++i) perm[i] = i;
+                unsigned long long rng = 0x9E3779B97F4A7C15ULL ^ (static_cast<unsigned long long>(seed) * 0xBF58476D1CE4E5B9ULL);
+                for (int i = nAtoms - 1; i > 0; --i) {
+                    rng ^= rng >> 12;
+                    rng ^= rng << 25;
+                    rng ^= rng >> 27;
+                    int j = static_cast<int>((rng * 0x2545F4914F6CDD1DULL) % static_cast<unsigned long long>(i + 1));
+                    std::swap(perm[i], perm[j]);
+                }
+                if (!seenPerms.insert(perm).second) continue;
+                int mSub = indigoGetSubmolecule(mOrig, nAtoms, perm.data());
+                int mClone = (mSub > 0) ? indigoClone(mSub) : -1;
+                if (mSub > 0) indigoFree(mSub);
+                if (mClone <= 0) {
+                    detOk = false;
+                    detDetail = "seed " + std::to_string(seed) + " clone failed";
+                    break;
+                }
+                if (!origKey.empty()) {
+                    const char *pInchiRaw = indigoInchiGetInchi(mClone);
+                    const std::string pKey = pInchiRaw
+                        ? (indigoInchiGetInchiKey(pInchiRaw) ? indigoInchiGetInchiKey(pInchiRaw) : "")
+                        : "";
+                    if (pKey != origKey) {
+                        indigoFree(mClone);
+                        continue;
+                    }
+                }
+                verifiedSeeds++;
+                IupacResult rSeed = IupacNamer::generateName(mClone);
+                indigoFree(mClone);
+                if (!rSeed.success || rSeed.name != expQ) {
+                    detOk = false;
+                    detDetail = "seed=" + std::to_string(seed) + " got='" + rSeed.name.toStdString() + "'";
+                    break;
+                }
+            }
+            if (mOrig >= 0) indigoFree(mOrig);
+            if (detOk && verifiedSeeds < 5) {
+                detOk = false;
+                detDetail = "only " + std::to_string(verifiedSeeds) + "/5 verified permutations";
+            }
+            if (detOk) {
+                std::cout << "[PASS] " << c.label << " determinism\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] " << c.label << " determinism: " << detDetail << "\n";
+                failed++;
+            }
         }
     }
 

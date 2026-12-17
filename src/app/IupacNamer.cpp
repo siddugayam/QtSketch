@@ -805,8 +805,12 @@ static bool nameHasStereoDescriptor(const QString &name) {
 }
 
 static bool cloneHasEffectiveCipCenter(int clone) {
-    if (indigoCountStereocenters(clone) <= 0) return false;
-    return !computeAtomCIP(clone).empty();
+    if (clone <= 0 || indigoCountStereocenters(clone) <= 0) return false;
+    int work = indigoClone(clone);
+    if (work < 0) return true;
+    const bool has = !computeAtomCIP(work).empty();
+    indigoFree(work);
+    return has;
 }
 
 static bool molHasEffectiveCipStereo(int mol) {
@@ -8403,6 +8407,88 @@ static int countSubstitutedPrincipalNitrogens(const Graph &g, const std::set<int
     return count;
 }
 
+static bool parentPrincipalSitesAreEquivalent(
+    const Graph &g, int mol, const std::set<int> &principalCarbons,
+    const std::set<int> &ringNodeSet, GroupType winningType,
+    const std::vector<std::set<int>> &allSSSRRings)
+{
+    if (mol < 0 || principalCarbons.size() < 2 || ringNodeSet.empty()) return true;
+    auto inAnyRing = [&](int node) -> bool {
+        for (const auto &r : allSSSRRings) {
+            if (r.count(node)) return true;
+        }
+        return false;
+    };
+    std::set<int> removeIndigoSet;
+    for (int pc : principalCarbons) {
+        std::vector<std::pair<int, int>> nAtts;
+        if (winningType == GroupType::AMIDE || winningType == GroupType::THIOAMIDE) {
+            for (size_t i = 0; i < g.nodes[pc].neighbors.size(); ++i) {
+                int nei = g.nodes[pc].neighbors[i];
+                if (g.nodes[nei].atomicNumber == 7 && g.nodes[pc].bondOrders[i] == 1 && !inAnyRing(nei)) {
+                    nAtts.push_back({nei, pc});
+                }
+            }
+        } else if (winningType == GroupType::SULFONAMIDE || winningType == GroupType::SULFINAMIDE) {
+            for (int nei : g.nodes[pc].neighbors) {
+                if (g.nodes[nei].atomicNumber != 16) continue;
+                for (size_t j = 0; j < g.nodes[nei].neighbors.size(); ++j) {
+                    int sNei = g.nodes[nei].neighbors[j];
+                    if (g.nodes[sNei].atomicNumber == 7 && g.nodes[nei].bondOrders[j] == 1 && !inAnyRing(sNei)) {
+                        nAtts.push_back({sNei, nei});
+                    }
+                }
+            }
+        }
+        for (const auto &att : nAtts) {
+            int nNode = att.first;
+            int attachFromN = att.second;
+            for (int ep : g.nodes[nNode].neighbors) {
+                if (ep == attachFromN || g.nodes[ep].atomicNumber <= 1) continue;
+                std::vector<int> stack{ep};
+                std::set<int> visited{nNode, ep};
+                while (!stack.empty()) {
+                    int cur = stack.back();
+                    stack.pop_back();
+                    if (ringNodeSet.count(cur) || principalCarbons.count(cur)) return false;
+                    if (g.nodes[cur].indigoIdx >= 0) removeIndigoSet.insert(g.nodes[cur].indigoIdx);
+                    for (int nb : g.nodes[cur].neighbors) {
+                        if (g.nodes[nb].atomicNumber <= 1 || visited.count(nb)) continue;
+                        visited.insert(nb);
+                        stack.push_back(nb);
+                    }
+                }
+            }
+        }
+    }
+    std::vector<int> removeIndigo(removeIndigoSet.begin(), removeIndigoSet.end());
+    std::set<QString> distinctSmiles;
+    for (int pc : principalCarbons) {
+        if (pc < 0 || pc >= static_cast<int>(g.nodes.size()) || g.nodes[pc].indigoIdx < 0) return false;
+        int probe = indigoClone(mol);
+        if (probe < 0) return false;
+        int a = indigoGetAtom(probe, g.nodes[pc].indigoIdx);
+        if (a <= 0) {
+            indigoFree(probe);
+            return false;
+        }
+        indigoSetIsotope(a, 99);
+        indigoFree(a);
+        if (!removeIndigo.empty()) {
+            indigoRemoveAtoms(probe, static_cast<int>(removeIndigo.size()), removeIndigo.data());
+        }
+        indigoAromatize(probe);
+        const char *cs = indigoCanonicalSmiles(probe);
+        if (!cs) {
+            indigoFree(probe);
+            return false;
+        }
+        distinctSmiles.insert(QString::fromUtf8(cs));
+        indigoFree(probe);
+    }
+    return distinctSmiles.size() <= 1;
+}
+
 static NSubstituentPrefixResult tryBuildPrincipalNSubstituentPrefix(
     const Graph &g, const std::set<int> &principalCarbons, GroupType winningType,
     const std::vector<std::set<int>> &allSSSRRings, const std::set<int> &ringNodeSet, int mol,
@@ -8592,6 +8678,22 @@ static NSubstituentPrefixResult tryBuildPrincipalNSubstituentPrefix(
     };
     std::vector<NSubGroup> substitutedGroups;
 
+    auto resolvePrincipalLocant = [&](int pc) -> int {
+        if (!parentLocantMap) return -1;
+        auto pIt = parentLocantMap->find(pc);
+        if (pIt != parentLocantMap->end()) return pIt->second;
+        if (!ringNodeSet.empty() && (winningType == GroupType::AMIDE || winningType == GroupType::THIOAMIDE)) {
+            for (size_t k = 0; k < g.nodes[pc].neighbors.size(); ++k) {
+                int rNei = g.nodes[pc].neighbors[k];
+                if (ringNodeSet.count(rNei) && g.nodes[pc].bondOrders[k] == 1) {
+                    auto rIt = parentLocantMap->find(rNei);
+                    if (rIt != parentLocantMap->end()) return rIt->second;
+                }
+            }
+        }
+        return -1;
+    };
+
     for (int pc : principalCarbons) {
         std::vector<std::pair<int, int>> nAttachments; // (nNode, attachFromN)
         bool sawExternalRingN = false;
@@ -8643,10 +8745,7 @@ static NSubstituentPrefixResult tryBuildPrincipalNSubstituentPrefix(
             if (extra.size() > 2) return out;
 
             NSubGroup grp;
-            if (parentLocantMap) {
-                auto pIt = parentLocantMap->find(pc);
-                if (pIt != parentLocantMap->end()) grp.parentLocant = pIt->second;
-            }
+            grp.parentLocant = resolvePrincipalLocant(pc);
             for (const auto &ep : extra) {
                 QString subName = nameNExtraNeighbor(ep.first, nNode, ep.second);
                 if (subName.isEmpty()) return out;
@@ -8660,13 +8759,18 @@ static NSubstituentPrefixResult tryBuildPrincipalNSubstituentPrefix(
         }
     }
 
+    const bool isAcyclicPolyAmine = (winningType == GroupType::AMINE);
+    const bool isRingPolyAmide = (!ringNodeSet.empty() &&
+        (winningType == GroupType::AMIDE || winningType == GroupType::THIOAMIDE ||
+         winningType == GroupType::SULFONAMIDE || winningType == GroupType::SULFINAMIDE));
     bool useLocantSuperscript = false;
-    if (parentLocantMap && winningType == GroupType::AMINE && principalCarbons.size() >= 2 && !substitutedGroups.empty()) {
+    if (parentLocantMap && (isAcyclicPolyAmine || isRingPolyAmide) &&
+        principalCarbons.size() >= 2 && !substitutedGroups.empty()) {
         bool allHaveLoc = true;
         int minPrincipalLocant = INT_MAX;
         for (int pc : principalCarbons) {
-            auto pIt = parentLocantMap->find(pc);
-            if (pIt != parentLocantMap->end()) minPrincipalLocant = std::min(minPrincipalLocant, pIt->second);
+            int pl = resolvePrincipalLocant(pc);
+            if (pl > 0) minPrincipalLocant = std::min(minPrincipalLocant, pl);
         }
         std::set<int> distinctLocs;
         for (const auto &grp : substitutedGroups) {
@@ -8674,19 +8778,30 @@ static NSubstituentPrefixResult tryBuildPrincipalNSubstituentPrefix(
             distinctLocs.insert(grp.parentLocant);
         }
         if (allHaveLoc && minPrincipalLocant < INT_MAX) {
-            if (substitutedGroups.size() >= 2) {
-                bool allSameSubs = true;
-                for (size_t gi = 1; gi < substitutedGroups.size(); ++gi) {
-                    if (substitutedGroups[gi].subs != substitutedGroups[0].subs) {
-                        allSameSubs = false;
-                        break;
-                    }
+            bool allSameSubs = true;
+            for (size_t gi = 1; gi < substitutedGroups.size(); ++gi) {
+                if (substitutedGroups[gi].subs != substitutedGroups[0].subs) {
+                    allSameSubs = false;
+                    break;
                 }
-                if (distinctLocs.size() >= 2 && !allSameSubs) {
+            }
+            if (isAcyclicPolyAmine) {
+                if (substitutedGroups.size() >= 2) {
+                    if (distinctLocs.size() >= 2 && !allSameSubs) {
+                        useLocantSuperscript = true;
+                    }
+                } else if (substitutedGroups[0].parentLocant != minPrincipalLocant) {
                     useLocantSuperscript = true;
                 }
-            } else if (substitutedGroups[0].parentLocant != minPrincipalLocant) {
-                useLocantSuperscript = true;
+            } else if (isRingPolyAmide) {
+                const bool everySiteIdenticallySubstituted =
+                    (substitutedGroups.size() == principalCarbons.size() &&
+                     distinctLocs.size() == principalCarbons.size() &&
+                     allSameSubs);
+                if (!everySiteIdenticallySubstituted &&
+                    !parentPrincipalSitesAreEquivalent(g, mol, principalCarbons, ringNodeSet, winningType, allSSSRRings)) {
+                    useLocantSuperscript = true;
+                }
             }
         }
     }
@@ -26203,6 +26318,23 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
             parentNameRoot = hydroPrefix + parentNameRoot;
         }
     }
+    if (rType == RingType::PYRIDINE && monocyclicHydroNodes.empty() && monocyclicAddedHLocant <= 0 &&
+        (winningType == GroupType::KETONE || winningType == GroupType::THIONE || winningType == GroupType::IMINE) &&
+        principalCarbons.size() == 1 && ringHeteroNodes.size() == 1 && !parentNameRoot.contains("H-")) {
+        const int hNode = ringHeteroNodes[0];
+        if (g.nodes[hNode].atomicNumber == 7 && g.nodes[hNode].totalH >= 1 && graphIdToLocant.count(hNode)) {
+            bool hasExoHeavy = false;
+            for (int nei : g.nodes[hNode].neighbors) {
+                if (!ringNodeSet.count(nei) && g.nodes[nei].atomicNumber > 1) {
+                    hasExoHeavy = true;
+                    break;
+                }
+            }
+            if (!hasExoHeavy) {
+                parentNameRoot = QString("%1H-").arg(graphIdToLocant[hNode]) + parentNameRoot;
+            }
+        }
+    }
 
     ensureStereo();
     StereoResult ezRes = processDoubleBondStereo(mol, g, ringNodeSet, graphIdToLocant, stereoByGraphId, branchBondStereo, false, allSSSRNodes);
@@ -26307,7 +26439,10 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
     }
 
     std::sort(pGroups.begin(), pGroups.end(), [](const PrefixGroup &a, const PrefixGroup &b) {
-        return a.baseName.toLower() < b.baseName.toLower();
+        const QString ka = a.baseName.toLower();
+        const QString kb = b.baseName.toLower();
+        if (ka != kb) return ka < kb;
+        return a.formattedStr < b.formattedStr;
     });
 
     QString rootStr = parentNameRoot;
@@ -26989,7 +27124,10 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
         }
 
         std::sort(pGroups.begin(), pGroups.end(), [](const PrefixGroup &a, const PrefixGroup &b) {
-            return a.baseName.toLower() < b.baseName.toLower();
+            const QString ka = a.baseName.toLower();
+            const QString kb = b.baseName.toLower();
+            if (ka != kb) return ka < kb;
+            return a.formattedStr < b.formattedStr;
         });
 
         QString prefixPart;
@@ -31942,7 +32080,7 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                                                 }
                                             }
                                             if (bestPair.first != 999) {
-                                                QString fullName = QString::number(bestPair.first) + "," + QString::number(bestPair.second) + "-" + bridgePrefix + "naphthalene";
+                                                QString fullName = QString("%1,%2-dihydro-%1,%2-%3naphthalene").arg(bestPair.first).arg(bestPair.second).arg(bridgePrefix);
                                                 return {true, fullName, ""};
                                             }
                                         }
@@ -34008,10 +34146,7 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                                             QString cleanBase = cand.baseName;
                                             static const QRegularExpression reLeadingHydro("^[0-9a-z,]+-(?:di|tri|tetra|hexa|octa|deca)?hydro-?");
                                             cleanBase.remove(reLeadingHydro);
-                                            bool brNeedsDihydro = (parentRingCount >= 3 || cleanBase != "naphthalene");
-                                            QString bridgeStem = brNeedsDihydro
-                                                ? QString("%1,%2-dihydro-%1,%2-%3%4").arg(bl1).arg(bl2).arg(bridgePrefix, cleanBase)
-                                                : QString("%1,%2-%3%4").arg(bl1).arg(bl2).arg(bridgePrefix, cleanBase);
+                                            QString bridgeStem = QString("%1,%2-dihydro-%1,%2-%3%4").arg(bl1).arg(bl2).arg(bridgePrefix, cleanBase);
 
                                             QString fullName, errMsg;
                                             std::vector<int> pLocs, allSubLocs, alphaSubLocs;
