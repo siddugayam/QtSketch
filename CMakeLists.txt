@@ -125,6 +125,7 @@ set(IUPAC_NAMING_SOURCES
     src/app/IupacFusionNamer.h src/app/IupacFusionNamer.cpp
     src/app/IupacSpecialtyFunctionalNamer.h src/app/IupacSpecialtyFunctionalNamer.cpp
     src/app/IupacSpecialtyInternal.h src/app/IupacSpecialtySulfurDiimineNamer.cpp
+    src/app/IupacSpecialtySufexNamer.cpp
     src/app/IupacHeteroParentNamer.cpp
     src/app/IupacDinuclearOxoacidNamer.cpp
     src/app/IupacOniumSaltNamer.h

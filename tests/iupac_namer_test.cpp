@@ -16019,6 +16019,143 @@ int main() {
         }
     }
 
+    // Phase 16 WS1: SuFEx (sulfonimidoyl halides, sulfonimidate esters, sulfamoyl halides,
+    // sulfamate esters) and sulfilimines / lambda4-sulfanimines
+    {
+        struct Ws1P16Case {
+            const char *label;
+            const char *smiles;
+            const char *expected;
+            int minPermSeeds;
+        };
+        const std::vector<Ws1P16Case> ws1Cases = {
+            {"WS1_P16 SULFONIMIDOYL_ME_F", "CS(=O)(=N)F", "methanesulfonimidoyl fluoride", 5},
+            {"WS1_P16 SULFONIMIDOYL_NME_F", "CS(=O)(=NC)F", "N-methylmethanesulfonimidoyl fluoride", 5},
+            {"WS1_P16 SULFONIMIDOYL_PH_CL", "c1ccccc1S(=O)(=NC)Cl", "N-methylbenzenesulfonimidoyl chloride", 5},
+            {"WS1_P16 SULFONIMIDOYL_TOL_F", "Cc1ccc(S(=O)(=N)F)cc1", "4-methylbenzenesulfonimidoyl fluoride", 5},
+            {"WS1_P16 SULFONIMIDOYL_IPR_CLPH", "CC(C)S(=O)(=Nc1ccc(Cl)cc1)F", "N-(4-chlorophenyl)propane-2-sulfonimidoyl fluoride", 5},
+            {"WS1_P16 SULFONIMIDOYL_PYR_F", "c1ccncc1S(=O)(=NC)F", "N-methylpyridine-3-sulfonimidoyl fluoride", 5},
+            {"WS1_P16 SULFONIMIDOYL_THIOP_F", "c1ccsc1S(=O)(=NC)F", "N-methylthiophene-2-sulfonimidoyl fluoride", 5},
+            {"WS1_P16 SULFONIMIDATE_ME_ME", "CS(=O)(=N)OC", "methyl methanesulfonimidate", 5},
+            {"WS1_P16 SULFONIMIDATE_NME_ME", "CS(=O)(=NC)OC", "methyl N-methylmethanesulfonimidate", 5},
+            {"WS1_P16 SULFONIMIDATE_PH_ET", "c1ccccc1S(=O)(=Nc2ccccc2)OCC", "ethyl N-phenylbenzenesulfonimidate", 5},
+            {"WS1_P16 SULFONIMIDATE_TOL_FPH", "Cc1ccc(S(=O)(=NC)Oc2ccc(F)cc2)cc1", "4-fluorophenyl 4-methyl-N-methylbenzenesulfonimidate", 5},
+            {"WS1_P16 SULFONIMIDATE_IBU_ME", "CC(C)COS(=O)(=NC)C", "2-methylpropyl N-methylmethanesulfonimidate", 5},
+            {"WS1_P16 SULFAMOYL_ME_F", "CNS(=O)(=O)F", "methylsulfamoyl fluoride", 5},
+            {"WS1_P16 SULFAMOYL_DIME_CL", "CN(C)S(=O)(=O)Cl", "dimethylsulfamoyl chloride", 5},
+            {"WS1_P16 SULFAMOYL_ETME_CL", "CCN(C)S(=O)(=O)Cl", "ethyl(methyl)sulfamoyl chloride", 5},
+            {"WS1_P16 SULFAMOYL_PH_F", "c1ccccc1NS(=O)(=O)F", "phenylsulfamoyl fluoride", 5},
+            {"WS1_P16 SULFAMOYL_CLPH_CL", "Clc1ccc(NS(=O)(=O)Cl)cc1", "(4-chlorophenyl)sulfamoyl chloride", 5},
+            {"WS1_P16 SULFAMOYL_CLPHME_F", "CN(c1ccc(Cl)cc1)S(=O)(=O)F", "(4-chlorophenyl)(methyl)sulfamoyl fluoride", 5},
+            {"WS1_P16 SULFAMOYL_CF3PH_F", "FC(F)(F)c1ccc(NS(=O)(=O)F)cc1", "[4-(trifluoromethyl)phenyl]sulfamoyl fluoride", 5},
+            {"WS1_P16 SULFAMOYL_BISCLPH_F", "Clc1ccc(N(c2ccc(Cl)cc2)S(=O)(=O)F)cc1", "bis(4-chlorophenyl)sulfamoyl fluoride", 5},
+            {"WS1_P16 SULFAMATE_PH_ME", "CNS(=O)(=O)Oc1ccccc1", "phenyl methylsulfamate", 5},
+            {"WS1_P16 SULFAMATE_ET_DIME", "CN(C)S(=O)(=O)OCC", "ethyl dimethylsulfamate", 5},
+            {"WS1_P16 SULFAMATE_ME_ETME", "CCN(C)S(=O)(=O)OC", "methyl ethyl(methyl)sulfamate", 5},
+            {"WS1_P16 SULFAMATE_CLPH_UNSUB", "NS(=O)(=O)Oc1ccc(Cl)cc1", "4-chlorophenyl sulfamate", 5},
+            {"WS1_P16 SULFAMATE_ET_FPHME", "CN(c1ccc(F)cc1)S(=O)(=O)OCC", "ethyl (4-fluorophenyl)(methyl)sulfamate", 5},
+            {"WS1_P16 SULFILIMINE_DIME_NH", "CS(C)=N", "1,1-dimethyl-lambda4-sulfanimine", 5},
+            {"WS1_P16 SULFILIMINE_MEPH_NH", "CS(c1ccccc1)=N", "1-methyl-1-phenyl-lambda4-sulfanimine", 5},
+            {"WS1_P16 SULFILIMINE_MEPH_NME", "CS(c1ccccc1)=NC", "1,N-dimethyl-1-phenyl-lambda4-sulfanimine", 5},
+            {"WS1_P16 SULFILIMINE_DIME_NCLPH", "CS(C)=Nc1ccc(Cl)cc1", "N-(4-chlorophenyl)-1,1-dimethyl-lambda4-sulfanimine", 5},
+            {"WS1_P16 SULFILIMINE_DIME_NCN", "CS(C)=NC#N", "(dimethyl-lambda4-sulfanylidene)cyanamide", 5},
+            {"WS1_P16 SULFILIMINE_MEPH_NCN", "CS(c1ccccc1)=NC#N", "[methyl(phenyl)-lambda4-sulfanylidene]cyanamide", 5},
+            {"WS1_P16 SULFILIMINE_DIPH_NET", "c1ccccc1S(c2ccccc2)=NCC", "N-ethyl-1,1-diphenyl-lambda4-sulfanimine", 5},
+        };
+        for (const auto &c : ws1Cases) {
+            int mol = indigoLoadMoleculeFromString(c.smiles);
+            IupacResult res = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            if (mol >= 0) indigoFree(mol);
+            const QString expQ = QString::fromUtf8(c.expected);
+            if (res.success && res.name == expQ) {
+                std::cout << "[PASS] " << c.label << ": " << res.name.toStdString() << "\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] " << c.label << " expected='" << c.expected
+                          << "' got='" << res.name.toStdString()
+                          << "' err='" << res.error.toStdString() << "'\n";
+                failed++;
+            }
+
+            bool detOk = true;
+            std::string detDetail;
+            int mOrig = indigoLoadMoleculeFromString(c.smiles);
+            const int nAtoms = (mOrig > 0) ? indigoCountAtoms(mOrig) : 0;
+            const char *origInchiRaw = (mOrig > 0) ? indigoInchiGetInchi(mOrig) : nullptr;
+            const std::string origKey = origInchiRaw
+                ? (indigoInchiGetInchiKey(origInchiRaw) ? indigoInchiGetInchiKey(origInchiRaw) : "")
+                : "";
+            int verifiedSeeds = 0;
+            std::set<std::vector<int>> seenPerms;
+            if (nAtoms > 0) {
+                std::vector<int> identity(nAtoms);
+                for (int i = 0; i < nAtoms; ++i) identity[i] = i;
+                seenPerms.insert(std::move(identity));
+            }
+            for (int seed = 1; seed <= 30 && verifiedSeeds < c.minPermSeeds && detOk; ++seed) {
+                std::vector<int> perm(nAtoms);
+                for (int i = 0; i < nAtoms; ++i) perm[i] = i;
+                unsigned long long rng = 0x9E3779B97F4A7C15ULL ^ (static_cast<unsigned long long>(seed) * 0xBF58476D1CE4E5B9ULL);
+                for (int i = nAtoms - 1; i > 0; --i) {
+                    rng ^= rng >> 12;
+                    rng ^= rng << 25;
+                    rng ^= rng >> 27;
+                    int j = static_cast<int>((rng * 0x2545F4914F6CDD1DULL) % static_cast<unsigned long long>(i + 1));
+                    std::swap(perm[i], perm[j]);
+                }
+                if (!seenPerms.insert(perm).second) continue;
+                int mSub = indigoGetSubmolecule(mOrig, nAtoms, perm.data());
+                int mClone = (mSub > 0) ? indigoClone(mSub) : -1;
+                if (mSub > 0) indigoFree(mSub);
+                if (mClone <= 0) { detOk = false; detDetail = "clone failed"; break; }
+                if (!origKey.empty()) {
+                    const char *pInchiRaw = indigoInchiGetInchi(mClone);
+                    const std::string pKey = pInchiRaw
+                        ? (indigoInchiGetInchiKey(pInchiRaw) ? indigoInchiGetInchiKey(pInchiRaw) : "")
+                        : "";
+                    if (pKey != origKey) { indigoFree(mClone); continue; }
+                }
+                verifiedSeeds++;
+                IupacResult rSeed = IupacNamer::generateName(mClone);
+                indigoFree(mClone);
+                if (!rSeed.success || rSeed.name != expQ) {
+                    detOk = false;
+                    detDetail = "seed=" + std::to_string(seed) + " got='" + rSeed.name.toStdString() + "'";
+                    break;
+                }
+            }
+            if (mOrig >= 0) indigoFree(mOrig);
+            if (detOk && verifiedSeeds < c.minPermSeeds) {
+                detOk = false;
+                detDetail = "only " + std::to_string(verifiedSeeds) + " verified";
+            }
+            if (detOk) {
+                std::cout << "[PASS] " << c.label << " determinism\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] " << c.label << " determinism: " << detDetail << "\n";
+                failed++;
+            }
+        }
+        const std::vector<std::pair<const char *, const char *>> ws1Neg = {
+            {"WS1_P16 NEG_CHIRAL_SULFONIMIDOYL", "C[S@](=O)(=NC)F"},
+            {"WS1_P16 NEG_CHIRAL_SULFILIMINE", "C[S@](CC)=NC"},
+            {"WS1_P16 NEG_INORG_SULFAMOYL_F", "NS(=O)(=O)F"},
+        };
+        for (const auto &ng : ws1Neg) {
+            int mol = indigoLoadMoleculeFromString(ng.second);
+            IupacResult res = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            if (mol >= 0) indigoFree(mol);
+            if (!res.success) {
+                std::cout << "[PASS] " << ng.first << " refused\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] " << ng.first << " unexpectedly named: " << res.name.toStdString() << "\n";
+                failed++;
+            }
+        }
+    }
+
     std::cout << "\nSummary: " << passed << " passed, " << failed << " failed.\n";
     indigoInchiDispose(sid);
     indigoReleaseSessionId(sid);

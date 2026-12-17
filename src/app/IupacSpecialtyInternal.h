@@ -25,5 +25,6 @@ bool collectCHalogenBranch(const Graph &g,
 bool tryNameSulfonimidamide(const SpecialtyNamerContext &ctx, IupacResult &outResult);
 bool tryNameThiocarbonateOrThiocarbamate(const SpecialtyNamerContext &ctx, IupacResult &outResult);
 bool tryNameCarbodiimide(const SpecialtyNamerContext &ctx, IupacResult &outResult);
+bool tryNameSufexOrSulfamoylParent(const SpecialtyNamerContext &ctx, IupacResult &outResult);
 
 } // namespace specialty_internal

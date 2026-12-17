@@ -311,5 +311,6 @@ bool tryNameSpecialtyFunctionalParent(const SpecialtyNamerContext &ctx, IupacRes
     if (tryNameSulfonimidamide(ctx, outResult)) return true;
     if (tryNameThiocarbonateOrThiocarbamate(ctx, outResult)) return true;
     if (tryNameCarbodiimide(ctx, outResult)) return true;
+    if (tryNameSufexOrSulfamoylParent(ctx, outResult)) return true;
     return false;
 }

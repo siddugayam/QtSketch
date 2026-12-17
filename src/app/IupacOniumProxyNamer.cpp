@@ -19,19 +19,22 @@ QString extractAmideOrBranchSubFromIodoName(const QString &origName) {
     return m.captured(2) + QLatin1Char('(') + arylBenz + QLatin1Char(')') + m.captured(3);
 }
 
-QString nameNonArom2RingCut(const Graph &locG,
-                            int mol,
-                            const std::vector<std::set<int>> &locRings,
-                            const std::set<int> &qSubGSet,
+struct ProxyCutContext {
+    const Graph &locG;
+    int mol = -1;
+    const std::vector<std::set<int>> &locRings;
+    int nOrig = -1;
+    int nG = -1;
+    int bestScAttG = -1;
+};
+
+QString nameNonArom2RingCut(const ProxyCutContext &ctx,
                             const std::set<int> &tR,
-                            const std::set<int> &ringNeighborsOnN,
-                            int nG,
-                            int nOrig,
-                            int bestScAttG) {
+                            const std::set<int> &ringNeighborsOnN) {
     int nCnt = 0, oCnt = 0;
     for (int rn : tR) {
-        if (locG.nodes[rn].atomicNumber == 7) nCnt++;
-        else if (locG.nodes[rn].atomicNumber == 8) oCnt++;
+        if (ctx.locG.nodes[rn].atomicNumber == 7) nCnt++;
+        else if (ctx.locG.nodes[rn].atomicNumber == 8) oCnt++;
     }
     QString ringStem;
     if (tR.size() == 5 && nCnt == 1 && oCnt == 0) ringStem = QStringLiteral("pyrrolidin");
@@ -39,27 +42,27 @@ QString nameNonArom2RingCut(const Graph &locG,
     else if (tR.size() == 6 && nCnt == 1 && oCnt == 1) ringStem = QStringLiteral("morpholin");
 
     int exoR = -1;
-    for (int nb : locG.nodes[nG].neighbors) {
-        if (nb != bestScAttG && !ringNeighborsOnN.count(nb)) { exoR = nb; break; }
+    for (int nb : ctx.locG.nodes[ctx.nG].neighbors) {
+        if (nb != ctx.bestScAttG && !ringNeighborsOnN.count(nb)) { exoR = nb; break; }
     }
     if (ringStem.isEmpty() || exoR == -1) return QString();
 
-    QString rNm = iupacNameSimpleBranch(locG, exoR, nG, locRings, {nG}, mol);
+    QString rNm = iupacNameSimpleBranch(ctx.locG, exoR, ctx.nG, ctx.locRings, {ctx.nG}, ctx.mol);
     if (rNm.isEmpty()) {
-        int rClone = indigoClone(mol);
+        int rClone = indigoClone(ctx.mol);
         if (rClone >= 0) {
-            std::set<int> rSide = {nG, exoR};
+            std::set<int> rSide = {ctx.nG, exoR};
             std::vector<int> qR = {exoR};
             for (size_t ri = 0; ri < qR.size(); ++ri) {
-                for (int v : locG.nodes[qR[ri]].neighbors) {
-                    if (v != nG && rSide.insert(v).second) qR.push_back(v);
+                for (int v : ctx.locG.nodes[qR[ri]].neighbors) {
+                    if (v != ctx.nG && rSide.insert(v).second) qR.push_back(v);
                 }
             }
             std::vector<int> rmR;
-            for (const auto &nd : locG.nodes) {
+            for (const auto &nd : ctx.locG.nodes) {
                 if (!rSide.count(nd.id)) rmR.push_back(nd.indigoIdx);
             }
-            const int iAt = indigoGetAtom(rClone, nOrig);
+            const int iAt = indigoGetAtom(rClone, ctx.nOrig);
             if (iAt >= 0) { indigoResetAtom(iAt, "I"); indigoSetCharge(iAt, 0); indigoFree(iAt); }
             if (!rmR.empty()) indigoRemoveAtoms(rClone, static_cast<int>(rmR.size()), rmR.data());
             compactIndigoMol(rClone);
@@ -71,7 +74,6 @@ QString nameNonArom2RingCut(const Graph &locG,
             indigoFree(rClone);
         }
     }
-    Q_UNUSED(qSubGSet);
     return rNm.isEmpty() ? QString() : QString("1-%1%2-1-ium-1-yl").arg(wrapComplexTokenForInsertion(rNm), ringStem);
 }
 
@@ -82,24 +84,18 @@ struct CutSubtree {
     QString qSubName;
 };
 
-QString resolveCutSubtreeName(const Graph &locG,
-                              int mol,
-                              const std::vector<std::set<int>> &locRings,
-                              int nOrig,
-                              int nG,
-                              int bestScAttG,
-                              const std::vector<int> &bestQSubG) {
+QString resolveCutSubtreeName(const ProxyCutContext &ctx, const std::vector<int> &bestQSubG) {
     std::set<int> ringNeighborsOnN;
     std::vector<std::set<int>> ringsWithN;
     bool nArom = false;
-    for (const auto &r : locRings) {
-        if (!r.count(nG)) continue;
+    for (const auto &r : ctx.locRings) {
+        if (!r.count(ctx.nG)) continue;
         ringsWithN.push_back(r);
-        for (size_t k = 0; k < locG.nodes[nG].neighbors.size(); ++k) {
-            const int nb = locG.nodes[nG].neighbors[k];
+        for (size_t k = 0; k < ctx.locG.nodes[ctx.nG].neighbors.size(); ++k) {
+            const int nb = ctx.locG.nodes[ctx.nG].neighbors[k];
             if (r.count(nb)) {
                 ringNeighborsOnN.insert(nb);
-                if (locG.nodes[nG].bondOrders[k] == 4) nArom = true;
+                if (ctx.locG.nodes[ctx.nG].bondOrders[k] == 4) nArom = true;
             }
         }
     }
@@ -107,13 +103,13 @@ QString resolveCutSubtreeName(const Graph &locG,
     const std::set<int> qSubGSet(bestQSubG.begin(), bestQSubG.end());
     QString qSubName;
 
-    int isoSub = indigoClone(mol);
+    int isoSub = indigoClone(ctx.mol);
     if (isoSub < 0) return qSubName;
     if (nArom && rBonds == 2) indigoDearomatize(isoSub);
-    const int nCl = indigoGetAtom(isoSub, nOrig);
+    const int nCl = indigoGetAtom(isoSub, ctx.nOrig);
     if (nCl >= 0) { indigoResetAtom(nCl, "N"); indigoSetCharge(nCl, 0); indigoFree(nCl); }
     std::vector<int> outsideOrig;
-    for (const auto &nd : locG.nodes) {
+    for (const auto &nd : ctx.locG.nodes) {
         if (!qSubGSet.count(nd.id)) outsideOrig.push_back(nd.indigoIdx);
     }
     if (!outsideOrig.empty()) indigoRemoveAtoms(isoSub, static_cast<int>(outsideOrig.size()), outsideOrig.data());
@@ -134,7 +130,7 @@ QString resolveCutSubtreeName(const Graph &locG,
             }
             if (qSubName.isEmpty() && ringsWithN.size() == 1 && ringsWithN[0].size() == 6) {
                 qSubName = iupacNameSubstitutedPyridiniumCut(
-                    PyridiniumCutQuery{locG, mol, locRings, nG, ringsWithN[0], qSubGSet});
+                    PyridiniumCutQuery{ctx.locG, ctx.mol, ctx.locRings, ctx.nG, ringsWithN[0], qSubGSet});
             }
         } else if (!nArom && rBonds == 3) {
             const IupacResult qRes = IupacNamer::generateName(isoSub);
@@ -144,7 +140,7 @@ QString resolveCutSubtreeName(const Graph &locG,
                 qSubName = stem + QStringLiteral("-1-ium-1-yl");
             }
         } else if (!nArom && rBonds == 2 && ringsWithN.size() == 1 && stereoSafe) {
-            qSubName = nameNonArom2RingCut(locG, mol, locRings, qSubGSet, ringsWithN[0], ringNeighborsOnN, nG, nOrig, bestScAttG);
+            qSubName = nameNonArom2RingCut(ctx, ringsWithN[0], ringNeighborsOnN);
         }
     }
     indigoFree(isoSub);
@@ -240,7 +236,8 @@ bool tryNameQuaternaryOrAziniumSubstituentViaProxy(int mol, IupacResult &outRes)
         int bestScAttG = -1;
         std::vector<int> bestQSubG;
         if (!findCutForQuatNode(locG, nG, totalHeavy, allChargedG, bestScAttG, bestQSubG)) { freeAll(); return false; }
-        const QString qSubName = resolveCutSubtreeName(locG, mol, locRings, nOrig, nG, bestScAttG, bestQSubG);
+        const ProxyCutContext cutCtx{locG, mol, locRings, nOrig, nG, bestScAttG};
+        const QString qSubName = resolveCutSubtreeName(cutCtx, bestQSubG);
         if (qSubName.isEmpty()) { freeAll(); return false; }
         std::vector<int> qSubOrig;
         for (int gId : bestQSubG) qSubOrig.push_back(locG.nodes[gId].indigoIdx);
