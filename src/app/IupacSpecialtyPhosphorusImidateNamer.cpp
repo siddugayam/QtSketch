@@ -33,30 +33,54 @@ bool collectGeneralCore(const Graph &g,
     return true;
 }
 
-bool tryNamePhosphaneSelenide(const SpecialtyNamerContext &ctx, int pNode, IupacResult &outResult) {
+bool isCleanNeutralPnictogenMol(int mol, int eIndigoIdx) {
+    const int eH = indigoGetAtom(mol, eIndigoIdx);
+    if (eH < 0) return false;
+    const int st = indigoStereocenterType(eH);
+    indigoFree(eH);
+    if (st != 0) return false;
+    const int aIt = indigoIterateAtoms(mol);
+    if (aIt < 0) return false;
+    bool ok = true;
+    int ah = 0;
+    while ((ah = indigoNext(aIt)) != 0) {
+        int rad = 0, chg = 0;
+        if ((indigoGetRadicalElectrons(ah, &rad) == 1 && rad > 0) ||
+            indigoIsotope(ah) > 0 || (indigoGetCharge(ah, &chg) == 1 && chg != 0)) {
+            ok = false;
+        }
+        indigoFree(ah);
+        if (!ok) break;
+    }
+    indigoFree(aIt);
+    return ok;
+}
+
+bool tryNamePnictogenChalcogenide(const SpecialtyNamerContext &ctx, int eNode, IupacResult &outResult) {
     const Graph &g = ctx.g;
-    int seNode = -1;
+    if (ctx.mol < 0 || !isCleanNeutralPnictogenMol(ctx.mol, g.nodes[eNode].indigoIdx)) return false;
+    int chalcNode = -1;
     std::vector<int> cArms;
-    for (size_t k = 0; k < g.nodes[pNode].neighbors.size(); ++k) {
-        const int nb = g.nodes[pNode].neighbors[k];
-        const int ord = g.nodes[pNode].bondOrders[k];
+    for (size_t k = 0; k < g.nodes[eNode].neighbors.size(); ++k) {
+        const int nb = g.nodes[eNode].neighbors[k], ord = g.nodes[eNode].bondOrders[k];
         const GraphNode &nn = g.nodes[nb];
-        if (ord == 2 && nn.atomicNumber == 34 && nn.neighbors.size() == 1 && nn.totalH == 0 && seNode < 0) {
-            seNode = nb;
-        } else if (ord == 1 && nn.atomicNumber == 6) {
+        const int nz = nn.atomicNumber;
+        if (ord == 2 && (nz == 8 || nz == 16 || nz == 34) && nn.neighbors.size() == 1 && nn.totalH == 0 && chalcNode < 0) {
+            chalcNode = nb;
+        } else if (ord == 1 && nz == 6) {
             cArms.push_back(nb);
         } else {
             return false;
         }
     }
-    if (seNode < 0 || cArms.size() != 3) return false;
+    if (chalcNode < 0 || cArms.size() != 3) return false;
 
-    const std::set<int> fixed = {pNode, seNode};
+    const std::set<int> fixed = {eNode, chalcNode};
     std::set<int> visited;
     std::map<QString, int> subCounts;
     for (int ca : cArms) {
-        if (!collectCHalogenBranch(g, ca, pNode, fixed, visited)) return false;
-        const QString nm = normalizeSubstituentEnclosure(ctx.nameBranch(ca, pNode, {pNode}));
+        if (!collectCHalogenBranch(g, ca, eNode, fixed, visited)) return false;
+        const QString nm = unwrapEsterLeadWord(normalizeSubstituentEnclosure(ctx.nameBranch(ca, eNode, {eNode})));
         if (nm.isEmpty()) return false;
         subCounts[nm]++;
     }
@@ -67,12 +91,19 @@ bool tryNamePhosphaneSelenide(const SpecialtyNamerContext &ctx, int pNode, Iupac
         return alphaSubLess(a.first, b.first);
     });
     QString prefix;
-    for (const auto &kv : sorted) {
-        const QString tok = formatMultipliedSub(kv.second, kv.first);
+    for (size_t i = 0; i < sorted.size(); ++i) {
+        const QString &nm = sorted[i].first;
+        const int cnt = sorted[i].second;
+        const QString tok = (cnt > 1) ? formatMultipliedSub(cnt, nm)
+                                      : ((i == 0) ? wrapIfComplex(nm) : encloseForNesting(nm));
         if (tok.isEmpty()) return false;
         prefix += tok;
     }
-    const QString fullName = prefix + QStringLiteral("phosphane selenide");
+    const int xz = g.nodes[chalcNode].atomicNumber;
+    const QString pRoot = (g.nodes[eNode].atomicNumber == 15) ? QStringLiteral("phosphane ") : QStringLiteral("arsane ");
+    const QString cWord = (xz == 8) ? QStringLiteral("oxide")
+                                    : (xz == 16 ? QStringLiteral("sulfide") : QStringLiteral("selenide"));
+    const QString fullName = prefix + pRoot + cWord;
     if (prefix.isEmpty() || !hasBalancedDelimiters(fullName)) return false;
     outResult = {true, fullName, QString()};
     return true;
@@ -301,14 +332,19 @@ bool tryNameCarboximidateEster(const SpecialtyNamerContext &ctx, IupacResult &ou
 
 bool tryNamePhosphorusOrImidateParent(const SpecialtyNamerContext &ctx, IupacResult &outResult) {
     const Graph &g = ctx.g;
-    int pCount = 0, pNode = -1;
+    int eCount = 0, eNode = -1;
     for (size_t i = 0; i < g.nodes.size(); ++i) {
-        if (g.nodes[i].atomicNumber == 15) { pCount++; pNode = static_cast<int>(i); }
+        if (g.nodes[i].atomicNumber == 15 || g.nodes[i].atomicNumber == 33) {
+            eCount++;
+            eNode = static_cast<int>(i);
+        }
     }
-    if (pCount == 1 && pNode >= 0 && !nodeInRings(pNode, ctx.localRings) &&
-        g.nodes[pNode].totalH == 0 && g.nodes[pNode].neighbors.size() == 4) {
-        if (tryNamePhosphaneSelenide(ctx, pNode, outResult)) return true;
-        if (tryNamePhosphinateOrPhosphorothioate(ctx, pNode, outResult)) return true;
+    if (eCount == 1 && eNode >= 0 && !nodeInRings(eNode, ctx.localRings) &&
+        g.nodes[eNode].totalH == 0 && g.nodes[eNode].neighbors.size() == 4) {
+        if (tryNamePnictogenChalcogenide(ctx, eNode, outResult)) return true;
+        if (g.nodes[eNode].atomicNumber == 15 && tryNamePhosphinateOrPhosphorothioate(ctx, eNode, outResult)) {
+            return true;
+        }
     }
     return tryNameCarboximidateEster(ctx, outResult);
 }

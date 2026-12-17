@@ -14137,6 +14137,7 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
         if (tryNameExocyclicIminiumOrSulfonium(mol, imSulRes)) return imSulRes;
         if (tryNameAcyclicPhosphoniumOrSulfonium(mol, imSulRes)) return imSulRes;
         if (tryNameIsocyanideViaProxy(mol, imSulRes)) return imSulRes;
+        if (tryNameIsoselenocyanateOrNitrone(mol, imSulRes)) return imSulRes;
     }
 
     if (indigoCountComponents(mol) > 1) {

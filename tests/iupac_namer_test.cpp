@@ -16580,6 +16580,149 @@ int main() {
         }
     }
 
+    // Phase 17 WS2 (v160): phosphane/arsane chalcogenides, silyl carboxylic/sulfonic esters,
+    // isoselenocyanates/acyl isoselenocyanates, and ketonitrones/aryl/diaryl aldimine nitrones.
+    {
+        struct Ws2P17Case {
+            const char *label;
+            const char *smiles;
+            const char *expected;
+            int minPermSeeds;
+        };
+        const std::vector<Ws2P17Case> ws2Cases = {
+            {"WS2_P17 PO_ME3", "CP(=O)(C)C", "trimethylphosphane oxide", 5},
+            {"WS2_P17 PO_ET3", "CCP(=O)(CC)CC", "triethylphosphane oxide", 5},
+            {"WS2_P17 PO_ET_ME2", "CCP(=O)(C)C", "ethyldimethylphosphane oxide", 5},
+            {"WS2_P17 PO_IPR3", "CC(C)P(=O)(C(C)C)C(C)C", "tris(1-methylethyl)phosphane oxide", 5},
+            {"WS2_P17 PS_ME3", "CP(=S)(C)C", "trimethylphosphane sulfide", 5},
+            {"WS2_P17 PS_ME2_PH", "CP(=S)(C)c1ccccc1", "dimethyl(phenyl)phosphane sulfide", 5},
+            {"WS2_P17 PS_PH3", "c1ccccc1P(=S)(c2ccccc2)c3ccccc3", "triphenylphosphane sulfide", 5},
+            {"WS2_P17 ASO_ME3", "C[As](=O)(C)C", "trimethylarsane oxide", 5},
+            {"WS2_P17 ASO_PH3", "c1ccccc1[As](=O)(c2ccccc2)c3ccccc3", "triphenylarsane oxide", 5},
+            {"WS2_P17 ASS_ME3", "C[As](=S)(C)C", "trimethylarsane sulfide", 5},
+            {"WS2_P17 ASS_PH3", "c1ccccc1[As](=S)(c2ccccc2)c3ccccc3", "triphenylarsane sulfide", 5},
+            {"WS2_P17 ASSE_ME3", "C[As](=[Se])(C)C", "trimethylarsane selenide", 5},
+            {"WS2_P17 SILYL_ACET_TMS", "CC(=O)O[Si](C)(C)C", "trimethylsilyl ethanoate", 5},
+            {"WS2_P17 SILYL_PROP_TES", "CCC(=O)O[Si](CC)(CC)CC", "triethylsilyl propanoate", 5},
+            {"WS2_P17 SILYL_FORM_TBDMS", "O=CO[Si](C)(C)C(C)(C)C", "(1,1-dimethylethyl)dimethylsilyl methanoate", 5},
+            {"WS2_P17 SILYL_ACET_ME2PH", "CC(=O)O[Si](C)(C)c1ccccc1", "dimethyl(phenyl)silyl ethanoate", 5},
+            {"WS2_P17 SILYL_BENZ_TMS", "O=C(O[Si](C)(C)C)c1ccccc1", "trimethylsilyl benzenecarboxylate", 5},
+            {"WS2_P17 SILYL_PYR4_TMS", "O=C(O[Si](C)(C)C)c1ccncc1", "trimethylsilyl pyridine-4-carboxylate", 5},
+            {"WS2_P17 SILYL_MESYL_TMS", "CS(=O)(=O)O[Si](C)(C)C", "trimethylsilyl methanesulfonate", 5},
+            {"WS2_P17 SILYL_OTF_TMS", "FC(F)(F)S(=O)(=O)O[Si](C)(C)C", "trimethylsilyl trifluoromethanesulfonate", 5},
+            {"WS2_P17 NCSE_ME", "CN=C=[Se]", "isoselenocyanatomethane", 5},
+            {"WS2_P17 NCSE_IPR", "CC(C)N=C=[Se]", "2-isoselenocyanatopropane", 5},
+            {"WS2_P17 NCSE_PH", "c1ccccc1N=C=[Se]", "isoselenocyanatobenzene", 5},
+            {"WS2_P17 NCSE_CLPH", "Clc1ccc(N=C=[Se])cc1", "1-chloro-4-isoselenocyanatobenzene", 5},
+            {"WS2_P17 NCSE_PARA_DI", "[Se]=C=Nc1ccc(N=C=[Se])cc1", "1,4-diisoselenocyanatobenzene", 5},
+            {"WS2_P17 NCSE_BENZOIC", "OC(=O)c1ccc(N=C=[Se])cc1", "4-isoselenocyanatobenzenecarboxylic acid", 5},
+            {"WS2_P17 NCSE_BUTANOYL", "CCCC(=O)N=C=[Se]", "butanoyl isoselenocyanate", 5},
+            {"WS2_P17 NITRONE_PROPAN2_ME", "CC(C)=[N+](C)[O-]", "N-methylpropan-2-imine N-oxide", 5},
+            {"WS2_P17 NITRONE_BUTAN2_ME", "CCC(C)=[N+](C)[O-]", "N-methylbutan-2-imine N-oxide", 5},
+            {"WS2_P17 NITRONE_ACETOPHEN_ME", "CC(=[N+](C)[O-])c1ccccc1", "N-methyl-1-phenylethan-1-imine N-oxide", 5},
+            {"WS2_P17 NITRONE_CLACETOPHEN_ME", "CC(=[N+](C)[O-])c1ccc(Cl)cc1", "1-(4-chlorophenyl)-N-methylethan-1-imine N-oxide", 5},
+            {"WS2_P17 NITRONE_CYCLOHEX_ME", "C1CCCCC1=[N+](C)[O-]", "N-methylcyclohexanimine N-oxide", 5},
+            {"WS2_P17 NITRONE_BENZ_ME", "c1ccccc1C=[N+](C)[O-]", "N-methyl-1-phenylmethanimine N-oxide", 5},
+            {"WS2_P17 NITRONE_PBN", "c1ccccc1C=[N+]([O-])C(C)(C)C", "N-(1,1-dimethylethyl)-1-phenylmethanimine N-oxide", 5},
+            {"WS2_P17 NITRONE_DIPH_ALDO", "c1ccccc1C=[N+]([O-])c2ccccc2", "1,N-diphenylmethanimine N-oxide", 5},
+            {"WS2_P17 NITRONE_DIPH_KETO_ME", "c1ccccc1C(=[N+](C)[O-])c2ccccc2", "N-methyl-1,1-diphenylmethanimine N-oxide", 5},
+        };
+        for (const auto &c : ws2Cases) {
+            int mol = indigoLoadMoleculeFromString(c.smiles);
+            IupacResult res = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            if (mol >= 0) indigoFree(mol);
+            const QString expQ = QString::fromUtf8(c.expected);
+            if (res.success && res.name == expQ) {
+                std::cout << "[PASS] " << c.label << ": " << res.name.toStdString() << "\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] " << c.label << " expected='" << c.expected
+                          << "' got='" << res.name.toStdString()
+                          << "' err='" << res.error.toStdString() << "'\n";
+                failed++;
+            }
+
+            if (c.minPermSeeds <= 0) continue;
+            bool detOk = true;
+            std::string detDetail;
+            int mOrig = indigoLoadMoleculeFromString(c.smiles);
+            const int nAtoms = (mOrig > 0) ? indigoCountAtoms(mOrig) : 0;
+            const char *origInchiRaw = (mOrig > 0) ? indigoInchiGetInchi(mOrig) : nullptr;
+            const std::string origKey = origInchiRaw
+                ? (indigoInchiGetInchiKey(origInchiRaw) ? indigoInchiGetInchiKey(origInchiRaw) : "")
+                : "";
+            int verifiedSeeds = 0;
+            std::set<std::vector<int>> seenPerms;
+            if (nAtoms > 0) {
+                std::vector<int> identity(nAtoms);
+                for (int i = 0; i < nAtoms; ++i) identity[i] = i;
+                seenPerms.insert(std::move(identity));
+            }
+            for (int seed = 1; seed <= 30 && verifiedSeeds < c.minPermSeeds && detOk; ++seed) {
+                std::vector<int> perm(nAtoms);
+                for (int i = 0; i < nAtoms; ++i) perm[i] = i;
+                unsigned long long rng = 0x9E3779B97F4A7C15ULL ^ (static_cast<unsigned long long>(seed) * 0xBF58476D1CE4E5B9ULL);
+                for (int i = nAtoms - 1; i > 0; --i) {
+                    rng ^= rng >> 12;
+                    rng ^= rng << 25;
+                    rng ^= rng >> 27;
+                    int j = static_cast<int>((rng * 0x2545F4914F6CDD1DULL) % static_cast<unsigned long long>(i + 1));
+                    std::swap(perm[i], perm[j]);
+                }
+                if (!seenPerms.insert(perm).second) continue;
+                int mSub = indigoGetSubmolecule(mOrig, nAtoms, perm.data());
+                int mClone = (mSub > 0) ? indigoClone(mSub) : -1;
+                if (mSub > 0) indigoFree(mSub);
+                if (mClone <= 0) { detOk = false; detDetail = "clone failed"; break; }
+                if (!origKey.empty()) {
+                    const char *pInchiRaw = indigoInchiGetInchi(mClone);
+                    const std::string pKey = pInchiRaw
+                        ? (indigoInchiGetInchiKey(pInchiRaw) ? indigoInchiGetInchiKey(pInchiRaw) : "")
+                        : "";
+                    if (pKey != origKey) { indigoFree(mClone); continue; }
+                }
+                verifiedSeeds++;
+                IupacResult rSeed = IupacNamer::generateName(mClone);
+                indigoFree(mClone);
+                if (!rSeed.success || rSeed.name != expQ) {
+                    detOk = false;
+                    detDetail = "seed=" + std::to_string(seed) + " got='" + rSeed.name.toStdString() + "'";
+                    break;
+                }
+            }
+            if (mOrig >= 0) indigoFree(mOrig);
+            if (detOk && verifiedSeeds < c.minPermSeeds) {
+                detOk = false;
+                detDetail = "only " + std::to_string(verifiedSeeds) + " verified";
+            }
+            if (detOk) {
+                std::cout << "[PASS] " << c.label << " determinism\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] " << c.label << " determinism: " << detDetail << "\n";
+                failed++;
+            }
+        }
+        const std::vector<std::pair<const char *, const char *>> ws2P17Neg = {
+            {"WS2_P17 NEG_CHIRAL_PHOSPHANE_OXIDE", "C[P@](=O)(CC)CCC"},
+            {"WS2_P17 NEG_CHIRAL_SILYL_ESTER", "CC(=O)O[Si@](C)(CC)c1ccccc1"},
+            {"WS2_P17 NEG_BARE_ISOSELENOCYANIC", "N=C=[Se]"},
+            {"WS2_P17 NEG_KETIMINE_PIN", "CC(C)=NC"},
+        };
+        for (const auto &ng : ws2P17Neg) {
+            int mol = indigoLoadMoleculeFromString(ng.second);
+            IupacResult res = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            if (mol >= 0) indigoFree(mol);
+            if (!res.success) {
+                std::cout << "[PASS] " << ng.first << " refused\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] " << ng.first << " unexpectedly named: " << res.name.toStdString() << "\n";
+                failed++;
+            }
+        }
+    }
+
     std::cout << "\nSummary: " << passed << " passed, " << failed << " failed.\n";
     indigoInchiDispose(sid);
     indigoReleaseSessionId(sid);

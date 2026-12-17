@@ -44,4 +44,17 @@
 - **FDA (`3,311`):** `3,268 / 3,311` named (`diffs=0, gains=0, losses=0`).
 - **Beyond-FDA (`132`):** `128 / 132` named (`diffs=0, gains=0, losses=0`).
 - **CTest Remaining Targets:** `30 / 30` passed (`0` failed; `32 / 32` total test suites green including `iupac_namer_test` and `iupac_golden_test`).
+- **Commit:** `df6f285e` on branch `phase10-iupac`.
+
+## 5. Verified WS2 (`v160`) Scorecard
+
+- **Codacy / `cppcheck` (`--enable=warning,style,performance`):** `0` findings across `src/app/IupacSpecialtyHeteroatomNamer.cpp`, `src/app/IupacSpecialtyPhosphorusImidateNamer.cpp`, `src/app/IupacHeteroParentNamer.cpp`, and `src/app/IupacSpecialtyFunctionalNamer.cpp`.
+- **Modularity & Hygiene:** `src/app/IupacSpecialtyHeteroatomNamer.cpp` = `467` total lines / `438` NCLOC (`max_ncloc = 462 <= 470` across `28` modular files), `bad_params = []`, `HYGIENE_HITS = 0`.
+- **Unit & Determinism Tests (`iupac_namer_test.exe`):** `3,531 passed, 0 failed` (`+76` `WS2_P17` checks: `36` exact + `36` 5-seed permutation determinism + `4` negative guards across phosphane/arsane oxides/sulfides/selenides, silyl carboxylates/sulfonates, isoselenocyanates/acyl isoselenocyanates, and ketonitrones/aryl/diaryl aldimine nitrones).
+- **Golden + Determinism (`IUPAC_GOLDEN_DETERMINISM=1 iupac_golden_test.exe`):** `809 passed, 0 failed, 0 pin mismatches` (`3,121` seeds verified, `924` skipped, `0` pre-existing failures).
+- **OPSIN 2.8.0 Roundtrip (`smiles_driver_v72.exe`):** `36/36` exact RDKit InChIKey match on `WS2_P17`.
+- **FDA (`3,311`):** `3,268 / 3,311` named (`diffs=0, gains=0, losses=0`).
+- **Beyond-FDA (`132`):** `128 / 132` named (`diffs=0, gains=0, losses=0`).
+- **CTest Remaining Targets:** `30 / 30` passed (`0` failed; `32 / 32` total test suites green including `iupac_namer_test` and `iupac_golden_test`).
+
 
