@@ -56,5 +56,19 @@
 - **FDA (`3,311`):** `3,268 / 3,311` named (`diffs=0, gains=0, losses=0`).
 - **Beyond-FDA (`132`):** `128 / 132` named (`diffs=0, gains=0, losses=0`).
 - **CTest Remaining Targets:** `30 / 30` passed (`0` failed; `32 / 32` total test suites green including `iupac_namer_test` and `iupac_golden_test`).
+- **Commit:** `e2c3caa8` on branch `phase10-iupac`.
+
+## 6. Verified WS3 (`v161`) Scorecard
+
+- **Architecture & Line Reduction:** Extracted `src/app/IupacCoreInternal.h` and `14` modular `.cpp` files (`IupacPrincipalSuffixHelpers.cpp`, `IupacAcyclicChainParentNamer.cpp`, `IupacPrincipalNSubHelpers.cpp`, `IupacPrincipalNSubBuilder.cpp`, `IupacDivalentRingSubNamer.cpp`, `IupacChainWithRingSubSelect.cpp`, `IupacChainWithRingSubAssemble.cpp`, `IupacStereoFormatter.cpp`, `IupacAminoHydrazinylSubNamer.cpp`, `IupacAzoTriazenylNamer.cpp`, `IupacRootlessGroupClassifier.cpp`, `IupacDivalentLinkerBridgeNamer.cpp`, `IupacDivalentLinkerChainNamer.cpp`, `IupacSeniorParentSelector.cpp`), reducing `src/app/IupacNamer.cpp` from `29,277` lines to `23,990` lines (`< 25,000`).
+- **Codacy / `cppcheck` (`--enable=warning,style,performance`):** `0` findings across all `14` new WS3 `.cpp` files (eliminated 4 pre-existing scope/unused/const-ref findings during extraction).
+- **Modularity & Hygiene:** `MODULAR_AUDIT (42 files)`: `max_ncloc = 462 <= 470` (max among the `14` new WS3 modules = `426` NCLOC in `IupacAcyclicChainParentNamer.cpp`), `bad_params = []` (strict `<= 6`-parameter cap enforced via `*Query` structs), `HYGIENE_HITS = 0`.
+- **Unit & Determinism Tests (`iupac_namer_test.exe`):** `3,576 passed, 0 failed` (`+45` `WS3_P17` checks: `22` exact + `21` 5-seed permutation determinism + `2` negative guards).
+- **Golden + Determinism (`IUPAC_GOLDEN_DETERMINISM=1 iupac_golden_test.exe`):** `809 passed, 0 failed, 0 pin mismatches` (`3,121` seeds verified, `924` skipped, `0` pre-existing failures).
+- **OPSIN 2.8.0 Roundtrip (`smiles_driver_v72.exe`):** `22/22` exact RDKit InChIKey match on `WS3_P17`.
+- **FDA (`3,311`):** `3,268 / 3,311` named (`diffs=0, gains=0, losses=0`).
+- **Beyond-FDA (`132`):** `128 / 132` named (`diffs=0, gains=0, losses=0`).
+- **CTest Remaining Targets:** `30 / 30` passed (`0` failed; `32 / 32` total test suites green including `iupac_namer_test` and `iupac_golden_test`).
+- **Status:** Uncommitted in working tree on branch `phase10-iupac` (`HEAD` = `e2c3caa8`) ready for user review.
 
 

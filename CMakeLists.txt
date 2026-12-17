@@ -153,6 +153,21 @@ set(IUPAC_NAMING_SOURCES
     src/app/IupacSection4UreaNamer.cpp
     src/app/IupacSection4ThioureaDisulfideNamer.cpp
     src/app/IupacSection4EsterThioamideHydrazideNamer.cpp
+    src/app/IupacCoreInternal.h
+    src/app/IupacPrincipalSuffixHelpers.cpp
+    src/app/IupacAcyclicChainParentNamer.cpp
+    src/app/IupacPrincipalNSubHelpers.cpp
+    src/app/IupacPrincipalNSubBuilder.cpp
+    src/app/IupacDivalentRingSubNamer.cpp
+    src/app/IupacChainWithRingSubSelect.cpp
+    src/app/IupacChainWithRingSubAssemble.cpp
+    src/app/IupacStereoFormatter.cpp
+    src/app/IupacAminoHydrazinylSubNamer.cpp
+    src/app/IupacAzoTriazenylNamer.cpp
+    src/app/IupacRootlessGroupClassifier.cpp
+    src/app/IupacDivalentLinkerBridgeNamer.cpp
+    src/app/IupacDivalentLinkerChainNamer.cpp
+    src/app/IupacSeniorParentSelector.cpp
     src/app/retained/HydrocarbonFamily.h src/app/retained/HydrocarbonFamily.cpp
     src/app/retained/QuinolineFamily.h src/app/retained/QuinolineFamily.cpp
     src/app/retained/IndoleFamily.h src/app/retained/IndoleFamily.cpp

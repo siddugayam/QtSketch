@@ -1,0 +1,514 @@
+#include "IupacCoreInternal.h"
+#include "NameAssembly.h"
+#include <algorithm>
+#include <climits>
+
+namespace iupac_core {
+
+// nameAcyclicChainParentWithSubstituents (Phase 54): the generalized acyclic
+// chain-parent namer backing the P-44.1.1 chain-wins case for every principal
+// GroupType the pure-acyclic path already names (ACID, AMIDE, NITRILE,
+// ALDEHYDE, KETONE, ALCOHOL, THIOL, AMINE). It mirrors nameAcidChainFrom's
+// chain walk + lowest-locant selection + prefix/infix formatting, with three
+// generalizations: (a) the DFS is seeded from every winning-class principal
+// carbon (a ketone/alcohol may sit mid-chain; a diol/diamine has two); (b)
+// principalLocants is a real computed list, not hardcoded {1}; (c) both
+// directions of every maximal candidate chain are considered, the lowest
+// principal-locant set winning. The suffix always comes from the shared
+// principalGroupSuffix helper so the per-class suffix table stays single-copy.
+// `extraSubstituents` injects an attached ring as a substituent prefix exactly
+// as in nameAcidChainFrom; `excludeNodes` keeps the walk acyclic (e.g. ring
+// atoms). Returns the full name on success, or "" on failure.
+QString iupacNameAcyclicChainParentImpl(const AcyclicChainParentQuery &q)
+{
+    const auto &g = q.g;
+    const auto &seedCarbons = q.seedCarbons;
+    const auto &principalCarbons = q.principalCarbons;
+    const auto &excludeNodes = q.excludeNodes;
+    const auto &extraSubstituents = q.extraSubstituents;
+    GroupType winningType = q.winningType;
+    int acylHalideHalogenZ = q.acylHalideHalogenZ;
+    int mol = q.mol;
+    const auto &allIndependentRings = q.allIndependentRings;
+    const auto &stereoByGraphId = q.stereoByGraphId;
+    std::set<int> *handledBranchStereoIds = q.handledBranchStereoIds;
+    const auto &branchBondStereo = q.branchBondStereo;
+    std::set<std::pair<int, int>> *handledBranchBonds = q.handledBranchBonds;
+    std::map<int, int> *outNodeLocants = q.outNodeLocants;
+    if (seedCarbons.empty()) return "";
+    std::vector<std::vector<int>> candidatePaths;
+    for (int startCarbon : seedCarbons) {
+        if (startCarbon < 0 || startCarbon >= static_cast<int>(g.nodes.size())) return "";
+        if (g.nodes[startCarbon].atomicNumber != 6) return "";
+
+        // This function names genuinely acyclic chains only. Reject outright (return "")
+        // if the reachable branch touches any ring/aromatic atom at all -- e.g. a
+        // benzhydryl branch's phenyl rings -- rather than silently exploring partway into
+        // a ring and producing a nonsense chain length. The caller (nameRingAsSubstituent
+        // et al.) already falls back to the correct, ring-aware nameBranchGraph whenever
+        // this function returns "".
+        {
+            std::vector<int> reachParent(g.nodes.size(), -2);
+            std::vector<int> stack = {startCarbon};
+            reachParent[startCarbon] = -1;
+            while (!stack.empty()) {
+                int curr = stack.back();
+                stack.pop_back();
+                for (size_t k = 0; k < g.nodes[curr].neighbors.size(); ++k) {
+                    if (g.nodes[curr].bondOrders[k] == 4) return "";
+                }
+                for (size_t k = 0; k < g.nodes[curr].neighbors.size(); ++k) {
+                    int nei = g.nodes[curr].neighbors[k];
+                    if (g.nodes[nei].atomicNumber == 6 && !excludeNodes.count(nei)) {
+                        if (reachParent[nei] == -2) {
+                            reachParent[nei] = curr;
+                            stack.push_back(nei);
+                        } else if (nei != reachParent[curr]) {
+                            return ""; // Non-aromatic carbon cycle reached
+                        }
+                    }
+                }
+            }
+        }
+
+        std::vector<int> currentPath = {startCarbon};
+        std::vector<bool> visited(g.nodes.size(), false);
+        visited[startCarbon] = true;
+        constexpr size_t kMaxCandidatePaths = 4096;
+
+        auto dfs = [&](auto self, int curr) -> void {
+            if (candidatePaths.size() >= kMaxCandidatePaths) return;
+            candidatePaths.push_back(currentPath);
+            for (int nei : g.nodes[curr].neighbors) {
+                if (candidatePaths.size() >= kMaxCandidatePaths) return;
+                if (g.nodes[nei].atomicNumber == 6 && !excludeNodes.count(nei) && !visited[nei]) {
+                    visited[nei] = true;
+                    currentPath.push_back(nei);
+                    self(self, nei);
+                    currentPath.pop_back();
+                    visited[nei] = false;
+                }
+            }
+        };
+        dfs(dfs, startCarbon);
+    }
+
+    if (candidatePaths.empty()) return "";
+
+    // Phase 54: combine complementary single-seed paths for mid-chain
+    // principal groups (ketone, alcohol, amine) where the principal
+    // carbon sits between two chain extensions.  Each DFS path goes
+    // out-and-back from the seed; we merge pairs that diverge at step 1.
+    // Group by seed carbon
+    std::map<int, std::vector<std::vector<int>>> pathsBySeed;
+    for (const auto &p : candidatePaths) pathsBySeed[p[0]].push_back(p);
+    for (auto &kv : pathsBySeed) {
+        auto &ps = kv.second;
+        // Sort descending by length
+        std::sort(ps.begin(), ps.end(),
+            [](const std::vector<int> &a, const std::vector<int> &b) {
+                return a.size() > b.size();
+            });
+        // Try combining the longest two that diverge at step 1
+        for (size_t i = 0; i < ps.size(); ++i) {
+            for (size_t j = i + 1; j < ps.size(); ++j) {
+                if (ps[i].size() >= 2 && ps[j].size() >= 2 && ps[i][1] != ps[j][1]) {
+                    std::vector<int> combined;
+                    // Prepend reversed j (without seed) so the combined chain
+                    // reads from one terminus through the seed to the other.
+                    combined.insert(combined.end(), ps[j].rbegin(), ps[j].rend() - 1);
+                    combined.insert(combined.end(), ps[i].begin(), ps[i].end());
+                    candidatePaths.push_back(combined);
+                    goto nextSeed;            // best pair found; move on
+                }
+            }
+        }
+        nextSeed:;
+    }
+
+    int maxLength = -1, maxUnsat = -1;
+    for (const auto &p : candidatePaths) {
+        int len = static_cast<int>(p.size());
+        int uCount = 0;
+        for (size_t i = 0; i + 1 < p.size(); ++i) {
+            int u = p[i], v = p[i+1];
+            for (size_t k = 0; k < g.nodes[u].neighbors.size(); ++k) {
+                if (g.nodes[u].neighbors[k] == v) {
+                    if (g.nodes[u].bondOrders[k] > 1) uCount++;
+                    break;
+                }
+            }
+        }
+        if (len > maxLength) {
+            maxLength = len; maxUnsat = uCount;
+        } else if (len == maxLength) {
+            if (uCount > maxUnsat) maxUnsat = uCount;
+        }
+    }
+
+    if (maxLength > 100 || maxLength < 1) return "";
+
+    std::vector<std::vector<int>> topPaths;
+    for (const auto &p : candidatePaths) {
+        int len = static_cast<int>(p.size());
+        int uCount = 0;
+        for (size_t i = 0; i + 1 < p.size(); ++i) {
+            int u = p[i], v = p[i+1];
+            for (size_t k = 0; k < g.nodes[u].neighbors.size(); ++k) {
+                if (g.nodes[u].neighbors[k] == v) {
+                    if (g.nodes[u].bondOrders[k] > 1) uCount++;
+                    break;
+                }
+            }
+        }
+        if (len == maxLength && uCount == maxUnsat) {
+            topPaths.push_back(p);
+        }
+    }
+
+    struct PathSignature {
+        std::vector<int> parentChain;
+        std::vector<int> principalLocants;
+        std::vector<int> doubleBondLocants;
+        std::vector<int> tripleBondLocants;
+        std::vector<int> substituentLocants;
+        std::vector<std::pair<QString,int>> namedSubstituents;
+        std::set<int> handledStereoIds;
+        std::set<std::pair<int, int>> handledBondIds;
+    };
+
+    ChalcogenOxidationSets acycChalc = classifyChalcogenOxidationStates(g);
+    std::map<int, int> acycCarbonSulfonamide, acycCarbonSulfinamide;
+    populateCarbonSulfonamides(g, acycCarbonSulfonamide, acycCarbonSulfinamide);
+
+    std::vector<PathSignature> directedSignatures;
+
+    for (const auto &dChain0 : topPaths) {
+        // Phase 54 generalization (c): consider both directions of every
+        // maximal candidate chain; the lowest principal-locant set wins.
+        std::vector<std::vector<int>> dirs = {dChain0};
+        if (dChain0.size() > 1) {
+            std::vector<int> revP = dChain0;
+            std::reverse(revP.begin(), revP.end());
+            dirs.push_back(revP);
+        }
+
+        for (const auto &dChain : dirs) {
+            PathSignature sig;
+            sig.parentChain = dChain;
+            std::set<int> chainSet(dChain.begin(), dChain.end());
+            std::map<int,int> nodeLocant;
+            for (size_t nl = 0; nl < dChain.size(); ++nl) nodeLocant[dChain[nl]] = static_cast<int>(nl + 1);
+            bool dirFailed = false;
+
+            for (size_t i = 0; i < dChain.size() && !dirFailed; ++i) {
+                int c = dChain[i];
+                int locant = static_cast<int>(i + 1);
+
+                // Phase 54 generalization (b): real principal-locant list.
+                if (principalCarbons.count(c)) {
+                    std::set<int> skipSet = chainSet;
+                    skipSet.insert(excludeNodes.begin(), excludeNodes.end());
+                    int nReps = countPrincipalGroupsOnCarbon(winningType, g, c, skipSet);
+                    for (int rep = 0; rep < nReps; ++rep) {
+                        sig.principalLocants.push_back(locant);
+                    }
+                }
+
+                if (i + 1 < dChain.size()) {
+                    int nextC = dChain[i+1];
+                    for (size_t k = 0; k < g.nodes[c].neighbors.size(); ++k) {
+                        if (g.nodes[c].neighbors[k] == nextC) {
+                            int bo = g.nodes[c].bondOrders[k];
+                            if (bo == 2) sig.doubleBondLocants.push_back(locant);
+                            else if (bo == 3) sig.tripleBondLocants.push_back(locant);
+                            break;
+                        }
+                    }
+                }
+
+                for (size_t j = 0; j < g.nodes[c].neighbors.size(); ++j) {
+                    int nei = g.nodes[c].neighbors[j];
+                    int order = g.nodes[c].bondOrders[j];
+                    if (chainSet.count(nei)) continue;
+                    if (excludeNodes.count(nei)) continue;
+
+                    int nz = g.nodes[nei].atomicNumber;
+                    // Phase 54 generalization: skip the principal group's own
+                    // heteroatoms at any principal carbon (the =O/-OH of an acid,
+                    // the =O of a ketone, the -NH2 of an amine, ...) -- they are
+                    // part of the suffix, not substituent prefixes. This subsumes
+                    // nameAcidChainFrom's old i==0 acid-O skip via the shared
+                    // isPrincipalGroupHeteroNeighbor helper.
+                    if (principalCarbons.count(c) &&
+                        isPrincipalGroupHeteroNeighbor(winningType, g, c, nei, order)) {
+                        continue;
+                    }
+
+                    QString subName;
+                    if ((nz == 9 || nz == 17 || nz == 35 || nz == 53) &&
+                        g.nodes[nei].neighbors.size() == 1 && order == 1) {
+                        subName = halogenPrefix(nz);
+                    } else {
+                        std::set<int> acycForbidden = excludeNodes;
+                        acycForbidden.insert(chainSet.begin(), chainSet.end());
+                        std::function<void()> noEnsureStereo;
+                        bool acycSubErr = false;
+                        SubstituentContext acycSubCtx{
+                            g, mol, allIndependentRings, acycChalc,
+                            acycCarbonSulfonamide, acycCarbonSulfinamide,
+                            stereoByGraphId, noEnsureStereo, &sig.handledStereoIds,
+                            &branchBondStereo, &sig.handledBondIds,
+                            &chainSet, &acycSubErr, true
+                        };
+                        subName = nameSubstituentSubtree(nei, c, acycForbidden, acycSubCtx);
+                        if (acycSubErr || subName.isEmpty()) { dirFailed = true; break; }
+                    }
+
+                    if (!subName.isEmpty()) {
+                        sig.substituentLocants.push_back(locant);
+                        sig.namedSubstituents.push_back({subName, locant});
+                    }
+                }
+            }
+            if (dirFailed) continue;
+            // Inject the extra (ring) substituents the same way nameAcidChainFrom
+            // does: bypass the paren-stripping above; the locant is the chain
+            // position of the carbon the ring attaches to.
+            for (const auto &es : extraSubstituents) {
+                auto esIt = nodeLocant.find(es.first);
+                if (esIt != nodeLocant.end()) {
+                    sig.substituentLocants.push_back(esIt->second);
+                    sig.namedSubstituents.push_back({es.second, esIt->second});
+                } else {
+                    dirFailed = true;
+                    break;
+                }
+            }
+            if (dirFailed) continue;
+            std::sort(sig.principalLocants.begin(), sig.principalLocants.end());
+            std::sort(sig.doubleBondLocants.begin(), sig.doubleBondLocants.end());
+            std::sort(sig.tripleBondLocants.begin(), sig.tripleBondLocants.end());
+            std::sort(sig.substituentLocants.begin(), sig.substituentLocants.end());
+            directedSignatures.push_back(sig);
+        }
+    }
+
+    if (directedSignatures.empty()) return "";
+
+    auto bestIt = std::min_element(directedSignatures.begin(), directedSignatures.end(),
+        [&](const PathSignature &a, const PathSignature &b) {
+            if (a.principalLocants != b.principalLocants) return a.principalLocants < b.principalLocants;
+            if (a.doubleBondLocants != b.doubleBondLocants) return a.doubleBondLocants < b.doubleBondLocants;
+            if (a.tripleBondLocants != b.tripleBondLocants) return a.tripleBondLocants < b.tripleBondLocants;
+            if (a.substituentLocants != b.substituentLocants) return a.substituentLocants < b.substituentLocants;
+
+            if (!a.namedSubstituents.empty() || !b.namedSubstituents.empty()) {
+                auto aConst = buildConstitutionalAlphabeticalLocantKey(a.namedSubstituents);
+                auto bConst = buildConstitutionalAlphabeticalLocantKey(b.namedSubstituents);
+                if (aConst != bConst) return aConst < bConst;
+            }
+            if (!stereoByGraphId.empty()) {
+                auto aSt = buildAtomListStereoKey(a.parentChain, stereoByGraphId);
+                auto bSt = buildAtomListStereoKey(b.parentChain, stereoByGraphId);
+                if (aSt != bSt) return aSt < bSt;
+            }
+            if (!a.namedSubstituents.empty() || !b.namedSubstituents.empty()) {
+                auto aKey = buildAlphabeticalLocantKey(a.namedSubstituents);
+                auto bKey = buildAlphabeticalLocantKey(b.namedSubstituents);
+                if (aKey != bKey) return aKey < bKey;
+            }
+            return false;
+        });
+
+    PathSignature bestSig = *bestIt;
+    int k = static_cast<int>(bestSig.parentChain.size());
+
+    std::map<int, QStringList> locantSubstituents;
+    for (const auto &ns : bestSig.namedSubstituents) {
+        locantSubstituents[ns.second].append(ns.first);
+    }
+
+    std::map<QString, std::vector<int>> prefixLocantsMap;
+    for (auto it = locantSubstituents.begin(); it != locantSubstituents.end(); ++it) {
+        int loc = it->first;
+        for (const QString &p : it->second) {
+            prefixLocantsMap[p].push_back(loc);
+        }
+    }
+
+    struct PrefixGroup {
+        QString baseName;
+        QString formattedStr;
+    };
+    std::vector<PrefixGroup> pGroups;
+
+    for (auto it = prefixLocantsMap.begin(); it != prefixLocantsMap.end(); ++it) {
+        QString pName = it->first;
+        std::vector<int> locs = it->second;
+        std::sort(locs.begin(), locs.end());
+
+        QString pStr;
+        if (k == 1) {
+            pStr = (locs.size() > 1 ? multiPrefix(static_cast<int>(locs.size())) : QString()) + pName;
+        } else {
+            QStringList locStrs;
+            for (int l : locs) locStrs.append(QString::number(l));
+            pStr = locStrs.join(",");
+            if (locs.size() > 1) {
+                pStr += "-" + multiPrefix(static_cast<int>(locs.size())) + pName;
+            } else {
+                pStr += "-" + pName;
+            }
+        }
+
+        PrefixGroup pg;
+        pg.baseName = alphabetizationKey(pName);
+        pg.formattedStr = pStr;
+        pGroups.push_back(pg);
+    }
+
+    std::sort(pGroups.begin(), pGroups.end(), [](const PrefixGroup &a, const PrefixGroup &b) {
+        return a.baseName.toLower() < b.baseName.toLower();
+    });
+
+    QString prefixPart;
+    if (!pGroups.empty()) {
+        QStringList pStrs;
+        for (const auto &pg : pGroups) pStrs.append(pg.formattedStr);
+        prefixPart = pStrs.join(k == 1 ? "" : "-");
+    }
+
+    QString rootStr = chainRoot(k);
+    if (rootStr.isEmpty()) return "";
+
+    std::vector<int> dbLocs = bestSig.doubleBondLocants;
+    std::vector<int> tbLocs = bestSig.tripleBondLocants;
+
+    QString infix;
+    if (dbLocs.empty() && tbLocs.empty()) {
+        infix = "an";
+    } else if (!dbLocs.empty() && tbLocs.empty()) {
+        if (dbLocs.size() == 1) {
+            if (k <= 2) infix = "en";
+            else infix = QString("-%1-en").arg(dbLocs[0]);
+        } else {
+            rootStr += "a";
+            QStringList lStrs;
+            for (int l : dbLocs) lStrs.append(QString::number(l));
+            infix = QString("-%1-%2en").arg(lStrs.join(","), multiPrefix(static_cast<int>(dbLocs.size())));
+        }
+    } else if (dbLocs.empty() && !tbLocs.empty()) {
+        if (tbLocs.size() == 1) {
+            if (k <= 2) infix = "yn";
+            else infix = QString("-%1-yn").arg(tbLocs[0]);
+        } else {
+            rootStr += "a";
+            QStringList lStrs;
+            for (int l : tbLocs) lStrs.append(QString::number(l));
+            infix = QString("-%1-%2yn").arg(lStrs.join(","), multiPrefix(static_cast<int>(tbLocs.size())));
+        }
+    } else {
+        QStringList dStrs, tStrs;
+        for (int l : dbLocs) dStrs.append(QString::number(l));
+        for (int l : tbLocs) tStrs.append(QString::number(l));
+
+        QString dPart = (dbLocs.size() > 1) ? QString("%1-%2en").arg(dStrs.join(","), multiPrefix(static_cast<int>(dbLocs.size()))) : QString("%1-en").arg(dStrs[0]);
+        QString tPart = (tbLocs.size() > 1) ? QString("%1-%2yn").arg(tStrs.join(","), multiPrefix(static_cast<int>(tbLocs.size()))) : QString("%1-yn").arg(tStrs[0]);
+        infix = QString("-%1-%2").arg(dPart, tPart);
+    }
+
+    QString stem = rootStr + infix;
+    int pCount = static_cast<int>(bestSig.principalLocants.size());
+    QString sfx = principalGroupSuffix(winningType, k, pCount, bestSig.principalLocants, acylHalideHalogenZ);
+
+    QChar checkC;
+    for (QChar ch : sfx) {
+        if (ch.isLetter()) { checkC = ch; break; }
+    }
+    if (!isVowel(checkC)) {
+        stem += "e";
+    }
+
+    if (handledBranchStereoIds) {
+        handledBranchStereoIds->insert(bestSig.handledStereoIds.begin(), bestSig.handledStereoIds.end());
+    }
+    if (handledBranchBonds) {
+        handledBranchBonds->insert(bestSig.handledBondIds.begin(), bestSig.handledBondIds.end());
+    }
+
+    QString stereoPfx;
+    if (!stereoByGraphId.empty() || !branchBondStereo.empty()) {
+        std::map<int, int> nodeLocantMap;
+        for (size_t nl = 0; nl < bestSig.parentChain.size(); ++nl) {
+            nodeLocantMap[bestSig.parentChain[nl]] = static_cast<int>(nl + 1);
+        }
+        std::map<int, QChar> parentStereoMap = stereoByGraphId;
+        for (size_t nl = 0; nl + 1 < bestSig.parentChain.size(); ++nl) {
+            int u = bestSig.parentChain[nl];
+            int v = bestSig.parentChain[nl + 1];
+            auto bKey = std::make_pair(std::min(u, v), std::max(u, v));
+            auto bIt = branchBondStereo.find(bKey);
+            if (bIt != branchBondStereo.end() && !bestSig.handledBondIds.count(bKey)) {
+                parentStereoMap[u] = bIt->second;
+                bestSig.handledBondIds.insert(bKey);
+                if (handledBranchBonds) {
+                    handledBranchBonds->insert(bKey);
+                }
+            }
+        }
+        // Exocyclic double bonds (e.g. C=ring ylidene) attached directly to a
+        // parent-chain carbon cite their descriptor at that chain atom's locant.
+        if (!extraSubstituents.empty()) {
+            for (size_t nl = 0; nl < bestSig.parentChain.size(); ++nl) {
+                int u = bestSig.parentChain[nl];
+                if (parentStereoMap.count(u)) continue;
+                for (size_t ni = 0; ni < g.nodes[u].neighbors.size(); ++ni) {
+                    int exo = g.nodes[u].neighbors[ni];
+                    if (g.nodes[u].bondOrders[ni] != 2 || !excludeNodes.count(exo)) continue;
+                    auto bKey = std::make_pair(std::min(u, exo), std::max(u, exo));
+                    auto bIt = branchBondStereo.find(bKey);
+                    if (bIt != branchBondStereo.end() && !bestSig.handledBondIds.count(bKey)) {
+                        parentStereoMap[u] = bIt->second;
+                        bestSig.handledBondIds.insert(bKey);
+                        if (handledBranchBonds) {
+                            handledBranchBonds->insert(bKey);
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+        std::set<int> combinedHandled = bestSig.handledStereoIds;
+        if (handledBranchStereoIds) {
+            combinedHandled.insert(handledBranchStereoIds->begin(), handledBranchStereoIds->end());
+        }
+        StereoResult sRes = formatStereoPrefix(parentStereoMap, nodeLocantMap, combinedHandled);
+        if (!sRes.ok) return "";
+        if (handledBranchStereoIds) {
+            for (const auto &kv : stereoByGraphId) {
+                if (nodeLocantMap.count(kv.first)) {
+                    handledBranchStereoIds->insert(kv.first);
+                }
+            }
+        }
+        stereoPfx = sRes.prefix;
+    }
+
+    if (outNodeLocants) {
+        outNodeLocants->clear();
+        for (size_t nl = 0; nl < bestSig.parentChain.size(); ++nl) {
+            (*outNodeLocants)[bestSig.parentChain[nl]] = static_cast<int>(nl + 1);
+        }
+    }
+    for (size_t nl = 0; nl < bestSig.parentChain.size(); ++nl) {
+        const int gId = bestSig.parentChain[nl];
+        if (gId >= 0 && gId < static_cast<int>(g.nodes.size()) && g.nodes[gId].indigoIdx >= 0) {
+            iupacRecordCapturedAtomLocant(mol, g.nodes[gId].indigoIdx, static_cast<int>(nl + 1));
+        }
+    }
+
+    return stereoPfx + prefixPart + stem + sfx;
+}
+
+} // namespace iupac_core

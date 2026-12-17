@@ -1,0 +1,240 @@
+#include "IupacCoreInternal.h"
+#include "NameAssembly.h"
+#include <algorithm>
+
+namespace iupac_core {
+
+QString iupacFormatMultiEsterAlkylPrefixImpl(const MultiEsterPrefixQuery &q)
+{
+    const auto &pEsters = q.pEsters;
+    const auto &esterAlkylRoot = q.esterAlkylRoot;
+    const auto &esterOxygen = q.esterOxygen;
+    const auto &g = q.g;
+    const auto &allSSSRRings = q.allSSSRRings;
+    const auto &indigoToGraphIdx = q.indigoToGraphIdx;
+    int mol = q.mol;
+    const auto &stereoByGraphId = q.stereoByGraphId;
+    std::set<int> *handledBranchStereoIds = q.handledBranchStereoIds;
+    const auto &branchBondStereo = q.branchBondStereo;
+    std::set<std::pair<int, int>> *handledBranchBonds = q.handledBranchBonds;
+    std::map<QString, int> counts;
+    for (int ec : pEsters) {
+        auto itRoot = esterAlkylRoot.find(ec);
+        auto itOx = esterOxygen.find(ec);
+        if (itRoot == esterAlkylRoot.end() || itOx == esterOxygen.end()) return QString();
+        int ar = itRoot->second;
+        int sO = itOx->second;
+        QString an = iupacNameEsterOAlkylGroupImpl(EsterOAlkylQuery{g, ar, sO, allSSSRRings, {}, indigoToGraphIdx, mol, stereoByGraphId, handledBranchStereoIds, branchBondStereo, handledBranchBonds});
+        if (an.isEmpty()) return QString();
+        counts[an]++;
+    }
+    std::vector<std::pair<QString, QString>> parts; // (sortKey, formattedPiece)
+    for (const auto &kv : counts) {
+        const QString &base = kv.first;
+        int cnt = kv.second;
+        QString piece = base;
+        if (cnt > 1) {
+            piece = ((base.contains('(') || base.contains('['))
+                     ? QStringLiteral("bis")
+                     : multiPrefix(cnt)) + base;
+        }
+        parts.push_back({alphabetizationKey(base).toLower(), piece});
+    }
+    std::sort(parts.begin(), parts.end(), [](const auto &a, const auto &b) {
+        if (a.first != b.first) return a.first < b.first;
+        return a.second < b.second;
+    });
+    QStringList joined;
+    for (const auto &p : parts) joined.append(p.second);
+    return joined.join(' ');
+}
+
+ParentChoice selectSeniorParent(
+    const Graph &g,
+    const std::set<int> &ringNodeSet,
+    const std::vector<std::set<int>> &allSSSRRings,
+    const FunctionalGroupClassification &fgc,
+    bool alwaysCheckHeteroatom)
+{
+    ParentChoice choice;
+    GroupType combinedWinner = fgc.combinedWinner;
+    choice.winningClass = combinedWinner;
+    if (combinedWinner == GroupType::NONE) {
+        return choice;
+    }
+
+    auto isOnTargetRing = [&](int cNode) -> bool {
+        return isExocyclicPrincipalCarbonOnRing(g, cNode, combinedWinner, ringNodeSet);
+    };
+
+    bool hasRingEster = false;
+    if (combinedWinner == GroupType::ESTER) {
+        for (const auto &pair : fgc.carbonGroup) {
+            if (pair.second == GroupType::ESTER && isOnTargetRing(pair.first)) {
+                hasRingEster = true;
+                break;
+            }
+        }
+    }
+
+    std::set<int> allRingNodes;
+    for (const auto &r : allSSSRRings) {
+        allRingNodes.insert(r.begin(), r.end());
+    }
+    bool targetRingHasHeteroatom = false;
+    for (int n : ringNodeSet) {
+        if (g.nodes[n].atomicNumber != 6) {
+            targetRingHasHeteroatom = true;
+            break;
+        }
+    }
+
+    for (const auto &pair : fgc.carbonGroup) {
+        if (pair.second != combinedWinner) continue;
+        int cNode = pair.first;
+        bool isOnThisRing = isOnTargetRing(cNode);
+        if (isOnThisRing) {
+            ++choice.ringCount;
+        } else {
+            // An alkyl substituent on an endocyclic ring N (or tertiary ring N against
+            // a heteroaromatic parent ring) is not a senior competing acyclic amine chain.
+            if (combinedWinner == GroupType::AMINE) {
+                bool cInAnyRing = allRingNodes.count(cNode) > 0;
+                bool hasValidAmineN = false;
+                for (size_t k = 0; k < g.nodes[cNode].neighbors.size(); ++k) {
+                    int nei = g.nodes[cNode].neighbors[k];
+                    if (g.nodes[nei].atomicNumber == 7 && g.nodes[cNode].bondOrders[k] == 1 &&
+                        !isNitroNitrogen(nei, cNode, g) && !isNitrosoNitrogen(nei, cNode, g) &&
+                        !isAzideNitrogen(nei, cNode, g) && !isIsocyanateNitrogen(nei, cNode, g)) {
+                        if (!allRingNodes.count(nei) ||
+                            (cInAnyRing && (!targetRingHasHeteroatom || g.nodes[nei].totalH >= 1))) {
+                            hasValidAmineN = true;
+                            break;
+                        }
+                    }
+                }
+                if (!hasValidAmineN) continue;
+            }
+            // An O-acyloxy substituent (-O-C(=O)R) separated from ringNodeSet by
+            // its ester single oxygen does not compete against a ring-attached
+            // carboxylate ester (P-65.6.3.3.2 / P-44).
+            if (combinedWinner == GroupType::ESTER && hasRingEster && fgc.esterOxygen.count(cNode)) {
+                int sO = fgc.esterOxygen.at(cNode);
+                std::set<int> visAcyl{cNode};
+                std::vector<int> qAcyl{cNode};
+                bool acylReachesRing = false;
+                for (size_t qi = 0; qi < qAcyl.size() && !acylReachesRing; ++qi) {
+                    for (int an : g.nodes[qAcyl[qi]].neighbors) {
+                        if (an == sO) continue;
+                        if (ringNodeSet.count(an) > 0) { acylReachesRing = true; break; }
+                        if (g.nodes[an].atomicNumber == 6 && visAcyl.insert(an).second) {
+                            qAcyl.push_back(an);
+                        }
+                    }
+                }
+                if (!acylReachesRing) continue;
+            }
+            ++choice.chainDeepCount;
+            ++choice.chainCount;
+        }
+    }
+
+    if (alwaysCheckHeteroatom || choice.ringCount > 0) {
+        for (int n : ringNodeSet) {
+            if (g.nodes[n].atomicNumber != 6) {
+                choice.ringHasHeteroatom = true;
+                break;
+            }
+        }
+    }
+
+    if (!choice.ringHasHeteroatom &&
+        (choice.chainCount > choice.ringCount ||
+         (choice.chainCount == choice.ringCount && choice.chainDeepCount > 0))) {
+        bool onlyFusedRingNAmineAlkyl = false;
+        if (allSSSRRings.size() >= 2 && ringNodeSet.size() >= 7 &&
+            combinedWinner == GroupType::AMINE && choice.ringCount > 0 &&
+            choice.chainCount == choice.ringCount) {
+            onlyFusedRingNAmineAlkyl = true;
+            for (const auto &pair : fgc.carbonGroup) {
+                if (pair.second != GroupType::AMINE) continue;
+                int cNode = pair.first;
+                if (isOnTargetRing(cNode)) continue;
+                bool bondedToRingAttachedN = false;
+                for (size_t k = 0; k < g.nodes[cNode].neighbors.size(); ++k) {
+                    int nei = g.nodes[cNode].neighbors[k];
+                    if (g.nodes[nei].atomicNumber == 7 && g.nodes[cNode].bondOrders[k] == 1 && !ringNodeSet.count(nei)) {
+                        for (int nNei : g.nodes[nei].neighbors) {
+                            if (ringNodeSet.count(nNei)) { bondedToRingAttachedN = true; break; }
+                        }
+                    }
+                    if (bondedToRingAttachedN) break;
+                }
+                if (!bondedToRingAttachedN) { onlyFusedRingNAmineAlkyl = false; break; }
+            }
+        }
+        if (!onlyFusedRingNAmineAlkyl) {
+            choice.kind = SeniorParentKind::CHAIN_PARENT;
+        }
+    }
+    return choice;
+}
+
+bool shouldDemoteRingToSubstituent(
+    const FunctionalGroupClassification &fgcSubScan,
+    GroupType ringBestGroup)
+{
+    if (ringBestGroup == GroupType::NONE) {
+        return fgcSubScan.winningRingGroup == GroupType::NONE ||
+               groupSeniorityRank(fgcSubScan.winningChainGroup) <= groupSeniorityRank(fgcSubScan.winningRingGroup);
+    }
+    return fgcSubScan.winningChainGroup != GroupType::NONE &&
+           groupSeniorityRank(fgcSubScan.winningChainGroup) <= groupSeniorityRank(ringBestGroup);
+}
+
+bool detectPeriFusion(const Graph &g, const std::vector<std::set<int>> &allSSSRRings, std::set<int> *outPeriCenters) {
+    int N_rings = static_cast<int>(allSSSRRings.size());
+    bool hasPeri = false;
+    for (int i = 0; i < N_rings; ++i) {
+        bool riDouble = false;
+        for (int n : allSSSRRings[i]) {
+            for (int order : g.nodes[n].bondOrders) {
+                if (order == 2 || order == 4) riDouble = true;
+            }
+        }
+        for (int j = i + 1; j < N_rings; ++j) {
+            bool rjDouble = false;
+            for (int n : allSSSRRings[j]) {
+                for (int order : g.nodes[n].bondOrders) {
+                    if (order == 2 || order == 4) rjDouble = true;
+                }
+            }
+            for (int k = j + 1; k < N_rings; ++k) {
+                bool rkDouble = false;
+                for (int n : allSSSRRings[k]) {
+                    for (int order : g.nodes[n].bondOrders) {
+                        if (order == 2 || order == 4) rkDouble = true;
+                    }
+                }
+
+                if (riDouble && rjDouble && rkDouble) {
+                    std::vector<int> common;
+                    for (int n : allSSSRRings[i]) {
+                        if (allSSSRRings[j].count(n) && allSSSRRings[k].count(n)) {
+                            common.push_back(n);
+                        }
+                    }
+                    if (!common.empty()) {
+                        hasPeri = true;
+                        if (outPeriCenters) {
+                            for (int c : common) outPeriCenters->insert(c);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return hasPeri;
+}
+
+} // namespace iupac_core
