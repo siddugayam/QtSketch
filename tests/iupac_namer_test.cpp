@@ -16304,6 +16304,143 @@ int main() {
         }
     }
 
+    // WS3_P16: Sub-30k modular extraction coverage across inorganic/organometallic & Section 4 handlers
+    {
+        struct Ws3P16Case {
+            const char *label;
+            const char *smiles;
+            const char *expected;
+            int minPermSeeds;
+        };
+        const std::vector<Ws3P16Case> ws3Cases = {
+            {"WS3_P16 INORG_F18", "[18F-]", "[18F]fluoride", 0},
+            {"WS3_P16 INORG_NITRATE", "O=[N+]([O-])[O-]", "nitrate", 5},
+            {"WS3_P16 INORG_SULFATE", "[O-]S(=O)(=O)[O-]", "sulfate", 5},
+            {"WS3_P16 ISO_QUAT_11C", "C[N+](CCO)([11CH3])C", "2-hydroxy-N,N-dimethyl-N-([11C]methyl)ethan-1-aminium", 5},
+            {"WS3_P16 ISO_F18_PH_QUAT", "[18F]c1ccc([N+](C)(C)C)cc1", "4-[18F]fluoro-N,N,N-trimethylanilinium", 5},
+            {"WS3_P16 ANION_ACETATE", "CC(=O)[O-]", "ethanoate(1-)", 5},
+            {"WS3_P16 ZWIT_BETAINE_ME", "C[N+](C)(C)CC(=O)[O-]", "2-(trimethylazaniumyl)ethanoate", 5},
+            {"WS3_P16 NANION_MESYL", "CS(=O)(=O)[NH-]", "(methanesulfonyl)azanide(1-)", 5},
+            {"WS3_P16 ORGMET_BULI", "[Li]CCCC", "butyllithium", 5},
+            {"WS3_P16 ORGMET_PHMGBR", "Br[Mg]c1ccccc1", "phenylmagnesium bromide", 5},
+            {"WS3_P16 AMIDOXIME_ET", "CC(=NO)N", "N'-hydroxyethanimidamide", 5},
+            {"WS3_P16 DIAMINE_TRIME_ET", "CNCCN(C)C", "N1,N1,N2-trimethylethane-1,2-diamine", 5},
+            {"WS3_P16 AMINE_TRIET", "CCN(CC)CC", "N,N-diethylethanamine", 5},
+            {"WS3_P16 AMINE_DIMETHYLANILINE", "CN(C)c1ccccc1", "N,N-dimethylaniline", 5},
+            {"WS3_P16 AMINE_EXO_PIP", "CN(C)C1CCNCC1", "N,N-dimethylpiperidin-4-amine", 5},
+            {"WS3_P16 CARBAMATE_ET_ME", "CCOC(=O)NC", "ethyl methylcarbamate", 5},
+            {"WS3_P16 AMIDE_DIMETHYLPROP", "CN(C)C(=O)CC", "N,N-dimethylpropanamide", 5},
+            {"WS3_P16 SULFONAMIDE_ME_ET", "CNS(=O)(=O)CC", "N-methylethanesulfonamide", 5},
+            {"WS3_P16 IMINE_NET_ETH", "CC=NCC", "N-ethylethanimine", 5},
+            {"WS3_P16 AMIDINE_NME_METH", "CNC=N", "N-methylmethanimidamide", 5},
+            {"WS3_P16 GUANIDINE_NME", "CNC(=N)N", "N'-methylguanidine", 5},
+            {"WS3_P16 GUANIDINE_CYANO_ET", "N#CN=C(N)NCC", "N''-cyano-N-ethylguanidine", 5},
+            {"WS3_P16 UREA_ME_ET", "CNC(=O)NCC", "N-ethyl-N'-methylurea", 5},
+            {"WS3_P16 THIOUREA_DIME", "CNC(=S)NC", "N,N'-dimethylthiourea", 5},
+            {"WS3_P16 DISULFIDE_DISULFIRAM", "CCN(CC)C(=S)SSC(=S)N(CC)CC", "bis(diethylcarbamothioyl) disulfide", 5},
+            {"WS3_P16 ESTER_ET_PHOS", "CCOP(=O)(O)O", "ethyl dihydrogen phosphate", 5},
+            {"WS3_P16 ESTER_ET_SULF", "CCOS(=O)(=O)O", "ethyl hydrogen sulfate", 5},
+            {"WS3_P16 ESTER_DIET_PHOS_CL", "CCOP(=O)(Cl)OCC", "diethyl phosphorochloridate", 5},
+            {"WS3_P16 THIOAMIDE_ME_PROP", "CNC(=S)CC", "N-methylpropanethioamide", 5},
+            {"WS3_P16 HYDRAZIDE_N_ME_PROP", "CNNC(=O)CC", "N'-methylpropanehydrazide", 5},
+            {"WS3_P16 OXOACID_DISULFURIC", "OS(=O)(=O)OS(=O)(=O)O", "disulfuric acid", 5},
+            {"WS3_P16 OXOACID_DITHIONIC", "OS(=O)(=O)S(=O)(=O)O", "dithionic acid", 5},
+            {"WS3_P16 OXOACID_DITHIONOUS", "OS(=O)S(=O)O", "dithionous acid", 5},
+        };
+        for (const auto &c : ws3Cases) {
+            int mol = indigoLoadMoleculeFromString(c.smiles);
+            IupacResult res = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            if (mol >= 0) indigoFree(mol);
+            const QString expQ = QString::fromUtf8(c.expected);
+            if (res.success && res.name == expQ) {
+                std::cout << "[PASS] " << c.label << ": " << res.name.toStdString() << "\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] " << c.label << " expected='" << c.expected
+                          << "' got='" << res.name.toStdString()
+                          << "' err='" << res.error.toStdString() << "'\n";
+                failed++;
+            }
+
+            if (c.minPermSeeds <= 0) continue;
+            bool detOk = true;
+            std::string detDetail;
+            int mOrig = indigoLoadMoleculeFromString(c.smiles);
+            const int nAtoms = (mOrig > 0) ? indigoCountAtoms(mOrig) : 0;
+            const char *origInchiRaw = (mOrig > 0) ? indigoInchiGetInchi(mOrig) : nullptr;
+            const std::string origKey = origInchiRaw
+                ? (indigoInchiGetInchiKey(origInchiRaw) ? indigoInchiGetInchiKey(origInchiRaw) : "")
+                : "";
+            int verifiedSeeds = 0;
+            std::set<std::vector<int>> seenPerms;
+            if (nAtoms > 0) {
+                std::vector<int> identity(nAtoms);
+                for (int i = 0; i < nAtoms; ++i) identity[i] = i;
+                seenPerms.insert(std::move(identity));
+            }
+            for (int seed = 1; seed <= 30 && verifiedSeeds < c.minPermSeeds && detOk; ++seed) {
+                std::vector<int> perm(nAtoms);
+                for (int i = 0; i < nAtoms; ++i) perm[i] = i;
+                unsigned long long rng = 0x9E3779B97F4A7C15ULL ^ (static_cast<unsigned long long>(seed) * 0xBF58476D1CE4E5B9ULL);
+                for (int i = nAtoms - 1; i > 0; --i) {
+                    rng ^= rng >> 12;
+                    rng ^= rng << 25;
+                    rng ^= rng >> 27;
+                    int j = static_cast<int>((rng * 0x2545F4914F6CDD1DULL) % static_cast<unsigned long long>(i + 1));
+                    std::swap(perm[i], perm[j]);
+                }
+                if (!seenPerms.insert(perm).second) continue;
+                int mSub = indigoGetSubmolecule(mOrig, nAtoms, perm.data());
+                int mClone = (mSub > 0) ? indigoClone(mSub) : -1;
+                if (mSub > 0) indigoFree(mSub);
+                if (mClone <= 0) { detOk = false; detDetail = "clone failed"; break; }
+                if (!origKey.empty()) {
+                    const char *pInchiRaw = indigoInchiGetInchi(mClone);
+                    const std::string pKey = pInchiRaw
+                        ? (indigoInchiGetInchiKey(pInchiRaw) ? indigoInchiGetInchiKey(pInchiRaw) : "")
+                        : "";
+                    if (pKey != origKey) { indigoFree(mClone); continue; }
+                }
+                verifiedSeeds++;
+                IupacResult rSeed = IupacNamer::generateName(mClone);
+                indigoFree(mClone);
+                if (!rSeed.success || rSeed.name != expQ) {
+                    detOk = false;
+                    detDetail = "seed=" + std::to_string(seed) + " got='" + rSeed.name.toStdString() + "'";
+                    break;
+                }
+            }
+            if (mOrig >= 0) indigoFree(mOrig);
+            if (detOk && verifiedSeeds < c.minPermSeeds) {
+                detOk = false;
+                detDetail = "only " + std::to_string(verifiedSeeds) + " verified";
+            }
+            if (detOk) {
+                std::cout << "[PASS] " << c.label << " determinism\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] " << c.label << " determinism: " << detDetail << "\n";
+                failed++;
+            }
+        }
+        const std::vector<std::pair<const char *, const char *>> ws3Neg = {
+            {"WS3_P16 NEG_MULTI_METAL", "[Li]CCCC[Li]"},
+            {"WS3_P16 NEG_ACYCLIC_IMIDE", "CC(=O)NC(=O)C"},
+        };
+        for (const auto &ng : ws3Neg) {
+            int mol = indigoLoadMoleculeFromString(ng.second);
+            IupacResult res = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            if (mol >= 0) indigoFree(mol);
+            if (!res.success) {
+                std::cout << "[PASS] " << ng.first << " refused\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] " << ng.first << " unexpectedly named: " << res.name.toStdString() << "\n";
+                failed++;
+            }
+        }
+    }
+
     std::cout << "\nSummary: " << passed << " passed, " << failed << " failed.\n";
     indigoInchiDispose(sid);
     indigoReleaseSessionId(sid);

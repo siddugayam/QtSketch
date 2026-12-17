@@ -138,6 +138,19 @@ set(IUPAC_NAMING_SOURCES
     src/app/IupacPhosphoniumSulfoniumNamer.cpp
     src/app/IupacAcyclicQuatAmmoniumNamer.cpp
     src/app/IupacBisQuatAmmoniumNamer.cpp
+    src/app/IupacSection4Namer.h
+    src/app/IupacInorganicOrganometallicNamer.cpp
+    src/app/IupacChargedIsotopeNamer.cpp
+    src/app/IupacCarboxylateAnionNamer.cpp
+    src/app/IupacNitrogenAnionZwitterionNamer.cpp
+    src/app/IupacSection4DiamineAmidoximeNamer.cpp
+    src/app/IupacSection4AcyclicAmineNamer.cpp
+    src/app/IupacSection4CyclicAmineCarbamateNamer.cpp
+    src/app/IupacSection4AmideSulfonamideNamer.cpp
+    src/app/IupacSection4ImineAmidineGuanidineNamer.cpp
+    src/app/IupacSection4UreaNamer.cpp
+    src/app/IupacSection4ThioureaDisulfideNamer.cpp
+    src/app/IupacSection4EsterThioamideHydrazideNamer.cpp
     src/app/retained/HydrocarbonFamily.h src/app/retained/HydrocarbonFamily.cpp
     src/app/retained/QuinolineFamily.h src/app/retained/QuinolineFamily.cpp
     src/app/retained/IndoleFamily.h src/app/retained/IndoleFamily.cpp

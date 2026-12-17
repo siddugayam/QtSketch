@@ -81,3 +81,34 @@
 - **Beyond-FDA `132` Audit (`beyond_fda_v157_out.tsv` vs `beyond_fda_v156_out.tsv`):** **`128/132` named, `diffs=0` (`gains=0, losses=0`)**.
 - **CTest Suite:** **`30/30` remaining CTest targets passed (`32/32` total across suite)**.
 - **Codacy & Hygiene:** Max Phase 15–16 `.cpp` NCLOC = `462 <= 470`, `0` methods `> 8` parameters (`bad_params=[]`), `0` hygiene hits in non-legacy files (`HYGIENE_HITS: 0`).
+
+## 6. Verified WS3 (`v158`) & Phase 16 Final Release Gate Scorecard (Uncommitted Working Tree on `phase10-iupac`, WS2 at `5cb47ce7`)
+
+- **Scope & Extracted Files (`tests/data/iupac/golden/baseline.csv` and `src/app/IupacChargedNamer.cpp` untouched):**
+  - [CMakeLists.txt](file:///c:/Users/jp18b/Desktop/sketch/CMakeLists.txt): registered `IupacSection4Namer.h` and `12` modular Section 4 / early-ion / organometallic `.cpp` files in `IUPAC_NAMING_SOURCES`.
+  - [IupacNamer.cpp](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacNamer.cpp): shrank from **`33,284` lines to `29,276` lines** (`-4,008` lines, `< 30,000` target met) while adding thin `iupac*` Section 4 bridge helpers and clean 1-to-1 dispatch calls.
+  - [IupacSection4Namer.h](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacSection4Namer.h) + `12` extracted `.cpp` modules (`191..439` NCLOC each, all functions `<= 6` parameters):
+    1. [IupacInorganicOrganometallicNamer.cpp](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacInorganicOrganometallicNamer.cpp) (`292` NCLOC): bare inorganic/zero-carbon ions, Group 1–2 organometallics (`P-69.3`), dinuclear sulfur oxoacids (`P-67.2`), and `tryNameSection4FunctionalParent` orchestrator.
+    2. [IupacChargedIsotopeNamer.cpp](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacChargedIsotopeNamer.cpp) (`314` NCLOC): charged single-element isotopes, quaternary `[N+]` methyl `[11C]`/`[13C]`, and uniform halogen sulfanyl probes.
+    3. [IupacCarboxylateAnionNamer.cpp](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacCarboxylateAnionNamer.cpp) (`313` NCLOC): carboxylate/S/P oxy-acid anions, phosphonoformates, deprotonated prefix upgrades, and mixed oxyacid-alkoxide anions.
+    4. [IupacNitrogenAnionZwitterionNamer.cpp](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacNitrogenAnionZwitterionNamer.cpp) (`229` NCLOC): stabilized `N(-1)` anions and quaternary ammonium oxyacid zwitterions.
+    5. [IupacSection4DiamineAmidoximeNamer.cpp](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacSection4DiamineAmidoximeNamer.cpp) (`342` NCLOC): amidoximes (`P-66.4.4`) and N-substituted diamines (`P-62.2.4`).
+    6. [IupacSection4AcyclicAmineNamer.cpp](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacSection4AcyclicAmineNamer.cpp) (`439` NCLOC): N-substituted acyclic/aniline amines (`P-62.2.4`) and shared amine grouping helpers.
+    7. [IupacSection4CyclicAmineCarbamateNamer.cpp](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacSection4CyclicAmineCarbamateNamer.cpp) (`398` NCLOC): ring-parent amine resolution, exocyclic N-heterocycle amines, and carbamate esters (`P-65.2.1.1`).
+    8. [IupacSection4AmideSulfonamideNamer.cpp](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacSection4AmideSulfonamideNamer.cpp) (`217` NCLOC): N-substituted amides (`P-66.1.1.3.1`), acyclic imide refusal, and N-substituted sulfonamides/sulfinamides.
+    9. [IupacSection4ImineAmidineGuanidineNamer.cpp](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacSection4ImineAmidineGuanidineNamer.cpp) (`310` NCLOC): N-substituted imines (`P-62.3`), N'-substituted amidines (`P-66.4`), and substituted/cyanoguanidines (`P-66.4.1.2.1`).
+    10. [IupacSection4UreaNamer.cpp](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacSection4UreaNamer.cpp) (`191` NCLOC): ureas and substituted ureas.
+    11. [IupacSection4ThioureaDisulfideNamer.cpp](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacSection4ThioureaDisulfideNamer.cpp) (`322` NCLOC): acyclic/ring/halo thioureas and symmetric carbamothioyl disulfides.
+    12. [IupacSection4EsterThioamideHydrazideNamer.cpp](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacSection4EsterThioamideHydrazideNamer.cpp) (`375` NCLOC): alkyl dihydrogen phosphates/sulfates/phosphorohalidates, N-substituted thioamides, and N-substituted hydrazides (`P-66.3.3.1`).
+  - [iupac_namer_test.cpp](file:///c:/Users/jp18b/Desktop/sketch/tests/iupac_namer_test.cpp): `+67` `WS3_P16` assertions (`33` exact + `32` 5-seed determinism + `2` negative guards).
+- **Build (`all`, `smiles_driver_v72`):** exit `0`.
+- **Golden Determinism (`IUPAC_GOLDEN_DETERMINISM=1` `iupac_golden_test.exe`):** **`809 passed, 0 failed, 0 pin mismatches`** (`3,121` seeds verified, `924` skipped, `0` pre-existing failures).
+- **Unit Tests (`iupac_namer_test.exe`):** **`3,387 passed, 0 failed`** (`3,320 -> 3,387`).
+- **OPSIN 2.8.0 + RDKit InChIKey Roundtrip:**
+  - `WS1_P16`: **`32/32 EXACT_INCHIKEY` (`100%`)**
+  - `WS2_P16`: **`43/43 EXACT_INCHIKEY` (`100%`)**
+  - `WS3_P16` (all `23` neutral organic probes): **`23/23 EXACT_INCHIKEY` (`100%`)**
+- **FDA `3,311` Audit (`v158_audit.tsv` vs `v157_audit.tsv`):** **`3,268/3,311` named, `diffs=0` (`gains=0, losses=0`)**.
+- **Beyond-FDA `132` Audit (`beyond_fda_v158_out.tsv` vs `beyond_fda_v157_out.tsv`):** **`128/132` named, `diffs=0` (`gains=0, losses=0`)**.
+- **CTest Suite:** **`30/30` remaining CTest targets passed (`32/32` total across suite)**.
+- **Codacy & Hygiene (`26` Phase 15–16 `.cpp` modules):** max NCLOC = `462 <= 470` (all `12` WS3 modules `<= 439` NCLOC), `0` methods `> 8` parameters (`bad_params=[]`), `0` hygiene hits (`HYGIENE_HITS: 0`).
