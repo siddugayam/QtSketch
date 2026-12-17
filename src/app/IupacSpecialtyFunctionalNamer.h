@@ -38,3 +38,5 @@ struct HeteroParentInput {
 
 bool tryNameEarlyHeteroFunctionalParent(const HeteroParentInput &in, IupacResult &outResult);
 bool tryNameDinuclearInorganicOxoacid(const Graph &g, IupacResult &outResult);
+bool tryNameExtendedOrganosilicon(const HeteroParentInput &in, IupacResult &outResult);
+bool tryNameIsocyanideViaProxy(int mol, IupacResult &outResult);

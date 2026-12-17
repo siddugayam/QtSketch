@@ -1,6 +1,8 @@
 #include "IupacSpecialtyInternal.h"
 #include "IupacIsotopeNamer.h"
 #include "NameAssembly.h"
+#include <QRegularExpression>
+#include <QStringList>
 #include <algorithm>
 #include <map>
 
@@ -79,6 +81,63 @@ bool alphaSubLess(const QString &a, const QString &b) {
     const QString ka = cleanAlphaKey(a);
     const QString kb = cleanAlphaKey(b);
     return (ka != kb) ? (ka < kb) : (a < b);
+}
+
+QString unwrapEsterLeadWord(const QString &rawTok) {
+    if (rawTok.length() >= 2 &&
+        (hasFullOuterPair(rawTok, '(', ')') || hasFullOuterPair(rawTok, '[', ']') ||
+         hasFullOuterPair(rawTok, '{', '}'))) {
+        return normalizeSubstituentEnclosure(rawTok.mid(1, rawTok.length() - 2));
+    }
+    return normalizeSubstituentEnclosure(rawTok);
+}
+
+static QString imidateTokAlphaKey(const QString &tok) {
+    QString s = tok;
+    static const QRegularExpression reLeadLoc(QStringLiteral("^((?:\\d+[a-z]?|N'?)(?:,(?:\\d+[a-z]?|N'?))*)-"));
+    const auto lm = reLeadLoc.match(s);
+    const bool multiLoc = lm.hasMatch() && lm.captured(1).contains(',');
+    if (lm.hasMatch()) s = s.mid(lm.capturedLength());
+    if (multiLoc) {
+        static const QRegularExpression reMult(QStringLiteral("^(?:bis|tris|tetrakis|di|tri|tetra|penta|hexa)"));
+        const auto mm = reMult.match(s);
+        if (mm.hasMatch() && mm.capturedLength() < s.length()) s = s.mid(mm.capturedLength());
+    }
+    return cleanAlphaKey(s);
+}
+
+QString mergeImidicNSubBeforeTail(const QString &baseStem,
+                                  const QString &nSubName,
+                                  const QString &tailRegex) {
+    if (nSubName.isEmpty()) return baseStem;
+    const QRegularExpression reTail(tailRegex);
+    const auto tailMatch = reTail.match(baseStem);
+    if (!tailMatch.hasMatch()) return QString();
+    const int splitPos = tailMatch.capturedStart(1);
+    QString span = baseStem.left(splitPos);
+    while (span.endsWith('-')) span.chop(1);
+    QStringList tokens;
+    int start = 0, depth = 0;
+    for (int i = 0; i < span.length(); ++i) {
+        const QChar c = span[i];
+        if (c == '(' || c == '[' || c == '{') depth++;
+        else if (c == ')' || c == ']' || c == '}') depth = std::max(0, depth - 1);
+        else if (c == '-' && depth == 0 && i > start &&
+                 (span[i - 1].isLetter() || span[i - 1] == ')' || span[i - 1] == ']' || span[i - 1] == '}')) {
+            tokens.append(span.mid(start, i - start));
+            start = i + 1;
+        }
+    }
+    if (start < span.length()) tokens.append(span.mid(start));
+    tokens.append(QStringLiteral("N-") + wrapIfComplex(nSubName));
+    std::sort(tokens.begin(), tokens.end(), [](const QString &a, const QString &b) {
+        const QString ka = imidateTokAlphaKey(a);
+        const QString kb = imidateTokAlphaKey(b);
+        return (ka != kb) ? (ka < kb) : (a < b);
+    });
+    const QString parentTail = baseStem.mid(splitPos);
+    const QString sep = (!parentTail.isEmpty() && parentTail[0].isDigit()) ? QStringLiteral("-") : QString();
+    return tokens.join('-') + sep + parentTail;
 }
 
 bool nodeInRings(int idx, const std::vector<std::set<int>> &rings) {
@@ -312,5 +371,7 @@ bool tryNameSpecialtyFunctionalParent(const SpecialtyNamerContext &ctx, IupacRes
     if (tryNameThiocarbonateOrThiocarbamate(ctx, outResult)) return true;
     if (tryNameCarbodiimide(ctx, outResult)) return true;
     if (tryNameSufexOrSulfamoylParent(ctx, outResult)) return true;
+    if (tryNameOrganoseleniumOxoacid(ctx, outResult)) return true;
+    if (tryNamePhosphorusOrImidateParent(ctx, outResult)) return true;
     return false;
 }

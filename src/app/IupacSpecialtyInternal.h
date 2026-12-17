@@ -15,6 +15,10 @@ QString wrapIfComplex(const QString &rawTok);
 QString formatMultipliedSub(int count, const QString &rawTok);
 QString cleanAlphaKey(const QString &tok);
 bool alphaSubLess(const QString &a, const QString &b);
+QString unwrapEsterLeadWord(const QString &rawTok);
+QString mergeImidicNSubBeforeTail(const QString &baseStem,
+                                  const QString &nSubName,
+                                  const QString &tailRegex);
 bool nodeInRings(int idx, const std::vector<std::set<int>> &rings);
 bool collectCHalogenBranch(const Graph &g,
                            int startC,
@@ -26,5 +30,7 @@ bool tryNameSulfonimidamide(const SpecialtyNamerContext &ctx, IupacResult &outRe
 bool tryNameThiocarbonateOrThiocarbamate(const SpecialtyNamerContext &ctx, IupacResult &outResult);
 bool tryNameCarbodiimide(const SpecialtyNamerContext &ctx, IupacResult &outResult);
 bool tryNameSufexOrSulfamoylParent(const SpecialtyNamerContext &ctx, IupacResult &outResult);
+bool tryNameOrganoseleniumOxoacid(const SpecialtyNamerContext &ctx, IupacResult &outResult);
+bool tryNamePhosphorusOrImidateParent(const SpecialtyNamerContext &ctx, IupacResult &outResult);
 
 } // namespace specialty_internal

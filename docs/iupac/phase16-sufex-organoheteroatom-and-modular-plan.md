@@ -58,3 +58,26 @@
 - **Beyond-FDA `132` Audit (`beyond_fda_v156_out.tsv` vs `beyond_fda_v155_out.tsv`):** **`128/132` named, `diffs=0` (`gains=0, losses=0`)**.
 - **CTest Suite:** **`30/30` remaining CTest targets passed (`32/32` total across suite)**.
 - **Codacy & Hygiene:** Max Phase 15–16 `.cpp` NCLOC = `462 <= 470`, `0` methods `> 8` parameters (`bad_params=[]`), `0` hardcoded drug names, ChEMBL IDs, or SMILES added in `src/app/`.
+
+## 5. Verified WS2 (`v157`) Scorecard (Uncommitted Working Tree on `phase10-iupac`, WS1 at `ea54c332`)
+
+- **Scope & Changed Files (`tests/data/iupac/golden/baseline.csv` and `src/app/IupacChargedNamer.cpp` untouched):**
+  - [CMakeLists.txt](file:///c:/Users/jp18b/Desktop/sketch/CMakeLists.txt): registered `IupacSpecialtySiliconSeleniumNamer.cpp` and `IupacSpecialtyPhosphorusImidateNamer.cpp` in `IUPAC_NAMING_SOURCES`.
+  - [IupacSpecialtyFunctionalNamer.h](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacSpecialtyFunctionalNamer.h), [IupacSpecialtyInternal.h](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacSpecialtyInternal.h), [IupacSpecialtyFunctionalNamer.cpp](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacSpecialtyFunctionalNamer.cpp) (`345` NCLOC), [IupacHeteroParentNamer.cpp](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacHeteroParentNamer.cpp), [IupacNamer.cpp](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacNamer.cpp) (`+1` line dispatch hook): shared imidic/ester formatting helpers and delegated extended Si & isocyanide paths.
+  - [IupacSpecialtySiliconSeleniumNamer.cpp](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacSpecialtySiliconSeleniumNamer.cpp) (`395` NCLOC, all helpers `<= 5` params):
+    1. Extended organosilicon: disiloxanes (`R3Si-O-SiR3'`), disilanes (`R3Si-SiR3'`), monosilylamines & symmetric disilazanes (`R3Si-NR'R''`, `P-68.2` / `P-14.4`).
+    2. Organoselenium oxoacids: seleninic (`R-Se(=O)OH`) & selenonic (`R-Se(=O)2OH`) acids.
+    3. Isocyanides (`R-[N+]#[C-]`, including di-isocyanides and `(2S)` CIP-safe amino-acid isocyanides via iodinated proxy).
+  - [IupacSpecialtyPhosphorusImidateNamer.cpp](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacSpecialtyPhosphorusImidateNamer.cpp) (`296` NCLOC, all helpers `<= 5` params):
+    1. Phosphane selenides (`R1R2R3P=Se`).
+    2. Phosphinate esters (`R1R2P(=O)OR3`) & `O,O,O`-phosphorothioate triesters (`(RO)3P=S`).
+    3. Carboximidate & formimidate esters (`R-C(=NR')-OR''`).
+  - [iupac_namer_test.cpp](file:///c:/Users/jp18b/Desktop/sketch/tests/iupac_namer_test.cpp): `+89` `WS2_P16` assertions (`43` exact + `43` 5-seed determinism + `3` chiral/oxosiloxane/acyl-isocyanide negative guards).
+- **Build (`iupac_namer_test`, `iupac_golden_test`, `smiles_driver_v72`, `sketch`):** exit `0`.
+- **Golden Determinism (`IUPAC_GOLDEN_DETERMINISM=1` `iupac_golden_test.exe`):** **`809 passed, 0 failed, 0 pin mismatches`** (`3,121` seeds verified, `924` skipped, `0` pre-existing failures).
+- **Unit Tests (`iupac_namer_test.exe`):** **`3,320 passed, 0 failed`** (`3,231 -> 3,320`).
+- **OPSIN 2.8.0 + RDKit InChIKey on `WS2_P16` (`43` targets):** **`43/43 EXACT_INCHIKEY` (`100%`)**.
+- **FDA `3,311` Audit (`v157_audit.tsv` vs `v156_audit.tsv`):** **`3,268/3,311` named, `diffs=0` (`gains=0, losses=0`)**.
+- **Beyond-FDA `132` Audit (`beyond_fda_v157_out.tsv` vs `beyond_fda_v156_out.tsv`):** **`128/132` named, `diffs=0` (`gains=0, losses=0`)**.
+- **CTest Suite:** **`30/30` remaining CTest targets passed (`32/32` total across suite)**.
+- **Codacy & Hygiene:** Max Phase 15–16 `.cpp` NCLOC = `462 <= 470`, `0` methods `> 8` parameters (`bad_params=[]`), `0` hygiene hits in non-legacy files (`HYGIENE_HITS: 0`).

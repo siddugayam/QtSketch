@@ -297,6 +297,7 @@ bool tryNameOrganosilicon(const HeteroParentInput &in, IupacResult &outResult) {
     if (siCount == 0) return false;
 
     outResult = {false, QString(), QStringLiteral("Unsupported element (Z=14) for Phase 1.")};
+    if (cCount >= 1 && !in.hasStereo && tryNameExtendedOrganosilicon(in, outResult)) return true;
     if (siCount != 1 || siNode < 0 || cCount < 1 || in.hasStereo || nodeInAnyRing(siNode, in.localRings)) {
         return true;
     }
