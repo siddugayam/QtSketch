@@ -52,3 +52,24 @@
 - **Beyond-FDA `132` Audit (`beyond_fda_v153_out.tsv` vs `beyond_fda_v152_out.tsv`):** **`132/132` byte-identical (`DIFFS: 0`, `128/132` named)**.
 - **CTest Suite:** **`30/30` non-IUPAC CTest targets passed (`32/32` total across suite)**.
 - **Hygiene:** `0` hardcoded drug names, ChEMBL IDs, or SMILES in `src/app/`.
+
+## 5. Verified WS2 (`v154`) Scorecard (Uncommitted Working Tree on `phase10-iupac`, WS1 at `5782ca9e`)
+
+- **Scope & Changed Files (`tests/data/iupac/golden/baseline.csv` untouched):**
+  - [CMakeLists.txt](file:///c:/Users/jp18b/Desktop/sketch/CMakeLists.txt): registered `IupacSpecialtyFunctionalNamer.h/.cpp`, `IupacSpecialtyInternal.h`, and `IupacSpecialtySulfurDiimineNamer.cpp` in `IUPAC_NAMING_SOURCES`.
+  - [IupacSpecialtyFunctionalNamer.h](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacSpecialtyFunctionalNamer.h), [IupacSpecialtyInternal.h](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacSpecialtyInternal.h), [IupacSpecialtyFunctionalNamer.cpp](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacSpecialtyFunctionalNamer.cpp) (`286` NCLOC), [IupacSpecialtySulfurDiimineNamer.cpp](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacSpecialtySulfurDiimineNamer.cpp) (`374` NCLOC): Codacy-compliant (`<= 480` NCLOC, all helpers `<= 5` params) naming for:
+    1. Acyclic organoboronic & organoborinic esters (`R-B(OR')2`, `R2B-OR'`) + `-(RO)2B` dialkoxyboranyl substituent prefixes (`P-68.1.4.2`).
+    2. Sulfonimidamides (`R-S(=O)(=NR')-NR''R'''`, `P-66.4.2.1`) via unsubstituted sulfonamide proxy + `N`/`N'` locant merging.
+    3. Xanthates, trithiocarbonates, `O`-thiocarbamates & dithiocarbamates (`P-65.2.1.4`, `P-66.1.6.2`).
+    4. Carbodiimides (`R1-N=C=N-R2`, `P-66.4.3`).
+    5. Thiocyanates, selenocyanates & tellurocyanates (`-SCN`, `-SeCN`, `-TeCN`, `P-65.2.2`).
+  - [IupacNamer.cpp](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacNamer.cpp): Section 4 specialty dispatch, chalcogenocyanate/dialkoxyboranyl substituent & chain hooks, and guarded cumulene/nitrile gates (`37,856` lines total).
+  - [iupac_namer_test.cpp](file:///c:/Users/jp18b/Desktop/sketch/tests/iupac_namer_test.cpp): `+74` `WS2_P15` assertions (`34` exact + `34` 5-seed permutation determinism + `5` negative guards + `1` helper check).
+- **Build (`cmake --build build --target iupac_namer_test iupac_golden_test smiles_driver_v72 sketch -j 8`):** exit `0`.
+- **Golden Determinism (`IUPAC_GOLDEN_DETERMINISM=1` `iupac_golden_test.exe`):** **`809 passed, 0 failed, 0 pin mismatches`** (`3,121` seeds verified, `924` skipped, `0` known pre-existing failures).
+- **Unit Tests (`iupac_namer_test.exe`):** **`3,137 passed, 0 failed`** (`3,063 -> 3,137`).
+- **OPSIN 2.8.0 + RDKit InChIKey on `WS2_P15` (`34` targets):** **`34/34 EXACT_INCHIKEY` (`100%`)**.
+- **FDA `3,311` Audit (`v154_audit.tsv` vs `v153_audit.tsv`):** **`3,268/3,311` named, `0` diffs (`gains=0, losses=0`)**.
+- **Beyond-FDA `132` Audit (`beyond_fda_v154_out.tsv` vs `beyond_fda_v153_out.tsv`):** **`128/132` named, `0` diffs (`gains=0, losses=0`)**.
+- **CTest Suite:** **`30/30` remaining CTest targets passed (`32/32` total across suite)**.
+- **Hygiene:** `0` hardcoded drug names, ChEMBL IDs, or SMILES in `src/app/`.

@@ -1,0 +1,29 @@
+#pragma once
+
+#include "GraphTypes.h"
+#include "IupacNamer.h"
+#include <QString>
+#include <functional>
+#include <set>
+#include <vector>
+
+struct SpecialtyNamerContext {
+    const Graph &g;
+    int mol = -1;
+    const std::vector<std::set<int>> &localRings;
+    std::function<QString(int rootIdx, int parentIdx, const std::set<int> &forbidden)> nameBranch;
+};
+
+bool tryNameSpecialtyFunctionalParent(const SpecialtyNamerContext &ctx, IupacResult &outResult);
+
+bool isChalcogenocyanateCarbon(const Graph &g, int cIdx);
+bool isChalcogenocyanateChalcogen(const Graph &g, int chalcIdx, int parentCarbonIdx);
+QString chalcogenocyanatePrefixForZ(int chalcZ);
+
+bool isDialkoxyboranylBoron(const Graph &g,
+                            int bIdx,
+                            int parentCarbonIdx,
+                            const std::vector<std::set<int>> &rings);
+QString formatDialkoxyboranylPrefix(const SpecialtyNamerContext &ctx,
+                                    int bIdx,
+                                    int parentCarbonIdx);

@@ -123,6 +123,8 @@ set(IUPAC_NAMING_SOURCES
     src/app/IupacRingMonocyclicClassifier.cpp
     src/app/IupacRingSmallHeteroClassifier.cpp
     src/app/IupacFusionNamer.h src/app/IupacFusionNamer.cpp
+    src/app/IupacSpecialtyFunctionalNamer.h src/app/IupacSpecialtyFunctionalNamer.cpp
+    src/app/IupacSpecialtyInternal.h src/app/IupacSpecialtySulfurDiimineNamer.cpp
     src/app/retained/HydrocarbonFamily.h src/app/retained/HydrocarbonFamily.cpp
     src/app/retained/QuinolineFamily.h src/app/retained/QuinolineFamily.cpp
     src/app/retained/IndoleFamily.h src/app/retained/IndoleFamily.cpp

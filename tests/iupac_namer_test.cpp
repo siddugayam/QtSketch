@@ -1,4 +1,5 @@
 #include "IupacNamer.h"
+#include "IupacSpecialtyFunctionalNamer.h"
 #include "GraphTypes.h"
 #include "NameAssembly.h"
 #include "IupacIsotopeNamer.h"
@@ -15720,6 +15721,177 @@ int main() {
                 std::cout << "[FAIL] " << c.label << " determinism: " << detDetail << "\n";
                 failed++;
             }
+        }
+    }
+
+    // Phase 15 WS2: Specialty Functional Class Expansion (boron esters, sulfonimidamides,
+    // xanthates/trithiocarbonates/thiocarbamates, carbodiimides, chalcogenocyanates)
+    {
+        struct Ws2P15Case {
+            const char *label;
+            const char *smiles;
+            const char *expected;
+        };
+        const std::vector<Ws2P15Case> ws2Cases = {
+            // Class 1: Acyclic organoboron esters & dialkoxyboranyl prefixes
+            {"WS2_P15 BORON_DIMETHOXY_PH", "COB(OC)c1ccccc1", "dimethoxy(phenyl)borane"},
+            {"WS2_P15 BORON_DIETHOXY_TOL", "CCOB(OCC)c1ccc(C)cc1", "diethoxy(4-methylphenyl)borane"},
+            {"WS2_P15 BORON_METHOXY_DIPH", "COB(c1ccccc1)c2ccccc2", "methoxy(diphenyl)borane"},
+            {"WS2_P15 BORON_ETHOXY_ET_PH", "CCOB(CC)c1ccccc1", "ethoxy(ethyl)(phenyl)borane"},
+            {"WS2_P15 BORON_PREF_BENZOIC", "COB(OC)c1ccc(C(=O)O)cc1", "4-(dimethoxyboranyl)benzenecarboxylic acid"},
+            {"WS2_P15 BORON_PREF_BUTANOIC", "COB(OC)CCCC(=O)O", "4-(dimethoxyboranyl)butanoic acid"},
+            // Class 2: Sulfonimidamides
+            {"WS2_P15 SULFONIMID_METHANE", "CS(=O)(=N)N", "methanesulfonimidamide"},
+            {"WS2_P15 SULFONIMID_PROP2", "CC(C)S(=O)(=N)N", "propane-2-sulfonimidamide"},
+            {"WS2_P15 SULFONIMID_CYHEX_NME", "CNS(=O)(=N)C1CCCCC1", "N-methylcyclohexanesulfonimidamide"},
+            {"WS2_P15 SULFONIMID_BENZ_NME", "CNS(=O)(=N)c1ccccc1", "N-methylbenzenesulfonimidamide"},
+            {"WS2_P15 SULFONIMID_TOL_NME", "Cc1ccc(S(=O)(=N)NC)cc1", "4-methyl-N-methylbenzenesulfonimidamide"},
+            {"WS2_P15 SULFONIMID_BENZ_NNME2", "CN(C)S(=O)(=N)c1ccccc1", "N,N-dimethylbenzenesulfonimidamide"},
+            {"WS2_P15 SULFONIMID_BENZ_NNPME2", "CNS(=O)(=NC)c1ccccc1", "N,N'-dimethylbenzenesulfonimidamide"},
+            {"WS2_P15 SULFONIMID_ETH_NNPME2", "CCS(=O)(=NC)NC", "N,N'-dimethylethanesulfonimidamide"},
+            {"WS2_P15 SULFONIMID_BENZ_NNNME3", "CN(C)S(=O)(=NC)c1ccccc1", "N,N,N'-trimethylbenzenesulfonimidamide"},
+            {"WS2_P15 SULFONIMID_ET_N_ME2_N_NP", "CCN(C)S(=O)(=NC)c1ccccc1", "N-ethyl-N,N'-dimethylbenzenesulfonimidamide"},
+            {"WS2_P15 SULFONIMID_NP_ET_N_ME2", "CCN=S(=O)(N(C)C)c1ccccc1", "N'-ethyl-N,N-dimethylbenzenesulfonimidamide"},
+            // Class 3: Xanthates, trithiocarbonates & thiocarbamates
+            {"WS2_P15 XANTHATE_OET_SME", "CCOC(=S)SC", "O-ethyl S-methyl carbonodithioate"},
+            {"WS2_P15 TRITHIO_DIMETHYL", "CSC(=S)SC", "dimethyl carbonotrithioate"},
+            {"WS2_P15 TRITHIO_ET_ME", "CCSC(=S)SC", "ethyl methyl carbonotrithioate"},
+            {"WS2_P15 OTHIOCARB_OET_NME2", "CCOC(=S)N(C)C", "O-ethyl N,N-dimethylcarbamothioate"},
+            {"WS2_P15 OTHIOCARB_OET_NPH", "CCOC(=S)Nc1ccccc1", "O-ethyl N-phenylcarbamothioate"},
+            {"WS2_P15 DITHIOCARB_ET_NME2", "CCSC(=S)N(C)C", "ethyl N,N-dimethylcarbamodithioate"},
+            // Class 4: Carbodiimides
+            {"WS2_P15 CARBODIIMIDE_DCC", "C1CCCCC1N=C=NC2CCCCC2", "N,N'-dicyclohexylmethanediimine"},
+            {"WS2_P15 CARBODIIMIDE_DIC", "CC(C)N=C=NC(C)C", "N,N'-bis(1-methylethyl)methanediimine"},
+            {"WS2_P15 CARBODIIMIDE_EDC", "CCN=C=NCCCN(C)C", "N-(3-dimethylaminopropyl)-N'-ethylmethanediimine"},
+            // Class 5: Thiocyanates, selenocyanates & tellurocyanates
+            {"WS2_P15 THIOCYANATOBENZENE", "N#CSc1ccccc1", "thiocyanatobenzene"},
+            {"WS2_P15 THIOCYANATOBENZOIC", "N#CSc1ccc(C(=O)O)cc1", "4-thiocyanatobenzenecarboxylic acid"},
+            {"WS2_P15 THIOCYANATOPROPANE", "CCCSC#N", "1-thiocyanatopropane"},
+            {"WS2_P15 THIOCYANATOMETHANE", "CSC#N", "thiocyanatomethane"},
+            {"WS2_P15 SELENOCYANATOBENZENE", "N#C[Se]c1ccccc1", "selenocyanatobenzene"},
+            {"WS2_P15 SELENOCYANATOBENZOIC", "N#C[Se]c1ccc(C(=O)O)cc1", "4-selenocyanatobenzenecarboxylic acid"},
+            {"WS2_P15 SELENOCYANATOETHANOIC", "O=C(O)C[Se]C#N", "2-selenocyanatoethanoic acid"},
+            {"WS2_P15 TELLUROCYANATOBENZENE", "N#C[Te]c1ccccc1", "tellurocyanatobenzene"},
+        };
+        for (const auto &c : ws2Cases) {
+            int mol = indigoLoadMoleculeFromString(c.smiles);
+            IupacResult r = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            if (mol >= 0) indigoFree(mol);
+            if (r.success && r.name == QString::fromUtf8(c.expected)) {
+                std::cout << "[PASS] " << c.label << ": " << r.name.toStdString() << "\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] " << c.label << ": got success=" << r.success
+                          << " name='" << r.name.toStdString() << "' expected='" << c.expected
+                          << "' err='" << r.error.toStdString() << "'\n";
+                failed++;
+            }
+
+            bool detOk = true;
+            std::string detDetail;
+            int mOrig = indigoLoadMoleculeFromString(c.smiles);
+            const int nAtoms = (mOrig > 0) ? indigoCountAtoms(mOrig) : 0;
+            const char *origInchiRaw = (mOrig > 0) ? indigoInchiGetInchi(mOrig) : nullptr;
+            const std::string origKey = origInchiRaw
+                ? (indigoInchiGetInchiKey(origInchiRaw) ? indigoInchiGetInchiKey(origInchiRaw) : "")
+                : "";
+            const QString expQ = QString::fromUtf8(c.expected);
+            int verifiedSeeds = 0;
+            std::set<std::vector<int>> seenPerms;
+            if (nAtoms > 0) {
+                std::vector<int> identity(nAtoms);
+                for (int i = 0; i < nAtoms; ++i) identity[i] = i;
+                seenPerms.insert(std::move(identity));
+            }
+            for (int seed = 1; seed <= 30 && verifiedSeeds < 5 && detOk; ++seed) {
+                std::vector<int> perm(nAtoms);
+                for (int i = 0; i < nAtoms; ++i) perm[i] = i;
+                unsigned long long rng = 0x9E3779B97F4A7C15ULL ^ (static_cast<unsigned long long>(seed) * 0xBF58476D1CE4E5B9ULL);
+                for (int i = nAtoms - 1; i > 0; --i) {
+                    rng ^= rng >> 12;
+                    rng ^= rng << 25;
+                    rng ^= rng >> 27;
+                    int j = static_cast<int>((rng * 0x2545F4914F6CDD1DULL) % static_cast<unsigned long long>(i + 1));
+                    std::swap(perm[i], perm[j]);
+                }
+                if (!seenPerms.insert(perm).second) continue;
+                int mSub = indigoGetSubmolecule(mOrig, nAtoms, perm.data());
+                int mClone = (mSub > 0) ? indigoClone(mSub) : -1;
+                if (mSub > 0) indigoFree(mSub);
+                if (mClone <= 0) {
+                    detOk = false;
+                    detDetail = "seed " + std::to_string(seed) + " clone failed";
+                    break;
+                }
+                if (!origKey.empty()) {
+                    const char *pInchiRaw = indigoInchiGetInchi(mClone);
+                    const std::string pKey = pInchiRaw
+                        ? (indigoInchiGetInchiKey(pInchiRaw) ? indigoInchiGetInchiKey(pInchiRaw) : "")
+                        : "";
+                    if (pKey != origKey) {
+                        indigoFree(mClone);
+                        continue;
+                    }
+                }
+                verifiedSeeds++;
+                IupacResult rSeed = IupacNamer::generateName(mClone);
+                indigoFree(mClone);
+                if (!rSeed.success || rSeed.name != expQ) {
+                    detOk = false;
+                    detDetail = "seed=" + std::to_string(seed) + " got='" + rSeed.name.toStdString() + "'";
+                    break;
+                }
+            }
+            if (mOrig >= 0) indigoFree(mOrig);
+            if (detOk && verifiedSeeds < 5) {
+                detOk = false;
+                detDetail = "only " + std::to_string(verifiedSeeds) + "/5 verified permutations";
+            }
+            if (detOk) {
+                std::cout << "[PASS] " << c.label << " determinism\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] " << c.label << " determinism: " << detDetail << "\n";
+                failed++;
+            }
+        }
+
+        struct Ws2NegCase {
+            const char *label;
+            const char *smiles;
+            const char *errSubstr;
+        };
+        const std::vector<Ws2NegCase> ws2NegCases = {
+            {"WS2_P15 NEG_CHIRAL_SULFONIMID", "C[S@](=O)(=N)NC", ""},
+            {"WS2_P15 NEG_ACID_CARBODIIMIDE", "CCN=C=NCCC(=O)O", "cumulated double-bond"},
+            {"WS2_P15 NEG_TRIALKYLBORANE", "CB(C)C", "Boron-containing groups"},
+            {"WS2_P15 NEG_CYANOGEN_CL", "ClC#N", ""},
+            {"WS2_P15 NEG_THIOPHOSGENE", "ClC(=S)Cl", ""},
+        };
+        for (const auto &nc : ws2NegCases) {
+            int mol = indigoLoadMoleculeFromString(nc.smiles);
+            IupacResult r = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            if (mol >= 0) indigoFree(mol);
+            const bool errMatch = nc.errSubstr[0] == '\0' || r.error.contains(QString::fromUtf8(nc.errSubstr));
+            if (!r.success && errMatch) {
+                std::cout << "[PASS] " << nc.label << "\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] " << nc.label << ": success=" << r.success
+                          << " name='" << r.name.toStdString()
+                          << "' err='" << r.error.toStdString() << "'\n";
+                failed++;
+            }
+        }
+        if (chalcogenocyanatePrefixForZ(16) == QStringLiteral("thiocyanato") &&
+            chalcogenocyanatePrefixForZ(34) == QStringLiteral("selenocyanato") &&
+            chalcogenocyanatePrefixForZ(52) == QStringLiteral("tellurocyanato") &&
+            chalcogenocyanatePrefixForZ(8).isEmpty()) {
+            std::cout << "[PASS] WS2_P15 chalcogenocyanatePrefixForZ\n";
+            passed++;
+        } else {
+            std::cout << "[FAIL] WS2_P15 chalcogenocyanatePrefixForZ\n";
+            failed++;
         }
     }
 

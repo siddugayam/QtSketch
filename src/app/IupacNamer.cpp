@@ -17,6 +17,7 @@
 #include "IupacSpiroPeripheralNamer.h"
 #include "IupacRingClassifier.h"
 #include "IupacFusionNamer.h"
+#include "IupacSpecialtyFunctionalNamer.h"
 #include "FusionConstruction.h"
 #include "indigo.h"
 #include "indigo-inchi.h"
@@ -1057,7 +1058,8 @@ ChalcogenOxidationSets classifyChalcogenOxidationStates(const Graph &g) {
                 int s2Other = (g.nodes[s1Node].neighbors[0] == idx) ? g.nodes[s1Node].neighbors[1] : g.nodes[s1Node].neighbors[0];
                 if (g.nodes[s2Other].atomicNumber == 6) out.disulfideSulfurs.insert(idx);
             }
-        } else if ((sglC + sglN) == 2 && dblO == 0 && g.nodes[idx].neighbors.size() == 2) {
+        } else if ((sglC + sglN) == 2 && dblO == 0 && g.nodes[idx].neighbors.size() == 2 &&
+                   !isChalcogenocyanateChalcogen(g, idx, -1)) {
             if (z == 16) out.thioetherSulfurs.insert(idx);
             else if (z == 34) out.selenoetherSeleniums.insert(idx);
             else if (z == 52) out.telluroetherTelluriums.insert(idx);
@@ -1879,6 +1881,8 @@ QString nameSubstituentSubtree(
         }
     } else if (nZ == 16 && isPentafluorosulfanylSulfur(g, rootIdx)) {
         subName = QStringLiteral("(pentafluoro-lambda6-sulfanyl)");
+    } else if ((nZ == 16 || nZ == 34 || nZ == 52) && isChalcogenocyanateChalcogen(g, rootIdx, parentIdx)) {
+        subName = chalcogenocyanatePrefixForZ(nZ);
     } else if (nZ == 16 && ctx.chalc.disulfideSulfurs.count(rootIdx) &&
                g.nodes[rootIdx].neighbors.size() == 2 && parentIdx >= 0 &&
                g.nodes[parentIdx].atomicNumber == 6) {
@@ -2202,6 +2206,18 @@ QString nameSubstituentSubtree(
             if (!otherName.isEmpty()) {
                 subName = wrapBorinicSubstituent(otherName);
             }
+        } else if (isDialkoxyboranylBoron(g, rootIdx, parentIdx, ctx.allIndependentRings)) {
+            SpecialtyNamerContext bSpecCtx{
+                g, ctx.mol, ctx.allIndependentRings,
+                [&](int rIdx, int pIdx, const std::set<int> &forb) -> QString {
+                    QString res = nameBranchGraph(g, rIdx, pIdx, ctx.allIndependentRings, forb,
+                                                  ctx.stereoByGraphId, ctx.handledBranchStereoIds,
+                                                  ctx.mol, bondStereo, ctx.handledBranchBonds);
+                    if (res.isEmpty()) res = nameSubstituentSubtree(rIdx, pIdx, forb, ctx);
+                    return res;
+                }
+            };
+            subName = formatDialkoxyboranylPrefix(bSpecCtx, rootIdx, parentIdx);
         }
         if (subName.isEmpty()) {
             usedBranchGraphFallback = true;
@@ -5749,6 +5765,20 @@ QString nameBranchGraph(const Graph &g, int rootIdx, int parentIdx, const std::v
     }
     if (rZ == 16 && isPentafluorosulfanylSulfur(g, rootIdx)) {
         return QStringLiteral("(pentafluoro-lambda6-sulfanyl)");
+    }
+    if ((rZ == 16 || rZ == 34 || rZ == 52) && isChalcogenocyanateChalcogen(g, rootIdx, parentIdx)) {
+        return chalcogenocyanatePrefixForZ(rZ);
+    }
+    if (rZ == 5 && isDialkoxyboranylBoron(g, rootIdx, parentIdx, allIndependentRings)) {
+        SpecialtyNamerContext bSpecCtx{
+            g, mol, allIndependentRings,
+            [&](int rIdx, int pIdx, const std::set<int> &forb) -> QString {
+                return nameBranchGraph(g, rIdx, pIdx, allIndependentRings, forb,
+                                       stereoByGraphId, handledBranchStereoIds,
+                                       mol, branchBondStereo, handledBranchBonds);
+            }
+        };
+        return formatDialkoxyboranylPrefix(bSpecCtx, rootIdx, parentIdx);
     }
 
     // A ring atom must never be absorbed into this plain-chain walk as if it were a
@@ -12096,6 +12126,7 @@ static FunctionalGroupClassification classifyFunctionalGroups(
                     carbonGroup[i] = GroupType::AMIDE;
                 }
             } else if (!tripleN.empty()) {
+                if (isChalcogenocyanateCarbon(g, static_cast<int>(i))) continue;
                 int singleC = 0;
                 for (int nei : node.neighbors) {
                     if (g.nodes[nei].atomicNumber == 6) singleC++;
@@ -19064,6 +19095,12 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                     continue; // Supported substituted isocyanate path
                 }
             }
+            if (dblNeis.size() == 2 &&
+                g.nodes[dblNeis[0]].atomicNumber == 7 && g.nodes[dblNeis[1]].atomicNumber == 7 &&
+                g.nodes[dblNeis[0]].neighbors.size() == 2 && g.nodes[dblNeis[0]].totalH == 0 &&
+                g.nodes[dblNeis[1]].neighbors.size() == 2 && g.nodes[dblNeis[1]].totalH == 0) {
+                continue; // Candidate disubstituted carbodiimide handled in Section 4
+            }
             return {false, "", "Ketenes, carbon dioxide/disulfide analogues, and other unsupported cumulated double-bond systems are not supported in this phase."};
         }
     }
@@ -19675,6 +19712,44 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                     }
                 }
             }
+        }
+    }
+
+    // --- Phase 15 WS2: Specialty Functional Parents (organoboron esters, sulfonimidamides,
+    //     xanthates/trithiocarbonates/thiocarbamates, carbodiimides) ---
+    if (!molHasStereoOrCisTrans(mol)) {
+        std::vector<std::set<int>> localRingsSpec = (ringCount > 0) ? collectLocalSSSRRings() : std::vector<std::set<int>>{};
+        SpecialtyNamerContext specCtx{
+            g, mol, localRingsSpec,
+            [&](int rIdx, int pIdx, const std::set<int> &forb) -> QString {
+                QString res = nameBranchGraph(g, rIdx, pIdx, localRingsSpec, forb, {}, nullptr, mol);
+                if (res.isEmpty()) {
+                    ChalcogenOxidationSets subChalc = classifyChalcogenOxidationStates(g);
+                    std::map<int, int> subSulf, subSulfin;
+                    populateCarbonSulfonamides(g, subSulf, subSulfin, localRingsSpec);
+                    std::function<void()> noEnsure;
+                    SubstituentContext subCtx{
+                        g, mol, localRingsSpec, subChalc, subSulf, subSulfin,
+                        {}, noEnsure, nullptr, nullptr, nullptr, nullptr, nullptr, false
+                    };
+                    res = nameSubstituentSubtree(rIdx, pIdx, forb, subCtx);
+                }
+                return res;
+            }
+        };
+        IupacResult specRes;
+        if (tryNameSpecialtyFunctionalParent(specCtx, specRes)) {
+            return specRes;
+        }
+    }
+    for (const auto &cn : g.nodes) {
+        if (cn.atomicNumber != 6) continue;
+        int dblNCount = 0;
+        for (size_t k = 0; k < cn.neighbors.size(); ++k) {
+            if (cn.bondOrders[k] == 2 && g.nodes[cn.neighbors[k]].atomicNumber == 7) dblNCount++;
+        }
+        if (dblNCount >= 2) {
+            return {false, "", "Ketenes, carbon dioxide/disulfide analogues, and other unsupported cumulated double-bond systems are not supported in this phase."};
         }
     }
 
@@ -23263,6 +23338,8 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                 carbonSulfinamide[cNeighbors[0]] = static_cast<int>(i);
             } else if (sglC == 1 && node.neighbors.size() == 1 && node.totalH >= 1) {
                 carbonThiol[cNeighbors[0]] = static_cast<int>(i);
+            } else if (isChalcogenocyanateChalcogen(g, static_cast<int>(i), -1)) {
+                // Thiocyanato (-SCN) substituent
             } else if ((sglC + sglN) == 2 && dblO == 0 && sglO_OH == 0 && sglS == 0 && node.neighbors.size() == 2) {
                 thioetherSulfurs.insert(static_cast<int>(i));
             } else if (dblO == 1 && sglC == 2 && node.neighbors.size() == 3) {
@@ -23511,6 +23588,8 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                     carbonBorinicAcid[c] = static_cast<int>(i);
                 }
                 allBorinicAcids.insert(static_cast<int>(i));
+            } else if (isDialkoxyboranylBoron(g, static_cast<int>(i), -1, {})) {
+                // Dialkoxyboranyl (-B(OR)2) substituent
             } else {
                 return {false, "", "Boron-containing groups other than boronic and borinic acids are not supported in this phase."};
             }
@@ -23532,7 +23611,7 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
             }
             if (sglC == 1 && node.neighbors.size() == 1 && node.totalH >= 1) {
                 carbonSelenol[cNeighbors[0]] = static_cast<int>(i);
-            } else if (sglC == 2 && node.neighbors.size() == 2) {
+            } else if (sglC == 2 && node.neighbors.size() == 2 && !isChalcogenocyanateChalcogen(g, static_cast<int>(i), -1)) {
                 selenoetherSeleniums.insert(static_cast<int>(i));
             } else if (dblO == 1 && sglC == 2 && node.neighbors.size() == 3) {
                 selenoxideSeleniums.insert(static_cast<int>(i));
@@ -23563,7 +23642,7 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
             }
             if (sglC == 1 && node.neighbors.size() == 1 && node.totalH >= 1) {
                 carbonTellurol[cNeighbors[0]] = static_cast<int>(i);
-            } else if (sglC == 2 && node.neighbors.size() == 2) {
+            } else if (sglC == 2 && node.neighbors.size() == 2 && !isChalcogenocyanateChalcogen(g, static_cast<int>(i), -1)) {
                 telluroetherTelluriums.insert(static_cast<int>(i));
             } else if (dblO == 1 && sglC == 2 && node.neighbors.size() == 3) {
                 telluroxideTelluriums.insert(static_cast<int>(i));
@@ -27829,6 +27908,7 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                         carbonGroup[i] = GroupType::AMIDE;
                     }
                 } else if (!tripleN.empty()) {
+                    if (isChalcogenocyanateCarbon(g, static_cast<int>(i))) continue;
                     int singleC = 0;
                     for (int nei : node.neighbors) {
                         if (g.nodes[nei].atomicNumber == 6) singleC++;
@@ -28274,6 +28354,7 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
         if (!section5CompletenessFailed) {
 
         auto isNonPrincipalNitrile = [&](int idx) -> bool {
+            if (isChalcogenocyanateCarbon(g, idx)) return true;
             return winningType != GroupType::NITRILE &&
                    carbonGroup.count(idx) &&
                    carbonGroup.at(idx) == GroupType::NITRILE;
@@ -28486,6 +28567,8 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                         } else if (nz == 6) {
                             subName = nameBranchGraph(g, nei, c, allSSSRRings, chainSet, {}, nullptr, mol);
                             if (subName.startsWith("(")) subName = subName.mid(1);
+                        } else if ((nz == 16 || nz == 34 || nz == 52) && isChalcogenocyanateChalcogen(g, nei, c)) {
+                            subName = chalcogenocyanatePrefixForZ(nz);
                         }
                         if (!subName.isEmpty()) {
                             sig.namedSubstituents.push_back({subName, locant});
@@ -28896,7 +28979,9 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                     return wrapCompoundSuffix(alkylName, suffix);
                 };
 
-                if (z == 16 && (thioetherSulfurs.count(nei) || sulfoxideSulfurs.count(nei) || sulfoneSulfurs.count(nei))) {
+                if ((z == 16 || z == 34 || z == 52) && isChalcogenocyanateChalcogen(g, nei, cNode)) {
+                    locantSubstituents[locant].append(chalcogenocyanatePrefixForZ(z));
+                } else if (z == 16 && (thioetherSulfurs.count(nei) || sulfoxideSulfurs.count(nei) || sulfoneSulfurs.count(nei))) {
                     int alkylNei = -1;
                     for (int oNei : g.nodes[nei].neighbors) {
                         if (oNei != cNode && (thioetherSulfurs.count(nei) || g.nodes[oNei].atomicNumber == 6)) {
