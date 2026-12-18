@@ -1476,9 +1476,13 @@ QString nameSubstituentSubtree(
             }
         }
     } else if (nZ == 8 && order == 1) {
-        subName = tryNameAcyloxySubstituent(rootIdx, parentIdx, g, ctx.allIndependentRings, ctx.mol,
-                                              ctx.stereoByGraphId, ctx.handledBranchStereoIds,
-                                              bondStereo, ctx.handledBranchBonds);
+        if (isChalcogenocyanateChalcogen(g, rootIdx, parentIdx)) {
+            subName = chalcogenocyanatePrefixForZ(8);
+        } else {
+            subName = tryNameAcyloxySubstituent(rootIdx, parentIdx, g, ctx.allIndependentRings, ctx.mol,
+                                                  ctx.stereoByGraphId, ctx.handledBranchStereoIds,
+                                                  bondStereo, ctx.handledBranchBonds);
+        }
         if (subName.isEmpty() && g.nodes[rootIdx].neighbors.size() == 2) {
             int cAcyl = -1;
             for (int oNei : g.nodes[rootIdx].neighbors) {
@@ -5520,6 +5524,9 @@ QString nameBranchGraph(const Graph &g, int rootIdx, int parentIdx, const std::v
     }
 
     if (rZ == 8) {
+        if (isChalcogenocyanateChalcogen(g, rootIdx, parentIdx)) {
+            return chalcogenocyanatePrefixForZ(8);
+        }
         // A double bond back to parentIdx means this O is a carbonyl
         // oxygen (a ring/chain carbon's own exocyclic =O), not an ether or
         // hydroxyl -- the correct substituent name is "oxo", matching the
@@ -6941,6 +6948,9 @@ QString simpleRingSubstituentName(const Graph &g, int ringAtom, int exoNei,
         return QStringLiteral("nitro");
     }
     if (rZ == 8 && g.nodes[exoNei].neighbors.size() == 2) {
+        if (isChalcogenocyanateChalcogen(g, exoNei, ringAtom)) {
+            return chalcogenocyanatePrefixForZ(8);
+        }
         for (int nn : g.nodes[exoNei].neighbors) {
             if (nn != ringAtom && isNitroNitrogen(nn, exoNei, g)) {
                 return QStringLiteral("nitrooxy");
@@ -7504,7 +7514,11 @@ static FunctionalGroupClassification classifyFunctionalGroups(
                 else if (nZ == 8 && order == 1) {
                     bool isRingBond = (ringNodeSet.count(static_cast<int>(i)) && ringNodeSet.count(nei)) ||
                                       (allSSSRNodesScan.count(static_cast<int>(i)) && allSSSRNodesScan.count(nei));
-                    if (!isRingBond) singleO.push_back(nei);
+                    if (isChalcogenocyanateChalcogen(g, nei, static_cast<int>(i))) {
+                        pseudohalides.push_back(nei);
+                    } else if (!isRingBond) {
+                        singleO.push_back(nei);
+                    }
                 }
                 else if (nZ == 7 && order == 1) {
                     bool isNitroIsoOrAzide = false;
@@ -7957,7 +7971,8 @@ static FunctionalGroupClassification classifyFunctionalGroups(
             if (node.neighbors.size() == 2 && node.bondOrders[0] == 1 && node.bondOrders[1] == 1) {
                 int n1 = node.neighbors[0];
                 int n2 = node.neighbors[1];
-                if (g.nodes[n1].atomicNumber == 6 && g.nodes[n2].atomicNumber == 6) {
+                if (g.nodes[n1].atomicNumber == 6 && g.nodes[n2].atomicNumber == 6 &&
+                    !isChalcogenocyanateChalcogen(g, static_cast<int>(i), -1)) {
                     etherOxygens.insert(node.id);
                 }
             }
@@ -13628,7 +13643,9 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                       if (!isEndoRingCN) doubleN.push_back(nei);
                   }
                     else if (nZ == 8 && order == 1) {
-                        if (!(allSSSRNodes.count(static_cast<int>(i)) && allSSSRNodes.count(nei))) {
+                        if (isChalcogenocyanateChalcogen(g, nei, static_cast<int>(i))) {
+                            pseudohalides.push_back(nei);
+                        } else if (!(allSSSRNodes.count(static_cast<int>(i)) && allSSSRNodes.count(nei))) {
                             singleO.push_back(nei);
                         }
                     }
@@ -14243,7 +14260,8 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                 if (node.neighbors.size() == 2 && node.bondOrders[0] == 1 && node.bondOrders[1] == 1) {
                     int n1 = node.neighbors[0];
                     int n2 = node.neighbors[1];
-                    if (g.nodes[n1].atomicNumber == 6 && g.nodes[n2].atomicNumber == 6) {
+                    if (g.nodes[n1].atomicNumber == 6 && g.nodes[n2].atomicNumber == 6 &&
+                        !isChalcogenocyanateChalcogen(g, static_cast<int>(i), -1)) {
                         etherOxygens.insert(node.id);
                     }
                 }
@@ -14696,13 +14714,13 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                                 }
                             }
                             if (subName.startsWith("(")) subName = subName.mid(1);
+                        } else if ((nz == 8 || nz == 16 || nz == 34 || nz == 52) && isChalcogenocyanateChalcogen(g, nei, c)) {
+                            subName = chalcogenocyanatePrefixForZ(nz);
                         } else if (nz == 8 || nz == 7) {
                             subName = (nz == 8) ? "hydroxy" : "amino";
                         } else if (nz == 6) {
                             subName = nameBranchGraph(g, nei, c, allSSSRRings, chainSet, {}, nullptr, mol);
                             if (subName.startsWith("(")) subName = subName.mid(1);
-                        } else if ((nz == 16 || nz == 34 || nz == 52) && isChalcogenocyanateChalcogen(g, nei, c)) {
-                            subName = chalcogenocyanatePrefixForZ(nz);
                         }
                         if (!subName.isEmpty()) {
                             sig.namedSubstituents.push_back({subName, locant});
@@ -15113,7 +15131,7 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
                     return wrapCompoundSuffix(alkylName, suffix);
                 };
 
-                if ((z == 16 || z == 34 || z == 52) && isChalcogenocyanateChalcogen(g, nei, cNode)) {
+                if ((z == 8 || z == 16 || z == 34 || z == 52) && isChalcogenocyanateChalcogen(g, nei, cNode)) {
                     locantSubstituents[locant].append(chalcogenocyanatePrefixForZ(z));
                 } else if (z == 16 && (thioetherSulfurs.count(nei) || sulfoxideSulfurs.count(nei) || sulfoneSulfurs.count(nei))) {
                     int alkylNei = -1;

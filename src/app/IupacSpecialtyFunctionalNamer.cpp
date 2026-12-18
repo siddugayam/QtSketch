@@ -273,7 +273,7 @@ bool isChalcogenocyanateCarbon(const Graph &g, int cIdx) {
         const GraphNode &nn = g.nodes[nb];
         if (nn.atomicNumber == 7 && ord == 3 && nn.neighbors.size() == 1 && nn.totalH == 0) {
             nTerm = nb;
-        } else if ((nn.atomicNumber == 16 || nn.atomicNumber == 34 || nn.atomicNumber == 52) &&
+        } else if ((nn.atomicNumber == 8 || nn.atomicNumber == 16 || nn.atomicNumber == 34 || nn.atomicNumber == 52) &&
                    ord == 1 && nn.neighbors.size() == 2 && nn.totalH == 0 &&
                    nn.bondOrders[0] == 1 && nn.bondOrders[1] == 1) {
             chalcIdx = nb;
@@ -292,7 +292,7 @@ bool isChalcogenocyanateChalcogen(const Graph &g, int chalcIdx, int parentCarbon
     if (!isValidIdx(g, chalcIdx)) return false;
     const GraphNode &hn = g.nodes[chalcIdx];
     const int z = hn.atomicNumber;
-    if ((z != 16 && z != 34 && z != 52) || hn.totalH != 0 || hn.neighbors.size() != 2 ||
+    if ((z != 8 && z != 16 && z != 34 && z != 52) || hn.totalH != 0 || hn.neighbors.size() != 2 ||
         hn.bondOrders[0] != 1 || hn.bondOrders[1] != 1) {
         return false;
     }
@@ -306,6 +306,7 @@ bool isChalcogenocyanateChalcogen(const Graph &g, int chalcIdx, int parentCarbon
 }
 
 QString chalcogenocyanatePrefixForZ(int chalcZ) {
+    if (chalcZ == 8) return QStringLiteral("cyanato");
     if (chalcZ == 16) return QStringLiteral("thiocyanato");
     if (chalcZ == 34) return QStringLiteral("selenocyanato");
     if (chalcZ == 52) return QStringLiteral("tellurocyanato");
@@ -374,5 +375,6 @@ bool tryNameSpecialtyFunctionalParent(const SpecialtyNamerContext &ctx, IupacRes
     if (tryNameOrganoseleniumOxoacid(ctx, outResult)) return true;
     if (tryNamePhosphorusOrImidateParent(ctx, outResult)) return true;
     if (tryNameSulfurAzideAnhydrideEsterOrImidoyl(ctx, outResult)) return true;
+    if (tryNameThiocarbamateSulfoximinePhosphothioOxime(ctx, outResult)) return true;
     return false;
 }
