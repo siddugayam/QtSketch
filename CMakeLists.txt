@@ -189,6 +189,22 @@ set(IUPAC_NAMING_SOURCES
     src/app/IupacBranchGraphPrimaryPathNamer.cpp
     src/app/IupacBranchGraphFallbackPreflight.cpp
     src/app/IupacBranchGraphFallbackEval.cpp
+    src/app/IupacEarlyAtomGroupHelpers.cpp
+    src/app/IupacAcyloxyStereoHelpers.cpp
+    src/app/IupacAmidoChalcogenHelpers.cpp
+    src/app/IupacFusedSubstituentHelpers.cpp
+    src/app/IupacFunctionalGroupAcylScan.cpp
+    src/app/IupacFunctionalGroupFinalize.cpp
+    src/app/IupacChainParentSeniorDispatch.cpp
+    src/app/IupacNaphthaleneScorer.cpp
+    src/app/IupacNaphthaleneAssembler.cpp
+    src/app/IupacFusedParentContextPrep.cpp
+    src/app/IupacMonoSpiroCandidateBuilder.cpp
+    src/app/IupacMonoSpiroParentAssembler.cpp
+    src/app/IupacFusedParentAssembler.cpp
+    src/app/IupacSubstitutedRetainedParentNamer.cpp
+    src/app/IupacVonBaeyerParentAssembler.cpp
+    src/app/IupacFusedSpiroParentAssembler.cpp
     src/app/retained/HydrocarbonFamily.h src/app/retained/HydrocarbonFamily.cpp
     src/app/retained/QuinolineFamily.h src/app/retained/QuinolineFamily.cpp
     src/app/retained/IndoleFamily.h src/app/retained/IndoleFamily.cpp

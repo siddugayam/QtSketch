@@ -77,3 +77,36 @@
   - `OPSIN 2.8.0` InChIKey roundtrip (`WS2_P19`): `47/47` exact match
   - `FDA 3,311` corpus (`v165_audit.tsv -> v166_audit.tsv`): `3,268/3,311` named (`diffs = 0`, `gains = 0`, `losses = 0`)
   - `Beyond-FDA 132` corpus (`beyond_fda_v165_out.tsv -> beyond_fda_v166_out.tsv`): `128/132` named (`diffs = 0`, `gains = 0`, `losses = 0`)
+
+## 6. Verified WS3 (v167) Scorecard
+
+- **Git state:** Phase 19 WS2 (`v166`) committed locally at `677f9725` (`phase10-iupac`, not pushed); Phase 19 WS3 (`v167`) verified and left uncommitted in working tree (`tests/data/iupac/golden/baseline.csv` and `src/app/IupacChargedNamer.cpp` untouched).
+- **Sub-15k `IupacNamer.cpp` modular extraction (`16` new core naming modules registered in `CMakeLists.txt`):**
+  1. `IupacEarlyAtomGroupHelpers.cpp` (`356` lines / `297` NCLOC): InChIKey lookup, halogen prefixes/words, isocyanate/nitroso/azide/nitro/hydrazinyl/azo/acyl-cyanide/peroxy-acid/plain-benzene helpers
+  2. `IupacAcyloxyStereoHelpers.cpp` (`299` lines / `248` NCLOC): compound suffix wrapping, acyloxy substituent namer, CIP/cis-trans stereo detection, multiplied complex substituent formatting
+  3. `IupacAmidoChalcogenHelpers.cpp` (`262` lines / `254` NCLOC): amido substituent namer, `-SF5` detector, chalcogen oxidation-state classifier, sulfonamide/sulfinamide mappers
+  4. `IupacFusedSubstituentHelpers.cpp` (`358` lines / `316` NCLOC): simple ring substituent namer, branch stereo/CIP guard, fused-ring substituent namer, substituted pyridinium cut namer
+  5. `IupacFunctionalGroupAcylScan.cpp` (`258` lines / `252` NCLOC): carbon `C=O` ester/acid/acyl-halide/amide/hydrazide/rootless classification pass (`iupacClassifyCarbonDoubleO`)
+  6. `IupacFunctionalGroupFinalize.cpp` (`486` lines / `443` NCLOC): non-carbonyl carbon/ether classification pass and molecular seniority winner selection (`iupacClassifyFunctionalGroupsImpl`)
+  7. `IupacChainParentSeniorDispatch.cpp` (`382` lines / `367` NCLOC): ring `N`-acyl methanone namer, senior chain-parent dispatcher, ring-substituted chain parent helper
+  8. `IupacNaphthaleneScorer.cpp` (`355` lines / `306` NCLOC): substituted/hetero naphthalene peripheral orientation enumerator and candidate scorer
+  9. `IupacNaphthaleneAssembler.cpp` (`250` lines / `232` NCLOC): winning naphthalene name/stereo/suffix assembler (`iupacNameNaphthaleneFusion`)
+  10. `IupacFusedParentContextPrep.cpp` (`317` lines / `282` NCLOC): fused/polycyclic parent principal group and substituent extractor + acyclic chain seniority guard
+  11. `IupacMonoSpiroCandidateBuilder.cpp` (`156` lines / `150` NCLOC): monocyclic spiro substituent collector and Hantzsch-Widman/von Baeyer candidate scorer
+  12. `IupacMonoSpiroParentAssembler.cpp` (`328` lines / `301` NCLOC): two-ring spiro parent selector and name/stereo assembler
+  13. `IupacFusedParentAssembler.cpp` (`369` lines / `344` NCLOC): fused-parent stem/substituent/stereo assembly, multiplicative-attachment locant capture, and component statistics
+  14. `IupacSubstitutedRetainedParentNamer.cpp` (`227` lines / `216` NCLOC): substituted retained ring system decomposition and selection
+  15. `IupacVonBaeyerParentAssembler.cpp` (`416` lines / `383` NCLOC): bicyclic and polycyclic von Baeyer system graph builder and assembler
+  16. `IupacFusedSpiroParentAssembler.cpp` (`340` lines / `320` NCLOC): fused-plus-spiro ring system assembly
+- **Static analysis & modularity:**
+  - `cppcheck --enable=warning,style,performance --suppress=useStlAlgorithm --suppress=noExplicitConstructor:src/app/NamingTypes.h` (all `16` new `.cpp` modules): `0` findings
+  - `IupacNamer.cpp`: `18,211 -> 13,573` lines (`< 15,000` target satisfied with `1,427` lines headroom)
+  - `MODULAR_AUDIT (79 files)`: `max_ncloc = 466 <= 470`, `bad_params = []` (`<= 6` parameters)
+  - `HYGIENE_HITS`: `0`
+- **Test & benchmark results (`WS3_P19`: `25` OPSIN-verified positive cases x `5` seeds + `2` negative pins):**
+  - `iupac_namer_test.exe`: `4,040 passed, 0 failed` (`+52` `WS3_P19` checks)
+  - `iupac_golden_test.exe` (`IUPAC_GOLDEN_DETERMINISM=1`): `809 passed, 0 failed, 0 pin mismatches` (`3,121` determinism seeds verified, `924` skipped, `0` known pre-existing failures)
+  - `CTest`: `30/30` non-golden/non-namer targets passed (`32/32` total)
+  - `OPSIN 2.8.0` InChIKey roundtrip (`WS3_P19`): `25/25` exact match
+  - `FDA 3,311` corpus (`v166_audit.tsv -> v167_audit.tsv`): `3,268/3,311` named (`diffs = 0`, `gains = 0`, `losses = 0`)
+  - `Beyond-FDA 132` corpus (`beyond_fda_v166_out.tsv -> beyond_fda_v167_out.tsv`): `128/132` named (`diffs = 0`, `gains = 0`, `losses = 0`)

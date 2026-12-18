@@ -17635,6 +17635,135 @@ int main() {
         }
     }
 
+    // Phase 19 WS3 (v167): Core modular extraction regression & determinism coverage (sub-15k IupacNamer.cpp).
+    {
+        struct Ws3P19Case {
+            const char *label;
+            const char *smiles;
+            const char *expected;
+            int minPermSeeds;
+        };
+        const std::vector<Ws3P19Case> ws3P19Cases = {
+            {"WS3_P19 EARLY_FLUOROCYHEX", "FC1CCC(C(=O)O)CC1", "4-fluorocyclohexanecarboxylic acid", 5},
+            {"WS3_P19 EARLY_ISOCYANATO", "O=C=Nc1ccc(C(=O)O)cc1", "4-isocyanatobenzenecarboxylic acid", 5},
+            {"WS3_P19 EARLY_AZIDO", "[N-]=[N+]=Nc1ccc(C(=O)O)cc1", "4-azidobenzenecarboxylic acid", 5},
+            {"WS3_P19 ACYLOXY_PROPANOYLOXY", "CCC(=O)Oc1ccc(C(=O)O)cc1", "4-propanoyloxybenzenecarboxylic acid", 5},
+            {"WS3_P19 STEREO_3S_CHLOROBUTANOIC", "C[C@H](Cl)CC(=O)O", "(3S)-3-chlorobutanoic acid", 5},
+            {"WS3_P19 AMIDO_PROPANAMIDO", "CCC(=O)Nc1ccc(C(=O)O)cc1", "4-propanamidobenzenecarboxylic acid", 5},
+            {"WS3_P19 SF5_BENZOIC", "FS(F)(F)(F)(F)c1ccc(C(=O)O)cc1", "4-(pentafluoro-lambda6-sulfanyl)benzenecarboxylic acid", 5},
+            {"WS3_P19 FUSEDSUB_2ETHYLNAPH", "CCc1ccc2ccccc2c1", "2-ethylnaphthalene", 5},
+            {"WS3_P19 PYRIDINIUM_CUT_PROPANOIC", "O=C(O)CC[n+]1ccc(C)cc1", "3-(4-methylpyridin-1-ium-1-yl)propanoic acid", 5},
+            {"WS3_P19 FG_METHOXY_OXOBUTANOIC", "COC(=O)CCC(=O)O", "4-methoxy-4-oxobutanoic acid", 5},
+            {"WS3_P19 FG_AMINO_OXOBUTANOIC", "NC(=O)CCC(=O)O", "4-amino-4-oxobutanoic acid", 5},
+            {"WS3_P19 FG_3CYANOPROPANOIC", "N#CCCC(=O)O", "3-cyanopropanoic acid", 5},
+            {"WS3_P19 FG_4OXOBUTANOIC", "O=CCCC(=O)O", "4-oxobutanoic acid", 5},
+            {"WS3_P19 CHAIN_NMETHYL_CYHEX_AMIDE", "CNC(=O)CC1CCCCC1", "N-methyl-2-cyclohexylethanamide", 5},
+            {"WS3_P19 CHAIN_NETHYL_PHENYL_AMIDE", "O=C(CCc1ccccc1)NCC", "N-ethyl-3-phenylpropanamide", 5},
+            {"WS3_P19 NAPHTH_6CHLORO_2OL", "Oc1ccc2cc(Cl)ccc2c1", "6-chloronaphthalen-2-ol", 5},
+            {"WS3_P19 NAPHTH_6METHYL_2ACID", "OC(=O)c1ccc2cc(C)ccc2c1", "6-methylnaphthalene-2-carboxylic acid", 5},
+            {"WS3_P19 NAPHTH_2CARBOXAMIDE", "CNC(=O)c1ccc2ccccc2c1", "N-methylnaphthalene-2-carboxamide", 5},
+            {"WS3_P19 SPIRO_3METHYL_UNDECANE", "CC1CCC2(CCCCC2)CC1", "3-methylspiro[5.5]undecane", 5},
+            {"WS3_P19 SPIRO_DECANE_8ACID", "OC(=O)C1CCC2(CCCC2)CC1", "spiro[4.5]decane-8-carboxylic acid", 5},
+            {"WS3_P19 RETAINED_2METHYLINDOLE", "Cc1cc2ccccc2[nH]1", "2-methylindole", 5},
+            {"WS3_P19 RETAINED_6CHLOROQUINOLINE", "Clc1ccc2ncccc2c1", "6-chloroquinoline", 5},
+            {"WS3_P19 VB_1METHYLBICYCLO222", "CC12CCC(CC1)CC2", "1-methylbicyclo[2.2.2]octane", 5},
+            {"WS3_P19 VB_TRICYCLO_ADAMANTANE_ACID", "O=C(O)C12CC3CC(CC(C3)C1)C2", "tricyclo[3.3.1.1^{3,7}]decane-1-carboxylic acid", 5},
+            {"WS3_P19 FUSEDSPIRO_BENZOFURAN", "C1CCC2(CC1)Cc1ccccc1O2", "2,3-dihydrospiro[benzofuran-2,1'-cyclohexane]", 5},
+        };
+        for (const auto &c : ws3P19Cases) {
+            int mol = indigoLoadMoleculeFromString(c.smiles);
+            IupacResult res = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            if (mol >= 0) indigoFree(mol);
+            const QString expQ = QString::fromUtf8(c.expected);
+            if (res.success && res.name == expQ) {
+                std::cout << "[PASS] " << c.label << ": " << res.name.toStdString() << "\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] " << c.label << " expected='" << c.expected
+                          << "' got='" << res.name.toStdString()
+                          << "' err='" << res.error.toStdString() << "'\n";
+                failed++;
+            }
+
+            if (c.minPermSeeds <= 0) continue;
+            bool detOk = true;
+            std::string detDetail;
+            int mOrig = indigoLoadMoleculeFromString(c.smiles);
+            const int nAtoms = (mOrig > 0) ? indigoCountAtoms(mOrig) : 0;
+            const char *origInchiRaw = (mOrig > 0) ? indigoInchiGetInchi(mOrig) : nullptr;
+            const std::string origKey = origInchiRaw
+                ? (indigoInchiGetInchiKey(origInchiRaw) ? indigoInchiGetInchiKey(origInchiRaw) : "")
+                : "";
+            int verifiedSeeds = 0;
+            std::set<std::vector<int>> seenPerms;
+            if (nAtoms > 0) {
+                std::vector<int> identity(nAtoms);
+                for (int i = 0; i < nAtoms; ++i) identity[i] = i;
+                seenPerms.insert(std::move(identity));
+            }
+            for (int seed = 1; seed <= 30 && verifiedSeeds < c.minPermSeeds && detOk; ++seed) {
+                std::vector<int> perm(nAtoms);
+                for (int i = 0; i < nAtoms; ++i) perm[i] = i;
+                unsigned long long rng = 0x9E3779B97F4A7C15ULL ^ (static_cast<unsigned long long>(seed) * 0xBF58476D1CE4E5B9ULL);
+                for (int i = nAtoms - 1; i > 0; --i) {
+                    rng ^= rng >> 12;
+                    rng ^= rng << 25;
+                    rng ^= rng >> 27;
+                    int j = static_cast<int>((rng * 0x2545F4914F6CDD1DULL) % static_cast<unsigned long long>(i + 1));
+                    std::swap(perm[i], perm[j]);
+                }
+                if (!seenPerms.insert(perm).second) continue;
+                int mSub = indigoGetSubmolecule(mOrig, nAtoms, perm.data());
+                int mClone = (mSub > 0) ? indigoClone(mSub) : -1;
+                if (mSub > 0) indigoFree(mSub);
+                if (mClone <= 0) { detOk = false; detDetail = "clone failed"; break; }
+                if (!origKey.empty()) {
+                    const char *pInchiRaw = indigoInchiGetInchi(mClone);
+                    const std::string pKey = pInchiRaw
+                        ? (indigoInchiGetInchiKey(pInchiRaw) ? indigoInchiGetInchiKey(pInchiRaw) : "")
+                        : "";
+                    if (pKey != origKey) { indigoFree(mClone); continue; }
+                }
+                verifiedSeeds++;
+                IupacResult rSeed = IupacNamer::generateName(mClone);
+                indigoFree(mClone);
+                if (!rSeed.success || rSeed.name != expQ) {
+                    detOk = false;
+                    detDetail = "seed=" + std::to_string(seed) + " got='" + rSeed.name.toStdString() + "'";
+                    break;
+                }
+            }
+            if (mOrig >= 0) indigoFree(mOrig);
+            if (detOk && verifiedSeeds < c.minPermSeeds) {
+                detOk = false;
+                detDetail = "only " + std::to_string(verifiedSeeds) + " verified";
+            }
+            if (detOk) {
+                std::cout << "[PASS] " << c.label << " determinism\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] " << c.label << " determinism: " << detDetail << "\n";
+                failed++;
+            }
+        }
+        const std::vector<std::pair<const char *, const char *>> ws3P19Neg = {
+            {"WS3_P19 NEG_ACYL_CYANIDE_PIN", "CCCC(=O)C#N"},
+            {"WS3_P19 NEG_PEROXY_ACID_PIN", "CC(=O)OO"},
+        };
+        for (const auto &ng : ws3P19Neg) {
+            int mol = indigoLoadMoleculeFromString(ng.second);
+            IupacResult res = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            if (mol >= 0) indigoFree(mol);
+            if (!res.success) {
+                std::cout << "[PASS] " << ng.first << " refused\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] " << ng.first << " unexpectedly named: " << res.name.toStdString() << "\n";
+                failed++;
+            }
+        }
+    }
+
     std::cout << "\nSummary: " << passed << " passed, " << failed << " failed.\n";
     indigoInchiDispose(sid);
     indigoReleaseSessionId(sid);
