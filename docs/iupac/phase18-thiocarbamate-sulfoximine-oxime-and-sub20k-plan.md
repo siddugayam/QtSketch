@@ -55,3 +55,27 @@
   - `OPSIN 2.8.0` InChIKey roundtrip (`WS1_P18`): `35/35` exact match
   - `FDA 3,311` corpus: `3,268/3,311` named (`diffs = 0`, `gains = 0`, `losses = 0`)
   - `Beyond-FDA 132` corpus: `128/132` named (`diffs = 0`, `gains = 0`, `losses = 0`)
+
+## 5. Verified WS2 (v163) Scorecard
+
+- **Git state:** Phase 18 WS1 (`v162`) committed at `ac55a936` and pushed to `origin/phase10-iupac`; Phase 18 WS2 (`v163`) verified and left uncommitted in working tree (`tests/data/iupac/golden/baseline.csv` and `src/app/IupacChargedNamer.cpp` untouched).
+- **Functional classes added (5 families, 38 positive OPSIN-verified cases + 6 negative pins):**
+  1. `N`-Substituted carbamoyl & thiocarbamoyl halides (`IupacSpecialtyCarbamoylTelluriumNamer.cpp`, preserving `NC(=O)Cl`/`NC(=S)Cl` pins)
+  2. Phosphinic amides & phosphonic diamides (with canonical `N` vs `N'` orientation tie-breaking)
+  3. Organotellurium oxoacids (tellurinic & telluronic acids)
+  4. Seleninate & selenonate esters (`O`-organyl alkaneseleninates/areneseleninates and selenonates)
+  5. Symmetrical `N,N'`-substituted sulfuric diamides (`NS(=O)(=O)N` pin and unsymmetrical sulfamides preserved)
+- **Static analysis & modularity:**
+  - `cppcheck --enable=warning,style,performance --suppress=useStlAlgorithm` (`IupacSpecialtyCarbamoylTelluriumNamer.cpp`, `IupacSpecialtyFunctionalNamer.cpp`): `0` findings
+  - `IupacSpecialtyCarbamoylTelluriumNamer.cpp`: `502` lines (`466` NCLOC `<= 470`)
+  - `IupacSpecialtyFunctionalNamer.cpp`: `381` lines (`349` NCLOC)
+  - `MODULAR_AUDIT (44 files)`: `max_ncloc = 466 <= 470`, `bad_params = []`
+  - `HYGIENE_HITS`: `0`
+  - `IupacNamer.cpp`: `24,008` lines (`< 25,000`)
+- **Test & benchmark results:**
+  - `iupac_namer_test.exe`: `3,732 passed, 0 failed`
+  - `iupac_golden_test.exe` (`IUPAC_GOLDEN_DETERMINISM=1`): `809 passed, 0 failed, 0 pin mismatches` (`3,121` determinism seeds verified)
+  - `CTest`: `30/30` non-golden/non-namer targets passed (`32/32` total)
+  - `OPSIN 2.8.0` InChIKey roundtrip (`WS2_P18`): `38/38` exact match
+  - `FDA 3,311` corpus: `3,268/3,311` named (`diffs = 0`, `gains = 0`, `losses = 0`)
+  - `Beyond-FDA 132` corpus: `128/132` named (`diffs = 0`, `gains = 0`, `losses = 0`)

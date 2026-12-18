@@ -131,6 +131,7 @@ set(IUPAC_NAMING_SOURCES
     src/app/IupacSpecialtySulfurAcylNamer.cpp
     src/app/IupacSpecialtyHeteroatomNamer.cpp
     src/app/IupacSpecialtyThiocarbamateOximeNamer.cpp
+    src/app/IupacSpecialtyCarbamoylTelluriumNamer.cpp
     src/app/IupacHeteroParentNamer.cpp
     src/app/IupacDinuclearOxoacidNamer.cpp
     src/app/IupacOniumSaltNamer.h
