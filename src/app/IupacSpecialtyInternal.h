@@ -35,5 +35,6 @@ bool tryNamePhosphorusOrImidateParent(const SpecialtyNamerContext &ctx, IupacRes
 bool tryNameSulfurAzideAnhydrideEsterOrImidoyl(const SpecialtyNamerContext &ctx, IupacResult &outResult);
 bool tryNameThiocarbamateSulfoximinePhosphothioOxime(const SpecialtyNamerContext &ctx, IupacResult &outResult);
 bool tryNameCarbamoylPhosphamideTelluriumSeleninateSulfamide(const SpecialtyNamerContext &ctx, IupacResult &outResult);
+bool tryNameSulfatePhosphiteSulfenylThioimidate(const SpecialtyNamerContext &ctx, IupacResult &outResult);
 
 } // namespace specialty_internal

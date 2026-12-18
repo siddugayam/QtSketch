@@ -17268,6 +17268,190 @@ int main() {
         }
     }
 
+    // Phase 19 WS1 (v165): Sulfates/sulfites, sulfenyl/selenenyl halides, thiosulfinates, P(III) oxyesters, N-thioimidates.
+    {
+        struct Ws1P19Case {
+            const char *label;
+            const char *smiles;
+            const char *expected;
+            int minPermSeeds;
+        };
+        const std::vector<Ws1P19Case> ws1P19Cases = {
+            {"WS1_P19 SULFATE_DIME", "COS(=O)(=O)OC", "dimethyl sulfate", 5},
+            {"WS1_P19 SULFATE_DIET", "CCOS(=O)(=O)OCC", "diethyl sulfate", 5},
+            {"WS1_P19 SULFATE_ETME", "COS(=O)(=O)OCC", "ethyl methyl sulfate", 5},
+            {"WS1_P19 SULFATE_BISCL", "ClCCOS(=O)(=O)OCCCl", "bis(2-chloroethyl) sulfate", 5},
+            {"WS1_P19 SULFATE_CL_ME", "ClCCOS(=O)(=O)OC", "2-chloroethyl methyl sulfate", 5},
+            {"WS1_P19 SULFATE_DIPH", "c1ccccc1OS(=O)(=O)Oc2ccccc2", "diphenyl sulfate", 5},
+            {"WS1_P19 SULFATE_MEPH", "COS(=O)(=O)Oc1ccccc1", "methyl phenyl sulfate", 5},
+            {"WS1_P19 SULFATE_BIS4NO2PH", "O=[N+]([O-])c1ccc(OS(=O)(=O)Oc2ccc([N+](=O)[O-])cc2)cc1", "bis(4-nitrophenyl) sulfate", 5},
+            {"WS1_P19 SULFITE_DIME", "COS(=O)OC", "dimethyl sulfite", 5},
+            {"WS1_P19 SULFITE_DIET", "CCOS(=O)OCC", "diethyl sulfite", 5},
+            {"WS1_P19 SULFITE_DIPH", "c1ccccc1OS(=O)Oc2ccccc2", "diphenyl sulfite", 5},
+            {"WS1_P19 SULFENYL_ME_CL", "CSCl", "methanesulfenyl chloride", 5},
+            {"WS1_P19 SULFENYL_ET_CL", "CCSCl", "ethanesulfenyl chloride", 5},
+            {"WS1_P19 SULFENYL_TBUT_CL", "CC(C)(C)SCl", "2-methylpropane-2-sulfenyl chloride", 5},
+            {"WS1_P19 SULFENYL_PH_CL", "c1ccccc1SCl", "benzenesulfenyl chloride", 5},
+            {"WS1_P19 SULFENYL_4NO2PH_CL", "O=[N+]([O-])c1ccc(SCl)cc1", "4-nitrobenzene-1-sulfenyl chloride", 5},
+            {"WS1_P19 SULFENYL_24DINO2PH_CL", "O=[N+]([O-])c1ccc(SCl)c([N+](=O)[O-])c1", "2,4-dinitrobenzene-1-sulfenyl chloride", 5},
+            {"WS1_P19 SULFENYL_NAPH_CL", "c1ccc2cc(SCl)ccc2c1", "naphthalene-2-sulfenyl chloride", 5},
+            {"WS1_P19 SELENENYL_ME_CL", "C[Se]Cl", "methaneselenenyl chloride", 5},
+            {"WS1_P19 SELENENYL_PH_CL", "c1ccccc1[Se]Cl", "benzeneselenenyl chloride", 5},
+            {"WS1_P19 SELENENYL_4CLPH_BR", "Clc1ccc([Se]Br)cc1", "4-chlorobenzene-1-selenenyl bromide", 5},
+            {"WS1_P19 THIOSULFINATE_MEME", "CS(=O)SC", "S-methyl methanesulfinothioate", 5},
+            {"WS1_P19 THIOSULFINATE_MEET", "CCS(=O)SC", "S-methyl ethanesulfinothioate", 5},
+            {"WS1_P19 THIOSULFINATE_ETPH", "c1ccccc1S(=O)SCC", "S-ethyl benzenesulfinothioate", 5},
+            {"WS1_P19 THIOSULFINATE_PH4MEPH", "Cc1ccc(cc1)S(=O)Sc2ccccc2", "S-phenyl 4-methylbenzene-1-sulfinothioate", 5},
+            {"WS1_P19 THIOSULFINATE_2CLET_PH", "ClCCSS(=O)c1ccccc1", "S-(2-chloroethyl) benzenesulfinothioate", 5},
+            {"WS1_P19 THIOSULFINATE_PR_PR", "CCCS(=O)SCCC", "S-propyl propane-1-sulfinothioate", 5},
+            {"WS1_P19 PHOSPHITE_TRIME", "COP(OC)OC", "trimethyl phosphite", 5},
+            {"WS1_P19 PHOSPHITE_TRIET", "CCOP(OCC)OCC", "triethyl phosphite", 5},
+            {"WS1_P19 PHOSPHITE_TRIPH", "c1ccccc1OP(Oc2ccccc2)Oc3ccccc3", "triphenyl phosphite", 5},
+            {"WS1_P19 PHOSPHITE_TRIS2CL", "ClCCOP(OCCCl)OCCCl", "tris(2-chloroethyl) phosphite", 5},
+            {"WS1_P19 PHOSPHITE_ETDIME", "COP(OC)OCC", "ethyl dimethyl phosphite", 5},
+            {"WS1_P19 PHOSPHITE_MEDIPH", "COP(Oc1ccccc1)Oc2ccccc2", "methyl diphenyl phosphite", 5},
+            {"WS1_P19 PHOSPHITE_2CLETDIME", "ClCCOP(OC)OC", "2-chloroethyl dimethyl phosphite", 5},
+            {"WS1_P19 PHOSPHONITE_DIME_ME", "CP(OC)OC", "dimethyl methylphosphonite", 5},
+            {"WS1_P19 PHOSPHONITE_DIET_4CLPH", "Clc1ccc(P(OCC)OCC)cc1", "diethyl (4-chlorophenyl)phosphonite", 5},
+            {"WS1_P19 PHOSPHONITE_BIS2CL_PH", "ClCCOP(OCCCl)c1ccccc1", "bis(2-chloroethyl) phenylphosphonite", 5},
+            {"WS1_P19 PHOSPHINITE_ME_DIME", "CP(C)OC", "methyl dimethylphosphinite", 5},
+            {"WS1_P19 PHOSPHINITE_ET_DIPH", "c1ccccc1P(c2ccccc2)OCC", "ethyl diphenylphosphinite", 5},
+            {"WS1_P19 PHOSPHINITE_ME_BIS4CL", "COP(c1ccc(Cl)cc1)c2ccc(Cl)cc2", "methyl bis(4-chlorophenyl)phosphinite", 5},
+            {"WS1_P19 PHOSPHINITE_2CL_DIPH", "ClCCOP(c1ccccc1)c2ccccc2", "2-chloroethyl diphenylphosphinite", 5},
+            {"WS1_P19 THIOIMIDATE_FORM", "C(=NC)SC", "methyl N-methylmethanimidothioate", 5},
+            {"WS1_P19 THIOIMIDATE_ETH", "CC(=NC)SCC", "ethyl N-methylethanimidothioate", 5},
+            {"WS1_P19 THIOIMIDATE_PROP", "CCC(=NCC)SC", "methyl N-ethylpropanimidothioate", 5},
+            {"WS1_P19 THIOIMIDATE_BENZ_PH", "c1ccccc1C(=Nc2ccccc2)SC", "methyl N-phenylbenzenecarboximidothioate", 5},
+            {"WS1_P19 THIOIMIDATE_4CLBENZ", "Clc1ccc(C(=NC)SCC)cc1", "ethyl 4-chloro-N-methylbenzenecarboximidothioate", 5},
+            {"WS1_P19 THIOIMIDATE_2CLET_BENZ", "ClCCSC(=NC)c1ccccc1", "2-chloroethyl N-methylbenzenecarboximidothioate", 5},
+            {"WS1_P19 THIOIMIDATE_CYHEX", "CCN=C(SC)C1CCCCC1", "methyl N-ethylcyclohexanecarboximidothioate", 5},
+            {"WS1_P19 PRESERVE_UNSUB_THIOIMIDATE", "CC(=N)SC", "1-methylsulfanylethanimine", 0},
+            {"WS1_P19 PRESERVE_H_SULFATE", "COS(=O)(=O)O", "methyl hydrogen sulfate", 0},
+        };
+        for (const auto &c : ws1P19Cases) {
+            int mol = indigoLoadMoleculeFromString(c.smiles);
+            IupacResult res = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            if (mol >= 0) indigoFree(mol);
+            const QString expQ = QString::fromUtf8(c.expected);
+            if (res.success && res.name == expQ) {
+                std::cout << "[PASS] " << c.label << ": " << res.name.toStdString() << "\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] " << c.label << " expected='" << c.expected
+                          << "' got='" << res.name.toStdString()
+                          << "' err='" << res.error.toStdString() << "'\n";
+                failed++;
+            }
+
+            if (c.minPermSeeds <= 0) continue;
+            bool detOk = true;
+            std::string detDetail;
+            int mOrig = indigoLoadMoleculeFromString(c.smiles);
+            const int nAtoms = (mOrig > 0) ? indigoCountAtoms(mOrig) : 0;
+            const char *origInchiRaw = (mOrig > 0) ? indigoInchiGetInchi(mOrig) : nullptr;
+            const std::string origKey = origInchiRaw
+                ? (indigoInchiGetInchiKey(origInchiRaw) ? indigoInchiGetInchiKey(origInchiRaw) : "")
+                : "";
+            int verifiedSeeds = 0;
+            if (nAtoms <= 4 && nAtoms >= 3) {
+                std::vector<int> perm(nAtoms);
+                for (int i = 0; i < nAtoms; ++i) perm[i] = i;
+                while (std::next_permutation(perm.begin(), perm.end()) && verifiedSeeds < c.minPermSeeds && detOk) {
+                    int mSub = indigoGetSubmolecule(mOrig, nAtoms, perm.data());
+                    int mClone = (mSub > 0) ? indigoClone(mSub) : -1;
+                    if (mSub > 0) indigoFree(mSub);
+                    if (mClone <= 0) { detOk = false; detDetail = "clone failed"; break; }
+                    if (!origKey.empty()) {
+                        const char *pInchiRaw = indigoInchiGetInchi(mClone);
+                        const std::string pKey = pInchiRaw
+                            ? (indigoInchiGetInchiKey(pInchiRaw) ? indigoInchiGetInchiKey(pInchiRaw) : "")
+                            : "";
+                        if (pKey != origKey) { indigoFree(mClone); continue; }
+                    }
+                    verifiedSeeds++;
+                    IupacResult rSeed = IupacNamer::generateName(mClone);
+                    indigoFree(mClone);
+                    if (!rSeed.success || rSeed.name != expQ) {
+                        detOk = false;
+                        detDetail = "perm=" + std::to_string(verifiedSeeds) + " got='" + rSeed.name.toStdString() + "'";
+                        break;
+                    }
+                }
+            } else {
+                std::set<std::vector<int>> seenPerms;
+                if (nAtoms > 0) {
+                    std::vector<int> identity(nAtoms);
+                    for (int i = 0; i < nAtoms; ++i) identity[i] = i;
+                    seenPerms.insert(std::move(identity));
+                }
+                for (int seed = 1; seed <= 30 && verifiedSeeds < c.minPermSeeds && detOk; ++seed) {
+                    std::vector<int> perm(nAtoms);
+                    for (int i = 0; i < nAtoms; ++i) perm[i] = i;
+                    unsigned long long rng = 0x9E3779B97F4A7C15ULL ^ (static_cast<unsigned long long>(seed) * 0xBF58476D1CE4E5B9ULL);
+                    for (int i = nAtoms - 1; i > 0; --i) {
+                        rng ^= rng >> 12;
+                        rng ^= rng << 25;
+                        rng ^= rng >> 27;
+                        int j = static_cast<int>((rng * 0x2545F4914F6CDD1DULL) % static_cast<unsigned long long>(i + 1));
+                        std::swap(perm[i], perm[j]);
+                    }
+                    if (!seenPerms.insert(perm).second) continue;
+                    int mSub = indigoGetSubmolecule(mOrig, nAtoms, perm.data());
+                    int mClone = (mSub > 0) ? indigoClone(mSub) : -1;
+                    if (mSub > 0) indigoFree(mSub);
+                    if (mClone <= 0) { detOk = false; detDetail = "clone failed"; break; }
+                    if (!origKey.empty()) {
+                        const char *pInchiRaw = indigoInchiGetInchi(mClone);
+                        const std::string pKey = pInchiRaw
+                            ? (indigoInchiGetInchiKey(pInchiRaw) ? indigoInchiGetInchiKey(pInchiRaw) : "")
+                            : "";
+                        if (pKey != origKey) { indigoFree(mClone); continue; }
+                    }
+                    verifiedSeeds++;
+                    IupacResult rSeed = IupacNamer::generateName(mClone);
+                    indigoFree(mClone);
+                    if (!rSeed.success || rSeed.name != expQ) {
+                        detOk = false;
+                        detDetail = "seed=" + std::to_string(seed) + " got='" + rSeed.name.toStdString() + "'";
+                        break;
+                    }
+                }
+            }
+            if (mOrig >= 0) indigoFree(mOrig);
+            if (detOk && verifiedSeeds < c.minPermSeeds) {
+                detOk = false;
+                detDetail = "only " + std::to_string(verifiedSeeds) + " verified";
+            }
+            if (detOk) {
+                std::cout << "[PASS] " << c.label << " determinism\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] " << c.label << " determinism: " << detDetail << "\n";
+                failed++;
+            }
+        }
+        const std::vector<std::pair<const char *, const char *>> ws1P19Neg = {
+            {"WS1_P19 NEG_UNSYM_SULFITE_CHIRAL", "COS(=O)OCC"},
+            {"WS1_P19 NEG_UNSYM_PHOSPHINITE_CHIRAL", "CCP(C)OC"},
+            {"WS1_P19 NEG_UNSYM_PHOSPHONITE_CHIRAL", "CP(OC)OCC"},
+            {"WS1_P19 NEG_3DIST_PHOSPHITE_CHIRAL", "COP(OCC)Oc1ccccc1"},
+            {"WS1_P19 NEG_CHIRAL_THIOSULFINATE", "C[S@](=O)SC"},
+            {"WS1_P19 NEG_SULFINIC_DIANH_PIN", "OS(=O)OS(=O)O"},
+        };
+        for (const auto &ng : ws1P19Neg) {
+            int mol = indigoLoadMoleculeFromString(ng.second);
+            IupacResult res = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            if (mol >= 0) indigoFree(mol);
+            if (!res.success) {
+                std::cout << "[PASS] " << ng.first << " refused\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] " << ng.first << " unexpectedly named: " << res.name.toStdString() << "\n";
+                failed++;
+            }
+        }
+    }
+
     std::cout << "\nSummary: " << passed << " passed, " << failed << " failed.\n";
     indigoInchiDispose(sid);
     indigoReleaseSessionId(sid);
