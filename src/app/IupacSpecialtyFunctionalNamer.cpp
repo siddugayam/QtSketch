@@ -378,5 +378,6 @@ bool tryNameSpecialtyFunctionalParent(const SpecialtyNamerContext &ctx, IupacRes
     if (tryNameThiocarbamateSulfoximinePhosphothioOxime(ctx, outResult)) return true;
     if (tryNameCarbamoylPhosphamideTelluriumSeleninateSulfamide(ctx, outResult)) return true;
     if (tryNameSulfatePhosphiteSulfenylThioimidate(ctx, outResult)) return true;
+    if (tryNameSelenoacylSelenonylSulfinylamineSulfondiimine(ctx, outResult)) return true;
     return false;
 }

@@ -54,3 +54,26 @@
   - `OPSIN 2.8.0` InChIKey roundtrip (`WS1_P19`): `48/48` exact match
   - `FDA 3,311` corpus (`v164_audit.tsv -> v165_audit.tsv`): `3,268/3,311` named (`diffs = 0`, `gains = 0`, `losses = 0`)
   - `Beyond-FDA 132` corpus (`beyond_fda_v164_out.tsv -> beyond_fda_v165_out.tsv`): `128/132` named (`diffs = 0`, `gains = 0`, `losses = 0`)
+
+## 5. Verified WS2 (v166) Scorecard
+
+- **Git state:** Phase 19 WS1 (`v165`) committed locally at `de8aa71c`; Phase 19 WS2 (`v166`) verified and left uncommitted in working tree (`tests/data/iupac/golden/baseline.csv` and `src/app/IupacChargedNamer.cpp` untouched).
+- **Functional classes added (`5` families, `47` OPSIN-verified positive cases + `2` preservation checks + `6` negative pins):**
+  1. `Se`/`O`-Selenocarbamates & `O,Se`/`O,O`-carbonoselenoates (`IupacSpecialtySelenoacylSulfinylamineNamer.cpp`)
+  2. `O`/`Se`-Selenocarboxylate & diselenocarboxylate esters (`-eselenoate`, `-carboselenoate`, `-ediselenoate`, `-carbodiselenoate`)
+  3. Selenonyl halides & selenonamides (`-selenonyl <halide>`, `-selenonamide`)
+  4. `N`-Sulfinylamines (`N-sulfinyl...amine`, `N-sulfinylaniline` via amine proxy + `mergeImidicNSubBeforeTail`)
+  5. Achiral `S,S`-diorganyl sulfondiimines (`...-lambda6-sulfane`, rejecting 4-distinct-ligand chiral centers)
+- **Static analysis & modularity:**
+  - `cppcheck --enable=warning,style,performance --suppress=useStlAlgorithm --suppress=noExplicitConstructor:src/app/NamingTypes.h` (`IupacSpecialtySelenoacylSulfinylamineNamer.cpp`, `IupacSpecialtyFunctionalNamer.cpp`): `0` findings
+  - `IupacSpecialtySelenoacylSulfinylamineNamer.cpp`: `452` lines (`429` NCLOC `<= 470`)
+  - `MODULAR_AUDIT (63 files)`: `max_ncloc = 466 <= 470`, `bad_params = []` (`<= 6` parameters)
+  - `HYGIENE_HITS`: `0`
+  - `IupacNamer.cpp`: `18,211` lines (`< 20,000`)
+- **Test & benchmark results:**
+  - `iupac_namer_test.exe`: `3,988 passed, 0 failed` (`+102` `WS2_P19` checks)
+  - `iupac_golden_test.exe` (`IUPAC_GOLDEN_DETERMINISM=1`): `809 passed, 0 failed, 0 pin mismatches` (`3,121` determinism seeds verified, `924` skipped, `0` known pre-existing failures)
+  - `CTest`: `30/30` non-golden/non-namer targets passed (`32/32` total)
+  - `OPSIN 2.8.0` InChIKey roundtrip (`WS2_P19`): `47/47` exact match
+  - `FDA 3,311` corpus (`v165_audit.tsv -> v166_audit.tsv`): `3,268/3,311` named (`diffs = 0`, `gains = 0`, `losses = 0`)
+  - `Beyond-FDA 132` corpus (`beyond_fda_v165_out.tsv -> beyond_fda_v166_out.tsv`): `128/132` named (`diffs = 0`, `gains = 0`, `losses = 0`)
