@@ -17764,6 +17764,185 @@ int main() {
         }
     }
 
+    {
+        // Phase 20 WS1 (v168): Peroxycarboxylate esters, Selenocarboxamides/Selenoureas,
+        // Triorganyl borates, Achiral Organoarsenic oxyesters, and N-Carbonimidates
+        struct Ws1P20Case {
+            const char *label;
+            const char *smiles;
+            const char *expected;
+            int minPermSeeds;
+        };
+        const std::vector<Ws1P20Case> ws1P20Cases = {
+            // 1. Peroxycarboxylate esters (11)
+            {"WS1_P20 PEROXYEST_FORM_ME", "C(=O)OOC", "methyl methanoperoxoate", 5},
+            {"WS1_P20 PEROXYEST_ETH_ME", "CC(=O)OOC", "methyl ethanoperoxoate", 5},
+            {"WS1_P20 PEROXYEST_PROP_ET", "CCC(=O)OOCC", "ethyl propanoperoxoate", 5},
+            {"WS1_P20 PEROXYEST_PIVAL_TBUT", "CC(C)(C)C(=O)OOC(C)(C)C", "(1,1-dimethylethyl) 2,2-dimethylpropanoperoxoate", 5},
+            {"WS1_P20 PEROXYEST_3PHPROP_ET", "O=C(CCc1ccccc1)OOCC", "ethyl 3-phenylpropanoperoxoate", 5},
+            {"WS1_P20 PEROXYEST_BENZ_TBUT", "c1ccccc1C(=O)OOC(C)(C)C", "(1,1-dimethylethyl) benzenecarboperoxoate", 5},
+            {"WS1_P20 PEROXYEST_4CLBENZ_ET", "Clc1ccc(C(=O)OOCC)cc1", "ethyl 4-chlorobenzenecarboperoxoate", 5},
+            {"WS1_P20 PEROXYEST_4NO2BENZ_ME", "O=[N+]([O-])c1ccc(C(=O)OOC)cc1", "methyl 4-nitrobenzenecarboperoxoate", 5},
+            {"WS1_P20 PEROXYEST_CYHEX_ME", "C1CCCCC1C(=O)OOC", "methyl cyclohexanecarboperoxoate", 5},
+            {"WS1_P20 PEROXYEST_NAPH_ME", "c1ccc2cc(C(=O)OOC)ccc2c1", "methyl naphthalene-2-carboperoxoate", 5},
+            {"WS1_P20 PEROXYEST_FURAN_ET", "c1ccoc1C(=O)OOCC", "ethyl furan-2-carboperoxoate", 5},
+            // 2. Selenocarboxamides & selenoureas (19)
+            {"WS1_P20 SELENOAMIDE_FORM", "C(=[Se])N", "methaneselenoamide", 5},
+            {"WS1_P20 SELENOAMIDE_ETH", "CC(=[Se])N", "ethaneselenoamide", 5},
+            {"WS1_P20 SELENOAMIDE_PROPEN", "C=CC(=[Se])N", "prop-2-eneselenoamide", 5},
+            {"WS1_P20 SELENOAMIDE_BUT_NME", "CCCC(=[Se])NC", "N-methylbutaneselenoamide", 5},
+            {"WS1_P20 SELENOAMIDE_ETH_NNDIME", "CC(=[Se])N(C)C", "N,N-dimethylethaneselenoamide", 5},
+            {"WS1_P20 SELENOAMIDE_BENZ", "c1ccccc1C(=[Se])N", "benzenecarboselenoamide", 5},
+            {"WS1_P20 SELENOAMIDE_BENZ_NME", "c1ccccc1C(=[Se])NC", "N-methylbenzenecarboselenoamide", 5},
+            {"WS1_P20 SELENOAMIDE_4CL_NETNME", "Clc1ccc(C(=[Se])N(C)CC)cc1", "4-chloro-N-ethyl-N-methylbenzenecarboselenoamide", 5},
+            {"WS1_P20 SELENOAMIDE_CYHEX", "C1CCCCC1C(=[Se])N", "cyclohexanecarboselenoamide", 5},
+            {"WS1_P20 SELENOAMIDE_NAPH_NME", "c1ccc2cc(C(=[Se])NC)ccc2c1", "N-methylnaphthalene-2-carboselenoamide", 5},
+            {"WS1_P20 SELENOAMIDE_PYR3", "c1ccncc1C(=[Se])N", "pyridine-3-carboselenoamide", 5},
+            {"WS1_P20 SELENOUREA_UNSUB", "NC(=[Se])N", "selenourea", 5},
+            {"WS1_P20 SELENOUREA_1ME", "CNC(=[Se])N", "1-methylselenourea", 5},
+            {"WS1_P20 SELENOUREA_1_4CLPH", "Clc1ccc(NC(=[Se])N)cc1", "1-(4-chlorophenyl)selenourea", 5},
+            {"WS1_P20 SELENOUREA_13DIME", "CNC(=[Se])NC", "1,3-dimethylselenourea", 5},
+            {"WS1_P20 SELENOUREA_11DIME", "CN(C)C(=[Se])N", "1,1-dimethylselenourea", 5},
+            {"WS1_P20 SELENOUREA_TETRAME", "CN(C)C(=[Se])N(C)C", "1,1,3,3-tetramethylselenourea", 5},
+            {"WS1_P20 SELENOUREA_1ET_13DIME", "CCN(C)C(=[Se])NC", "1-ethyl-1,3-dimethylselenourea", 5},
+            {"WS1_P20 SELENOUREA_1ET_3PH", "CCNC(=[Se])Nc1ccccc1", "1-ethyl-3-phenylselenourea", 5},
+            // 3. Triorganyl borates (8)
+            {"WS1_P20 BORATE_TRIME", "COB(OC)OC", "trimethyl borate", 5},
+            {"WS1_P20 BORATE_TRIET", "CCOB(OCC)OCC", "triethyl borate", 5},
+            {"WS1_P20 BORATE_TRIS_IPR", "CC(C)OB(OC(C)C)OC(C)C", "tris(1-methylethyl) borate", 5},
+            {"WS1_P20 BORATE_TRIPH", "c1ccccc1OB(Oc2ccccc2)Oc3ccccc3", "triphenyl borate", 5},
+            {"WS1_P20 BORATE_TRIS_2CLET", "ClCCOB(OCCCl)OCCCl", "tris(2-chloroethyl) borate", 5},
+            {"WS1_P20 BORATE_ET_DIME", "CCOB(OC)OC", "ethyl dimethyl borate", 5},
+            {"WS1_P20 BORATE_2CLET_DIME", "ClCCOB(OC)OC", "(2-chloroethyl) dimethyl borate", 5},
+            {"WS1_P20 BORATE_ET_ME_PR", "CCCOB(OC)OCC", "ethyl methyl propyl borate", 5},
+            // 4. Achiral organoarsenic(V)/(III) oxyesters (12)
+            {"WS1_P20 ARSENATE_TRIME", "CO[As](=O)(OC)OC", "trimethyl arsenate", 5},
+            {"WS1_P20 ARSENATE_TRIET", "CCO[As](=O)(OCC)OCC", "triethyl arsenate", 5},
+            {"WS1_P20 ARSENATE_TRIPH", "c1ccccc1O[As](=O)(Oc2ccccc2)Oc3ccccc3", "triphenyl arsenate", 5},
+            {"WS1_P20 ARSENATE_ET_DIME", "CCO[As](=O)(OC)OC", "ethyl dimethyl arsenate", 5},
+            {"WS1_P20 ARSENITE_TRIME", "CO[As](OC)OC", "trimethyl arsenite", 5},
+            {"WS1_P20 ARSENITE_ET_DIME", "CCO[As](OC)OC", "ethyl dimethyl arsenite", 5},
+            {"WS1_P20 ARSONATE_DIME_ME", "C[As](=O)(OC)OC", "dimethyl methylarsonate", 5},
+            {"WS1_P20 ARSONATE_DIET_PH", "c1ccccc1[As](=O)(OCC)OCC", "diethyl phenylarsonate", 5},
+            {"WS1_P20 ARSONATE_DIME_4CLPH", "Clc1ccc([As](=O)(OC)OC)cc1", "dimethyl (4-chlorophenyl)arsonate", 5},
+            {"WS1_P20 ARSINATE_ME_DIME", "C[As](=O)(C)OC", "methyl dimethylarsinate", 5},
+            {"WS1_P20 ARSINATE_ET_DIPH", "c1ccccc1[As](=O)(c2ccccc2)OCC", "ethyl diphenylarsinate", 5},
+            {"WS1_P20 ARSINATE_ME_BIS4CLPH", "Clc1ccc([As](=O)(OC)c2ccc(Cl)cc2)cc1", "methyl bis(4-chlorophenyl)arsinate", 5},
+            // 5. N-Substituted carbonimidates & carbonimidothioates/dithioates (8)
+            {"WS1_P20 CARBIMID_OO_DIME_NME", "COC(=NC)OC", "dimethyl N-methylcarbonimidate", 5},
+            {"WS1_P20 CARBIMID_OO_DIET_NPH", "CCOC(=Nc1ccccc1)OCC", "diethyl N-phenylcarbonimidate", 5},
+            {"WS1_P20 CARBIMID_OO_ETME_NPH", "CCOC(=Nc1ccccc1)OC", "ethyl methyl N-phenylcarbonimidate", 5},
+            {"WS1_P20 CARBIMID_OO_DIME_N4CLPH", "COC(=Nc1ccc(Cl)cc1)OC", "dimethyl N-(4-chlorophenyl)carbonimidate", 5},
+            {"WS1_P20 CARBIMID_SS_DIME_NME", "CSC(=NC)SC", "dimethyl N-methylcarbonimidodithioate", 5},
+            {"WS1_P20 CARBIMID_SS_DIET_NPH", "CCSC(=Nc1ccccc1)SCC", "diethyl N-phenylcarbonimidodithioate", 5},
+            {"WS1_P20 CARBIMID_OS_MEME_NME", "COC(=NC)SC", "O-methyl S-methyl N-methylcarbonimidothioate", 5},
+            {"WS1_P20 CARBIMID_OS_ETME_NPH", "CCOC(=Nc1ccccc1)SC", "O-ethyl S-methyl N-phenylcarbonimidothioate", 5},
+            // Preservation checks (3)
+            {"WS1_P20 PRESERVE_DIACYL_PEROXIDE", "CC(=O)OOC(=O)C", "1-[(ethanoyloxy)oxy]-1-oxoethane", 0},
+            {"WS1_P20 PRESERVE_DIALKOXYBORANE", "COB(C)OC", "dimethoxy(methyl)borane", 0},
+            {"WS1_P20 PRESERVE_ARSANE_OXIDE", "C[As](=O)(C)C", "trimethylarsane oxide", 0},
+        };
+        for (const auto &c : ws1P20Cases) {
+            int mol = indigoLoadMoleculeFromString(c.smiles);
+            IupacResult res = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            if (mol >= 0) indigoFree(mol);
+            const QString expQ = QString::fromUtf8(c.expected);
+            if (res.success && res.name == expQ) {
+                std::cout << "[PASS] " << c.label << ": " << res.name.toStdString() << "\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] " << c.label << " expected='" << c.expected
+                          << "' got='" << res.name.toStdString()
+                          << "' err='" << res.error.toStdString() << "'\n";
+                failed++;
+            }
+
+            if (c.minPermSeeds <= 0) continue;
+            bool detOk = true;
+            std::string detDetail;
+            int mOrig = indigoLoadMoleculeFromString(c.smiles);
+            const int nAtoms = (mOrig > 0) ? indigoCountAtoms(mOrig) : 0;
+            const char *origInchiRaw = (mOrig > 0) ? indigoInchiGetInchi(mOrig) : nullptr;
+            const std::string origKey = origInchiRaw
+                ? (indigoInchiGetInchiKey(origInchiRaw) ? indigoInchiGetInchiKey(origInchiRaw) : "")
+                : "";
+            int verifiedSeeds = 0;
+            std::set<std::vector<int>> seenPerms;
+            if (nAtoms > 0) {
+                std::vector<int> identity(nAtoms);
+                for (int i = 0; i < nAtoms; ++i) identity[i] = i;
+                seenPerms.insert(std::move(identity));
+            }
+            for (int seed = 1; seed <= 30 && verifiedSeeds < c.minPermSeeds && detOk; ++seed) {
+                std::vector<int> perm(nAtoms);
+                for (int i = 0; i < nAtoms; ++i) perm[i] = i;
+                unsigned long long rng = 0x9E3779B97F4A7C15ULL ^ (static_cast<unsigned long long>(seed) * 0xBF58476D1CE4E5B9ULL);
+                for (int i = nAtoms - 1; i > 0; --i) {
+                    rng ^= rng >> 12;
+                    rng ^= rng << 25;
+                    rng ^= rng >> 27;
+                    int j = static_cast<int>((rng * 0x2545F4914F6CDD1DULL) % static_cast<unsigned long long>(i + 1));
+                    std::swap(perm[i], perm[j]);
+                }
+                if (!seenPerms.insert(perm).second) continue;
+                int mSub = indigoGetSubmolecule(mOrig, nAtoms, perm.data());
+                int mClone = (mSub > 0) ? indigoClone(mSub) : -1;
+                if (mSub > 0) indigoFree(mSub);
+                if (mClone <= 0) { detOk = false; detDetail = "clone failed"; break; }
+                if (!origKey.empty()) {
+                    const char *pInchiRaw = indigoInchiGetInchi(mClone);
+                    const std::string pKey = pInchiRaw
+                        ? (indigoInchiGetInchiKey(pInchiRaw) ? indigoInchiGetInchiKey(pInchiRaw) : "")
+                        : "";
+                    if (pKey != origKey) { indigoFree(mClone); continue; }
+                }
+                verifiedSeeds++;
+                IupacResult rSeed = IupacNamer::generateName(mClone);
+                indigoFree(mClone);
+                if (!rSeed.success || rSeed.name != expQ) {
+                    detOk = false;
+                    detDetail = "seed=" + std::to_string(seed) + " got='" + rSeed.name.toStdString() + "'";
+                    break;
+                }
+            }
+            if (mOrig >= 0) indigoFree(mOrig);
+            if (detOk && verifiedSeeds < c.minPermSeeds) {
+                detOk = false;
+                detDetail = "only " + std::to_string(verifiedSeeds) + " verified";
+            }
+            if (detOk) {
+                std::cout << "[PASS] " << c.label << " determinism\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] " << c.label << " determinism: " << detDetail << "\n";
+                failed++;
+            }
+        }
+        const std::vector<std::pair<const char *, const char *>> ws1P20Neg = {
+            {"WS1_P20 NEG_PEROXYACETIC_ACID", "CC(=O)OO"},
+            {"WS1_P20 NEG_PEROXYBENZOIC_ACID", "OOC(=O)c1ccccc1"},
+            {"WS1_P20 NEG_DIETHYL_PEROXIDE", "CCOOCC"},
+            {"WS1_P20 NEG_TRIMETHYLBORANE", "CB(C)C"},
+            {"WS1_P20 NEG_CHIRAL_ARSENATE", "CO[As](=O)(OCC)OCCC"},
+            {"WS1_P20 NEG_CHIRAL_ARSENITE", "CO[As](OCC)OCCC"},
+            {"WS1_P20 NEG_CHIRAL_ARSONATE", "C[As](=O)(OC)OCC"},
+            {"WS1_P20 NEG_CHIRAL_ARSINATE", "CC[As](=O)(C)OC"},
+            {"WS1_P20 NEG_UNSUB_CARBONIMIDATE", "COC(=N)OC"},
+        };
+        for (const auto &ng : ws1P20Neg) {
+            int mol = indigoLoadMoleculeFromString(ng.second);
+            IupacResult res = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            if (mol >= 0) indigoFree(mol);
+            if (!res.success) {
+                std::cout << "[PASS] " << ng.first << " refused\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] " << ng.first << " unexpectedly named: " << res.name.toStdString() << "\n";
+                failed++;
+            }
+        }
+    }
+
     std::cout << "\nSummary: " << passed << " passed, " << failed << " failed.\n";
     indigoInchiDispose(sid);
     indigoReleaseSessionId(sid);

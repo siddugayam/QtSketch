@@ -25,6 +25,21 @@ bool collectCHalogenBranch(const Graph &g,
                            int attachParent,
                            const std::set<int> &forbiddenTargets,
                            std::set<int> &outVisited);
+bool specAtomHasStereocenter(int mol, int indigoIdx);
+bool specEmitBalancedName(const QString &name, IupacResult &outResult);
+QString specNameLeadWord(const SpecialtyNamerContext &ctx,
+                         int node,
+                         int parent,
+                         const std::set<int> &extraForbid);
+bool specMatchDivalentArm(const Graph &g,
+                          int nb,
+                          int anchor,
+                          int zTarget,
+                          const std::vector<std::set<int>> &rings,
+                          int &outCarbon);
+bool specIsTermChalc(const GraphNode &nn, int ord, int zTarget);
+bool specIsGraphNitroTriad(const Graph &g, int mol, int nIdx, std::vector<int> &outOxos);
+bool specHasCleanNeutralOrNitroState(int mol, const Graph &g);
 
 bool tryNameSulfonimidamide(const SpecialtyNamerContext &ctx, IupacResult &outResult);
 bool tryNameThiocarbonateOrThiocarbamate(const SpecialtyNamerContext &ctx, IupacResult &outResult);
@@ -37,5 +52,6 @@ bool tryNameThiocarbamateSulfoximinePhosphothioOxime(const SpecialtyNamerContext
 bool tryNameCarbamoylPhosphamideTelluriumSeleninateSulfamide(const SpecialtyNamerContext &ctx, IupacResult &outResult);
 bool tryNameSulfatePhosphiteSulfenylThioimidate(const SpecialtyNamerContext &ctx, IupacResult &outResult);
 bool tryNameSelenoacylSelenonylSulfinylamineSulfondiimine(const SpecialtyNamerContext &ctx, IupacResult &outResult);
+bool tryNamePeroxySelenoamideBorateArsenicCarbonimidate(const SpecialtyNamerContext &ctx, IupacResult &outResult);
 
 } // namespace specialty_internal

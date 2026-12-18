@@ -1,6 +1,7 @@
 #include "IupacSpecialtyInternal.h"
 #include "IupacIsotopeNamer.h"
 #include "NameAssembly.h"
+#include "indigo.h"
 #include <QRegularExpression>
 #include <QStringList>
 #include <algorithm>
@@ -169,6 +170,105 @@ bool collectCHalogenBranch(const Graph &g,
     }
     outVisited.insert(local.begin(), local.end());
     return true;
+}
+
+static int specGetIndigoAtomCharge(int mol, int indigoIdx) {
+    const int ah = indigoGetAtom(mol, indigoIdx);
+    if (ah < 0) return 0;
+    int chg = 0; indigoGetCharge(ah, &chg); indigoFree(ah);
+    return chg;
+}
+
+bool specAtomHasStereocenter(int mol, int indigoIdx) {
+    const int ah = indigoGetAtom(mol, indigoIdx);
+    if (ah < 0) return false;
+    const int st = indigoStereocenterType(ah); indigoFree(ah);
+    return st != 0;
+}
+
+bool specEmitBalancedName(const QString &name, IupacResult &outResult) {
+    if (name.isEmpty() || !hasBalancedDelimiters(name)) return false;
+    outResult = {true, name, QString()};
+    return true;
+}
+
+QString specNameLeadWord(const SpecialtyNamerContext &ctx,
+                         int node,
+                         int parent,
+                         const std::set<int> &extraForbid) {
+    std::set<int> forb = {parent};
+    forb.insert(extraForbid.begin(), extraForbid.end());
+    const QString raw = ctx.nameBranch(node, parent, forb);
+    return raw.isEmpty() ? QString() : unwrapEsterLeadWord(normalizeSubstituentEnclosure(raw));
+}
+
+bool specMatchDivalentArm(const Graph &g,
+                          int nb,
+                          int anchor,
+                          int zTarget,
+                          const std::vector<std::set<int>> &rings,
+                          int &outCarbon) {
+    const GraphNode &nn = g.nodes[nb];
+    if (nn.atomicNumber != zTarget || nodeInRings(nb, rings) || nn.totalH != 0 ||
+        nn.neighbors.size() != 2 || nn.bondOrders[0] != 1 || nn.bondOrders[1] != 1) return false;
+    const int other = (nn.neighbors[0] == anchor) ? nn.neighbors[1] : nn.neighbors[0];
+    if (!isValidIdx(g, other) || g.nodes[other].atomicNumber != 6) return false;
+    outCarbon = other;
+    return true;
+}
+
+bool specIsTermChalc(const GraphNode &nn, int ord, int zTarget) {
+    return ord == 2 && nn.atomicNumber == zTarget && nn.neighbors.size() == 1 && nn.totalH == 0;
+}
+
+bool specIsGraphNitroTriad(const Graph &g, int mol, int nIdx, std::vector<int> &outOxos) {
+    outOxos.clear();
+    if (!isValidIdx(g, nIdx)) return false;
+    const GraphNode &nn = g.nodes[nIdx];
+    if (nn.atomicNumber != 7 || nn.totalH != 0 || nn.neighbors.size() != 3) return false;
+    int cCount = 0;
+    std::vector<int> oNodes, oOrders;
+    for (size_t k = 0; k < nn.neighbors.size(); ++k) {
+        const int nb = nn.neighbors[k], ord = nn.bondOrders[k];
+        if (!isValidIdx(g, nb)) return false;
+        const GraphNode &on = g.nodes[nb];
+        if (on.atomicNumber == 6 && ord == 1 && specGetIndigoAtomCharge(mol, on.indigoIdx) == 0) cCount++;
+        else if (on.atomicNumber == 8 && on.totalH == 0 && on.neighbors.size() == 1) { oNodes.push_back(nb); oOrders.push_back(ord); }
+        else return false;
+    }
+    if (cCount != 1 || oNodes.size() != 2) return false;
+    const int cN = specGetIndigoAtomCharge(mol, nn.indigoIdx);
+    const int c0 = specGetIndigoAtomCharge(mol, g.nodes[oNodes[0]].indigoIdx), c1 = specGetIndigoAtomCharge(mol, g.nodes[oNodes[1]].indigoIdx);
+    const bool ok = (cN == 0 && c0 == 0 && c1 == 0 && oOrders[0] == 2 && oOrders[1] == 2) ||
+                    (cN == 1 && ((oOrders[0] == 2 && c0 == 0 && oOrders[1] == 1 && c1 == -1) ||
+                                 (oOrders[1] == 2 && c1 == 0 && oOrders[0] == 1 && c0 == -1)));
+    if (!ok) return false;
+    outOxos = std::move(oNodes);
+    return true;
+}
+
+bool specHasCleanNeutralOrNitroState(int mol, const Graph &g) {
+    std::set<int> allowedNitro;
+    std::vector<int> oxos;
+    for (size_t i = 0; i < g.nodes.size(); ++i) {
+        if (g.nodes[i].atomicNumber == 7 && specIsGraphNitroTriad(g, mol, static_cast<int>(i), oxos)) {
+            if (specGetIndigoAtomCharge(mol, g.nodes[i].indigoIdx) != 0) allowedNitro.insert(g.nodes[i].indigoIdx);
+            for (int oi : oxos) if (specGetIndigoAtomCharge(mol, g.nodes[oi].indigoIdx) != 0) allowedNitro.insert(g.nodes[oi].indigoIdx);
+        }
+    }
+    const int aIt = indigoIterateAtoms(mol);
+    if (aIt < 0) return false;
+    bool ok = true;
+    int ah = 0;
+    while ((ah = indigoNext(aIt)) != 0) {
+        int rad = 0, chg = 0;
+        if ((indigoGetRadicalElectrons(ah, &rad) == 1 && rad > 0) || indigoIsotope(ah) > 0 ||
+            (indigoGetCharge(ah, &chg) == 1 && chg != 0 && !allowedNitro.count(indigoIndex(ah)))) ok = false;
+        indigoFree(ah);
+        if (!ok) break;
+    }
+    indigoFree(aIt);
+    return ok;
 }
 
 } // namespace specialty_internal
@@ -379,5 +479,6 @@ bool tryNameSpecialtyFunctionalParent(const SpecialtyNamerContext &ctx, IupacRes
     if (tryNameCarbamoylPhosphamideTelluriumSeleninateSulfamide(ctx, outResult)) return true;
     if (tryNameSulfatePhosphiteSulfenylThioimidate(ctx, outResult)) return true;
     if (tryNameSelenoacylSelenonylSulfinylamineSulfondiimine(ctx, outResult)) return true;
+    if (tryNamePeroxySelenoamideBorateArsenicCarbonimidate(ctx, outResult)) return true;
     return false;
 }
