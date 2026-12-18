@@ -170,6 +170,23 @@ set(IUPAC_NAMING_SOURCES
     src/app/IupacDivalentLinkerBridgeNamer.cpp
     src/app/IupacDivalentLinkerChainNamer.cpp
     src/app/IupacSeniorParentSelector.cpp
+    src/app/IupacSubtreeHelpers.cpp
+    src/app/IupacSubtreeOxygenNitrogenNamer.cpp
+    src/app/IupacSubtreeChalcogenNamer.cpp
+    src/app/IupacSubtreeCarbonPnictogenNamer.cpp
+    src/app/IupacRingSubClassifier.cpp
+    src/app/IupacRingSubCandidateScorer.cpp
+    src/app/IupacRingSubAssembler.cpp
+    src/app/IupacRingAssemblyCandidateNamer.cpp
+    src/app/IupacSpiroComponentResolver.cpp
+    src/app/IupacRingSystemSubDiscovery.cpp
+    src/app/IupacRingSystemSubPolySpiroVonBaeyer.cpp
+    src/app/IupacRingSystemSubFusionRetained.cpp
+    src/app/IupacRingSystemSubAssembler.cpp
+    src/app/IupacBranchGraphEarlyNamer.cpp
+    src/app/IupacBranchGraphPrimaryPathNamer.cpp
+    src/app/IupacBranchGraphFallbackPreflight.cpp
+    src/app/IupacBranchGraphFallbackEval.cpp
     src/app/retained/HydrocarbonFamily.h src/app/retained/HydrocarbonFamily.cpp
     src/app/retained/QuinolineFamily.h src/app/retained/QuinolineFamily.cpp
     src/app/retained/IndoleFamily.h src/app/retained/IndoleFamily.cpp

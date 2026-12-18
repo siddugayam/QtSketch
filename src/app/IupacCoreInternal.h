@@ -3,6 +3,8 @@
 #include "IupacNamer.h"
 #include "GraphTypes.h"
 #include "NamingTypes.h"
+#include "IupacRingClassifier.h"
+#include "NamingValidation.h"
 
 #include <QChar>
 #include <QString>
@@ -419,15 +421,271 @@ struct MultiEsterPrefixQuery {
     std::set<std::pair<int, int>> *handledBranchBonds;
 };
 
-// Bridge functions implemented in IupacNamer.cpp
-QString iupacNameBranchGraph(const BranchGraphQuery &q);
-QString iupacNameRingAsSubstituent(const RingAsSubQuery &q);
-QString iupacNameRingSystemAsSubstituent(const RingSystemAsSubQuery &q);
+// Bridge functions and state structs for WS3 (v164) extracted modules
+struct SubtreeStepEnv {
+    int rootIdx;
+    int parentIdx;
+    int order;
+    int nZ;
+    const std::set<int> &forbiddenNodes;
+    const std::set<int> &nextForbidden;
+    SubstituentContext &ctx;
+    const std::map<std::pair<int, int>, QChar> &bondStereo;
+    bool &usedBranchGraphFallback;
+};
+
+struct RingSubCandidateScore {
+    int attachLocant;
+    int indicatedH = 0;
+    std::vector<int> hydroLocants;
+    std::vector<int> heteroatomLocants;
+    std::vector<int> heteroatomSeniorityAtLocants;
+    std::vector<int> doubleBondLocants;
+    std::vector<int> tripleBondLocants;
+    std::vector<int> sortedSubLocants;
+    std::vector<std::pair<QString, int>> namedSubstituents;
+    QString hwNameRoot;
+    std::vector<int> ringChain;
+};
+
+struct RingSubWorkState {
+    std::set<int> combinedForbidden;
+    int ringSize = 0;
+    ChalcogenOxidationSets chalc;
+    std::map<int, int> localCarbonSulfonamide;
+    std::map<int, int> localCarbonSulfinamide;
+    std::vector<int> ringHeteroNodes;
+    RingType rType = RingType::BENZENE;
+    QString parentNameRoot;
+    std::vector<int> subHydroNodes;
+    std::vector<std::vector<int>> ringCandidates;
+    bool ringFullySaturatedSub = false;
+    std::vector<RingSubCandidateScore> validScores;
+};
+
+struct RingAssemblySub {
+    QString name;
+    int locant;
+};
+struct RingAssemblyCandidate {
+    int attachLocant;
+    std::vector<RingAssemblySub> substituents;
+    std::map<int, int> locantOf;
+};
+struct RingAssemblyAnalysis {
+    bool ok = false;
+    bool outErr = false;
+    RingType rType = RingType::BENZENE;
+    QString bareParentName;
+    std::vector<RingAssemblyCandidate> candidates;
+};
+
+struct RingAssemblyQuery {
+    const Graph &g;
+    const std::set<int> &ringNodes;
+    int attachmentNode;
+    int parentLinkNode;
+    const std::vector<std::set<int>> &allIndependentRings;
+    const std::map<int, int> &carbonSulfonamide;
+    const std::map<int, int> &carbonSulfinamide;
+    int mol;
+    int otherAttachNode = -1;
+    int otherLinkNode = -1;
+};
+
+struct SpiroCompResolveQuery {
+    const Graph &g;
+    int mol;
+    const std::map<int, int> &indigoToGraphIdx;
+    const std::vector<std::set<int>> &allSSSRRings;
+    int spiroAtom;
+    const std::vector<int> &compRings;
+    const std::set<int> &compNodes;
+};
+
+struct RingSystemSubWorkState {
+    std::map<int, int> indigoToGraphIdx;
+    int startRingIdx = -1;
+    std::set<int> fusedSystemRingIdx;
+    int ringCount = 1;
+    std::set<int> spiroSystemRingIdx;
+    std::set<int> bicycloSystemRingIdx;
+    std::set<int> cageSystemRingIdx;
+    std::set<int> cageSystemNodes;
+    bool isRetainedCage = false;
+    bool isBridgedPolyCage = false;
+    int polySpiroAtom = -1;
+    std::vector<int> polySpiroRingsA, polySpiroRingsB;
+    std::set<int> polySpiroNodesA, polySpiroNodesB;
+    std::set<int> fullSystemNodes;
+    std::vector<std::pair<int, QString>> extraBranches;
+    std::vector<std::set<int>> systemRingsIndigo;
+    std::vector<RingSystemNameResult> candidates;
+};
+
+struct BranchSideMapCache {
+    bool ready = false;
+    ChalcogenOxidationSets chalc;
+    std::map<int, int> carbonSulfonamide;
+    std::map<int, int> carbonSulfinamide;
+    std::function<void()> noEnsureStereo;
+    std::set<int> allRingAtoms;
+};
+
+struct SideBranchNeighborQuery {
+    int nei;
+    int cNode;
+    const std::set<int> &pathSet;
+    std::set<int> *candStereoOut;
+    std::set<std::pair<int, int>> *candBondsOut;
+};
+
+// Bridge functions implemented in IupacNamer.cpp & extracted Phase 18 WS3 modules
 bool iupacBranchHasStereoOrCIP(const BranchStereoCheckQuery &q);
 void iupacRecordCapturedAtomLocant(int mol, int indigoIdx, int locant);
 std::vector<int> iupacLookupCachedBranchPath(const Graph *gPtr, int rootIdx, int parentIdx);
+int iupacGetActiveNOxideIndigoIdx();
+void iupacMarkNOxideEmittedInSubRing();
+bool iupacAllowSubordinateAmineTiebreak();
+void iupacClearLastBranchPath();
+void iupacSetLastBranchPath(const Graph *gPtr, int rootIdx, int parentIdx, const std::vector<int> &path);
 
-// Early helpers exported from IupacNamer.cpp
+QString formatAlkoxycarbonylSubstituent(const QString &alkylName);
+bool isSingleEnclosed(const QString &s);
+QString tryNameSulfonamidoSubstituent(int nNode, int fromNode,
+                                      const std::set<int> &nextForbidden, SubstituentContext &ctx);
+QString lookupSubtreeBondStereo(int u, int v, const SubstituentContext &ctx);
+QString prependDescriptorWithEnclosure(const QString &descriptor, const QString &name);
+bool iupacTrySubtreeOxygenOrNitrogen(SubtreeStepEnv &env, QString &outSubName);
+bool iupacTrySubtreeChalcogenEarly(SubtreeStepEnv &env, QString &outSubName);
+bool iupacTrySubtreeSulfurOxoFallback(SubtreeStepEnv &env, QString &outSubName);
+
+bool iupacClassifyRingAsSub(const RingAsSubQuery &q, RingSubWorkState &st);
+bool iupacScoreRingAsSubCandidates(const RingAsSubQuery &q, RingSubWorkState &st);
+QString iupacNameRingAsSubstituent(const RingAsSubQuery &q);
+
+RingAssemblyAnalysis iupacComputeRingAssemblyCandidatesImpl(const RingAssemblyQuery &q);
+RingAssemblyAnalysis computeRingAssemblyCandidates(
+    const Graph &g, const std::set<int> &ringNodes, int attachmentNode, int parentLinkNode,
+    const std::vector<std::set<int>> &allIndependentRings, const std::map<int, int> &carbonSulfonamide,
+    const std::map<int, int> &carbonSulfinamide, int mol, int otherAttachNode = -1, int otherLinkNode = -1);
+
+bool isValidPeripheralLocantToken(const QString &s);
+std::vector<RingSystemNameResult> iupacResolveSpiroComponentCandidatesImpl(const SpiroCompResolveQuery &q);
+std::vector<RingSystemNameResult> resolveSpiroComponentCandidates(
+    const Graph &g, int mol, const std::map<int, int> &indigoToGraphIdx,
+    const std::vector<std::set<int>> &allSSSRRings, int spiroAtom,
+    const std::vector<int> &compRings, const std::set<int> &compNodes);
+
+bool iupacDiscoverRingSystemSub(const RingSystemAsSubQuery &q, RingSystemSubWorkState &st);
+void iupacTryBuildPolyRingSub(const RingSystemAsSubQuery &q, RingSystemSubWorkState &st,
+                              bool allowHeteroatoms, bool allowSingle6Aromatic);
+void iupacPopulateSpiroAndVonBaeyerSubCands(const RingSystemAsSubQuery &q, RingSystemSubWorkState &st);
+bool iupacPopulateFusedAndRetainedSubCands(const RingSystemAsSubQuery &q, RingSystemSubWorkState &st);
+QString iupacNameRingSystemAsSubstituent(const RingSystemAsSubQuery &q);
+
+QString iupacNameSideBranchNeighbor(const BranchGraphQuery &q, BranchSideMapCache &cache,
+                                      const SideBranchNeighborQuery &sq);
+bool iupacTryBranchGraphPrimaryPaths(const BranchGraphQuery &q, const std::vector<std::vector<int>> &maxPaths,
+                                     BranchSideMapCache &sideCache, bool &outHandled, QString &outName);
+bool iupacPreflightBranchGraphFallback(const BranchGraphQuery &q, const std::vector<std::vector<int>> &allPaths,
+                                       std::set<int> &outFragmentNodeSet,
+                                       std::set<std::vector<int>> &outCandPathSet);
+QString iupacBranchGraphUnsatFallback(const BranchGraphQuery &q, const std::vector<std::vector<int>> &allPaths,
+                                      BranchSideMapCache &sideCache);
+QString iupacNameBranchGraph(const BranchGraphQuery &q);
+
+// Early helpers exported from IupacNamer.cpp (with defaults concentrated here)
+QString isocyanateSubstituentPrefix(int nNode, int fromCarbon, const Graph &g);
+bool isHydrazinylNitrogen(int nNode, int fromNode, const Graph &g);
+QString wrapBorinicSubstituent(QString otherName);
+int countPlainAlkylChain(int startNode, int fromNode, const Graph &g);
+bool isPentafluorosulfanylSulfur(const Graph &g, int sIdx);
+QString spliceAcyclicBranchStereo(
+    QString subName, const Graph &g, int rootIdx, int parentIdx,
+    const std::vector<std::set<int>> &allIndependentRings,
+    const std::map<int, QChar> &stereoByGraphId, std::set<int> *handledBranchStereoIds,
+    const std::map<std::pair<int, int>, QChar> &branchBondStereo = {},
+    std::set<std::pair<int, int>> *handledBranchBonds = nullptr);
+QString tryNameAcyloxySubstituent(
+    int oNode, int fromNode, const Graph &g, const std::vector<std::set<int>> &allIndependentRings,
+    int mol = -1, const std::map<int, QChar> &stereoByGraphId = {},
+    std::set<int> *handledBranchStereoIds = nullptr,
+    const std::map<std::pair<int, int>, QChar> &branchBondStereo = {},
+    std::set<std::pair<int, int>> *handledBranchBonds = nullptr);
+QString tryNameAmidoSubstituent(
+    int nNode, int fromNode, const Graph &g, const std::vector<std::set<int>> &allIndependentRings,
+    int mol = -1, const std::map<int, QChar> &stereoByGraphId = {},
+    std::set<int> *handledBranchStereoIds = nullptr,
+    const std::map<std::pair<int, int>, QChar> &branchBondStereo = {},
+    std::set<std::pair<int, int>> *handledBranchBonds = nullptr,
+    const std::set<int> &callerForbidden = {});
+QString nameBranchGraph(
+    const Graph &g, int rootIdx, int parentIdx,
+    const std::vector<std::set<int>> &allIndependentRings = {},
+    const std::set<int> &forbiddenNodes = {},
+    const std::map<int, QChar> &stereoByGraphId = {},
+    std::set<int> *handledBranchStereoIds = nullptr, int mol = -1,
+    const std::map<std::pair<int, int>, QChar> &branchBondStereo = {},
+    std::set<std::pair<int, int>> *handledBranchBonds = nullptr);
+QString nameRingAsSubstituent(
+    const Graph &g, const std::set<int> &ringNodes, int attachmentNode, int parentLinkNode,
+    const std::vector<std::set<int>> &allIndependentRings = {},
+    const std::set<int> &forbiddenNodes = {},
+    const std::map<int, QChar> &stereoByGraphId = {},
+    std::set<int> *handledBranchStereoIds = nullptr,
+    const std::map<int, int> &carbonSulfonamide = {},
+    const std::map<int, int> &carbonSulfinamide = {},
+    bool *outErr = nullptr, int mol = -1,
+    const std::map<std::pair<int, int>, QChar> &branchBondStereo = {},
+    std::set<std::pair<int, int>> *handledBranchBonds = nullptr);
+QString nameRingSystemAsSubstituent(
+    const Graph &g, int mol, int rootAtom, const std::set<int> &ringSystemNodes,
+    const std::vector<std::set<int>> &allIndependentRings,
+    const std::set<int> &forbiddenNodes = {},
+    const std::map<int, QChar> &stereoByGraphId = {}, int parentIdx = -1,
+    const std::map<int, int> &carbonSulfonamide = {},
+    const std::map<int, int> &carbonSulfinamide = {},
+    const std::function<void()> &ensureStereoFn = {},
+    std::set<int> *handledBranchStereoIds = nullptr,
+    const std::map<std::pair<int, int>, QChar> &branchBondStereo = {},
+    std::set<std::pair<int, int>> *handledBranchBonds = nullptr);
+QString nameAcyclicChainParentWithSubstituents(
+    const Graph &g, const std::set<int> &seedCarbons, const std::set<int> &principalCarbons,
+    const std::set<int> &excludeNodes, const std::vector<std::pair<int, QString>> &extraSubstituents,
+    GroupType winningType, int acylHalideHalogenZ = -1, int mol = -1,
+    const std::vector<std::set<int>> &allIndependentRings = {},
+    const std::map<int, QChar> &stereoByGraphId = {},
+    std::set<int> *handledBranchStereoIds = nullptr,
+    const std::map<std::pair<int, int>, QChar> &branchBondStereo = {},
+    std::set<std::pair<int, int>> *handledBranchBonds = nullptr,
+    std::map<int, int> *outNodeLocants = nullptr);
+QString formatBranchStereoPrefix(
+    const Graph &g, int rootIdx, int parentIdx, const std::map<int, QChar> &stereoByGraphId,
+    std::set<int> &handledBranchStereoIds, const std::vector<std::set<int>> &allRings = {},
+    const std::map<std::pair<int, int>, QChar> &branchBondStereo = {},
+    std::set<std::pair<int, int>> *handledBranchBonds = nullptr);
+QString nameAmineSubstituentPrefix(
+    int nNode, int fromNode, const Graph &g, const std::vector<std::set<int>> &allIndependentRings,
+    const std::set<int> &forbiddenNodes = {}, int mol = -1,
+    const std::map<int, QChar> &stereoByGraphId = {},
+    std::set<int> *handledBranchStereoIds = nullptr,
+    const std::map<std::pair<int, int>, QChar> &branchBondStereo = {},
+    std::set<std::pair<int, int>> *handledBranchBonds = nullptr);
+QString tryNameDiazenylSubstituent(
+    int nNode, int fromNode, const Graph &g, const std::vector<std::set<int>> &allIndependentRings,
+    const std::set<int> &forbiddenNodes = {}, int mol = -1,
+    const std::map<int, QChar> &stereoByGraphId = {},
+    std::set<int> *handledBranchStereoIds = nullptr,
+    const std::map<std::pair<int, int>, QChar> &branchBondStereo = {},
+    std::set<std::pair<int, int>> *handledBranchBonds = nullptr);
+QString tryNameTriazenylSubstituent(
+    int nNode, int fromNode, const Graph &g, const std::vector<std::set<int>> &allIndependentRings,
+    const std::set<int> &forbiddenNodes = {}, int mol = -1,
+    const std::map<int, QChar> &stereoByGraphId = {},
+    std::set<int> *handledBranchStereoIds = nullptr,
+    const std::map<std::pair<int, int>, QChar> &branchBondStereo = {},
+    std::set<std::pair<int, int>> *handledBranchBonds = nullptr);
 QString halogenPrefix(int z);
 QString halogenSuffixWord(int z);
 bool isIsocyanateNitrogen(int nNode, int fromCarbon, const Graph &g);

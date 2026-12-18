@@ -79,3 +79,25 @@
   - `OPSIN 2.8.0` InChIKey roundtrip (`WS2_P18`): `38/38` exact match
   - `FDA 3,311` corpus: `3,268/3,311` named (`diffs = 0`, `gains = 0`, `losses = 0`)
   - `Beyond-FDA 132` corpus: `128/132` named (`diffs = 0`, `gains = 0`, `losses = 0`)
+
+## 6. Verified WS3 (v164) Scorecard
+
+- **Git state:** Phase 18 WS2 (`v163`) committed at `73cbc78a` and pushed to `origin/phase10-iupac`; Phase 18 WS3 (`v164`) verified and left uncommitted in working tree (`tests/data/iupac/golden/baseline.csv` and `src/app/IupacChargedNamer.cpp` untouched).
+- **Sub-20k modularization (`17` extracted modules in `src/app/`, `< 20,000` lines):**
+  - `IupacNamer.cpp`: `18,211` lines (`< 20,000`, reduced from `24,008` lines)
+  - Extracted subtree modules (`4`): `IupacSubtreeHelpers.cpp` (`292` NCLOC), `IupacSubtreeOxygenNitrogenNamer.cpp` (`432` NCLOC), `IupacSubtreeChalcogenNamer.cpp` (`309` NCLOC), `IupacSubtreeCarbonPnictogenNamer.cpp` (`381` NCLOC)
+  - Extracted ring-as-substituent modules (`3`): `IupacRingSubClassifier.cpp` (`245` NCLOC), `IupacRingSubCandidateScorer.cpp` (`313` NCLOC), `IupacRingSubAssembler.cpp` (`383` NCLOC)
+  - Extracted ring-assembly & spiro component modules (`2`): `IupacRingAssemblyCandidateNamer.cpp` (`310` NCLOC), `IupacSpiroComponentResolver.cpp` (`283` NCLOC)
+  - Extracted ring-system-as-substituent modules (`4`): `IupacRingSystemSubDiscovery.cpp` (`425` NCLOC), `IupacRingSystemSubPolySpiroVonBaeyer.cpp` (`405` NCLOC), `IupacRingSystemSubFusionRetained.cpp` (`376` NCLOC), `IupacRingSystemSubAssembler.cpp` (`192` NCLOC)
+  - Extracted branch-graph modules (`4`): `IupacBranchGraphEarlyNamer.cpp` (`386` NCLOC), `IupacBranchGraphPrimaryPathNamer.cpp` (`389` NCLOC), `IupacBranchGraphFallbackPreflight.cpp` (`286` NCLOC), `IupacBranchGraphFallbackEval.cpp` (`372` NCLOC)
+- **Static analysis & modularity:**
+  - `cppcheck --enable=warning,style,performance --suppress=useStlAlgorithm --suppress=noExplicitConstructor:src/app/NamingTypes.h` across all `17` WS3 modules (and re-run on compile-patched files): `0` findings
+  - `MODULAR_AUDIT (61 files)`: `max_ncloc = 466 <= 470`, `bad_params = []` (`<= 6` parameters per function)
+  - `HYGIENE_HITS`: `0`
+- **Test & benchmark results (`WS3_P18`: `24` OPSIN-verified positive cases + `2` negative pins):**
+  - `iupac_namer_test.exe`: `3,782 passed, 0 failed`
+  - `iupac_golden_test.exe` (`IUPAC_GOLDEN_DETERMINISM=1`): `809 passed, 0 failed, 0 pin mismatches` (`3,121` determinism seeds verified, `924` skipped, `0` known pre-existing failures)
+  - `CTest`: `30/30` non-golden/non-namer targets passed (`32/32` total)
+  - `OPSIN 2.8.0` InChIKey roundtrip (`WS3_P18`): `24/24` exact match
+  - `FDA 3,311` corpus (`v163_audit.tsv -> v164_audit.tsv`): `3,268/3,311` named (`diffs = 0`, `gains = 0`, `losses = 0`)
+  - `Beyond-FDA 132` corpus (`beyond_fda_v163_out.tsv -> beyond_fda_v164_out.tsv`): `128/132` named (`diffs = 0`, `gains = 0`, `losses = 0`)
