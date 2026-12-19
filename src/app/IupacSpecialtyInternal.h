@@ -58,5 +58,6 @@ bool tryNameHaloboranePhosphaneTrisulfane(const SpecialtyNamerContext &ctx, Iupa
 bool tryNameBoranamineGroup14Antimony(const SpecialtyNamerContext &ctx, IupacResult &outResult);
 bool tryNamePnictogenAmineChalcogenoborane(const SpecialtyNamerContext &ctx, IupacResult &outResult);
 bool tryNameGroup14AmineChalcogen(const SpecialtyNamerContext &ctx, IupacResult &outResult);
+bool tryNameStibanamineGroup14Ester(const SpecialtyNamerContext &ctx, IupacResult &outResult);
 
 } // namespace specialty_internal

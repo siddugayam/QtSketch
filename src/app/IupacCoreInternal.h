@@ -549,6 +549,7 @@ bool iupacBranchHasStereoOrCIP(const BranchStereoCheckQuery &q);
 void iupacRecordCapturedAtomLocant(int mol, int indigoIdx, int locant);
 std::vector<int> iupacLookupCachedBranchPath(const Graph *gPtr, int rootIdx, int parentIdx);
 int iupacGetActiveNOxideIndigoIdx();
+int iupacGetActiveNOxideIndigoIdxForMol(int mol);
 void iupacMarkNOxideEmittedInSubRing();
 bool iupacAllowSubordinateAmineTiebreak();
 void iupacClearLastBranchPath();
@@ -1335,6 +1336,7 @@ struct MonocyclicRingSignature {
     std::vector<int> hydroLocants;
     int indicatedH = 0;
     int multAttachLocant = -1;
+    int nOxideLocant = 999999;
 };
 
 struct MonocyclicWorkState {

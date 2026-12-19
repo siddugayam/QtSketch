@@ -140,6 +140,7 @@ set(IUPAC_NAMING_SOURCES
     src/app/IupacSpecialtyBoranamineGroup14AntimonyNamer.cpp
     src/app/IupacSpecialtyPnictogenAmineChalcogenoboraneNamer.cpp
     src/app/IupacSpecialtyGroup14AmineChalcogenNamer.cpp
+    src/app/IupacSpecialtyStibanamineGroup14EsterNamer.cpp
     src/app/IupacHeteroParentNamer.cpp
     src/app/IupacDinuclearOxoacidNamer.cpp
     src/app/IupacOniumSaltNamer.h

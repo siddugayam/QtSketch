@@ -101,6 +101,10 @@ int iupacGetActiveNOxideIndigoIdx() {
     return t_activeNOxideIndigoIdx;
 }
 
+int iupacGetActiveNOxideIndigoIdxForMol(int mol) {
+    return (t_activeNOxideIndigoIdx >= 0 && t_activeNOxideMol == mol) ? t_activeNOxideIndigoIdx : -1;
+}
+
 void iupacMarkNOxideEmittedInSubRing() {
     t_nOxideEmittedInSubRing = true;
 }

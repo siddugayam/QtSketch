@@ -25,6 +25,7 @@ bool iupacScoreAndSelectMonocyclicCandidate(const FusedRuntimeEnv &env, const Ph
     const auto &allSSSRNodes = env.allSSSRNodes;
     const auto &allSSSRRings = env.allSSSRRings;
     const int localMultAttachIndigoIdx = env.localMultAttachIndigoIdx;
+    const int activeNOxideIndigoIdx = iupacGetActiveNOxideIndigoIdxForMol(mol);
     int *localOutMultAttachLocant = env.localOutMultAttachLocant;
     const auto &carbonAzide = env.fg.carbonAzide;
     const auto &carbonSulfonamide = env.fg.carbonSulfonamide;
@@ -108,6 +109,12 @@ bool iupacScoreAndSelectMonocyclicCandidate(const FusedRuntimeEnv &env, const Ph
             if (locantMap.count(multNode)) {
                 sig.multAttachLocant = locantMap[multNode];
                 sig.substituentLocants.push_back(sig.multAttachLocant);
+            }
+        }
+        if (activeNOxideIndigoIdx >= 0 && indigoToGraphIdx.count(activeNOxideIndigoIdx)) {
+            int nOxNode = indigoToGraphIdx.at(activeNOxideIndigoIdx);
+            if (locantMap.count(nOxNode)) {
+                sig.nOxideLocant = locantMap[nOxNode];
             }
         }
 
@@ -351,6 +358,7 @@ bool iupacScoreAndSelectMonocyclicCandidate(const FusedRuntimeEnv &env, const Ph
                 auto bKey = buildAlphabeticalLocantKey(b.namedSubstituents);
                 if (aKey != bKey) return aKey < bKey;
             }
+            if (a.nOxideLocant != b.nOxideLocant) return a.nOxideLocant < b.nOxideLocant;
             if (a.multAttachLocant != b.multAttachLocant) return a.multAttachLocant < b.multAttachLocant;
             if (!stereoByGraphId.empty()) {
                 auto aSt = buildAtomListStereoKey(a.ringChain, stereoByGraphId);

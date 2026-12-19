@@ -18101,7 +18101,7 @@ int main() {
             {"WS2_P20 NEG_CHIRAL_SULFINIMID_UNSYM", "CS(=NC)NCC"},
             {"WS2_P20 NEG_CHIRAL_PHOSTHIO_MIXED_HAL", "COP(=S)(Cl)F"},
             {"WS2_P20 NEG_INORG_GECL4", "Cl[Ge](Cl)(Cl)Cl"},
-            {"WS2_P20 NEG_DIGERMANE", "C[Ge](C)(C)[Ge](C)(C)C"},
+            {"WS2_P20 NEG_TRIGERMANE", "C[Ge](C)(C)[Ge](C)(C)[Ge](C)(C)C"},
             {"WS2_P20 NEG_CHIRAL_STANNANE", "C[Sn](CC)(CCC)Cl"},
         };
         for (const auto &ng : ws2P20Neg) {
@@ -19229,6 +19229,197 @@ int main() {
             {"WS3_P22 NEG_GERMANONE", "C[Ge](=O)C"},
         };
         for (const auto &ng : ws3P22Neg) {
+            int mol = indigoLoadMoleculeFromString(ng.second);
+            IupacResult res = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            if (mol >= 0) indigoFree(mol);
+            if (!res.success) {
+                std::cout << "[PASS] " << ng.first << " refused\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] " << ng.first << " unexpectedly named: " << res.name.toStdString() << "\n";
+                failed++;
+            }
+        }
+    }
+
+    // --- Phase 23 WS1 (v177): Symmetric multi-N monocyclic N-oxides, Sb(III) stibanamines, germanols/stannanols, digermanes/distannanes, germyl/stannyl esters, and arseno/antimonotriselenoites ---
+    {
+        struct Ws1P23Case {
+            const char *label;
+            const char *smiles;
+            const char *expected;
+            int minPermSeeds;
+        };
+        const std::vector<Ws1P23Case> ws1P23Cases = {
+            // 0. Symmetric multi-N monocyclic N-oxides (6)
+            {"WS1_P23 NOX_PYRAZINE", "[O-][n+]1ccncc1", "pyrazine 1-oxide", 5},
+            {"WS1_P23 NOX_PYRIDAZINE", "[O-][n+]1ccccn1", "pyridazine 1-oxide", 5},
+            {"WS1_P23 NOX_PYRIMIDINE", "[O-][n+]1cnccc1", "pyrimidine 1-oxide", 5},
+            {"WS1_P23 NOX_135_TRIAZINE", "[O-][n+]1cncnc1", "1,3,5-triazine 1-oxide", 5},
+            {"WS1_P23 NOX_25_DIME_PYRAZINE", "Cc1cnc(C)c[n+]1[O-]", "2,5-dimethylpyrazine 1-oxide", 5},
+            {"WS1_P23 NOX_36_DIME_PYRIDAZINE", "Cc1ccc(C)[n+]([O-])n1", "3,6-dimethylpyridazine 1-oxide", 5},
+            // 1. Achiral Sb(III) stibanamines, stibanediamines & stibanetriamines (12)
+            {"WS1_P23 STIBAM_ME2_NH2", "C[Sb](C)N", "1,1-dimethylstibanamine", 5},
+            {"WS1_P23 STIBAM_ET2_NH2", "CC[Sb](CC)N", "1,1-diethylstibanamine", 5},
+            {"WS1_P23 STIBAM_PH2_NH2", "N[Sb](c1ccccc1)c2ccccc2", "1,1-diphenylstibanamine", 5},
+            {"WS1_P23 STIBAM_ME2_NME", "CN[Sb](C)C", "N,1,1-trimethylstibanamine", 5},
+            {"WS1_P23 STIBAM_ME2_NME2", "CN(C)[Sb](C)C", "N,N,1,1-tetramethylstibanamine", 5},
+            {"WS1_P23 STIBAM_PH2_NME2", "CN(C)[Sb](c1ccccc1)c2ccccc2", "N,N-dimethyl-1,1-diphenylstibanamine", 5},
+            {"WS1_P23 STIBDIAM_ME_NH2_2", "C[Sb](N)N", "1-methylstibanediamine", 5},
+            {"WS1_P23 STIBDIAM_ME_NME2_2", "CN(C)[Sb](C)N(C)C", "N,N,N',N',1-pentamethylstibanediamine", 5},
+            {"WS1_P23 STIBDIAM_PH_NME2_2", "CN(C)[Sb](N(C)C)c1ccccc1", "N,N,N',N'-tetramethyl-1-phenylstibanediamine", 5},
+            {"WS1_P23 STIBTRIAM_PARENT", "N[Sb](N)N", "stibanetriamine", 5},
+            {"WS1_P23 STIBTRIAM_N3_ME3", "CN[Sb](NC)NC", "N,N',N''-trimethylstibanetriamine", 5},
+            {"WS1_P23 STIBTRIAM_HEXA_ME", "CN(C)[Sb](N(C)C)N(C)C", "N,N,N',N',N'',N''-hexamethylstibanetriamine", 5},
+            // 2. Achiral germanols & stannanols (12)
+            {"WS1_P23 GERMOL_ME3", "C[Ge](C)(C)O", "trimethylgermanol", 5},
+            {"WS1_P23 GERMOL_ET3", "CC[Ge](CC)(CC)O", "triethylgermanol", 5},
+            {"WS1_P23 GERMOL_PR3", "CCC[Ge](CCC)(CCC)O", "tripropylgermanol", 5},
+            {"WS1_P23 GERMOL_BU3", "CCCC[Ge](CCCC)(CCCC)O", "tributylgermanol", 5},
+            {"WS1_P23 GERMOL_PH3", "O[Ge](c1ccccc1)(c2ccccc2)c3ccccc3", "triphenylgermanol", 5},
+            {"WS1_P23 GERMOL_ET2_ME", "CC[Ge](C)(CC)O", "diethyl(methyl)germanol", 5},
+            {"WS1_P23 STANNOL_ME3", "C[Sn](C)(C)O", "trimethylstannanol", 5},
+            {"WS1_P23 STANNOL_ET3", "CC[Sn](CC)(CC)O", "triethylstannanol", 5},
+            {"WS1_P23 STANNOL_PR3", "CCC[Sn](CCC)(CCC)O", "tripropylstannanol", 5},
+            {"WS1_P23 STANNOL_BU3", "CCCC[Sn](CCCC)(CCCC)O", "tributylstannanol", 5},
+            {"WS1_P23 STANNOL_PH3", "O[Sn](c1ccccc1)(c2ccccc2)c3ccccc3", "triphenylstannanol", 5},
+            {"WS1_P23 STANNOL_ET2_ME", "CC[Sn](C)(CC)O", "diethyl(methyl)stannanol", 5},
+            // 3. Achiral digermanes & distannanes (12)
+            {"WS1_P23 DIGERM_ME6", "C[Ge](C)(C)[Ge](C)(C)C", "1,1,1,2,2,2-hexamethyldigermane", 5},
+            {"WS1_P23 DIGERM_ET6", "CC[Ge](CC)(CC)[Ge](CC)(CC)CC", "1,1,1,2,2,2-hexaethyldigermane", 5},
+            {"WS1_P23 DIGERM_PR6", "CCC[Ge](CCC)(CCC)[Ge](CCC)(CCC)CCC", "1,1,1,2,2,2-hexapropyldigermane", 5},
+            {"WS1_P23 DIGERM_PH6", "c1ccccc1[Ge](c2ccccc2)(c3ccccc3)[Ge](c4ccccc4)(c5ccccc5)c6ccccc6", "1,1,1,2,2,2-hexaphenyldigermane", 5},
+            {"WS1_P23 DIGERM_ET3_ME3", "CC[Ge](CC)(CC)[Ge](C)(C)C", "1,1,1-triethyl-2,2,2-trimethyldigermane", 5},
+            {"WS1_P23 DIGERM_ME3_PH3", "C[Ge](C)(C)[Ge](c1ccccc1)(c2ccccc2)c3ccccc3", "1,1,1-trimethyl-2,2,2-triphenyldigermane", 5},
+            {"WS1_P23 DISTANN_ME6", "C[Sn](C)(C)[Sn](C)(C)C", "1,1,1,2,2,2-hexamethyldistannane", 5},
+            {"WS1_P23 DISTANN_ET6", "CC[Sn](CC)(CC)[Sn](CC)(CC)CC", "1,1,1,2,2,2-hexaethyldistannane", 5},
+            {"WS1_P23 DISTANN_BU6", "CCCC[Sn](CCCC)(CCCC)[Sn](CCCC)(CCCC)CCCC", "1,1,1,2,2,2-hexabutyldistannane", 5},
+            {"WS1_P23 DISTANN_PH6", "c1ccccc1[Sn](c2ccccc2)(c3ccccc3)[Sn](c4ccccc4)(c5ccccc5)c6ccccc6", "1,1,1,2,2,2-hexaphenyldistannane", 5},
+            {"WS1_P23 DISTANN_ET3_ME3", "CC[Sn](CC)(CC)[Sn](C)(C)C", "1,1,1-triethyl-2,2,2-trimethyldistannane", 5},
+            {"WS1_P23 DISTANN_BU3_ME3", "CCCC[Sn](CCCC)(CCCC)[Sn](C)(C)C", "1,1,1-tributyl-2,2,2-trimethyldistannane", 5},
+            // 4. Achiral germyl & stannyl carboxylates and sulfonates (12)
+            {"WS1_P23 GERMEST_AC_ME3", "CC(=O)O[Ge](C)(C)C", "trimethylgermyl ethanoate", 5},
+            {"WS1_P23 GERMEST_AC_ET3", "CC(=O)O[Ge](CC)(CC)CC", "triethylgermyl ethanoate", 5},
+            {"WS1_P23 GERMEST_PROP_ME3", "CCC(=O)O[Ge](C)(C)C", "trimethylgermyl propanoate", 5},
+            {"WS1_P23 GERMEST_BZ_ME3", "O=C(O[Ge](C)(C)C)c1ccccc1", "trimethylgermyl benzenecarboxylate", 5},
+            {"WS1_P23 GERMEST_AC_PH3", "CC(=O)O[Ge](c1ccccc1)(c2ccccc2)c3ccccc3", "triphenylgermyl ethanoate", 5},
+            {"WS1_P23 GERMEST_MS_ME3", "CS(=O)(=O)O[Ge](C)(C)C", "trimethylgermyl methanesulfonate", 5},
+            {"WS1_P23 STANNEST_AC_ME3", "CC(=O)O[Sn](C)(C)C", "trimethylstannyl ethanoate", 5},
+            {"WS1_P23 STANNEST_AC_BU3", "CC(=O)O[Sn](CCCC)(CCCC)CCCC", "tributylstannyl ethanoate", 5},
+            {"WS1_P23 STANNEST_PROP_ME3", "CCC(=O)O[Sn](C)(C)C", "trimethylstannyl propanoate", 5},
+            {"WS1_P23 STANNEST_BZ_BU3", "CCCC[Sn](CCCC)(CCCC)OC(=O)c1ccccc1", "tributylstannyl benzenecarboxylate", 5},
+            {"WS1_P23 STANNEST_AC_PH3", "CC(=O)O[Sn](c1ccccc1)(c2ccccc2)c3ccccc3", "triphenylstannyl ethanoate", 5},
+            {"WS1_P23 STANNEST_MS_ME3", "CS(=O)(=O)O[Sn](C)(C)C", "trimethylstannyl methanesulfonate", 5},
+            // 5. Achiral arsenotriselenoites & antimonotriselenoites (12)
+            {"WS1_P23 ARSTRISEL_ME3", "C[Se][As]([Se]C)[Se]C", "trimethyl arsenotriselenoite", 5},
+            {"WS1_P23 ARSTRISEL_ET3", "CC[Se][As]([Se]CC)[Se]CC", "triethyl arsenotriselenoite", 5},
+            {"WS1_P23 ARSTRISEL_PR3", "CCC[Se][As]([Se]CCC)[Se]CCC", "tripropyl arsenotriselenoite", 5},
+            {"WS1_P23 ARSTRISEL_PH3", "c1ccccc1[Se][As]([Se]c2ccccc2)[Se]c3ccccc3", "triphenyl arsenotriselenoite", 5},
+            {"WS1_P23 ARSTRISEL_ET_ME2", "CC[Se][As]([Se]C)[Se]C", "ethyl dimethyl arsenotriselenoite", 5},
+            {"WS1_P23 ARSTRISEL_ME_PH2", "C[Se][As]([Se]c1ccccc1)[Se]c2ccccc2", "methyl diphenyl arsenotriselenoite", 5},
+            {"WS1_P23 SBTRISEL_ME3", "C[Se][Sb]([Se]C)[Se]C", "trimethyl antimonotriselenoite", 5},
+            {"WS1_P23 SBTRISEL_ET3", "CC[Se][Sb]([Se]CC)[Se]CC", "triethyl antimonotriselenoite", 5},
+            {"WS1_P23 SBTRISEL_PR3", "CCC[Se][Sb]([Se]CCC)[Se]CCC", "tripropyl antimonotriselenoite", 5},
+            {"WS1_P23 SBTRISEL_PH3", "c1ccccc1[Se][Sb]([Se]c2ccccc2)[Se]c3ccccc3", "triphenyl antimonotriselenoite", 5},
+            {"WS1_P23 SBTRISEL_ET_ME2", "CC[Se][Sb]([Se]C)[Se]C", "ethyl dimethyl antimonotriselenoite", 5},
+            {"WS1_P23 SBTRISEL_ME_PH2", "C[Se][Sb]([Se]c1ccccc1)[Se]c2ccccc2", "methyl diphenyl antimonotriselenoite", 5},
+            // Preservation checks (6)
+            {"WS1_P23 PRESERVE_ACIPIMOX", "Cc1[n+]([O-])cc(C(O)=O)nc1", "5-methylpyrazine-2-carboxylic acid 4-oxide", 0},
+            {"WS1_P23 PRESERVE_MINOXIDIL", "Nc1[n+]([O-])c(N)nc(N2CCCCC2)c1", "6-piperidin-1-ylpyrimidine-2,4-diamine 3-oxide", 0},
+            {"WS1_P23 PRESERVE_SILANOL", "C[Si](C)(C)O", "trimethylsilanol", 0},
+            {"WS1_P23 PRESERVE_DISILANE", "C[Si](C)(C)[Si](C)(C)C", "1,1,1,2,2,2-hexamethyldisilane", 0},
+            {"WS1_P23 PRESERVE_SILYL_ESTER", "CC(=O)O[Si](C)(C)C", "trimethylsilyl ethanoate", 0},
+            {"WS1_P23 PRESERVE_ARSENOTRITHIOITE", "CS[As](SC)SC", "trimethyl arsenotrithioite", 0},
+        };
+        for (const auto &c : ws1P23Cases) {
+            int mol = indigoLoadMoleculeFromString(c.smiles);
+            IupacResult res = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            if (mol >= 0) indigoFree(mol);
+            const QString expQ = QString::fromUtf8(c.expected);
+            if (res.success && res.name == expQ) {
+                std::cout << "[PASS] " << c.label << ": " << res.name.toStdString() << "\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] " << c.label << " expected='" << c.expected
+                          << "' got='" << res.name.toStdString()
+                          << "' err='" << res.error.toStdString() << "'\n";
+                failed++;
+            }
+
+            if (c.minPermSeeds <= 0) continue;
+            bool detOk = true;
+            std::string detDetail;
+            int mOrig = indigoLoadMoleculeFromString(c.smiles);
+            const int nAtoms = (mOrig > 0) ? indigoCountAtoms(mOrig) : 0;
+            const char *origInchiRaw = (mOrig > 0) ? indigoInchiGetInchi(mOrig) : nullptr;
+            const std::string origKey = origInchiRaw
+                ? (indigoInchiGetInchiKey(origInchiRaw) ? indigoInchiGetInchiKey(origInchiRaw) : "")
+                : "";
+            int verifiedSeeds = 0;
+            std::set<std::vector<int>> seenPerms;
+            if (nAtoms > 0) {
+                std::vector<int> identity(nAtoms);
+                for (int i = 0; i < nAtoms; ++i) identity[i] = i;
+                seenPerms.insert(std::move(identity));
+            }
+            for (int seed = 1; seed <= 30 && verifiedSeeds < c.minPermSeeds && detOk; ++seed) {
+                std::vector<int> perm(nAtoms);
+                for (int i = 0; i < nAtoms; ++i) perm[i] = i;
+                unsigned long long rng = 0x9E3779B97F4A7C15ULL ^ (static_cast<unsigned long long>(seed) * 0xBF58476D1CE4E5B9ULL);
+                for (int i = nAtoms - 1; i > 0; --i) {
+                    rng ^= rng >> 12;
+                    rng ^= rng << 25;
+                    rng ^= rng >> 27;
+                    int j = static_cast<int>((rng * 0x2545F4914F6CDD1DULL) % static_cast<unsigned long long>(i + 1));
+                    std::swap(perm[i], perm[j]);
+                }
+                if (!seenPerms.insert(perm).second) continue;
+                int mSub = indigoGetSubmolecule(mOrig, nAtoms, perm.data());
+                int mClone = (mSub > 0) ? indigoClone(mSub) : -1;
+                if (mSub > 0) indigoFree(mSub);
+                if (mClone <= 0) { detOk = false; detDetail = "clone failed"; break; }
+                if (!origKey.empty()) {
+                    const char *pInchiRaw = indigoInchiGetInchi(mClone);
+                    const std::string pKey = pInchiRaw
+                        ? (indigoInchiGetInchiKey(pInchiRaw) ? indigoInchiGetInchiKey(pInchiRaw) : "")
+                        : "";
+                    if (pKey != origKey) { indigoFree(mClone); continue; }
+                }
+                verifiedSeeds++;
+                IupacResult rSeed = IupacNamer::generateName(mClone);
+                indigoFree(mClone);
+                if (!rSeed.success || rSeed.name != expQ) {
+                    detOk = false;
+                    detDetail = "seed=" + std::to_string(seed) + " got='" + rSeed.name.toStdString() + "'";
+                    break;
+                }
+            }
+            if (mOrig >= 0) indigoFree(mOrig);
+            if (detOk && verifiedSeeds < c.minPermSeeds) {
+                detOk = false;
+                detDetail = "only " + std::to_string(verifiedSeeds) + " verified";
+            }
+            if (detOk) {
+                std::cout << "[PASS] " << c.label << " determinism\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] " << c.label << " determinism: " << detDetail << "\n";
+                failed++;
+            }
+        }
+        const std::vector<std::pair<const char *, const char *>> ws1P23Neg = {
+            {"WS1_P23 NEG_CHIRAL_STIBANAMINE", "C[Sb](CC)N(C)C"},
+            {"WS1_P23 NEG_CHIRAL_STIBTRIAM", "N[Sb](NC)NCC"},
+            {"WS1_P23 NEG_CHIRAL_GERMANOL", "C[Ge](CC)(CCC)O"},
+            {"WS1_P23 NEG_CHIRAL_STANNANOL", "C[Sn](CC)(CCC)O"},
+            {"WS1_P23 NEG_CHIRAL_DIGERMANE", "C[Ge](CC)(CCC)[Ge](C)(C)C"},
+            {"WS1_P23 NEG_MIXED_GESN_DIMER", "C[Ge](C)(C)[Sn](C)(C)C"},
+            {"WS1_P23 NEG_CHIRAL_GERMYL_ESTER", "CC(=O)O[Ge](C)(CC)CCC"},
+            {"WS1_P23 NEG_CHIRAL_STANNYL_ESTER", "CC(=O)O[Sn](C)(CC)CCC"},
+            {"WS1_P23 NEG_CHIRAL_ARSTRISEL", "C[Se][As]([Se]CC)[Se]CCC"},
+            {"WS1_P23 NEG_CHIRAL_SBTRISEL", "C[Se][Sb]([Se]CC)[Se]CCC"},
+        };
+        for (const auto &ng : ws1P23Neg) {
             int mol = indigoLoadMoleculeFromString(ng.second);
             IupacResult res = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
             if (mol >= 0) indigoFree(mol);
