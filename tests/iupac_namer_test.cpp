@@ -18743,6 +18743,189 @@ int main() {
         }
     }
 
+    // --- Phase 22 WS1 (v174): Pnictogen amines, chalcogenoboranes, trithioites/triselenoites, phosphoroselenothioates/tetraselenoates, stibane sulfides/selenides ---
+    {
+        struct Ws1P22Case {
+            const char *label;
+            const char *smiles;
+            const char *expected;
+            int minPermSeeds;
+        };
+        const std::vector<Ws1P22Case> ws1P22Cases = {
+            // 1. Achiral P(III) phosphanamines & phosphanediamines (12)
+            {"WS1_P22 PHOSAM_ME2_NH2", "CP(C)N", "1,1-dimethylphosphanamine", 5},
+            {"WS1_P22 PHOSAM_ET2_NH2", "CCP(CC)N", "1,1-diethylphosphanamine", 5},
+            {"WS1_P22 PHOSAM_PH2_NH2", "c1ccccc1P(c2ccccc2)N", "1,1-diphenylphosphanamine", 5},
+            {"WS1_P22 PHOSAM_ME2_NME", "CP(C)NC", "N,1,1-trimethylphosphanamine", 5},
+            {"WS1_P22 PHOSAM_ME2_NME2", "CN(C)P(C)C", "N,N,1,1-tetramethylphosphanamine", 5},
+            {"WS1_P22 PHOSAM_ET2_NME2", "CCP(CC)N(C)C", "1,1-diethyl-N,N-dimethylphosphanamine", 5},
+            {"WS1_P22 PHOSAM_PH2_NME2", "CN(C)P(c1ccccc1)c2ccccc2", "N,N-dimethyl-1,1-diphenylphosphanamine", 5},
+            {"WS1_P22 PHOSDIAM_ME_NH2_2", "CP(N)N", "1-methylphosphanediamine", 5},
+            {"WS1_P22 PHOSDIAM_PH_NH2_2", "NP(N)c1ccccc1", "1-phenylphosphanediamine", 5},
+            {"WS1_P22 PHOSDIAM_ME_NHME_2", "CNP(C)NC", "N,N',1-trimethylphosphanediamine", 5},
+            {"WS1_P22 PHOSDIAM_ME_NME2_2", "CN(C)P(C)N(C)C", "N,N,N',N',1-pentamethylphosphanediamine", 5},
+            {"WS1_P22 PHOSDIAM_4CLPH_NME2_2", "CN(C)P(N(C)C)c1ccc(Cl)cc1", "1-(4-chlorophenyl)-N,N,N',N'-tetramethylphosphanediamine", 5},
+            // 2. Achiral As(III) arsanamines, arsanediamines & arsanetriamines (12)
+            {"WS1_P22 ARSAM_ME2_NH2", "C[As](C)N", "1,1-dimethylarsanamine", 5},
+            {"WS1_P22 ARSAM_ET2_NH2", "CC[As](CC)N", "1,1-diethylarsanamine", 5},
+            {"WS1_P22 ARSAM_PH2_NH2", "N[As](c1ccccc1)c2ccccc2", "1,1-diphenylarsanamine", 5},
+            {"WS1_P22 ARSAM_ME2_NME", "CN[As](C)C", "N,1,1-trimethylarsanamine", 5},
+            {"WS1_P22 ARSAM_ME2_NME2", "CN(C)[As](C)C", "N,N,1,1-tetramethylarsanamine", 5},
+            {"WS1_P22 ARSAM_PH2_NME2", "CN(C)[As](c1ccccc1)c2ccccc2", "N,N-dimethyl-1,1-diphenylarsanamine", 5},
+            {"WS1_P22 ARSDIAM_ME_NH2_2", "C[As](N)N", "1-methylarsanediamine", 5},
+            {"WS1_P22 ARSDIAM_ME_NME2_2", "CN(C)[As](C)N(C)C", "N,N,N',N',1-pentamethylarsanediamine", 5},
+            {"WS1_P22 ARSDIAM_PH_NME2_2", "CN(C)[As](N(C)C)c1ccccc1", "N,N,N',N'-tetramethyl-1-phenylarsanediamine", 5},
+            {"WS1_P22 ARSTRIAM_PARENT", "N[As](N)N", "arsanetriamine", 5},
+            {"WS1_P22 ARSTRIAM_N3_ME3", "CN[As](NC)NC", "N,N',N''-trimethylarsanetriamine", 5},
+            {"WS1_P22 ARSTRIAM_HEXA_ME", "CN(C)[As](N(C)C)N(C)C", "N,N,N',N',N'',N''-hexamethylarsanetriamine", 5},
+            // 3. Organothioboranes, organoselanylboranes & triselenoborates (12)
+            {"WS1_P22 BORTHIO_ME2_SME", "CB(C)SC", "dimethyl(methylsulfanyl)borane", 5},
+            {"WS1_P22 BORTHIO_ET2_SME", "CCB(CC)SC", "diethyl(methylsulfanyl)borane", 5},
+            {"WS1_P22 BORTHIO_PH2_SME", "CSB(c1ccccc1)c2ccccc2", "(methylsulfanyl)diphenylborane", 5},
+            {"WS1_P22 BORDITHIO_ME_SME2", "CB(SC)SC", "methylbis(methylsulfanyl)borane", 5},
+            {"WS1_P22 BORDITHIO_PH_SET2", "CCSB(SCC)c1ccccc1", "bis(ethylsulfanyl)(phenyl)borane", 5},
+            {"WS1_P22 BORSEL_ME2_SeME", "CB(C)[Se]C", "dimethyl(methylselanyl)borane", 5},
+            {"WS1_P22 BORSEL_PH2_SeME", "C[Se]B(c1ccccc1)c2ccccc2", "(methylselanyl)diphenylborane", 5},
+            {"WS1_P22 BORDISEL_ME_SeME2", "CB([Se]C)[Se]C", "methylbis(methylselanyl)borane", 5},
+            {"WS1_P22 BORTRISEL_ME3", "C[Se]B([Se]C)[Se]C", "trimethyl triselenoborate", 5},
+            {"WS1_P22 BORTRISEL_ET3", "CC[Se]B([Se]CC)[Se]CC", "triethyl triselenoborate", 5},
+            {"WS1_P22 BORTRISEL_PH3", "c1ccccc1[Se]B([Se]c2ccccc2)[Se]c3ccccc3", "triphenyl triselenoborate", 5},
+            {"WS1_P22 BORTRISEL_ET_ME2", "CC[Se]B([Se]C)[Se]C", "ethyl dimethyl triselenoborate", 5},
+            // 4. Achiral arsenotrithioites, antimonotrithioites & phosphorotriselenoites (12)
+            {"WS1_P22 ARSTRITHIO_ME3", "CS[As](SC)SC", "trimethyl arsenotrithioite", 5},
+            {"WS1_P22 ARSTRITHIO_ET3", "CCS[As](SCC)SCC", "triethyl arsenotrithioite", 5},
+            {"WS1_P22 ARSTRITHIO_PH3", "c1ccccc1S[As](Sc2ccccc2)Sc3ccccc3", "triphenyl arsenotrithioite", 5},
+            {"WS1_P22 ARSTRITHIO_ET_ME2", "CCS[As](SC)SC", "ethyl dimethyl arsenotrithioite", 5},
+            {"WS1_P22 SBTRITHIO_ME3", "CS[Sb](SC)SC", "trimethyl antimonotrithioite", 5},
+            {"WS1_P22 SBTRITHIO_ET3", "CCS[Sb](SCC)SCC", "triethyl antimonotrithioite", 5},
+            {"WS1_P22 SBTRITHIO_PH3", "c1ccccc1S[Sb](Sc2ccccc2)Sc3ccccc3", "triphenyl antimonotrithioite", 5},
+            {"WS1_P22 SBTRITHIO_ET_ME2", "CCS[Sb](SC)SC", "ethyl dimethyl antimonotrithioite", 5},
+            {"WS1_P22 PHOSTRISEL_ME3", "C[Se]P([Se]C)[Se]C", "trimethyl phosphorotriselenoite", 5},
+            {"WS1_P22 PHOSTRISEL_ET3", "CC[Se]P([Se]CC)[Se]CC", "triethyl phosphorotriselenoite", 5},
+            {"WS1_P22 PHOSTRISEL_PH3", "c1ccccc1[Se]P([Se]c2ccccc2)[Se]c3ccccc3", "triphenyl phosphorotriselenoite", 5},
+            {"WS1_P22 PHOSTRISEL_ET_ME2", "CC[Se]P([Se]C)[Se]C", "ethyl dimethyl phosphorotriselenoite", 5},
+            // 5. Achiral phosphoroselenothioates, phosphorotetraselenoates & stibane sulfides/selenides (12)
+            {"WS1_P22 PHOSSELTH_OO_ME2_Se_ME", "COP(=S)(OC)[Se]C", "O,O,Se-trimethyl phosphoroselenothioate", 5},
+            {"WS1_P22 PHOSSELTH_OO_ET2_Se_ME", "CCOP(=S)(OCC)[Se]C", "O,O-diethyl Se-methyl phosphoroselenothioate", 5},
+            {"WS1_P22 PHOSSELTH_OO_ME2_Se_PH", "COP(=S)(OC)[Se]c1ccccc1", "O,O-dimethyl Se-phenyl phosphoroselenothioate", 5},
+            {"WS1_P22 PHOSSELTH_OO_ME2_S_ME", "COP(=[Se])(OC)SC", "O,O,S-trimethyl phosphoroselenothioate", 5},
+            {"WS1_P22 PHOSSELTH_OO_ET2_S_ME", "CCOP(=[Se])(OCC)SC", "O,O-diethyl S-methyl phosphoroselenothioate", 5},
+            {"WS1_P22 PHOSTETSEL_ME3", "C[Se]P(=[Se])([Se]C)[Se]C", "trimethyl phosphorotetraselenoate", 5},
+            {"WS1_P22 PHOSTETSEL_ET3", "CC[Se]P(=[Se])([Se]CC)[Se]CC", "triethyl phosphorotetraselenoate", 5},
+            {"WS1_P22 PHOSTETSEL_ET_ME2", "CC[Se]P(=[Se])([Se]C)[Se]C", "ethyl dimethyl phosphorotetraselenoate", 5},
+            {"WS1_P22 STIBSULF_ME3", "C[Sb](=S)(C)C", "trimethylstibane sulfide", 5},
+            {"WS1_P22 STIBSULF_PH3", "c1ccccc1[Sb](=S)(c2ccccc2)c3ccccc3", "triphenylstibane sulfide", 5},
+            {"WS1_P22 STIBSEL_ME3", "C[Sb](=[Se])(C)C", "trimethylstibane selenide", 5},
+            {"WS1_P22 STIBSEL_PH3", "c1ccccc1[Sb](=[Se])(c2ccccc2)c3ccccc3", "triphenylstibane selenide", 5},
+            // Preservation checks (5)
+            {"WS1_P22 PRESERVE_PHOS_TRIAMIDE", "NP(N)N", "phosphorous triamide", 0},
+            {"WS1_P22 PRESERVE_PHOS_TRITHIOITE", "CSP(SC)SC", "trimethyl phosphorotrithioite", 0},
+            {"WS1_P22 PRESERVE_TRITHIOBORATE", "CSB(SC)SC", "trimethyl trithioborate", 0},
+            {"WS1_P22 PRESERVE_STIBANE_OXIDE", "C[Sb](=O)(C)C", "trimethylstibane oxide", 0},
+            {"WS1_P22 PRESERVE_PHOSSELENOATE", "COP(=[Se])(OC)OC", "O,O,O-trimethyl phosphoroselenoate", 0},
+        };
+        for (const auto &c : ws1P22Cases) {
+            int mol = indigoLoadMoleculeFromString(c.smiles);
+            IupacResult res = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            if (mol >= 0) indigoFree(mol);
+            const QString expQ = QString::fromUtf8(c.expected);
+            if (res.success && res.name == expQ) {
+                std::cout << "[PASS] " << c.label << ": " << res.name.toStdString() << "\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] " << c.label << " expected='" << c.expected
+                          << "' got='" << res.name.toStdString()
+                          << "' err='" << res.error.toStdString() << "'\n";
+                failed++;
+            }
+
+            if (c.minPermSeeds <= 0) continue;
+            bool detOk = true;
+            std::string detDetail;
+            int mOrig = indigoLoadMoleculeFromString(c.smiles);
+            const int nAtoms = (mOrig > 0) ? indigoCountAtoms(mOrig) : 0;
+            const char *origInchiRaw = (mOrig > 0) ? indigoInchiGetInchi(mOrig) : nullptr;
+            const std::string origKey = origInchiRaw
+                ? (indigoInchiGetInchiKey(origInchiRaw) ? indigoInchiGetInchiKey(origInchiRaw) : "")
+                : "";
+            int verifiedSeeds = 0;
+            std::set<std::vector<int>> seenPerms;
+            if (nAtoms > 0) {
+                std::vector<int> identity(nAtoms);
+                for (int i = 0; i < nAtoms; ++i) identity[i] = i;
+                seenPerms.insert(std::move(identity));
+            }
+            for (int seed = 1; seed <= 30 && verifiedSeeds < c.minPermSeeds && detOk; ++seed) {
+                std::vector<int> perm(nAtoms);
+                for (int i = 0; i < nAtoms; ++i) perm[i] = i;
+                unsigned long long rng = 0x9E3779B97F4A7C15ULL ^ (static_cast<unsigned long long>(seed) * 0xBF58476D1CE4E5B9ULL);
+                for (int i = nAtoms - 1; i > 0; --i) {
+                    rng ^= rng >> 12;
+                    rng ^= rng << 25;
+                    rng ^= rng >> 27;
+                    int j = static_cast<int>((rng * 0x2545F4914F6CDD1DULL) % static_cast<unsigned long long>(i + 1));
+                    std::swap(perm[i], perm[j]);
+                }
+                if (!seenPerms.insert(perm).second) continue;
+                int mSub = indigoGetSubmolecule(mOrig, nAtoms, perm.data());
+                int mClone = (mSub > 0) ? indigoClone(mSub) : -1;
+                if (mSub > 0) indigoFree(mSub);
+                if (mClone <= 0) { detOk = false; detDetail = "clone failed"; break; }
+                if (!origKey.empty()) {
+                    const char *pInchiRaw = indigoInchiGetInchi(mClone);
+                    const std::string pKey = pInchiRaw
+                        ? (indigoInchiGetInchiKey(pInchiRaw) ? indigoInchiGetInchiKey(pInchiRaw) : "")
+                        : "";
+                    if (pKey != origKey) { indigoFree(mClone); continue; }
+                }
+                verifiedSeeds++;
+                IupacResult rSeed = IupacNamer::generateName(mClone);
+                indigoFree(mClone);
+                if (!rSeed.success || rSeed.name != expQ) {
+                    detOk = false;
+                    detDetail = "seed=" + std::to_string(seed) + " got='" + rSeed.name.toStdString() + "'";
+                    break;
+                }
+            }
+            if (mOrig >= 0) indigoFree(mOrig);
+            if (detOk && verifiedSeeds < c.minPermSeeds) {
+                detOk = false;
+                detDetail = "only " + std::to_string(verifiedSeeds) + " verified";
+            }
+            if (detOk) {
+                std::cout << "[PASS] " << c.label << " determinism\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] " << c.label << " determinism: " << detDetail << "\n";
+                failed++;
+            }
+        }
+        const std::vector<std::pair<const char *, const char *>> ws1P22Neg = {
+            {"WS1_P22 NEG_CHIRAL_PHOSPHANAMINE", "CP(CC)N(C)C"},
+            {"WS1_P22 NEG_CHIRAL_PHOSPHANEDIAMINE", "CP(NC)NCC"},
+            {"WS1_P22 NEG_CHIRAL_ARSANAMINE", "C[As](CC)N(C)C"},
+            {"WS1_P22 NEG_CHIRAL_ARSANETRIAMINE", "N[As](NC)NCC"},
+            {"WS1_P22 NEG_CHIRAL_ARSENOTRITHIOITE", "CS[As](SCC)SCCC"},
+            {"WS1_P22 NEG_CHIRAL_ANTIMONOTRITHIOITE", "CS[Sb](SCC)SCCC"},
+            {"WS1_P22 NEG_CHIRAL_PHOSPHOROTRISEL", "C[Se]P([Se]CC)[Se]CCC"},
+            {"WS1_P22 NEG_CHIRAL_PHOSSELTHIO", "COP(=S)(OCC)[Se]C"},
+            {"WS1_P22 NEG_CHIRAL_PHOSTETRASEL", "C[Se]P(=[Se])([Se]CC)[Se]CCC"},
+            {"WS1_P22 NEG_CHIRAL_STIBANE_SULFIDE", "C[Sb](=S)(CC)CCC"},
+        };
+        for (const auto &ng : ws1P22Neg) {
+            int mol = indigoLoadMoleculeFromString(ng.second);
+            IupacResult res = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            if (mol >= 0) indigoFree(mol);
+            if (!res.success) {
+                std::cout << "[PASS] " << ng.first << " refused\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] " << ng.first << " unexpectedly named: " << res.name.toStdString() << "\n";
+                failed++;
+            }
+        }
+    }
+
     std::cout << "\nSummary: " << passed << " passed, " << failed << " failed.\n";
     indigoInchiDispose(sid);
     indigoReleaseSessionId(sid);
