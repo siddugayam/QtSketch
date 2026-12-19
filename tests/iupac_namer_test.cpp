@@ -17943,6 +17943,181 @@ int main() {
         }
     }
 
+    {
+        // Phase 20 WS2 (v169): Phosphorodihalidates/Halidothioates, Carboxylic Thioanhydrides,
+        // Achiral Sulfinimidamides, Phosphoric/Phosphorothioic Triamides, and Germanes/Stannanes
+        struct Ws2P20Case {
+            const char *label;
+            const char *smiles;
+            const char *expected;
+            int minPermSeeds;
+        };
+        const std::vector<Ws2P20Case> ws2P20Cases = {
+            // 1. Phosphorodihalidates & phosphorohalidothioates (12)
+            {"WS2_P20 PHOS_ME_DIF", "COP(=O)(F)F", "methyl phosphorodifluoridate", 5},
+            {"WS2_P20 PHOS_ET_DICL", "CCOP(=O)(Cl)Cl", "ethyl phosphorodichloridate", 5},
+            {"WS2_P20 PHOS_PH_DICL", "c1ccccc1OP(=O)(Cl)Cl", "phenyl phosphorodichloridate", 5},
+            {"WS2_P20 PHOS_PH_DIBR", "c1ccccc1OP(=O)(Br)Br", "phenyl phosphorodibromidate", 5},
+            {"WS2_P20 PHOS_4CLPH_DICL", "Clc1ccc(OP(=O)(Cl)Cl)cc1", "(4-chlorophenyl) phosphorodichloridate", 5},
+            {"WS2_P20 PHOS_2CLET_DICL", "ClCCOP(=O)(Cl)Cl", "(2-chloroethyl) phosphorodichloridate", 5},
+            {"WS2_P20 PHOSTHIO_OO_DIME_CL", "COP(=S)(OC)Cl", "O,O-dimethyl phosphorochloridothioate", 5},
+            {"WS2_P20 PHOSTHIO_OO_DIET_CL", "CCOP(=S)(OCC)Cl", "O,O-diethyl phosphorochloridothioate", 5},
+            {"WS2_P20 PHOSTHIO_OO_DIPH_F", "c1ccccc1OP(=S)(Oc2ccccc2)F", "O,O-diphenyl phosphorofluoridothioate", 5},
+            {"WS2_P20 PHOSTHIO_O_ET_DICL", "CCOP(=S)(Cl)Cl", "O-ethyl phosphorodichloridothioate", 5},
+            {"WS2_P20 PHOSTHIO_O_PH_DICL", "c1ccccc1OP(=S)(Cl)Cl", "O-phenyl phosphorodichloridothioate", 5},
+            {"WS2_P20 PHOSTHIO_O_4CLPH_DICL", "Clc1ccc(OP(=S)(Cl)Cl)cc1", "O-(4-chlorophenyl) phosphorodichloridothioate", 5},
+            // 2. Carboxylic thioanhydrides (11)
+            {"WS2_P20 THIOANHYD_FORM", "C(=O)SC(=O)", "methanoic thioanhydride", 5},
+            {"WS2_P20 THIOANHYD_ETH", "CC(=O)SC(=O)C", "ethanoic thioanhydride", 5},
+            {"WS2_P20 THIOANHYD_PROP", "CCC(=O)SC(=O)CC", "propanoic thioanhydride", 5},
+            {"WS2_P20 THIOANHYD_ETH_PROP", "CC(=O)SC(=O)CC", "ethanoic propanoic thioanhydride", 5},
+            {"WS2_P20 THIOANHYD_BENZ", "c1ccccc1C(=O)SC(=O)c2ccccc2", "benzenecarboxylic thioanhydride", 5},
+            {"WS2_P20 THIOANHYD_BENZ_ETH", "c1ccccc1C(=O)SC(=O)C", "benzenecarboxylic ethanoic thioanhydride", 5},
+            {"WS2_P20 THIOANHYD_4CLBENZ", "Clc1ccc(C(=O)SC(=O)c2ccc(Cl)cc2)cc1", "4-chlorobenzenecarboxylic thioanhydride", 5},
+            {"WS2_P20 THIOANHYD_CYHEX", "C1CCCCC1C(=O)SC(=O)C2CCCCC2", "cyclohexanecarboxylic thioanhydride", 5},
+            {"WS2_P20 THIOANHYD_PYR3", "c1ccncc1C(=O)SC(=O)c2cccnc2", "pyridine-3-carboxylic thioanhydride", 5},
+            {"WS2_P20 THIOANHYD_NAPH2", "c1ccc2cc(C(=O)SC(=O)c3ccc4ccccc4c3)ccc2c1", "naphthalene-2-carboxylic thioanhydride", 5},
+            {"WS2_P20 THIOANHYD_NAPH2_ETH", "c1ccc2cc(C(=O)SC(=O)C)ccc2c1", "ethanoic naphthalene-2-carboxylic thioanhydride", 5},
+            // 3. Achiral sulfinimidamides (9)
+            {"WS2_P20 SULFINIMID_ME_UNSUB", "CS(=N)N", "methanesulfinimidamide", 5},
+            {"WS2_P20 SULFINIMID_BENZ_UNSUB", "c1ccccc1S(=N)N", "benzenesulfinimidamide", 5},
+            {"WS2_P20 SULFINIMID_ME_DIME", "CS(=NC)NC", "N,N'-dimethylmethanesulfinimidamide", 5},
+            {"WS2_P20 SULFINIMID_ET_DIME", "CCS(=NC)NC", "N,N'-dimethylethanesulfinimidamide", 5},
+            {"WS2_P20 SULFINIMID_BENZ_DIME", "c1ccccc1S(=NC)NC", "N,N'-dimethylbenzenesulfinimidamide", 5},
+            {"WS2_P20 SULFINIMID_ME_DIPH", "CS(=Nc1ccccc1)Nc2ccccc2", "N,N'-diphenylmethanesulfinimidamide", 5},
+            {"WS2_P20 SULFINIMID_4CLBENZ_DIME", "Clc1ccc(S(=NC)NC)cc1", "4-chloro-N,N'-dimethylbenzenesulfinimidamide", 5},
+            {"WS2_P20 SULFINIMID_CYHEX_DIET", "CCN=S(NCC)C1CCCCC1", "N,N'-diethylcyclohexanesulfinimidamide", 5},
+            {"WS2_P20 SULFINIMID_NAPH2_DIME", "CN=S(NC)c1ccc2ccccc2c1", "N,N'-dimethylnaphthalene-2-sulfinimidamide", 5},
+            // 4. Achiral phosphoric & phosphorothioic triamides (11)
+            {"WS2_P20 PHOSTRIAM_UNSUB", "O=P(N)(N)N", "phosphoric triamide", 5},
+            {"WS2_P20 PHOSTRIAM_TRIME", "O=P(NC)(NC)NC", "N,N',N''-trimethylphosphoric triamide", 5},
+            {"WS2_P20 PHOSTRIAM_HEXAME", "CN(C)P(=O)(N(C)C)N(C)C", "N,N,N',N',N'',N''-hexamethylphosphoric triamide", 5},
+            {"WS2_P20 PHOSTRIAM_PENTAME", "CN(C)P(=O)(N(C)C)NC", "N,N,N',N',N''-pentamethylphosphoric triamide", 5},
+            {"WS2_P20 PHOSTRIAM_HEXACL", "ClCCN(CCCl)P(=O)(N(CCCl)CCCl)N(CCCl)CCCl", "N,N,N',N',N'',N''-hexakis(2-chloroethyl)phosphoric triamide", 5},
+            {"WS2_P20 PHOSTRIAM_TRIPH", "O=P(Nc1ccccc1)(Nc2ccccc2)Nc3ccccc3", "N,N',N''-triphenylphosphoric triamide", 5},
+            {"WS2_P20 PHOSTRIAM_DIME", "O=P(NC)(NC)N", "N,N'-dimethylphosphoric triamide", 5},
+            {"WS2_P20 PHOSTRIAM_DIME_NPH", "O=P(NC)(NC)Nc1ccccc1", "N,N'-dimethyl-N''-phenylphosphoric triamide", 5},
+            {"WS2_P20 PHOSTRIAM_TRIET_TRIME", "CCN(C)P(=O)(N(C)CC)N(C)CC", "N,N',N''-triethyl-N,N',N''-trimethylphosphoric triamide", 5},
+            {"WS2_P20 PHOSTHIOTRIAM_UNSUB", "S=P(N)(N)N", "phosphorothioic triamide", 5},
+            {"WS2_P20 PHOSTHIOTRIAM_HEXAME", "CN(C)P(=S)(N(C)C)N(C)C", "N,N,N',N',N'',N''-hexamethylphosphorothioic triamide", 5},
+            // 5. Achiral mononuclear organogermanes & organostannanes (12)
+            {"WS2_P20 GERMANE_ME", "C[GeH3]", "methylgermane", 1},
+            {"WS2_P20 GERMANE_TETRAME", "C[Ge](C)(C)C", "tetramethylgermane", 5},
+            {"WS2_P20 GERMANE_CL_TRIME", "C[Ge](C)(C)Cl", "chloro(trimethyl)germane", 5},
+            {"WS2_P20 GERMANE_DICL_DIME", "Cl[Ge](C)(C)Cl", "dichloro(dimethyl)germane", 5},
+            {"WS2_P20 GERMANE_TRICL_PH", "Cl[Ge](Cl)(Cl)c1ccccc1", "trichloro(phenyl)germane", 5},
+            {"WS2_P20 GERMANE_4CLPH_TRIME", "Clc1ccc([Ge](C)(C)C)cc1", "(4-chlorophenyl)trimethylgermane", 5},
+            {"WS2_P20 GERMANE_MEO_TRIME", "CO[Ge](C)(C)C", "methoxy(trimethyl)germane", 5},
+            {"WS2_P20 STANNANE_ME", "C[SnH3]", "methylstannane", 1},
+            {"WS2_P20 STANNANE_TETRABU", "CCCC[Sn](CCCC)(CCCC)CCCC", "tetrabutylstannane", 5},
+            {"WS2_P20 STANNANE_CL_TRIPH", "c1ccccc1[Sn](Cl)(c2ccccc2)c3ccccc3", "chloro(triphenyl)stannane", 5},
+            {"WS2_P20 STANNANE_DIBU_DICL", "CCCC[Sn](Cl)(Cl)CCCC", "dibutyl(dichloro)stannane", 5},
+            {"WS2_P20 STANNANE_DIME_DIPH", "c1ccccc1[Sn](C)(C)c2ccccc2", "dimethyl(diphenyl)stannane", 5},
+            // Preservation checks (3)
+            {"WS2_P20 PRESERVE_ISOFLUROPHATE", "CC(OP(OC(C)C)(F)=O)C", "bis(1-methylethyl) phosphorofluoridate", 0},
+            {"WS2_P20 PRESERVE_THIOTEPA", "S=P(N1CC1)(N1CC1)N1CC1", "1-(bis((aziridin-1-yl))phosphorothioyl)aziridine", 0},
+            {"WS2_P20 PRESERVE_CHIRAL_PHOSTRIAM_FALLBACK", "O=P(N)(NC)NCC", "[(amino(methylamino)phosphoryl)amino]ethane", 0},
+        };
+        for (const auto &c : ws2P20Cases) {
+            int mol = indigoLoadMoleculeFromString(c.smiles);
+            IupacResult res = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            if (mol >= 0) indigoFree(mol);
+            const QString expQ = QString::fromUtf8(c.expected);
+            if (res.success && res.name == expQ) {
+                std::cout << "[PASS] " << c.label << ": " << res.name.toStdString() << "\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] " << c.label << " expected='" << c.expected
+                          << "' got='" << res.name.toStdString()
+                          << "' err='" << res.error.toStdString() << "'\n";
+                failed++;
+            }
+
+            if (c.minPermSeeds <= 0) continue;
+            bool detOk = true;
+            std::string detDetail;
+            int mOrig = indigoLoadMoleculeFromString(c.smiles);
+            const int nAtoms = (mOrig > 0) ? indigoCountAtoms(mOrig) : 0;
+            const char *origInchiRaw = (mOrig > 0) ? indigoInchiGetInchi(mOrig) : nullptr;
+            const std::string origKey = origInchiRaw
+                ? (indigoInchiGetInchiKey(origInchiRaw) ? indigoInchiGetInchiKey(origInchiRaw) : "")
+                : "";
+            int verifiedSeeds = 0;
+            std::set<std::vector<int>> seenPerms;
+            if (nAtoms > 0) {
+                std::vector<int> identity(nAtoms);
+                for (int i = 0; i < nAtoms; ++i) identity[i] = i;
+                seenPerms.insert(std::move(identity));
+            }
+            for (int seed = 1; seed <= 30 && verifiedSeeds < c.minPermSeeds && detOk; ++seed) {
+                std::vector<int> perm(nAtoms);
+                for (int i = 0; i < nAtoms; ++i) perm[i] = i;
+                unsigned long long rng = 0x9E3779B97F4A7C15ULL ^ (static_cast<unsigned long long>(seed) * 0xBF58476D1CE4E5B9ULL);
+                for (int i = nAtoms - 1; i > 0; --i) {
+                    rng ^= rng >> 12;
+                    rng ^= rng << 25;
+                    rng ^= rng >> 27;
+                    int j = static_cast<int>((rng * 0x2545F4914F6CDD1DULL) % static_cast<unsigned long long>(i + 1));
+                    std::swap(perm[i], perm[j]);
+                }
+                if (!seenPerms.insert(perm).second) continue;
+                int mSub = indigoGetSubmolecule(mOrig, nAtoms, perm.data());
+                int mClone = (mSub > 0) ? indigoClone(mSub) : -1;
+                if (mSub > 0) indigoFree(mSub);
+                if (mClone <= 0) { detOk = false; detDetail = "clone failed"; break; }
+                if (!origKey.empty()) {
+                    const char *pInchiRaw = indigoInchiGetInchi(mClone);
+                    const std::string pKey = pInchiRaw
+                        ? (indigoInchiGetInchiKey(pInchiRaw) ? indigoInchiGetInchiKey(pInchiRaw) : "")
+                        : "";
+                    if (pKey != origKey) { indigoFree(mClone); continue; }
+                }
+                verifiedSeeds++;
+                IupacResult rSeed = IupacNamer::generateName(mClone);
+                indigoFree(mClone);
+                if (!rSeed.success || rSeed.name != expQ) {
+                    detOk = false;
+                    detDetail = "seed=" + std::to_string(seed) + " got='" + rSeed.name.toStdString() + "'";
+                    break;
+                }
+            }
+            if (mOrig >= 0) indigoFree(mOrig);
+            if (detOk && verifiedSeeds < c.minPermSeeds) {
+                detOk = false;
+                detDetail = "only " + std::to_string(verifiedSeeds) + " verified";
+            }
+            if (detOk) {
+                std::cout << "[PASS] " << c.label << " determinism\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] " << c.label << " determinism: " << detDetail << "\n";
+                failed++;
+            }
+        }
+        const std::vector<std::pair<const char *, const char *>> ws2P20Neg = {
+            {"WS2_P20 NEG_CHIRAL_PHOSPHOROHAL", "CCOP(=O)(Cl)F"},
+            {"WS2_P20 NEG_CHIRAL_PHOSTHIO_MIXED_OR", "COP(=S)(OCC)Cl"},
+            {"WS2_P20 NEG_CHIRAL_SULFINIMID_TERT", "CS(=NC)N(C)C"},
+            {"WS2_P20 NEG_CHIRAL_SULFINIMID_UNSYM", "CS(=NC)NCC"},
+            {"WS2_P20 NEG_CHIRAL_PHOSTHIO_MIXED_HAL", "COP(=S)(Cl)F"},
+            {"WS2_P20 NEG_INORG_GECL4", "Cl[Ge](Cl)(Cl)Cl"},
+            {"WS2_P20 NEG_DIGERMANE", "C[Ge](C)(C)[Ge](C)(C)C"},
+            {"WS2_P20 NEG_CHIRAL_STANNANE", "C[Sn](CC)(CCC)Cl"},
+        };
+        for (const auto &ng : ws2P20Neg) {
+            int mol = indigoLoadMoleculeFromString(ng.second);
+            IupacResult res = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            if (mol >= 0) indigoFree(mol);
+            if (!res.success) {
+                std::cout << "[PASS] " << ng.first << " refused\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] " << ng.first << " unexpectedly named: " << res.name.toStdString() << "\n";
+                failed++;
+            }
+        }
+    }
+
     std::cout << "\nSummary: " << passed << " passed, " << failed << " failed.\n";
     indigoInchiDispose(sid);
     indigoReleaseSessionId(sid);

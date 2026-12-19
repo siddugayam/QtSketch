@@ -53,5 +53,6 @@ bool tryNameCarbamoylPhosphamideTelluriumSeleninateSulfamide(const SpecialtyName
 bool tryNameSulfatePhosphiteSulfenylThioimidate(const SpecialtyNamerContext &ctx, IupacResult &outResult);
 bool tryNameSelenoacylSelenonylSulfinylamineSulfondiimine(const SpecialtyNamerContext &ctx, IupacResult &outResult);
 bool tryNamePeroxySelenoamideBorateArsenicCarbonimidate(const SpecialtyNamerContext &ctx, IupacResult &outResult);
+bool tryNamePhosphorohalidateThioanhydrideSulfinimidamideGermane(const SpecialtyNamerContext &ctx, IupacResult &outResult);
 
 } // namespace specialty_internal

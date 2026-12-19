@@ -1274,7 +1274,7 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
             }
         } else if (z == 6 || z == 7 || z == 8 || z == 16 || z == 15 || z == 33 || z == 51 || z == 5 || z == 9 || z == 17 || z == 35 || z == 53 || z == 34 || z == 52 || z == 3 || z == 11 || z == 19 || z == 12 || z == 20 || z == 80) {
             heavyAtomIndices.push_back(idx);
-        } else if (z == 14) {
+        } else if (z == 14 || z == 32 || z == 50) {
             bool hasCarbon = false;
             int cCheckIt = indigoIterateAtoms(mol);
             if (cCheckIt >= 0) {
@@ -1294,7 +1294,7 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
             } else {
                 indigoFree(atomHandle);
                 indigoFree(atomIter);
-                return {false, "", "Unsupported element (Z=14) for Phase 1."};
+                return {false, "", QString("Unsupported element (Z=%1) for Phase 1.").arg(z)};
             }
         } else {
             indigoFree(atomHandle);
@@ -1703,6 +1703,11 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
         IupacResult specRes;
         if (tryNameSpecialtyFunctionalParent(specCtx, specRes)) {
             return specRes;
+        }
+    }
+    for (const auto &nd : g.nodes) {
+        if (nd.atomicNumber == 32 || nd.atomicNumber == 50) {
+            return {false, "", QString("Unsupported element (Z=%1) for Phase 1.").arg(nd.atomicNumber)};
         }
     }
     for (const auto &cn : g.nodes) {

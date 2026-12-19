@@ -19,7 +19,11 @@
 5. **`N`-Substituted carbonimidates & carbonimidothioates/dithioates (`(RO)2C=NR''`, `(RS)2C=NR''`, `(RO)(RS)C=NR''`, `R''` organyl):** Name `<esters> N-<R''>carbonimidate`, `<esters> N-<R''>carbonimidodithioate`, and `O-<R1> S-<R2> N-<R''>carbonimidothioate`, preserving Golden negative pins (`ClC(Cl)=N`, `NC(Cl)=N`, `CNC(=N)NC`) and rejecting unsubstituted `(RO)2C=NH`.
 
 ### WS2 (`v169`) — Phosphorohalidates/Phosphorohalidothioates, Carboxylic Thioanhydrides, Achiral Sulfinimidamides, Phosphoric Triamides & Mononuclear Germanes/Stannanes
-- Support `O`-organyl/`O,O`-diorganyl phosphorohalidates and phosphorohalidothioates, carboxylic thioanhydrides, achiral sulfinimidamides, symmetric/substituted phosphoric triamides, and mononuclear germanes/stannanes.
+1. **Achiral `O`-organyl phosphorodihalidates (`ROP(=O)X2`) & phosphorohalidothioates (`(RO)2P(=S)X`, `ROP(=S)X2`):** Preserve `(RO)2P(=O)X` (`bis(1-methylethyl) phosphorofluoridate` in Section 4) and reject 4-distinct-ligand chiral P(V) centers.
+2. **Symmetrical & unsymmetrical acyclic carboxylic thioanhydrides (`R-C(=O)-S-C(=O)-R'`):** Name `<stem> thioanhydride` / `<stem1> <stem2> thioanhydride` via acid proxies, preserving cyclic thioanhydride heterocycles.
+3. **Achiral unsubstituted & `N,N'`-symmetrical sulfinimidamides (`R-S(=NH)-NH2`, `R-S(=NR')-NHR'`):** Name via sulfonamide proxy + `N,N'-` prefix merging, rejecting non-degenerate chiral pyramidal S(IV) centers (`CS(=NC)N(C)C`, `CS(=NC)NCC`).
+4. **Achiral phosphoric & phosphorothioic triamides (`P(=O)(NR1R2)3`, `P(=S)(NR1R2)3`):** Support acyclic amide nitrogens with `<= 2` distinct `-NR1R2` groups, preserving ring-nitrogen `S=P(N1CC1)(N1CC1)N1CC1` and rejecting 3-distinct-amide chiral P(V) centers.
+5. **Achiral mononuclear organogermanes & organostannanes (`Z=32` `germane`, `Z=50` `stannane`):** Require `>= 1` `M-C` bond and `<= 3` distinct coordination sites, rejecting chiral 4-distinct-ligand centers and inorganic/dinuclear `Ge`/`Sn` structures.
 
 ### WS3 (`v170`) — Sub-`10,000`-Line `IupacNamer.cpp` Modular Extraction
 - Extract additional core naming subsystems out of `src/app/IupacNamer.cpp` (`13,573` -> `< 10,000` lines) into `<= 470` NCLOC modules with `<= 6` parameters, `0` `cppcheck` findings, `0` hygiene hits, and zero behavioral regressions.
@@ -55,3 +59,27 @@
   - `OPSIN 2.8.0` InChIKey roundtrip (`WS1_P20`): `58/58` exact match
   - `FDA 3,311` corpus (`v167_audit.tsv -> v168_audit.tsv`): `3,268/3,311` named (`diffs = 0`, `gains = 0`, `losses = 0`)
   - `Beyond-FDA 132` corpus (`beyond_fda_v167_out.tsv -> beyond_fda_v168_out.tsv`): `128/132` named (`diffs = 0`, `gains = 0`, `losses = 0`)
+
+## 5. Verified WS2 (v169) Scorecard
+
+- **Git state:** Phase 20 WS1 (`v168`) committed locally at `523e2d52` (`phase10-iupac`, not pushed); Phase 20 WS2 (`v169`) verified and left uncommitted in working tree (`tests/data/iupac/golden/baseline.csv` and `src/app/IupacChargedNamer.cpp` untouched).
+- **Functional classes added (`5` families, `55` OPSIN-verified positive cases + `3` preservation checks + `8` negative pins):**
+  1. Achiral `O`-organyl phosphorodihalidates & phosphorohalidothioates (`IupacSpecialtyPhosphorohalidateThioanhydrideGermaneNamer.cpp`, preserving `CC(OP(OC(C)C)(F)=O)C` `bis(1-methylethyl) phosphorofluoridate` and rejecting chiral mixed-halogen/mixed-ester centers)
+  2. Symmetrical & unsymmetrical acyclic carboxylic thioanhydrides (`<stem> thioanhydride`, `<stem1> <stem2> thioanhydride`)
+  3. Achiral unsubstituted & `N,N'`-symmetrical sulfinimidamides (`-sulfinimidamide`, `N,N'-...-sulfinimidamide`, rejecting non-degenerate chiral pyramidal S(IV) centers)
+  4. Achiral phosphoric & phosphorothioic triamides (`phosphoric triamide`, `phosphorothioic triamide`, preserving `S=P(N1CC1)(N1CC1)N1CC1` and `O=P(N)(NC)NCC` substitutive fallback)
+  5. Achiral mononuclear organogermanes & organostannanes (`Z=32` `germane`, `Z=50` `stannane`, rejecting inorganic `Cl[Ge](Cl)(Cl)Cl`, dinuclear `Ge-Ge`, and 4-distinct-ligand chiral centers)
+- **Static analysis & modularity:**
+  - `cppcheck --enable=warning,style,performance --suppress=useStlAlgorithm --suppress=noExplicitConstructor:src/app/NamingTypes.h` (`IupacSpecialtyPhosphorohalidateThioanhydrideGermaneNamer.cpp`, `IupacSpecialtyFunctionalNamer.cpp`): `0` findings
+  - `IupacSpecialtyPhosphorohalidateThioanhydrideGermaneNamer.cpp`: `447` lines (`429` NCLOC `<= 470`)
+  - `IupacSpecialtyFunctionalNamer.cpp`: `485` lines (`445` NCLOC `<= 470`)
+  - `MODULAR_AUDIT (81 files)`: `max_ncloc = 466 <= 470`, `bad_params = []` (`<= 6` parameters)
+  - `HYGIENE_HITS`: `0`
+  - `IupacNamer.cpp`: `13,578` lines (`< 15,000`)
+- **Test & benchmark results:**
+  - `iupac_namer_test.exe`: `4,289 passed, 0 failed` (`+121` `WS2_P20` checks; `GERMANE_ME`/`STANNANE_ME` `minPermSeeds = 1` as 2 heavy atoms have `2! - 1 = 1` non-identity permutation)
+  - `iupac_golden_test.exe` (`IUPAC_GOLDEN_DETERMINISM=1`): `809 passed, 0 failed, 0 pin mismatches` (`3,121` determinism seeds verified, `924` skipped, `0` known pre-existing failures)
+  - `CTest`: `30/30` non-golden/non-namer targets passed (`32/32` total)
+  - `OPSIN 2.8.0` InChIKey roundtrip (`WS2_P20`): `55/55` exact match
+  - `FDA 3,311` corpus (`v168_audit.tsv -> v169_audit.tsv`): `3,268/3,311` named (`diffs = 0`, `gains = 0`, `losses = 0`)
+  - `Beyond-FDA 132` corpus (`beyond_fda_v168_out.tsv -> beyond_fda_v169_out.tsv`): `128/132` named (`diffs = 0`, `gains = 0`, `losses = 0`)
