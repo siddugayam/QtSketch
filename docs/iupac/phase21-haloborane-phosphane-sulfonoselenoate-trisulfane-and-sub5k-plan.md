@@ -94,3 +94,39 @@
   - `OPSIN 2.8.0` InChIKey roundtrip (`WS2_P21`): `60/60` exact match
   - `FDA 3,311` corpus (`v171_audit.tsv -> v172_audit.tsv`): `3,268/3,311` named (`diffs = 0`, `gains = 0`, `losses = 0`)
   - `Beyond-FDA 132` corpus (`beyond_fda_v171_out.tsv -> beyond_fda_v172_out.tsv`): `128/132` named (`diffs = 0`, `gains = 0`, `losses = 0`)
+
+## 6. Verified WS3 (v173) Scorecard
+
+- **Git state:** Phase 21 WS1 (`v171`) committed locally at `bb74009f`, WS2 (`v172`) committed locally at `4dbb3a93` on `phase10-iupac` (ahead of `origin/phase10-iupac`, not pushed); Phase 21 WS3 (`v173`) verified across `21` files (`5` modified: `CMakeLists.txt`, `docs/iupac/phase21-haloborane-phosphane-sulfonoselenoate-trisulfane-and-sub5k-plan.md`, `src/app/IupacCoreInternal.h`, `src/app/IupacNamer.cpp`, `tests/iupac_namer_test.cpp` + `16` new `src/app/Iupac*.cpp` modules; left **uncommitted** in working tree; `tests/data/iupac/golden/baseline.csv` and `src/app/IupacChargedNamer.cpp` untouched).
+- **Sub-`5,000`-line milestone achieved:**
+  - `src/app/IupacNamer.cpp`: `8,892 -> 3,522` lines (`-5,370` lines, `-60.4%`, `1,478` lines below `5,000`).
+- **Extracted modules (`16` new `src/app/Iupac*.cpp` files, all `173..464` NCLOC `<= 470`):**
+  1. `IupacMonocyclicPrepAndHeteroAcids.cpp` (`409` lines / `389` NCLOC)
+  2. `IupacMonocyclicCandidateGen.cpp` (`192` / `173`)
+  3. `IupacMonocyclicCandidateScorer.cpp` (`374` / `351`)
+  4. `IupacMonocyclicSubCollectAndStem.cpp` (`382` / `307`)
+  5. `IupacMonocyclicSuffixAndAssemble.cpp` (`379` / `315`)
+  6. `IupacAcyclicPreDispatchAndScanA.cpp` (`428` / `392`)
+  7. `IupacAcyclicFunctionalScanB.cpp` (`469` / `445`)
+  8. `IupacAcyclicMultiEsterAndPathSelect.cpp` (`397` / `346`)
+  9. `IupacAcyclicPathScoreAndTiebreak.cpp` (`332` / `318`)
+  10. `IupacAcyclicSubstituentCollector.cpp` (`481` / `464`)
+  11. `IupacAcyclicNameAssembler.cpp` (`442` / `397`)
+  12. `IupacMultiCompTopologyAndSystemHelper.cpp` (`307` / `295`)
+  13. `IupacMultiCompComponentDriver.cpp` (`356` / `308`)
+  14. `IupacMultiCompTwoRingFusedSpiro.cpp` (`289` / `224`)
+  15. `IupacMultiCompTwoRingHeteroBicyclic.cpp` (`359` / `336`)
+  16. `IupacMultiCompThreePlusRingNamer.cpp` (`371` / `358`)
+- **Static analysis & modularity:**
+  - `cppcheck --enable=warning,style,performance --suppress=useStlAlgorithm --suppress=noExplicitConstructor:src/app/NamingTypes.h` across all `16` new WS3 modules: `0` findings (`rc=0`)
+  - `MODULAR_AUDIT (117 files)`: `max_ncloc = 466 <= 470`, `bad_params = []` (`<= 6` parameters)
+  - `HYGIENE_HITS`: `0` (raw text including comments checked on all `16` WS3 files + `IupacCoreInternal.h`; scrubbed copied `ketanserin` comment in `IupacAcyclicMultiEsterAndPathSelect.cpp`)
+- **Extraction bug caught & fixed during verification:**
+  - `IupacAcyclicPreDispatchAndScanA.cpp:263,294`: `continue;` inside `getPlainChainLength` lambda had been rewritten to `return true;` (returning length `1`, turning all `8` golden anhydrides into `methanoic anhydride`); restored `continue;` -> `809/809` golden pass.
+- **Test & benchmark results:**
+  - `iupac_namer_test.exe`: `4,658 passed, 0 failed` (`+52` `WS3_P21` checks: `25` positives x `5`-seed determinism + `2` negative pins)
+  - `iupac_golden_test.exe` (`IUPAC_GOLDEN_DETERMINISM=1`): `809 passed, 0 failed, 0 pin mismatches` (`3,121` determinism seeds verified, `924` skipped, `0` known pre-existing failures)
+  - `CTest`: `30/30` non-golden/non-namer targets passed (`32/32` total, `16.79s`)
+  - `OPSIN 2.8.0` InChIKey roundtrip (`WS3_P21`): `25/25` exact match
+  - `FDA 3,311` corpus (`v172_audit.tsv -> v173_audit.tsv`): `3,268/3,311` named (`diffs = 0`, `gains = 0`, `losses = 0`)
+  - `Beyond-FDA 132` corpus (`beyond_fda_v172_out.tsv -> beyond_fda_v173_out.tsv`): `128/132` named (`diffs = 0`, `gains = 0`, `losses = 0`)

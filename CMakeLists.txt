@@ -227,6 +227,22 @@ set(IUPAC_NAMING_SOURCES
     src/app/IupacPhase44DisjointMultiRingNamer.cpp
     src/app/IupacPhase3DirectRingPairNamer.cpp
     src/app/IupacPhase3BiphenylAndNaphthaleneNamer.cpp
+    src/app/IupacMonocyclicPrepAndHeteroAcids.cpp
+    src/app/IupacMonocyclicCandidateGen.cpp
+    src/app/IupacMonocyclicCandidateScorer.cpp
+    src/app/IupacMonocyclicSubCollectAndStem.cpp
+    src/app/IupacMonocyclicSuffixAndAssemble.cpp
+    src/app/IupacAcyclicPreDispatchAndScanA.cpp
+    src/app/IupacAcyclicFunctionalScanB.cpp
+    src/app/IupacAcyclicMultiEsterAndPathSelect.cpp
+    src/app/IupacAcyclicPathScoreAndTiebreak.cpp
+    src/app/IupacAcyclicSubstituentCollector.cpp
+    src/app/IupacAcyclicNameAssembler.cpp
+    src/app/IupacMultiCompTopologyAndSystemHelper.cpp
+    src/app/IupacMultiCompComponentDriver.cpp
+    src/app/IupacMultiCompTwoRingFusedSpiro.cpp
+    src/app/IupacMultiCompTwoRingHeteroBicyclic.cpp
+    src/app/IupacMultiCompThreePlusRingNamer.cpp
     src/app/retained/HydrocarbonFamily.h src/app/retained/HydrocarbonFamily.cpp
     src/app/retained/QuinolineFamily.h src/app/retained/QuinolineFamily.cpp
     src/app/retained/IndoleFamily.h src/app/retained/IndoleFamily.cpp

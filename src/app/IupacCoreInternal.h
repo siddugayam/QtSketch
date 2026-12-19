@@ -922,6 +922,9 @@ struct FusedRuntimeEnv {
     const std::set<int> &telluroetherTelluriums;
     const std::set<int> &telluroxideTelluriums;
     const std::set<int> &telluroneTelluriums;
+    const std::set<int> &allBorinicAcids;
+    const std::set<int> &diselenideSeleniums;
+    const std::set<int> &ditellurideTelluriums;
 };
 
 struct NaphthaleneSignature {
@@ -1296,5 +1299,221 @@ std::optional<IupacResult> iupacTryNamePhase3DirectEligiblePair(const FusedRunti
                                                                 Phase2CallbackEnv &p2, Phase3WorkState &ws);
 std::optional<IupacResult> iupacTryNamePhase3TwoRingSystem(const FusedRuntimeEnv &env, int ringCount,
                                                            Phase2CallbackEnv &p2);
+
+
+// ===========================================================================
+// WS3 Phase 21 (v173) modular structs and exported bridge entry points
+// ===========================================================================
+
+void iupacRecordMonoNOxideParentLocant(int mol, int indigoIdx, int locant);
+
+struct RingSubstituentInfo {
+    std::set<int> ringNodes;
+    QString prefixName;
+    int attachmentChainCarbon = -1;
+    std::set<int> handledStereoIds;
+    std::set<std::pair<int, int>> handledBondIds;
+};
+
+struct MonocyclicRingBond {
+    int u = -1;
+    int v = -1;
+    int order = 0;
+};
+
+struct MonocyclicRingSignature {
+    std::vector<int> ringChain;
+    std::vector<int> heteroatomLocants;
+    std::vector<int> heteroatomSeniorityAtLocants;
+    std::vector<int> principalLocants;
+    std::vector<int> doubleBondLocants;
+    std::vector<int> tripleBondLocants;
+    std::vector<int> substituentLocants;
+    std::vector<std::pair<QString, int>> namedSubstituents;
+    std::set<int> handledBranchStereoIds;
+    std::set<std::pair<int, int>> handledBranchBonds;
+    std::vector<int> hydroLocants;
+    int indicatedH = 0;
+    int multAttachLocant = -1;
+};
+
+struct MonocyclicWorkState {
+    std::set<int> ringNodeSet;
+    int ringSize = 0;
+    std::vector<int> ringCycle;
+    std::vector<MonocyclicRingBond> ringBonds;
+    std::vector<int> ringHeteroNodes;
+    RingType rType = RingType::CYCLOALKANE;
+    QString parentNameRoot;
+    std::vector<int> monocyclicHydroNodes;
+    FunctionalGroupClassification fgc;
+    GroupType combinedWinner = GroupType::NONE;
+    GroupType winningRingGroup = GroupType::NONE;
+    GroupType winningType = GroupType::NONE;
+    std::set<int> principalCarbons;
+    std::vector<std::vector<int>> ringCandidates;
+    std::map<std::pair<int, int>, QChar> branchBondStereo;
+    std::vector<MonocyclicRingSignature> ringSignatures;
+    MonocyclicRingSignature bestSig;
+    std::map<int, int> graphIdToLocant;
+    int monocyclicAddedHLocant = -1;
+    bool usedNSubstituentPrefix = false;
+    NSubstituentPrefixResult preMonoNSub;
+    QString preMonoEsterPrefix;
+    StereoResult stereoRes;
+    std::optional<IupacResult> earlyResult;
+};
+
+struct AcyclicDispatchInput {
+    int ringCount = 0;
+    QString &deferredSection5Error;
+    const std::vector<RingSubstituentInfo> &ringSubstituentInfos;
+    const std::set<int> &allRingSubstituentNodes;
+    bool &multiRingHeteroLinkedChainParent;
+};
+
+struct AcyclicCarbonStep {
+    size_t i = 0;
+    std::vector<int> doubleO;
+    std::vector<int> singleO;
+    std::vector<int> singleN;
+    std::vector<int> tripleN;
+    std::vector<int> halogens;
+    std::vector<int> doubleS;
+    std::vector<int> doubleN;
+    std::vector<int> pseudohalides;
+    bool consumed = false;
+};
+
+struct AcyclicPathSignature {
+    std::vector<int> parentChain;
+    std::vector<int> principalLocants;
+    std::vector<int> doubleBondLocants;
+    std::vector<int> tripleBondLocants;
+    std::vector<int> substituentLocants;
+    std::vector<std::pair<QString, int>> namedSubstituents;
+    bool touchesDemotedRing = false;
+};
+
+struct AcyclicWorkState {
+    std::map<int, std::vector<int>> carbonNitro;
+    std::map<int, std::vector<int>> carbonNitroso;
+    std::map<int, std::vector<int>> carbonIsocyanate;
+    std::set<int> isocyanateCarbons;
+    std::map<int, GroupType> carbonGroup;
+    std::map<int, int> acylHalideHalogen;
+    std::map<int, int> esterAlkylRoot;
+    std::map<int, int> esterOxygen;
+    std::set<int> etherOxygens;
+    std::map<int, int> carbonHydroperoxide;
+    std::map<int, int> carbonImine;
+    std::vector<IupacResult> rootlessCarbResults;
+    IupacResult firstRootlessCarbError;
+    bool hasRootlessCarbError = false;
+    int acylHalideZ = -1;
+    std::vector<int> esterCarbons;
+    GroupType winningType = GroupType::NONE;
+    std::set<int> principalCarbons;
+    std::vector<std::vector<int>> topPaths;
+    std::vector<AcyclicPathSignature> directedSignatures;
+    std::set<int> demotedRingCompNodes;
+    AcyclicPathSignature bestSig;
+    std::map<int, int> graphIdToLocant;
+    std::map<std::pair<int, int>, QChar> branchBondStereo;
+    std::set<int> handledBranchStereoIds;
+    std::set<std::pair<int, int>> handledBranchBonds;
+    StereoResult stereoRes;
+    std::vector<int> parentChain;
+    std::set<int> chainSet;
+    std::map<int, QStringList> locantSubstituents;
+    QString preEsterPrefix;
+    bool usedNSubSection5 = false;
+    NSubstituentPrefixResult preNSubSection5;
+    bool fallThroughToMonocyclic = false;
+    std::optional<IupacResult> earlyResult;
+};
+
+struct MultiCompWorkState {
+    std::vector<std::set<int>> allRingsIndigo;
+    std::map<int, std::vector<int>> componentsMC;
+    std::vector<int> realComponentRoots;
+    std::vector<int> isolatedRingIndices;
+    std::optional<IupacResult> earlyResult;
+};
+
+struct MultiCompFusedOrChainQuery {
+    const std::set<int> &sysNodes;
+    const TwoRingHeteroResult *t2Opt = nullptr;
+    const QString &baseNameIn;
+    const std::map<int, QString> &locantMapIn;
+    bool &outOk;
+    QString &outName;
+    bool requireSeniorGroup = false;
+    const std::set<int> &extraHandledStereo = {};
+    const std::set<std::pair<int, int>> &extraHandledBonds = {};
+    const std::vector<RingSystemNameResult> *symCandsOpt = nullptr;
+    bool isIndeneNormalize = false;
+};
+
+struct MultiCompComponentCtx {
+    const MultiCompWorkState &mc;
+    int realComponentRoot = -1;
+    std::vector<std::set<int>> realComponentIndigo;
+    std::set<int> realComponentGraphUnion;
+    int realComponentSize = 0;
+    bool isoOutranksReal = false;
+    std::vector<std::pair<int, int>> isolatedAttachPairs;
+    std::vector<std::set<int>> isolatedGraphRings;
+    std::set<int> attachNodesSeen;
+    std::set<int> extraIsoNodes;
+    std::set<int> ring1G;
+    std::set<int> ring2G;
+    int freeValAtom = -1;
+    int NC = 0;
+    bool validFusionC = true;
+    int endsC = 0;
+    int centersC = 0;
+    bool hasBranchingC = false;
+    std::map<std::pair<int, int>, QChar> mcBondCIP;
+    std::set<int> isoHandledStereo;
+    std::set<std::pair<int, int>> isoHandledBonds;
+    std::vector<std::pair<int, QString>> extraSubs;
+    std::set<int> extraSubNeighborRingsNodes;
+    std::set<int> extraHandledStereo;
+    std::set<std::pair<int, int>> extraHandledBonds;
+    bool mcSuccess = false;
+    QString mcName;
+};
+
+// Subsystem B: Phase 2 Monocyclic Ring Path (5 modules)
+bool iupacPrepareMonocyclicAndHeteroAcids(const FusedRuntimeEnv &env, const Phase2CallbackEnv &p2,
+                                          MonocyclicWorkState &st);
+bool iupacGenerateMonocyclicCandidates(const FusedRuntimeEnv &env, MonocyclicWorkState &st);
+bool iupacScoreAndSelectMonocyclicCandidate(const FusedRuntimeEnv &env, const Phase2CallbackEnv &p2,
+                                            MonocyclicWorkState &st);
+bool iupacBuildMonocyclicStemAndCollectSubs(const FusedRuntimeEnv &env, MonocyclicWorkState &st);
+IupacResult iupacAssembleMonocyclicName(const FusedRuntimeEnv &env, MonocyclicWorkState &st);
+IupacResult iupacNamePhase2Monocyclic(const FusedRuntimeEnv &env, const Phase2CallbackEnv &p2);
+
+// Subsystem C: Phase 1 Acyclic & Ring-Substituted Chain Parent (6 modules)
+bool iupacAcyclicPreDispatchAndInit(const FusedRuntimeEnv &env, AcyclicDispatchInput &in, AcyclicWorkState &st);
+bool iupacAcyclicScanCarbonStepA(const FusedRuntimeEnv &env, AcyclicCarbonStep &cs, AcyclicWorkState &st);
+bool iupacRunAcyclicFunctionalScan(const FusedRuntimeEnv &env, AcyclicWorkState &st);
+bool iupacSelectAcyclicCandidatePaths(const FusedRuntimeEnv &env, AcyclicDispatchInput &in, AcyclicWorkState &st);
+bool iupacScoreAndSelectAcyclicPath(const FusedRuntimeEnv &env, const AcyclicDispatchInput &in, AcyclicWorkState &st);
+bool iupacCollectAcyclicChainSubstituents(const FusedRuntimeEnv &env, const AcyclicDispatchInput &in,
+                                          AcyclicWorkState &st);
+IupacResult iupacAssembleAcyclicChainName(const FusedRuntimeEnv &env, AcyclicWorkState &st);
+std::optional<IupacResult> iupacTryNamePhase1AcyclicOrRingSubChain(const FusedRuntimeEnv &env,
+                                                                   AcyclicDispatchInput &in);
+
+// Subsystem A: Multi-Component Ring Dispatch (5 modules)
+bool iupacBuildMultiCompTopology(const FusedRuntimeEnv &env, MultiCompWorkState &mc);
+void iupacTryFusedOrChainForMultiCompSystem(const FusedRuntimeEnv &env, const MultiCompFusedOrChainQuery &q);
+void iupacTryMultiCompTwoRingFusedAndSpiro(const FusedRuntimeEnv &env, MultiCompComponentCtx &cc);
+void iupacTryMultiCompTwoRingHeteroBicyclic(const FusedRuntimeEnv &env, MultiCompComponentCtx &cc);
+void iupacTryMultiCompThreePlusRetainedAndFusion(const FusedRuntimeEnv &env, MultiCompComponentCtx &cc);
+void iupacTryMultiCompThreePlusFallbackVBAndSpiro(const FusedRuntimeEnv &env, MultiCompComponentCtx &cc);
+std::optional<IupacResult> iupacTryNameMultiComponentRingSystem(const FusedRuntimeEnv &env, Phase2CallbackEnv &p2);
 
 } // namespace iupac_core
