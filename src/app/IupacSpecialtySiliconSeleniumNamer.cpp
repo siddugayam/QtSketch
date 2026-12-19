@@ -293,6 +293,7 @@ bool tryNameExtendedOrganosilicon(const HeteroParentInput &in, IupacResult &outR
                tryNameMonoSilaneChalcogenol(in, siNodes[0], outResult);
     }
     if (siNodes.size() == 2) return tryNameDinuclearSilicon(in, siNodes[0], siNodes[1], outResult);
+    if (siNodes.size() == 3) return specialty_internal::tryNameOctasubstitutedTrisilane(in, siNodes, outResult);
     return false;
 }
 

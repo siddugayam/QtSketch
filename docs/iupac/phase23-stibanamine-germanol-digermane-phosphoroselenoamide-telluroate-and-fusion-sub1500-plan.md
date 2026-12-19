@@ -58,3 +58,28 @@
   - `iupac_namer_test.exe`: `5,132 passed, 0 failed`.
   - `iupac_golden_test.exe` (`IUPAC_GOLDEN_DETERMINISM=1`): `809 passed, 0 failed, 0 pin mismatches` (`3,121` seeds).
   - `ctest` (excluding golden/namer): `30 / 30` passed (`8.57s`; `32 / 32` total).
+
+## 5. Verified WS2 (`v178`) Scorecard
+
+- **Git State (`phase10-iupac`):** WS1 (`v177`) committed locally as `2e9a038a` (`4` commits ahead of `origin/phase10-iupac`: `c4778e0f`, `ffb42fd1`, `0abac31a`, `2e9a038a`). Phase 23 WS2 (`v178`) left **uncommitted** across exact `7` files (`6` modified + `1` new). `tests/data/iupac/golden/baseline.csv`, `src/app/IupacChargedNamer.cpp`, and `src/app/IupacNamer.cpp` (`336` lines) untouched.
+- **Behavior Added:**
+  - `src/app/IupacSpecialtyPhosphoselenoTelluroNamer.cpp`:
+    1. Achiral `P(=Se)` phosphoramidoselenoates, phosphonoselenoates & phosphinoselenoates (`12` cases)
+    2. `C(=Se)` / `C(=S)` carbonodiselenoates, carbonotriselenoates, carbonoselenothioates & carbamodiselenoates (`12` cases; skips `C(=O)(SeR)2`)
+    3. Organyl telluronates & achiral tellurinates (`12` cases via sulfur oxoacid proxy)
+    4. `Te`-organyl sulfonotelluroates, sulfinotelluroates & selenonotelluroates (`12` cases via sulfur oxoacid proxy)
+    5. Diorganyl tritellanes & octasubstituted trisilanes (`12` cases; trisilane hooked via `tryNameExtendedOrganosilicon`)
+  - Unit tests (`WS2_P23`): `60` positives x `5` seeds + `6` preservation checks + `10` negative pins = `+136` checks.
+- **Static & Modular Audit:**
+  - `cppcheck` (sequential per file): `0` findings (`10s`) across `IupacSpecialtyPhosphoselenoTelluroNamer.cpp`, `IupacSpecialtySiliconSeleniumNamer.cpp`, `IupacSpecialtyFunctionalNamer.cpp`.
+  - File sizes (total / NCLOC): `IupacSpecialtyPhosphoselenoTelluroNamer.cpp` `498 / 466`, `IupacSpecialtySiliconSeleniumNamer.cpp` `474 / 435`, `IupacSpecialtyFunctionalNamer.cpp` `491 / 451`.
+  - `MODULAR_AUDIT (128 files)`: `max_ncloc = 466`, `bad_params = []`.
+  - `HYGIENE_HITS`: `0`.
+  - `IupacNamer.cpp`: `336` total lines.
+- **Verification Gates:**
+  - `WS2_P23 OPSIN EXACT_INCHIKEY`: `60 / 60`.
+  - `FDA_3311`: `3,268 / 3,311` named (`diffs = 0`, `gains = 0`, `losses = 0`).
+  - `BEYOND_FDA_132`: `128 / 132` named (`diffs = 0`, `gains = 0`, `losses = 0`).
+  - `iupac_namer_test.exe`: `5,268 passed, 0 failed`.
+  - `iupac_golden_test.exe` (`IUPAC_GOLDEN_DETERMINISM=1`): `809 passed, 0 failed, 0 pin mismatches` (`3,121` seeds).
+  - `ctest` (excluding golden/namer): `30 / 30` passed (`8.14s`; `32 / 32` total).

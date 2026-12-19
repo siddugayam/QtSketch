@@ -19433,6 +19433,190 @@ int main() {
         }
     }
 
+    // --- Phase 23 WS2 (v178): Phosphoramido/phosphono/phosphinoselenoates, C(=Se) carbonates/carbamodiselenoates, telluronates/tellurinates, Te-organyl chalcogenotelluroates, tritellanes & octasubstituted trisilanes ---
+    {
+        struct Ws2P23Case {
+            const char *label;
+            const char *smiles;
+            const char *expected;
+            int minPermSeeds;
+        };
+        const std::vector<Ws2P23Case> ws2P23Cases = {
+            // 1. Phosphoramidoselenoates, phosphonoselenoates & phosphinoselenoates (12)
+            {"WS2_P23 PHOSAMSEL_ME2_NH2", "COP(=[Se])(N)OC", "O,O-dimethyl phosphoramidoselenoate", 5},
+            {"WS2_P23 PHOSAMSEL_ET2_NH2", "CCOP(=[Se])(N)OCC", "O,O-diethyl phosphoramidoselenoate", 5},
+            {"WS2_P23 PHOSAMSEL_ME2_NME", "COP(=[Se])(NC)OC", "O,O-dimethyl N-methylphosphoramidoselenoate", 5},
+            {"WS2_P23 PHOSAMSEL_ET2_NME", "CCOP(=[Se])(NC)OCC", "O,O-diethyl N-methylphosphoramidoselenoate", 5},
+            {"WS2_P23 PHOSAMSEL_ME2_NME2", "COP(=[Se])(OC)N(C)C", "O,O-dimethyl N,N-dimethylphosphoramidoselenoate", 5},
+            {"WS2_P23 PHOSAMSEL_PH2_NETME", "c1ccccc1OP(=[Se])(Oc2ccccc2)N(C)CC", "O,O-diphenyl N-ethyl-N-methylphosphoramidoselenoate", 5},
+            {"WS2_P23 PHOSONOSEL_ME2_ME", "COP(=[Se])(C)OC", "O,O-dimethyl methylphosphonoselenoate", 5},
+            {"WS2_P23 PHOSONOSEL_ET2_ET", "CCOP(=[Se])(CC)OCC", "O,O-diethyl ethylphosphonoselenoate", 5},
+            {"WS2_P23 PHOSONOSEL_ET2_PH", "CCOP(=[Se])(c1ccccc1)OCC", "O,O-diethyl phenylphosphonoselenoate", 5},
+            {"WS2_P23 PHOSONOSEL_ME2_4CLPH", "COP(=[Se])(OC)c1ccc(Cl)cc1", "O,O-dimethyl (4-chlorophenyl)phosphonoselenoate", 5},
+            {"WS2_P23 PHOSINOSEL_OME_ME2", "COP(=[Se])(C)C", "O-methyl dimethylphosphinoselenoate", 5},
+            {"WS2_P23 PHOSINOSEL_OET_PH2", "CCOP(=[Se])(c1ccccc1)c2ccccc2", "O-ethyl diphenylphosphinoselenoate", 5},
+            // 2. C(=Se) carbonodiselenoates, carbonotriselenoates, carbonoselenothioates & carbamodiselenoates (12)
+            {"WS2_P23 CARBDISEL_OME_SeME", "COC(=[Se])[Se]C", "O-methyl Se-methyl carbonodiselenoate", 5},
+            {"WS2_P23 CARBDISEL_OET_SeME", "CCOC(=[Se])[Se]C", "O-ethyl Se-methyl carbonodiselenoate", 5},
+            {"WS2_P23 CARBDISEL_OET_SePH", "CCOC(=[Se])[Se]c1ccccc1", "O-ethyl Se-phenyl carbonodiselenoate", 5},
+            {"WS2_P23 CARBTRISEL_ME2", "C[Se]C(=[Se])[Se]C", "dimethyl carbonotriselenoate", 5},
+            {"WS2_P23 CARBTRISEL_ET2", "CC[Se]C(=[Se])[Se]CC", "diethyl carbonotriselenoate", 5},
+            {"WS2_P23 CARBTRISEL_ET_ME", "CC[Se]C(=[Se])[Se]C", "ethyl methyl carbonotriselenoate", 5},
+            {"WS2_P23 CARBSELTH_OME_SME", "COC(=[Se])SC", "O-methyl S-methyl carbonoselenothioate", 5},
+            {"WS2_P23 CARBSELTH_OET_SPH", "CCOC(=[Se])Sc1ccccc1", "O-ethyl S-phenyl carbonoselenothioate", 5},
+            {"WS2_P23 CARBSELTH_OET_SeME", "CCOC(=S)[Se]C", "O-ethyl Se-methyl carbonoselenothioate", 5},
+            {"WS2_P23 CARBAMDISEL_ME_NH2", "C[Se]C(=[Se])N", "methyl carbamodiselenoate", 5},
+            {"WS2_P23 CARBAMDISEL_ET_NME", "CC[Se]C(=[Se])NC", "ethyl N-methylcarbamodiselenoate", 5},
+            {"WS2_P23 CARBAMDISEL_ME_NME2", "C[Se]C(=[Se])N(C)C", "methyl N,N-dimethylcarbamodiselenoate", 5},
+            // 3. Organyl telluronates & achiral tellurinates (12)
+            {"WS2_P23 TELLURON_ME_ME", "CO[Te](=O)(=O)C", "methyl methanetelluronate", 5},
+            {"WS2_P23 TELLURON_ET_ME", "CCO[Te](=O)(=O)C", "ethyl methanetelluronate", 5},
+            {"WS2_P23 TELLURON_ET_ET", "CCO[Te](=O)(=O)CC", "ethyl ethanetelluronate", 5},
+            {"WS2_P23 TELLURON_ME_PH", "CO[Te](=O)(=O)c1ccccc1", "methyl benzenetelluronate", 5},
+            {"WS2_P23 TELLURON_ET_PH", "CCO[Te](=O)(=O)c1ccccc1", "ethyl benzenetelluronate", 5},
+            {"WS2_P23 TELLURON_ME_TOL", "CO[Te](=O)(=O)c1ccc(C)cc1", "methyl 4-methylbenzene-1-telluronate", 5},
+            {"WS2_P23 TELLURON_ME_4CLPH", "CO[Te](=O)(=O)c1ccc(Cl)cc1", "methyl 4-chlorobenzene-1-telluronate", 5},
+            {"WS2_P23 TELLURIN_ME_ME", "CO[Te](=O)C", "methyl methanetellurinate", 5},
+            {"WS2_P23 TELLURIN_ET_ET", "CCO[Te](=O)CC", "ethyl ethanetellurinate", 5},
+            {"WS2_P23 TELLURIN_ME_PH", "CO[Te](=O)c1ccccc1", "methyl benzenetellurinate", 5},
+            {"WS2_P23 TELLURIN_ET_PH", "CCO[Te](=O)c1ccccc1", "ethyl benzenetellurinate", 5},
+            {"WS2_P23 TELLURIN_ET_TOL", "CCO[Te](=O)c1ccc(C)cc1", "ethyl 4-methylbenzene-1-tellurinate", 5},
+            // 4. Te-organyl sulfono-, sulfino-, and selenonotelluroates (12)
+            {"WS2_P23 SULFONOTELL_ME_ME", "CS(=O)(=O)[Te]C", "Te-methyl methanesulfonotelluroate", 5},
+            {"WS2_P23 SULFONOTELL_ET_ME", "CS(=O)(=O)[Te]CC", "Te-ethyl methanesulfonotelluroate", 5},
+            {"WS2_P23 SULFONOTELL_ME_ET", "CCS(=O)(=O)[Te]C", "Te-methyl ethanesulfonotelluroate", 5},
+            {"WS2_P23 SULFONOTELL_ME_PH", "c1ccccc1S(=O)(=O)[Te]C", "Te-methyl benzenesulfonotelluroate", 5},
+            {"WS2_P23 SULFONOTELL_ET_PH", "c1ccccc1S(=O)(=O)[Te]CC", "Te-ethyl benzenesulfonotelluroate", 5},
+            {"WS2_P23 SULFONOTELL_PH_TOL", "Cc1ccc(S(=O)(=O)[Te]c2ccccc2)cc1", "Te-phenyl 4-methylbenzene-1-sulfonotelluroate", 5},
+            {"WS2_P23 SULFINOTELL_ME_ME", "CS(=O)[Te]C", "Te-methyl methanesulfinotelluroate", 5},
+            {"WS2_P23 SULFINOTELL_PH_ME", "CS(=O)[Te]c1ccccc1", "Te-phenyl methanesulfinotelluroate", 5},
+            {"WS2_P23 SULFINOTELL_ET_PH", "c1ccccc1S(=O)[Te]CC", "Te-ethyl benzenesulfinotelluroate", 5},
+            {"WS2_P23 SELENONOTELL_ME_ME", "C[Se](=O)(=O)[Te]C", "Te-methyl methaneselenonotelluroate", 5},
+            {"WS2_P23 SELENONOTELL_ME_ET", "CC[Se](=O)(=O)[Te]C", "Te-methyl ethaneselenonotelluroate", 5},
+            {"WS2_P23 SELENONOTELL_ME_PH", "c1ccccc1[Se](=O)(=O)[Te]C", "Te-methyl benzeneselenonotelluroate", 5},
+            // 5. Diorganyl tritellanes & octasubstituted trisilanes (12)
+            {"WS2_P23 TRITELL_ME2", "C[Te][Te][Te]C", "1,3-dimethyltritellane", 5},
+            {"WS2_P23 TRITELL_ET2", "CC[Te][Te][Te]CC", "1,3-diethyltritellane", 5},
+            {"WS2_P23 TRITELL_PR2", "CCC[Te][Te][Te]CCC", "1,3-dipropyltritellane", 5},
+            {"WS2_P23 TRITELL_PH2", "c1ccccc1[Te][Te][Te]c2ccccc2", "1,3-diphenyltritellane", 5},
+            {"WS2_P23 TRITELL_ET_ME", "CC[Te][Te][Te]C", "1-ethyl-3-methyltritellane", 5},
+            {"WS2_P23 TRITELL_ME_PH", "C[Te][Te][Te]c1ccccc1", "1-methyl-3-phenyltritellane", 5},
+            {"WS2_P23 TRISIL_ME8", "C[Si](C)(C)[Si](C)(C)[Si](C)(C)C", "1,1,1,2,2,3,3,3-octamethyltrisilane", 5},
+            {"WS2_P23 TRISIL_ET8", "CC[Si](CC)(CC)[Si](CC)(CC)[Si](CC)(CC)CC", "1,1,1,2,2,3,3,3-octaethyltrisilane", 5},
+            {"WS2_P23 TRISIL_ET3_ME5", "CC[Si](CC)(CC)[Si](C)(C)[Si](C)(C)C", "1,1,1-triethyl-2,2,3,3,3-pentamethyltrisilane", 5},
+            {"WS2_P23 TRISIL_22ET2_ME6", "C[Si](C)(C)[Si](CC)(CC)[Si](C)(C)C", "2,2-diethyl-1,1,1,3,3,3-hexamethyltrisilane", 5},
+            {"WS2_P23 TRISIL_ET6_22ME2", "CC[Si](CC)(CC)[Si](C)(C)[Si](CC)(CC)CC", "1,1,1,3,3,3-hexaethyl-2,2-dimethyltrisilane", 5},
+            {"WS2_P23 TRISIL_ME7_3PH", "C[Si](C)(c1ccccc1)[Si](C)(C)[Si](C)(C)C", "1,1,1,2,2,3,3-heptamethyl-3-phenyltrisilane", 5},
+            // Preservation checks (6)
+            {"WS2_P23 PRESERVE_PHOSSEL_OOO", "COP(=[Se])(OC)OC", "O,O,O-trimethyl phosphoroselenoate", 0},
+            {"WS2_P23 PRESERVE_CARBONOSEL", "COC(=O)[Se]C", "O-methyl Se-methyl carbonoselenoate", 0},
+            {"WS2_P23 PRESERVE_TELLURONIC_ACID", "C[Te](=O)(=O)O", "methanetelluronic acid", 0},
+            {"WS2_P23 PRESERVE_SELENONOTHIOATE", "C[Se](=O)(=O)SC", "S-methyl methaneselenonothioate", 0},
+            {"WS2_P23 PRESERVE_DITELLANE_ME", "C[Te][Te]C", "methylditellanylmethane", 0},
+            {"WS2_P23 PRESERVE_DISILANE_ME6", "C[Si](C)(C)[Si](C)(C)C", "1,1,1,2,2,2-hexamethyldisilane", 0},
+        };
+        for (const auto &c : ws2P23Cases) {
+            int mol = indigoLoadMoleculeFromString(c.smiles);
+            IupacResult res = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            if (mol >= 0) indigoFree(mol);
+            const QString expQ = QString::fromUtf8(c.expected);
+            if (res.success && res.name == expQ) {
+                std::cout << "[PASS] " << c.label << ": " << res.name.toStdString() << "\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] " << c.label << " expected='" << c.expected
+                          << "' got='" << res.name.toStdString()
+                          << "' err='" << res.error.toStdString() << "'\n";
+                failed++;
+            }
+
+            if (c.minPermSeeds <= 0) continue;
+            bool detOk = true;
+            std::string detDetail;
+            int mOrig = indigoLoadMoleculeFromString(c.smiles);
+            const int nAtoms = (mOrig > 0) ? indigoCountAtoms(mOrig) : 0;
+            const char *origInchiRaw = (mOrig > 0) ? indigoInchiGetInchi(mOrig) : nullptr;
+            const std::string origKey = origInchiRaw
+                ? (indigoInchiGetInchiKey(origInchiRaw) ? indigoInchiGetInchiKey(origInchiRaw) : "")
+                : "";
+            int verifiedSeeds = 0;
+            std::set<std::vector<int>> seenPerms;
+            if (nAtoms > 0) {
+                std::vector<int> identity(nAtoms);
+                for (int i = 0; i < nAtoms; ++i) identity[i] = i;
+                seenPerms.insert(std::move(identity));
+            }
+            for (int seed = 1; seed <= 30 && verifiedSeeds < c.minPermSeeds && detOk; ++seed) {
+                std::vector<int> perm(nAtoms);
+                for (int i = 0; i < nAtoms; ++i) perm[i] = i;
+                unsigned long long rng = 0x9E3779B97F4A7C15ULL ^ (static_cast<unsigned long long>(seed) * 0xBF58476D1CE4E5B9ULL);
+                for (int i = nAtoms - 1; i > 0; --i) {
+                    rng ^= rng >> 12;
+                    rng ^= rng << 25;
+                    rng ^= rng >> 27;
+                    int j = static_cast<int>((rng * 0x2545F4914F6CDD1DULL) % static_cast<unsigned long long>(i + 1));
+                    std::swap(perm[i], perm[j]);
+                }
+                if (!seenPerms.insert(perm).second) continue;
+                int mSub = indigoGetSubmolecule(mOrig, nAtoms, perm.data());
+                int mClone = (mSub > 0) ? indigoClone(mSub) : -1;
+                if (mSub > 0) indigoFree(mSub);
+                if (mClone <= 0) { detOk = false; detDetail = "clone failed"; break; }
+                if (!origKey.empty()) {
+                    const char *pInchiRaw = indigoInchiGetInchi(mClone);
+                    const std::string pKey = pInchiRaw
+                        ? (indigoInchiGetInchiKey(pInchiRaw) ? indigoInchiGetInchiKey(pInchiRaw) : "")
+                        : "";
+                    if (pKey != origKey) { indigoFree(mClone); continue; }
+                }
+                verifiedSeeds++;
+                IupacResult rSeed = IupacNamer::generateName(mClone);
+                indigoFree(mClone);
+                if (!rSeed.success || rSeed.name != expQ) {
+                    detOk = false;
+                    detDetail = "seed=" + std::to_string(seed) + " got='" + rSeed.name.toStdString() + "'";
+                    break;
+                }
+            }
+            if (mOrig >= 0) indigoFree(mOrig);
+            if (detOk && verifiedSeeds < c.minPermSeeds) {
+                detOk = false;
+                detDetail = "only " + std::to_string(verifiedSeeds) + " verified";
+            }
+            if (detOk) {
+                std::cout << "[PASS] " << c.label << " determinism\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] " << c.label << " determinism: " << detDetail << "\n";
+                failed++;
+            }
+        }
+        const std::vector<std::pair<const char *, const char *>> ws2P23Neg = {
+            {"WS2_P23 NEG_CHIRAL_PHOSAMSEL", "COP(=[Se])(OCC)N(C)C"},
+            {"WS2_P23 NEG_CHIRAL_PHOSONOSEL", "COP(=[Se])(C)OCC"},
+            {"WS2_P23 NEG_CHIRAL_PHOSINOSEL", "COP(=[Se])(C)CC"},
+            {"WS2_P23 NEG_CHLOROCARBDISEL", "ClC(=[Se])[Se]C"},
+            {"WS2_P23 NEG_CHIRAL_TELLURINATE", "C[C@H](Cl)O[Te](=O)C"},
+            {"WS2_P23 NEG_CHIRAL_SULFINOTELL", "C[S@](=O)[Te]C"},
+            {"WS2_P23 NEG_TETRATELLANE", "C[Te][Te][Te][Te]C"},
+            {"WS2_P23 NEG_CHIRAL_TRISIL_END", "C[Si](CC)(CCC)[Si](C)(C)[Si](C)(C)C"},
+            {"WS2_P23 NEG_CHIRAL_TRISIL_MID", "CC[Si](CC)(CC)[Si](C)(c1ccccc1)[Si](C)(C)C"},
+            {"WS2_P23 NEG_CYCLOTRISILANE", "C[Si]1(C)[Si](C)(C)[Si]1(C)C"},
+        };
+        for (const auto &ng : ws2P23Neg) {
+            int mol = indigoLoadMoleculeFromString(ng.second);
+            IupacResult res = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            if (mol >= 0) indigoFree(mol);
+            if (!res.success) {
+                std::cout << "[PASS] " << ng.first << " refused\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] " << ng.first << " unexpectedly named: " << res.name.toStdString() << "\n";
+                failed++;
+            }
+        }
+    }
+
     std::cout << "\nSummary: " << passed << " passed, " << failed << " failed.\n";
     indigoInchiDispose(sid);
     indigoReleaseSessionId(sid);

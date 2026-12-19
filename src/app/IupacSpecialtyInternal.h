@@ -59,5 +59,9 @@ bool tryNameBoranamineGroup14Antimony(const SpecialtyNamerContext &ctx, IupacRes
 bool tryNamePnictogenAmineChalcogenoborane(const SpecialtyNamerContext &ctx, IupacResult &outResult);
 bool tryNameGroup14AmineChalcogen(const SpecialtyNamerContext &ctx, IupacResult &outResult);
 bool tryNameStibanamineGroup14Ester(const SpecialtyNamerContext &ctx, IupacResult &outResult);
+bool tryNameOctasubstitutedTrisilane(const HeteroParentInput &in,
+                                     const std::vector<int> &siNodes,
+                                     IupacResult &outResult);
+bool tryNamePhosphoselenoTelluro(const SpecialtyNamerContext &ctx, IupacResult &outResult);
 
 } // namespace specialty_internal
