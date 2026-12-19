@@ -83,3 +83,38 @@
   - `OPSIN 2.8.0` InChIKey roundtrip (`WS2_P20`): `55/55` exact match
   - `FDA 3,311` corpus (`v168_audit.tsv -> v169_audit.tsv`): `3,268/3,311` named (`diffs = 0`, `gains = 0`, `losses = 0`)
   - `Beyond-FDA 132` corpus (`beyond_fda_v168_out.tsv -> beyond_fda_v169_out.tsv`): `128/132` named (`diffs = 0`, `gains = 0`, `losses = 0`)
+
+## 6. Verified WS3 (v170) Scorecard
+
+- **Git state:** Phase 20 WS2 (`v169`) committed locally at `b09997d3` (`7` files changed on `phase10-iupac`, not pushed); Phase 20 WS3 (`v170`) verified and left uncommitted in working tree (`tests/data/iupac/golden/baseline.csv` and `src/app/IupacChargedNamer.cpp` untouched).
+- **Sub-`10,000`-line modular extraction (`18` new `src/app/Iupac*.cpp` modules, `src/app/IupacNamer.cpp` `13,578 -> 8,892` lines, delta `-4,686`):**
+  - `IupacRetainedCageNamer.cpp` (`425` lines / `399` NCLOC)
+  - `IupacBicyclicPhase27Prep.cpp` (`373` lines / `356` NCLOC)
+  - `IupacBicyclicPhase27Assemble.cpp` (`248` lines / `227` NCLOC)
+  - `IupacPolyVonBaeyerPolyspiroNamer.cpp` (`364` lines / `344` NCLOC)
+  - `IupacDispiroSpirobiBicyclicNamer.cpp` (`332` lines / `293` NCLOC)
+  - `IupacTwoRingSpiroEpoxyPolySpiroNamer.cpp` (`325` lines / `298` NCLOC)
+  - `IupacFusionTopologyPolyAssemblyNamer.cpp` (`332` lines / `312` NCLOC)
+  - `IupacLinearRingAssemblyNamer.cpp` (`202` lines / `194` NCLOC)
+  - `IupacBridgedFusedPolycyclicNamer.cpp` (`299` lines / `287` NCLOC)
+  - `IupacPeriFusedPolycyclicNamer.cpp` (`253` lines / `247` NCLOC)
+  - `IupacBenzoHeteroPurineNamer.cpp` (`223` lines / `205` NCLOC)
+  - `IupacPentalenePyrrolizineNamer.cpp` (`241` lines / `219` NCLOC)
+  - `IupacQuinolizineHeteroBicyclicNamer.cpp` (`232` lines / `225` NCLOC)
+  - `IupacSymmetricMultiplicativePairNamer.cpp` (`187` lines / `178` NCLOC)
+  - `IupacPhase44FusedChainNamer.cpp` (`276` lines / `266` NCLOC)
+  - `IupacPhase44DisjointMultiRingNamer.cpp` (`225` lines / `221` NCLOC)
+  - `IupacPhase3DirectRingPairNamer.cpp` (`314` lines / `300` NCLOC)
+  - `IupacPhase3BiphenylAndNaphthaleneNamer.cpp` (`188` lines / `184` NCLOC)
+- **Static analysis & modularity:**
+  - `cppcheck -j 8 --enable=warning,style,performance --suppress=useStlAlgorithm --suppress=noExplicitConstructor:src/app/NamingTypes.h` (all `18` new modules): `0` findings
+  - `MODULAR_AUDIT (99 files)`: `max_ncloc = 466 <= 470`, `bad_params = []` (`<= 6` parameters)
+  - `HYGIENE_HITS`: `0` (new WS3 files checked including comments)
+  - `IupacNamer.cpp`: `8,892` lines (`< 10,000`, `1,108` lines headroom)
+- **Test & benchmark results:**
+  - `iupac_namer_test.exe`: `4,341 passed, 0 failed` (`+52` `WS3_P20` checks: `25` positive cases x `5` permutation seeds + `2` negative pins)
+  - `iupac_golden_test.exe` (`IUPAC_GOLDEN_DETERMINISM=1`): `809 passed, 0 failed, 0 pin mismatches` (`3,121` determinism seeds verified, `924` skipped, `0` known pre-existing failures)
+  - `CTest`: `30/30` non-golden/non-namer targets passed (`32/32` total, `31.60s`)
+  - `OPSIN 2.8.0` InChIKey roundtrip (`WS3_P20`): `25/25` exact match
+  - `FDA 3,311` corpus (`v169_audit.tsv -> v170_audit.tsv`): `3,268/3,311` named (`diffs = 0`, `gains = 0`, `losses = 0`)
+  - `Beyond-FDA 132` corpus (`beyond_fda_v169_out.tsv -> beyond_fda_v170_out.tsv`): `128/132` named (`diffs = 0`, `gains = 0`, `losses = 0`)

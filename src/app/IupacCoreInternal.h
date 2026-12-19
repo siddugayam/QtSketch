@@ -6,6 +6,7 @@
 #include "IupacRingClassifier.h"
 #include "NamingValidation.h"
 #include "IupacFusionNamer.h"
+#include "FusedRingDirectionDetector.h"
 #include "IupacVonBaeyerNamer.h"
 #include "IupacOniumSaltNamer.h"
 
@@ -1173,5 +1174,127 @@ bool iupacTryAssembleBicyclicVonBaeyerParent(const FusedRuntimeEnv &env, const V
 
 // 16. IupacFusedSpiroParentAssembler.cpp
 bool iupacTryAssembleFusedSpiroParent(const FusedRuntimeEnv &env, const FusedSpiroAssembleQuery &q);
+
+
+// ===========================================================================
+// WS3 Phase 20 (v170) modular structs and exported bridge entry points
+// ===========================================================================
+
+struct Phase2CallbackEnv {
+    const QString &deferredSection5Error;
+    std::set<int> &phase2ForcedRingNodeSet;
+    std::map<std::pair<int, int>, QString> &phase2ForcedRingSubstituentNames;
+    std::set<int> &phase2ForcedHandledStereoIds;
+    std::set<std::pair<int, int>> &phase2ForcedHandledBranchBonds;
+    const std::function<IupacResult()> &namePhase2Monocyclic;
+};
+
+struct BicyclicPhase27State {
+    bool active = false;
+    bool validPreconditions = true;
+    bool bicyclicSkeletonValid = false;
+    bool useBenzoSmallKekule = false;
+    bool allowSmall4RingAlkene = false;
+    std::set<int> ringUnionNodes;
+    Graph gBicycKek;
+    GroupType winningType = GroupType::NONE;
+    std::set<int> principalRingAtoms;
+    std::set<int> principalExocyclicAtoms;
+    std::set<int> principalGroupCarbons;
+    std::vector<std::pair<int, QString>> ringSubstituents;
+    std::set<int> handledBicycBranchStereo;
+    std::set<std::pair<int, int>> handledBicycBranchBonds;
+    std::map<std::pair<int, int>, QChar> bicycBondCIP;
+    std::optional<IupacResult> earlyResult;
+};
+
+struct FusionTopologyState {
+    int nRings = 0;
+    bool hasBridged = false;
+    bool hasPeri = false;
+    bool hasP25_5 = false;
+    int numRingComponents = 0;
+    std::map<int, int> compRingCount;
+    std::vector<int> ringCompId;
+};
+
+struct Phase44WorkState {
+    bool allDisjoint = true;
+    std::vector<std::set<int>> sssrRings;
+};
+
+struct Phase3WorkState {
+    std::set<int> ring1Nodes;
+    std::set<int> ring2Nodes;
+    bool disjoint = false;
+    int attach1 = -1;
+    int attach2 = -1;
+    std::pair<bool, int> sr1{false, 99};
+    std::pair<bool, int> sr2{false, 99};
+};
+
+int iupacGetDemoteParentRingIndigoIdx();
+void iupacSetMultAttachCapture(int indigoIdx, int *outLocant);
+
+// 1. IupacRetainedCageNamer.cpp
+std::pair<bool, int> iupacRingSeniorityRank(const FusedRuntimeEnv &env, const std::set<int> &candRing);
+int iupacCountPrincipalGroupSites(const FusedRuntimeEnv &env, const std::set<int> &candRing, int targetRank);
+bool iupacTranslateDirectionOutputToGraph(const FusedRuntimeEnv &env, const FusedRingSystemInput &in,
+                                          FusedRingSystemInput &out);
+std::optional<IupacResult> iupacTryNamePhase26RetainedCage(const FusedRuntimeEnv &env, int ringCount);
+
+// 2-3. IupacBicyclicPhase27Prep.cpp & IupacBicyclicPhase27Assemble.cpp
+void iupacPrepareBicyclicPhase27(const FusedRuntimeEnv &env, int ringCount, BicyclicPhase27State &st);
+std::optional<IupacResult> iupacTryNamePhase27BicyclicVonBaeyer(const FusedRuntimeEnv &env, int ringCount);
+
+// 4. IupacPolyVonBaeyerPolyspiroNamer.cpp
+std::optional<IupacResult> iupacTryNamePhase27_5PolyVonBaeyer(const FusedRuntimeEnv &env, int ringCount);
+std::optional<IupacResult> iupacTryNamePhase29_3UnbranchedPolyspiro(const FusedRuntimeEnv &env, int ringCount);
+
+// 5. IupacDispiroSpirobiBicyclicNamer.cpp
+std::optional<IupacResult> iupacTryNamePhase29DispiroAndSpirobiBicyclic(const FusedRuntimeEnv &env, int ringCount);
+
+// 6. IupacTwoRingSpiroEpoxyPolySpiroNamer.cpp
+std::optional<IupacResult> iupacTryNamePhase28SpiroAndEpoxyNaphthalene(const FusedRuntimeEnv &env, int ringCount);
+std::optional<IupacResult> iupacTryNamePhase29_4PolycyclicSpiro(const FusedRuntimeEnv &env, int ringCount);
+
+// 7-10. IupacFusionTopologyPolyAssemblyNamer.cpp, IupacLinearRingAssemblyNamer.cpp,
+//       IupacBridgedFusedPolycyclicNamer.cpp & IupacPeriFusedPolycyclicNamer.cpp
+void iupacAnalyzeFusionTopology(const FusedRuntimeEnv &env, FusionTopologyState &topo);
+std::optional<IupacResult> iupacTryNamePhase28_2PolycyclicRingAssembly(const FusedRuntimeEnv &env,
+                                                                       const FusionTopologyState &topo);
+std::optional<IupacResult> iupacTryNamePhase28_3LinearRingAssembly(const FusedRuntimeEnv &env,
+                                                                   const FusionTopologyState &topo);
+std::optional<IupacResult> iupacTryNamePhase30_5bBridgedFused(const FusedRuntimeEnv &env,
+                                                              const FusionTopologyState &topo);
+std::optional<IupacResult> iupacTryNamePeriAndP25_5Fused(const FusedRuntimeEnv &env,
+                                                         const FusionTopologyState &topo);
+std::optional<IupacResult> iupacTryNameFusionTopologyAndAssemblies(const FusedRuntimeEnv &env);
+
+// 11. IupacBenzoHeteroPurineNamer.cpp
+std::optional<IupacResult> iupacTryFinishPhase31AndPhase32Purine(const FusedRuntimeEnv &env, int ringCount,
+                                                                 const RingSystemNameResult &p31);
+
+// 12. IupacPentalenePyrrolizineNamer.cpp
+std::optional<IupacResult> iupacTryNamePhase33PentaleneAnd34Pyrrolizine(const FusedRuntimeEnv &env, int ringCount);
+
+// 13. IupacQuinolizineHeteroBicyclicNamer.cpp
+std::optional<IupacResult> iupacTryNamePhase34_5QuinolizineAnd35TwoHetero(const FusedRuntimeEnv &env, int ringCount);
+
+// 14. IupacSymmetricMultiplicativePairNamer.cpp
+IupacResult iupacTryNameSymmetricMultiplicativePair(const FusedRuntimeEnv &env, const std::set<int> &ringA,
+                                                    const std::set<int> &ringB);
+
+// 15-16. IupacPhase44FusedChainNamer.cpp & IupacPhase44DisjointMultiRingNamer.cpp
+std::optional<IupacResult> iupacTryNamePhase44ConnectedFusion(const FusedRuntimeEnv &env, int ringCount,
+                                                              Phase44WorkState &ws);
+std::optional<IupacResult> iupacTryNamePhase44MultiRingSystem(const FusedRuntimeEnv &env, int ringCount,
+                                                              Phase2CallbackEnv &p2);
+
+// 17-18. IupacPhase3DirectRingPairNamer.cpp & IupacPhase3BiphenylAndNaphthaleneNamer.cpp
+std::optional<IupacResult> iupacTryNamePhase3DirectEligiblePair(const FusedRuntimeEnv &env, int ringCount,
+                                                                Phase2CallbackEnv &p2, Phase3WorkState &ws);
+std::optional<IupacResult> iupacTryNamePhase3TwoRingSystem(const FusedRuntimeEnv &env, int ringCount,
+                                                           Phase2CallbackEnv &p2);
 
 } // namespace iupac_core

@@ -207,6 +207,24 @@ set(IUPAC_NAMING_SOURCES
     src/app/IupacSubstitutedRetainedParentNamer.cpp
     src/app/IupacVonBaeyerParentAssembler.cpp
     src/app/IupacFusedSpiroParentAssembler.cpp
+    src/app/IupacRetainedCageNamer.cpp
+    src/app/IupacBicyclicPhase27Prep.cpp
+    src/app/IupacBicyclicPhase27Assemble.cpp
+    src/app/IupacPolyVonBaeyerPolyspiroNamer.cpp
+    src/app/IupacDispiroSpirobiBicyclicNamer.cpp
+    src/app/IupacTwoRingSpiroEpoxyPolySpiroNamer.cpp
+    src/app/IupacFusionTopologyPolyAssemblyNamer.cpp
+    src/app/IupacLinearRingAssemblyNamer.cpp
+    src/app/IupacBridgedFusedPolycyclicNamer.cpp
+    src/app/IupacPeriFusedPolycyclicNamer.cpp
+    src/app/IupacBenzoHeteroPurineNamer.cpp
+    src/app/IupacPentalenePyrrolizineNamer.cpp
+    src/app/IupacQuinolizineHeteroBicyclicNamer.cpp
+    src/app/IupacSymmetricMultiplicativePairNamer.cpp
+    src/app/IupacPhase44FusedChainNamer.cpp
+    src/app/IupacPhase44DisjointMultiRingNamer.cpp
+    src/app/IupacPhase3DirectRingPairNamer.cpp
+    src/app/IupacPhase3BiphenylAndNaphthaleneNamer.cpp
     src/app/retained/HydrocarbonFamily.h src/app/retained/HydrocarbonFamily.cpp
     src/app/retained/QuinolineFamily.h src/app/retained/QuinolineFamily.cpp
     src/app/retained/IndoleFamily.h src/app/retained/IndoleFamily.cpp
