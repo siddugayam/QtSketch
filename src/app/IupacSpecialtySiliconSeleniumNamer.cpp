@@ -19,10 +19,7 @@ bool isQuadSingleSi(const Graph &g, int siIdx, const std::vector<std::set<int>> 
     if (!isValidIdx(g, siIdx) || nodeInRings(siIdx, rings)) return false;
     const GraphNode &si = g.nodes[siIdx];
     if (si.atomicNumber != 14 || si.totalH != 0 || si.neighbors.size() != 4) return false;
-    for (int ord : si.bondOrders) {
-        if (ord != 1) return false;
-    }
-    return true;
+    return std::all_of(si.bondOrders.begin(), si.bondOrders.end(), [](int ord) { return ord == 1; });
 }
 
 bool collectSiCarbonArms(const Graph &g,
@@ -171,6 +168,34 @@ bool tryNameMonoSilanamine(const HeteroParentInput &in, int siNode, IupacResult 
     return true;
 }
 
+bool tryNameMonoSilaneChalcogenol(const HeteroParentInput &in, int siNode, IupacResult &outResult) {
+    const Graph &g = in.g;
+    int chNode = -1;
+    for (int nb : g.nodes[siNode].neighbors) {
+        const GraphNode &nn = g.nodes[nb];
+        if ((nn.atomicNumber == 16 || nn.atomicNumber == 34) && !nodeInRings(nb, in.localRings) &&
+            nn.totalH == 1 && nn.neighbors.size() == 1) {
+            if (chNode >= 0) return false;
+            chNode = nb;
+        }
+    }
+    if (chNode < 0) return false;
+    std::vector<int> siRoots;
+    std::set<int> visited;
+    if (!collectSiCarbonArms(g, siNode, {siNode, chNode}, visited, siRoots)) return false;
+    if (visited.size() + 2 != g.nodes.size()) return false;
+    std::vector<QString> siNames;
+    if (!nameArmList(in, siRoots, siNode, {siNode, chNode}, siNames)) return false;
+    if (siNames.size() != 3 || (siNames[0] != siNames[1] && siNames[0] != siNames[2] && siNames[1] != siNames[2])) return false;
+    std::map<QString, int> subCounts;
+    for (const QString &nm : siNames) subCounts[nm]++;
+    const QString stem = (g.nodes[chNode].atomicNumber == 16) ? QStringLiteral("silanethiol") : QStringLiteral("silaneselenol");
+    const QString prefix = iupacFormatMononuclearPrefix(subCounts);
+    if (prefix.isEmpty() || !hasBalancedDelimiters(prefix + stem)) return false;
+    outResult = {true, prefix + stem, QString()};
+    return true;
+}
+
 bool tryNameDinuclearSilicon(const HeteroParentInput &in, int si0, int si1, IupacResult &outResult) {
     const Graph &g = in.g;
     int bridgeNode = -1;
@@ -180,7 +205,8 @@ bool tryNameDinuclearSilicon(const HeteroParentInput &in, int si0, int si1, Iupa
         else if (!nodeInRings(nb, in.localRings)) {
             const GraphNode &bn = g.nodes[nb];
             const bool isBridgeO = (bn.atomicNumber == 8 && bn.totalH == 0 && bn.neighbors.size() == 2);
-            const bool isBridgeS = (bn.atomicNumber == 16 && bn.totalH == 0 && bn.neighbors.size() == 2 &&
+            const bool isBridgeS = ((bn.atomicNumber == 16 || bn.atomicNumber == 34) &&
+                                    bn.totalH == 0 && bn.neighbors.size() == 2 &&
                                     bn.bondOrders[0] == 1 && bn.bondOrders[1] == 1);
             const bool isBridgeN = (bn.atomicNumber == 7 && static_cast<int>(bn.neighbors.size()) + bn.totalH == 3);
             if ((isBridgeO || isBridgeS || isBridgeN) && std::find(bn.neighbors.begin(), bn.neighbors.end(), si1) != bn.neighbors.end()) {
@@ -234,10 +260,12 @@ bool tryNameDinuclearSilicon(const HeteroParentInput &in, int si0, int si1, Iupa
         }
         nSubs.push_back(silylSub);
         fullName = formatSilanamine(arms0, nSubs);
-    } else if (bridgeNode >= 0 && g.nodes[bridgeNode].atomicNumber == 16) {
-        if (std::set<QString>(arms0.begin(), arms0.end()).size() > 2 ||
-            std::set<QString>(arms1.begin(), arms1.end()).size() > 2) return false;
-        fullName = formatOrientedDinuclearSilicon(arms0, arms1, 3, QStringLiteral("disilathiane"));
+    } else if (bridgeNode >= 0 && (g.nodes[bridgeNode].atomicNumber == 16 || g.nodes[bridgeNode].atomicNumber == 34)) {
+        if (arms0.size() != 3 || (arms0[0] != arms0[1] && arms0[0] != arms0[2] && arms0[1] != arms0[2]) ||
+            arms1.size() != 3 || (arms1[0] != arms1[1] && arms1[0] != arms1[2] && arms1[1] != arms1[2])) return false;
+        const QString stem = (g.nodes[bridgeNode].atomicNumber == 16)
+            ? QStringLiteral("disilathiane") : QStringLiteral("disilaselenane");
+        fullName = formatOrientedDinuclearSilicon(arms0, arms1, 3, stem);
     } else if (bridgeNode >= 0) {
         fullName = formatOrientedDinuclearSilicon(arms0, arms1, 3, QStringLiteral("disiloxane"));
     } else {
@@ -260,7 +288,10 @@ bool tryNameExtendedOrganosilicon(const HeteroParentInput &in, IupacResult &outR
             siNodes.push_back(static_cast<int>(i));
         }
     }
-    if (siNodes.size() == 1) return tryNameMonoSilanamine(in, siNodes[0], outResult);
+    if (siNodes.size() == 1) {
+        return tryNameMonoSilanamine(in, siNodes[0], outResult) ||
+               tryNameMonoSilaneChalcogenol(in, siNodes[0], outResult);
+    }
     if (siNodes.size() == 2) return tryNameDinuclearSilicon(in, siNodes[0], siNodes[1], outResult);
     return false;
 }
@@ -414,10 +445,13 @@ bool tryNameIsocyanideViaProxy(int mol, IupacResult &outResult) {
     if (!res.success) return false;
 
     const QString low = res.name.toLower();
-    for (const QLatin1String &ban : {QLatin1String("imin"), QLatin1String("ind"),
-                                     QLatin1String("isoc"), QLatin1String("isot"), QLatin1String("isoq")}) {
-        if (low.contains(ban)) return false;
-    }
+    static constexpr QLatin1String banned[] = {
+        QLatin1String("imin"), QLatin1String("ind"),
+        QLatin1String("isoc"), QLatin1String("isot"), QLatin1String("isoq")
+    };
+    if (std::any_of(std::begin(banned), std::end(banned), [&](const QLatin1String &ban) {
+            return low.contains(ban);
+        })) return false;
     static const QRegularExpression reIodo(QStringLiteral("(?<![a-z])(di|tri|tetra|penta|hexa)?iodo"));
     int matchedIodoCount = 0;
     auto it = reIodo.globalMatch(res.name);

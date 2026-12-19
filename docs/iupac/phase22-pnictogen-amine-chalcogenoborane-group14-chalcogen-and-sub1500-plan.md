@@ -64,3 +64,31 @@
   - `OPSIN 2.8.0` InChIKey roundtrip (`WS1_P22`): `60/60` exact match
   - `FDA 3,311` corpus (`v173_audit.tsv -> v174_audit.tsv`): `3,268/3,311` named (`diffs = 0`, `gains = 0`, `losses = 0`)
   - `Beyond-FDA 132` corpus (`beyond_fda_v173_out.tsv -> beyond_fda_v174_out.tsv`): `128/132` named (`diffs = 0`, `gains = 0`, `losses = 0`)
+
+## 5. Verified WS2 (v175) Scorecard
+
+- **Git state:** Phase 22 WS1 (`v174`) committed locally at `c4778e0f` on `phase10-iupac` (not pushed); Phase 22 WS2 (`v175`) verified across `7` files (`6` modified: `CMakeLists.txt`, `docs/iupac/phase22-pnictogen-amine-chalcogenoborane-group14-chalcogen-and-sub1500-plan.md`, `src/app/IupacSpecialtyFunctionalNamer.cpp`, `src/app/IupacSpecialtyInternal.h`, `src/app/IupacSpecialtySiliconSeleniumNamer.cpp`, `tests/iupac_namer_test.cpp` + `1` new: `src/app/IupacSpecialtyGroup14AmineChalcogenNamer.cpp`; left **uncommitted** in working tree; `tests/data/iupac/golden/baseline.csv`, `src/app/IupacChargedNamer.cpp`, and `src/app/IupacNamer.cpp` untouched).
+- **Functional classes added (`5` families, `60` OPSIN-verified positive cases x `5` seeds + `5` preservation checks + `10` negative pins = `+135` new checks):**
+  1. Achiral germanamines & stannanamines (`R3Ge-NR'2`, `R3Sn-NR'2`, `12` cases; `N` locants before `1`; preserving `N,N,1,1,1-pentamethylsilanamine`)
+  2. Achiral digermazanes & distannazanes (`R3Ge-NR'-GeR3`, `R3Sn-NR'-SnR3`, optional `2-<R'>` on bridge `N`, `12` cases; rejecting mixed `Ge`/`Sn` and chiral ends; preserving `1,1,1-trimethyl-N-(trimethylsilyl)silanamine`)
+  3. Achiral disilaselenanes, digermaselenanes & distannaselenanes (`R3M-Se-MR3` for `M in {Si, Ge, Sn}`, `12` cases; rejecting mixed `Ge`/`Sn` and chiral ends; preserving `disilathiane` and `digermoxane`)
+  4. Achiral silanethiols/selenols, germanethiols/selenols & stannanethiols/selenols (`R3M-SH`, `R3M-SeH` for `M in {Si, Ge, Sn}`, `12` cases; rejecting chiral centers)
+  5. Achiral `(organylsulfanyl)`/`(organylselanyl)` germanes & stannanes + `S`-organyl selenonothioates (`R3M-SR'`, `R3M-SeR'`, `R-Se(=O)2-SR'`, `12` cases; preserving `methaneselenonic acid`)
+- **Static analysis & modularity:**
+  - `cppcheck` (sequential per file, `0` findings, `rc=0`):
+    - `IupacSpecialtyGroup14AmineChalcogenNamer.cpp`: `0` findings (`--enable=warning,style,performance,portability`)
+    - `IupacSpecialtySiliconSeleniumNamer.cpp`: `0` findings (`--enable=warning,style,performance,portability`)
+    - `IupacSpecialtyFunctionalNamer.cpp`: `0` findings (`--enable=warning,style,performance --suppress=useStlAlgorithm --suppress=noExplicitConstructor:src/app/NamingTypes.h`)
+  - `IupacSpecialtyGroup14AmineChalcogenNamer.cpp`: `392` lines (`367` NCLOC `<= 430`)
+  - `IupacSpecialtySiliconSeleniumNamer.cpp`: `473` lines (`434` NCLOC `<= 470`)
+  - `IupacSpecialtyFunctionalNamer.cpp`: `489` lines (`449` NCLOC `<= 470`)
+  - `MODULAR_AUDIT (119 files)`: `max_ncloc = 466 <= 470`, `bad_params = []` (`<= 6` parameters)
+  - `HYGIENE_HITS`: `0` (raw text incl. comments on all 3 touched WS2 `.cpp` files)
+  - `IupacNamer.cpp`: `3,522` lines (`< 5,000`, untouched)
+- **Test & benchmark results:**
+  - `iupac_namer_test.exe`: `4,928 passed, 0 failed` (`+135` `WS2_P22` checks)
+  - `iupac_golden_test.exe` (`IUPAC_GOLDEN_DETERMINISM=1`): `809 passed, 0 failed, 0 pin mismatches` (`3,121` determinism seeds verified, `924` skipped, `0` known pre-existing failures)
+  - `CTest`: `30/30` non-golden/non-namer targets passed (`32/32` total, `7.69s`)
+  - `OPSIN 2.8.0` InChIKey roundtrip (`WS2_P22`): `60/60` exact match
+  - `FDA 3,311` corpus (`v174_audit.tsv -> v175_audit.tsv`): `3,268/3,311` named (`diffs = 0`, `gains = 0`, `losses = 0`)
+  - `Beyond-FDA 132` corpus (`beyond_fda_v174_out.tsv -> beyond_fda_v175_out.tsv`): `128/132` named (`diffs = 0`, `gains = 0`, `losses = 0`)

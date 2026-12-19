@@ -57,5 +57,6 @@ bool tryNamePhosphorohalidateThioanhydrideSulfinimidamideGermane(const Specialty
 bool tryNameHaloboranePhosphaneTrisulfane(const SpecialtyNamerContext &ctx, IupacResult &outResult);
 bool tryNameBoranamineGroup14Antimony(const SpecialtyNamerContext &ctx, IupacResult &outResult);
 bool tryNamePnictogenAmineChalcogenoborane(const SpecialtyNamerContext &ctx, IupacResult &outResult);
+bool tryNameGroup14AmineChalcogen(const SpecialtyNamerContext &ctx, IupacResult &outResult);
 
 } // namespace specialty_internal

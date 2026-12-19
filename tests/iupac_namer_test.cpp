@@ -18926,6 +18926,189 @@ int main() {
         }
     }
 
+    // --- Phase 22 WS2 (v175): Group-14 amines, digermazanes/distannazanes, disilaselenanes/digermaselenanes/distannaselenanes, silanethiols/germanethiols/stannanethiols, organylchalcogenyl germanes/stannanes, and S-organyl selenonothioates ---
+    {
+        struct Ws2P22Case {
+            const char *label;
+            const char *smiles;
+            const char *expected;
+            int minPermSeeds;
+        };
+        const std::vector<Ws2P22Case> ws2P22Cases = {
+            // 1. Achiral germanamines & stannanamines (12)
+            {"WS2_P22 GERMAM_ME3_NH2", "C[Ge](C)(C)N", "1,1,1-trimethylgermanamine", 5},
+            {"WS2_P22 GERMAM_ET3_NH2", "CC[Ge](CC)(CC)N", "1,1,1-triethylgermanamine", 5},
+            {"WS2_P22 GERMAM_PH3_NH2", "N[Ge](c1ccccc1)(c2ccccc2)c3ccccc3", "1,1,1-triphenylgermanamine", 5},
+            {"WS2_P22 GERMAM_ME3_NME", "CN[Ge](C)(C)C", "N,1,1,1-tetramethylgermanamine", 5},
+            {"WS2_P22 GERMAM_ME3_NME2", "CN(C)[Ge](C)(C)C", "N,N,1,1,1-pentamethylgermanamine", 5},
+            {"WS2_P22 GERMAM_ET3_NME2", "CC[Ge](CC)(CC)N(C)C", "1,1,1-triethyl-N,N-dimethylgermanamine", 5},
+            {"WS2_P22 STANNAM_ME3_NH2", "C[Sn](C)(C)N", "1,1,1-trimethylstannanamine", 5},
+            {"WS2_P22 STANNAM_ET3_NH2", "CC[Sn](CC)(CC)N", "1,1,1-triethylstannanamine", 5},
+            {"WS2_P22 STANNAM_PH3_NH2", "N[Sn](c1ccccc1)(c2ccccc2)c3ccccc3", "1,1,1-triphenylstannanamine", 5},
+            {"WS2_P22 STANNAM_ME3_NME", "CN[Sn](C)(C)C", "N,1,1,1-tetramethylstannanamine", 5},
+            {"WS2_P22 STANNAM_ME3_NME2", "CN(C)[Sn](C)(C)C", "N,N,1,1,1-pentamethylstannanamine", 5},
+            {"WS2_P22 STANNAM_BU3_NME2", "CCCC[Sn](CCCC)(CCCC)N(C)C", "1,1,1-tributyl-N,N-dimethylstannanamine", 5},
+            // 2. Achiral digermazanes & distannazanes (12)
+            {"WS2_P22 DIGERMAZ_ME6", "C[Ge](C)(C)N[Ge](C)(C)C", "1,1,1,3,3,3-hexamethyldigermazane", 5},
+            {"WS2_P22 DIGERMAZ_ET6", "CC[Ge](CC)(CC)N[Ge](CC)(CC)CC", "1,1,1,3,3,3-hexaethyldigermazane", 5},
+            {"WS2_P22 DIGERMAZ_PH6", "c1ccccc1[Ge](c2ccccc2)(c3ccccc3)N[Ge](c4ccccc4)(c5ccccc5)c6ccccc6", "1,1,1,3,3,3-hexaphenyldigermazane", 5},
+            {"WS2_P22 DIGERMAZ_ME7", "CN([Ge](C)(C)C)[Ge](C)(C)C", "1,1,1,2,3,3,3-heptamethyldigermazane", 5},
+            {"WS2_P22 DIGERMAZ_2ET_ME6", "CCN([Ge](C)(C)C)[Ge](C)(C)C", "2-ethyl-1,1,1,3,3,3-hexamethyldigermazane", 5},
+            {"WS2_P22 DIGERMAZ_ET3_ME3", "CC[Ge](CC)(CC)N[Ge](C)(C)C", "1,1,1-triethyl-3,3,3-trimethyldigermazane", 5},
+            {"WS2_P22 DISTANNAZ_ME6", "C[Sn](C)(C)N[Sn](C)(C)C", "1,1,1,3,3,3-hexamethyldistannazane", 5},
+            {"WS2_P22 DISTANNAZ_ET6", "CC[Sn](CC)(CC)N[Sn](CC)(CC)CC", "1,1,1,3,3,3-hexaethyldistannazane", 5},
+            {"WS2_P22 DISTANNAZ_BU6", "CCCC[Sn](CCCC)(CCCC)N[Sn](CCCC)(CCCC)CCCC", "1,1,1,3,3,3-hexabutyldistannazane", 5},
+            {"WS2_P22 DISTANNAZ_ME7", "CN([Sn](C)(C)C)[Sn](C)(C)C", "1,1,1,2,3,3,3-heptamethyldistannazane", 5},
+            {"WS2_P22 DISTANNAZ_2ET_ME6", "CCN([Sn](C)(C)C)[Sn](C)(C)C", "2-ethyl-1,1,1,3,3,3-hexamethyldistannazane", 5},
+            {"WS2_P22 DISTANNAZ_ET3_ME3", "CC[Sn](CC)(CC)N[Sn](C)(C)C", "1,1,1-triethyl-3,3,3-trimethyldistannazane", 5},
+            // 3. Achiral disilaselenanes, digermaselenanes & distannaselenanes (12)
+            {"WS2_P22 DISILASEL_ME6", "C[Si](C)(C)[Se][Si](C)(C)C", "1,1,1,3,3,3-hexamethyldisilaselenane", 5},
+            {"WS2_P22 DISILASEL_ET6", "CC[Si](CC)(CC)[Se][Si](CC)(CC)CC", "1,1,1,3,3,3-hexaethyldisilaselenane", 5},
+            {"WS2_P22 DISILASEL_PH6", "c1ccccc1[Si](c2ccccc2)(c3ccccc3)[Se][Si](c4ccccc4)(c5ccccc5)c6ccccc6", "1,1,1,3,3,3-hexaphenyldisilaselenane", 5},
+            {"WS2_P22 DISILASEL_ET3_ME3", "CC[Si](CC)(CC)[Se][Si](C)(C)C", "1,1,1-triethyl-3,3,3-trimethyldisilaselenane", 5},
+            {"WS2_P22 DIGERMASEL_ME6", "C[Ge](C)(C)[Se][Ge](C)(C)C", "1,1,1,3,3,3-hexamethyldigermaselenane", 5},
+            {"WS2_P22 DIGERMASEL_ET6", "CC[Ge](CC)(CC)[Se][Ge](CC)(CC)CC", "1,1,1,3,3,3-hexaethyldigermaselenane", 5},
+            {"WS2_P22 DIGERMASEL_PH6", "c1ccccc1[Ge](c2ccccc2)(c3ccccc3)[Se][Ge](c4ccccc4)(c5ccccc5)c6ccccc6", "1,1,1,3,3,3-hexaphenyldigermaselenane", 5},
+            {"WS2_P22 DIGERMASEL_ET3_ME3", "CC[Ge](CC)(CC)[Se][Ge](C)(C)C", "1,1,1-triethyl-3,3,3-trimethyldigermaselenane", 5},
+            {"WS2_P22 DISTANNASEL_ME6", "C[Sn](C)(C)[Se][Sn](C)(C)C", "1,1,1,3,3,3-hexamethyldistannaselenane", 5},
+            {"WS2_P22 DISTANNASEL_ET6", "CC[Sn](CC)(CC)[Se][Sn](CC)(CC)CC", "1,1,1,3,3,3-hexaethyldistannaselenane", 5},
+            {"WS2_P22 DISTANNASEL_PH6", "c1ccccc1[Sn](c2ccccc2)(c3ccccc3)[Se][Sn](c4ccccc4)(c5ccccc5)c6ccccc6", "1,1,1,3,3,3-hexaphenyldistannaselenane", 5},
+            {"WS2_P22 DISTANNASEL_ET3_ME3", "CC[Sn](CC)(CC)[Se][Sn](C)(C)C", "1,1,1-triethyl-3,3,3-trimethyldistannaselenane", 5},
+            // 4. Achiral silanethiols/selenols, germanethiols/selenols & stannanethiols/selenols (12)
+            {"WS2_P22 SILTHIOL_ME3", "C[Si](C)(C)S", "trimethylsilanethiol", 5},
+            {"WS2_P22 SILTHIOL_ET3", "CC[Si](CC)(CC)S", "triethylsilanethiol", 5},
+            {"WS2_P22 SILTHIOL_PH3", "S[Si](c1ccccc1)(c2ccccc2)c3ccccc3", "triphenylsilanethiol", 5},
+            {"WS2_P22 SILSEL_ME3", "C[Si](C)(C)[SeH]", "trimethylsilaneselenol", 5},
+            {"WS2_P22 SILSEL_PH3", "[SeH][Si](c1ccccc1)(c2ccccc2)c3ccccc3", "triphenylsilaneselenol", 5},
+            {"WS2_P22 GERMTHIOL_ME3", "C[Ge](C)(C)S", "trimethylgermanethiol", 5},
+            {"WS2_P22 GERMTHIOL_ET3", "CC[Ge](CC)(CC)S", "triethylgermanethiol", 5},
+            {"WS2_P22 GERMTHIOL_PH3", "S[Ge](c1ccccc1)(c2ccccc2)c3ccccc3", "triphenylgermanethiol", 5},
+            {"WS2_P22 GERMSEL_ME3", "C[Ge](C)(C)[SeH]", "trimethylgermaneselenol", 5},
+            {"WS2_P22 STANNTHIOL_ME3", "C[Sn](C)(C)S", "trimethylstannanethiol", 5},
+            {"WS2_P22 STANNTHIOL_PH3", "S[Sn](c1ccccc1)(c2ccccc2)c3ccccc3", "triphenylstannanethiol", 5},
+            {"WS2_P22 STANNSEL_ME3", "C[Sn](C)(C)[SeH]", "trimethylstannaneselenol", 5},
+            // 5. Organylchalcogenyl germanes/stannanes & S-organyl selenonothioates (12)
+            {"WS2_P22 GERM_SME_ME3", "CS[Ge](C)(C)C", "trimethyl(methylsulfanyl)germane", 5},
+            {"WS2_P22 GERM_SET_ME3", "CCS[Ge](C)(C)C", "(ethylsulfanyl)trimethylgermane", 5},
+            {"WS2_P22 GERM_SPH_ME3", "C[Ge](C)(C)Sc1ccccc1", "trimethyl(phenylsulfanyl)germane", 5},
+            {"WS2_P22 GERM_SeME_ME3", "C[Se][Ge](C)(C)C", "trimethyl(methylselanyl)germane", 5},
+            {"WS2_P22 STANN_SME_ME3", "CS[Sn](C)(C)C", "trimethyl(methylsulfanyl)stannane", 5},
+            {"WS2_P22 STANN_SET_ME3", "CCS[Sn](C)(C)C", "(ethylsulfanyl)trimethylstannane", 5},
+            {"WS2_P22 STANN_SPH_ME3", "C[Sn](C)(C)Sc1ccccc1", "trimethyl(phenylsulfanyl)stannane", 5},
+            {"WS2_P22 STANN_SeME_ME3", "C[Se][Sn](C)(C)C", "trimethyl(methylselanyl)stannane", 5},
+            {"WS2_P22 SELONOTHI_ME_ME", "C[Se](=O)(=O)SC", "S-methyl methaneselenonothioate", 5},
+            {"WS2_P22 SELONOTHI_ET_ME", "CC[Se](=O)(=O)SC", "S-methyl ethaneselenonothioate", 5},
+            {"WS2_P22 SELONOTHI_BZ_ME", "CS[Se](=O)(=O)c1ccccc1", "S-methyl benzeneselenonothioate", 5},
+            {"WS2_P22 SELONOTHI_TS_ET", "CCS[Se](=O)(=O)c1ccc(C)cc1", "S-ethyl 4-methylbenzene-1-selenonothioate", 5},
+            // Preservation checks (5)
+            {"WS2_P22 PRESERVE_SILANAMINE", "CN(C)[Si](C)(C)C", "N,N,1,1,1-pentamethylsilanamine", 0},
+            {"WS2_P22 PRESERVE_DISILAZANE", "C[Si](C)(C)N[Si](C)(C)C", "1,1,1-trimethyl-N-(trimethylsilyl)silanamine", 0},
+            {"WS2_P22 PRESERVE_DISILATHIANE", "C[Si](C)(C)S[Si](C)(C)C", "1,1,1,3,3,3-hexamethyldisilathiane", 0},
+            {"WS2_P22 PRESERVE_DIGERMOXANE", "C[Ge](C)(C)O[Ge](C)(C)C", "1,1,1,3,3,3-hexamethyldigermoxane", 0},
+            {"WS2_P22 PRESERVE_SELENONIC_ACID", "C[Se](=O)(=O)O", "methaneselenonic acid", 0},
+        };
+        for (const auto &c : ws2P22Cases) {
+            int mol = indigoLoadMoleculeFromString(c.smiles);
+            IupacResult res = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            if (mol >= 0) indigoFree(mol);
+            const QString expQ = QString::fromUtf8(c.expected);
+            if (res.success && res.name == expQ) {
+                std::cout << "[PASS] " << c.label << ": " << res.name.toStdString() << "\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] " << c.label << " expected='" << c.expected
+                          << "' got='" << res.name.toStdString()
+                          << "' err='" << res.error.toStdString() << "'\n";
+                failed++;
+            }
+
+            if (c.minPermSeeds <= 0) continue;
+            bool detOk = true;
+            std::string detDetail;
+            int mOrig = indigoLoadMoleculeFromString(c.smiles);
+            const int nAtoms = (mOrig > 0) ? indigoCountAtoms(mOrig) : 0;
+            const char *origInchiRaw = (mOrig > 0) ? indigoInchiGetInchi(mOrig) : nullptr;
+            const std::string origKey = origInchiRaw
+                ? (indigoInchiGetInchiKey(origInchiRaw) ? indigoInchiGetInchiKey(origInchiRaw) : "")
+                : "";
+            int verifiedSeeds = 0;
+            std::set<std::vector<int>> seenPerms;
+            if (nAtoms > 0) {
+                std::vector<int> identity(nAtoms);
+                for (int i = 0; i < nAtoms; ++i) identity[i] = i;
+                seenPerms.insert(std::move(identity));
+            }
+            for (int seed = 1; seed <= 30 && verifiedSeeds < c.minPermSeeds && detOk; ++seed) {
+                std::vector<int> perm(nAtoms);
+                for (int i = 0; i < nAtoms; ++i) perm[i] = i;
+                unsigned long long rng = 0x9E3779B97F4A7C15ULL ^ (static_cast<unsigned long long>(seed) * 0xBF58476D1CE4E5B9ULL);
+                for (int i = nAtoms - 1; i > 0; --i) {
+                    rng ^= rng >> 12;
+                    rng ^= rng << 25;
+                    rng ^= rng >> 27;
+                    int j = static_cast<int>((rng * 0x2545F4914F6CDD1DULL) % static_cast<unsigned long long>(i + 1));
+                    std::swap(perm[i], perm[j]);
+                }
+                if (!seenPerms.insert(perm).second) continue;
+                int mSub = indigoGetSubmolecule(mOrig, nAtoms, perm.data());
+                int mClone = (mSub > 0) ? indigoClone(mSub) : -1;
+                if (mSub > 0) indigoFree(mSub);
+                if (mClone <= 0) { detOk = false; detDetail = "clone failed"; break; }
+                if (!origKey.empty()) {
+                    const char *pInchiRaw = indigoInchiGetInchi(mClone);
+                    const std::string pKey = pInchiRaw
+                        ? (indigoInchiGetInchiKey(pInchiRaw) ? indigoInchiGetInchiKey(pInchiRaw) : "")
+                        : "";
+                    if (pKey != origKey) { indigoFree(mClone); continue; }
+                }
+                verifiedSeeds++;
+                IupacResult rSeed = IupacNamer::generateName(mClone);
+                indigoFree(mClone);
+                if (!rSeed.success || rSeed.name != expQ) {
+                    detOk = false;
+                    detDetail = "seed=" + std::to_string(seed) + " got='" + rSeed.name.toStdString() + "'";
+                    break;
+                }
+            }
+            if (mOrig >= 0) indigoFree(mOrig);
+            if (detOk && verifiedSeeds < c.minPermSeeds) {
+                detOk = false;
+                detDetail = "only " + std::to_string(verifiedSeeds) + " verified";
+            }
+            if (detOk) {
+                std::cout << "[PASS] " << c.label << " determinism\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] " << c.label << " determinism: " << detDetail << "\n";
+                failed++;
+            }
+        }
+        const std::vector<std::pair<const char *, const char *>> ws2P22Neg = {
+            {"WS2_P22 NEG_CHIRAL_GERMANAMINE", "C[Ge](CC)(CCC)N(C)C"},
+            {"WS2_P22 NEG_CHIRAL_STANNANAMINE", "C[Sn](CC)(CCC)N(C)C"},
+            {"WS2_P22 NEG_MIXED_GESN_AZANE", "C[Ge](C)(C)N[Sn](C)(C)C"},
+            {"WS2_P22 NEG_CHIRAL_DIGERMAZANE", "C[Ge](CC)(CCC)N[Ge](C)(C)C"},
+            {"WS2_P22 NEG_CHIRAL_DISILASELENANE", "C[Si](CC)(CCC)[Se][Si](C)(C)C"},
+            {"WS2_P22 NEG_MIXED_GESN_SELENANE", "C[Ge](C)(C)[Se][Sn](C)(C)C"},
+            {"WS2_P22 NEG_CHIRAL_SILANETHIOL", "C[Si](CC)(CCC)S"},
+            {"WS2_P22 NEG_CHIRAL_GERMANETHIOL", "C[Ge](CC)(CCC)S"},
+            {"WS2_P22 NEG_CHIRAL_GERMANE_SME", "CS[Ge](C)(CC)CCC"},
+            {"WS2_P22 NEG_CHIRAL_STANNANE_SME", "CS[Sn](C)(CC)CCC"},
+        };
+        for (const auto &ng : ws2P22Neg) {
+            int mol = indigoLoadMoleculeFromString(ng.second);
+            IupacResult res = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            if (mol >= 0) indigoFree(mol);
+            if (!res.success) {
+                std::cout << "[PASS] " << ng.first << " refused\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] " << ng.first << " unexpectedly named: " << res.name.toStdString() << "\n";
+                failed++;
+            }
+        }
+    }
+
     std::cout << "\nSummary: " << passed << " passed, " << failed << " failed.\n";
     indigoInchiDispose(sid);
     indigoReleaseSessionId(sid);
