@@ -1516,4 +1516,132 @@ void iupacTryMultiCompThreePlusRetainedAndFusion(const FusedRuntimeEnv &env, Mul
 void iupacTryMultiCompThreePlusFallbackVBAndSpiro(const FusedRuntimeEnv &env, MultiCompComponentCtx &cc);
 std::optional<IupacResult> iupacTryNameMultiComponentRingSystem(const FusedRuntimeEnv &env, Phase2CallbackEnv &p2);
 
+// ===========================================================================
+// WS3 Phase 22 (v176) final sub-1,500-line extraction structs & entry points
+// ===========================================================================
+
+using AtomLocantStrMap = std::map<int, QString>;
+
+struct ScopedAtomLocantCapture {
+    AtomLocantStrMap *prevMap;
+    int prevMol;
+    ScopedAtomLocantCapture(AtomLocantStrMap *m, int molH);
+    ~ScopedAtomLocantCapture();
+    ScopedAtomLocantCapture(const ScopedAtomLocantCapture &) = delete;
+    ScopedAtomLocantCapture &operator=(const ScopedAtomLocantCapture &) = delete;
+};
+
+struct ScopedNOxideMask {
+    int prevIdx;
+    int prevMol;
+    bool active = false;
+    explicit ScopedNOxideMask(int currentMol);
+    ~ScopedNOxideMask();
+    ScopedNOxideMask(const ScopedNOxideMask &) = delete;
+    ScopedNOxideMask &operator=(const ScopedNOxideMask &) = delete;
+};
+
+void iupacConsumeMultAttachCapture(int &outIndigoIdx, int *&outLocantPtr);
+void iupacRunWithActiveNOxide(int clonedMol, int nClonedIdx, IupacResult &outParentRes,
+                              QString &outMonoLoc, bool &outSubEmitted);
+
+struct StereoLazyCache {
+    int mol = -1;
+    const IntIntMap &indigoToGraphIdx;
+    std::map<int, QChar> stereoByGraphId;
+    bool stereoComputed = false;
+    bool bondCipComputed = false;
+    std::map<std::pair<int, int>, QChar> cachedBondCIP;
+    std::function<void()> ensureStereoFn;
+    std::function<const std::map<std::pair<int, int>, QChar> &()> computeGraphBondCIPFn;
+
+    StereoLazyCache(int m, const IntIntMap &i2g);
+    StereoLazyCache(const StereoLazyCache &) = delete;
+    StereoLazyCache &operator=(const StereoLazyCache &) = delete;
+    StereoLazyCache(StereoLazyCache &&) = delete;
+    StereoLazyCache &operator=(StereoLazyCache &&) = delete;
+};
+
+struct HeteroClassificationState {
+    std::map<int, int> carbonSulfonicAcid;
+    std::map<int, int> carbonSulfonamide;
+    std::map<int, int> carbonSulfinicAcid;
+    std::map<int, int> carbonSulfinamide;
+    std::map<int, int> carbonThiol;
+    std::map<int, int> carbonSelenol;
+    std::map<int, int> carbonTellurol;
+    std::set<int> thioetherSulfurs;
+    std::set<int> sulfoxideSulfurs;
+    std::set<int> sulfoneSulfurs;
+    std::set<int> disulfideSulfurs;
+    std::set<int> selenoetherSeleniums;
+    std::set<int> selenoxideSeleniums;
+    std::set<int> selenoneSeleniums;
+    std::set<int> diselenideSeleniums;
+    std::set<int> telluroetherTelluriums;
+    std::set<int> telluroxideTelluriums;
+    std::set<int> telluroneTelluriums;
+    std::set<int> ditellurideTelluriums;
+    std::map<int, std::vector<int>> carbonAzide;
+    std::map<int, int> carbonPhosphine;
+    std::map<int, int> carbonPhosphonicAcid;
+    std::map<int, int> carbonPhosphinicAcid;
+    std::map<int, int> carbonPhosphonicDihalide;
+    std::map<int, int> phosphonicDihalideZ;
+    std::map<int, int> carbonArsonicAcid;
+    std::map<int, int> carbonArsinicAcid;
+    std::map<int, int> carbonArsonicDihalide;
+    std::map<int, int> arsonicDihalideZ;
+    std::map<int, int> carbonStibonicAcid;
+    std::map<int, int> carbonStibinicAcid;
+    std::map<int, int> carbonBoronicAcid;
+    std::map<int, int> carbonBorinicAcid;
+    std::set<int> allBorinicAcids;
+    std::map<int, int> carbonSulfonylHalide;
+    std::map<int, int> sulfonylHalideZ;
+    std::map<int, int> carbonSulfinylHalide;
+    std::map<int, int> sulfinylHalideZ;
+    std::set<int> allSSSRNodes;
+    std::vector<std::set<int>> allSSSRRings;
+    bool twoRingsAreDisjoint = false;
+};
+
+struct MonoRingExoAttachScan {
+    int foundAttachChainNode = -1;
+    int attachRingNode = -1;
+    bool hasDirectExoGroup = false;
+    int mainChainExoCount = 0;
+    bool validSubstituent = true;
+    std::vector<std::pair<int, int>> chainCCandidates;
+    std::vector<std::pair<int, int>> esterOCandidates;
+};
+
+struct PreDispatchRingSubState {
+    QString deferredSection5Error;
+    std::vector<RingSubstituentInfo> ringSubstituentInfos;
+    std::set<int> allRingSubstituentNodes;
+};
+
+std::optional<IupacResult> iupacRunEarlyChargedAndSaltPreflight(int mol, int &outRingCount);
+std::optional<IupacResult> iupacBuildGraphAndIsotopePreflight(int mol, int ringCount, Graph &outGraph,
+                                                              IntIntMap &outIndigoToGraphIdx);
+std::vector<std::set<int>> iupacCollectLocalSSSRRings(int mol, const IntIntMap &indigoToGraphIdx);
+std::optional<IupacResult> iupacTryEarlyAndSection4Parents(int mol, int ringCount, const Graph &g,
+                                                           StereoLazyCache &stereoCache);
+std::optional<IupacResult> iupacClassifyHeteroatomsAndRings(int mol, int ringCount, const Graph &g,
+                                                            const IntIntMap &indigoToGraphIdx,
+                                                            HeteroClassificationState &het);
+std::optional<IupacResult> iupacTryNameSymmetricTwoRingAssembly(int mol, int ringCount, const Graph &g,
+                                                                const HeteroClassificationState &het);
+bool iupacCarbonHasPrincipalGroup(const FusedRuntimeEnv &env, int cNode, bool ignoreRingNeighbors = false);
+bool iupacChainReachesPrincipalGroup(const FusedRuntimeEnv &env, int rAttachNode, int chainStartNode,
+                                     bool ignoreRingNeighbors = false);
+int iupacMonoRingSubGroupRank(GroupType gt);
+GroupType iupacFindRingBestPrincipalGroup(const FusedRuntimeEnv &env, const std::set<int> &rNodes);
+void iupacScanMonoRingExoCandidates(const FusedRuntimeEnv &env, const std::set<int> &rNodes,
+                                    MonoRingExoAttachScan &outScan);
+std::optional<IupacResult> iupacCollectPreDispatchRingSubstituents(const FusedRuntimeEnv &env, int ringCount,
+                                                                   bool twoRingsAreDisjoint,
+                                                                   PreDispatchRingSubState &outSt);
+
 } // namespace iupac_core

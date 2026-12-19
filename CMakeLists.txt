@@ -245,6 +245,13 @@ set(IUPAC_NAMING_SOURCES
     src/app/IupacMultiCompTwoRingFusedSpiro.cpp
     src/app/IupacMultiCompTwoRingHeteroBicyclic.cpp
     src/app/IupacMultiCompThreePlusRingNamer.cpp
+    src/app/IupacRuntimeBridgeAndState.cpp
+    src/app/IupacEarlyChargeNOxidePreflight.cpp
+    src/app/IupacGraphBuildAndIsotopePreflight.cpp
+    src/app/IupacEarlyParentsAndBiRingAssembly.cpp
+    src/app/IupacHeteroatomSystemClassifier.cpp
+    src/app/IupacMonoRingSubstituentScan.cpp
+    src/app/IupacRingSubDemotionAndPolyScan.cpp
     src/app/retained/HydrocarbonFamily.h src/app/retained/HydrocarbonFamily.cpp
     src/app/retained/QuinolineFamily.h src/app/retained/QuinolineFamily.cpp
     src/app/retained/IndoleFamily.h src/app/retained/IndoleFamily.cpp

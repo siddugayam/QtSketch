@@ -92,3 +92,29 @@
   - `OPSIN 2.8.0` InChIKey roundtrip (`WS2_P22`): `60/60` exact match
   - `FDA 3,311` corpus (`v174_audit.tsv -> v175_audit.tsv`): `3,268/3,311` named (`diffs = 0`, `gains = 0`, `losses = 0`)
   - `Beyond-FDA 132` corpus (`beyond_fda_v174_out.tsv -> beyond_fda_v175_out.tsv`): `128/132` named (`diffs = 0`, `gains = 0`, `losses = 0`)
+
+## 6. Verified WS3 (v176) Scorecard
+
+- **Git state:** Phase 22 WS2 (`v175`) committed locally at `ffb42fd1` on `phase10-iupac` (not pushed); Phase 22 WS3 (`v176`) verified across `12` files (`5` modified: `CMakeLists.txt`, `docs/iupac/phase22-pnictogen-amine-chalcogenoborane-group14-chalcogen-and-sub1500-plan.md`, `src/app/IupacCoreInternal.h`, `src/app/IupacNamer.cpp`, `tests/iupac_namer_test.cpp` + `7` new: `src/app/IupacRuntimeBridgeAndState.cpp`, `src/app/IupacEarlyChargeNOxidePreflight.cpp`, `src/app/IupacGraphBuildAndIsotopePreflight.cpp`, `src/app/IupacEarlyParentsAndBiRingAssembly.cpp`, `src/app/IupacHeteroatomSystemClassifier.cpp`, `src/app/IupacMonoRingSubstituentScan.cpp`, `src/app/IupacRingSubDemotionAndPolyScan.cpp`; left **uncommitted** in working tree; `tests/data/iupac/golden/baseline.csv` and `src/app/IupacChargedNamer.cpp` untouched).
+- **Thin-orchestrator reduction (`src/app/IupacNamer.cpp`):** `3,522 -> 336` total lines (`< 1,500` target by `1,164` lines; down from `8,892` originally). Retained only the `15` active multi-arg (`> 6`-param) legacy bridge shims, `IupacNamer::generateName`, `IupacNamer::generateNameWithAtomLocants`, and the linear `IupacNamer::generateNameImpl` orchestrator; removed `12` dead `0`-caller wrappers and `3` unused local lambdas.
+- **Static analysis & modularity:**
+  - `cppcheck --enable=warning,style,performance --suppress=useStlAlgorithm --suppress=noExplicitConstructor:src/app/NamingTypes.h` (sequential per file, `0` findings, `rc=0` on all `8` files):
+    - `IupacRuntimeBridgeAndState.cpp`: `317` lines (`261` NCLOC)
+    - `IupacEarlyChargeNOxidePreflight.cpp`: `355` lines (`323` NCLOC)
+    - `IupacGraphBuildAndIsotopePreflight.cpp`: `369` lines (`332` NCLOC)
+    - `IupacEarlyParentsAndBiRingAssembly.cpp`: `301` lines (`275` NCLOC) — fixed `1` `[danglingTemporaryLifetime]` (`emptyStereo` local for `SubstituentContext`)
+    - `IupacHeteroatomSystemClassifier.cpp`: `401` lines (`369` NCLOC)
+    - `IupacMonoRingSubstituentScan.cpp`: `443` lines (`416` NCLOC)
+    - `IupacRingSubDemotionAndPolyScan.cpp`: `464` lines (`428` NCLOC)
+    - `IupacNamer.cpp`: `336` lines
+  - `MODULAR_AUDIT (126 files)`: `max_ncloc = 466 <= 470`, `bad_params = []` (`<= 6` parameters)
+  - `HYGIENE_HITS`: `0` (raw text incl. comments across all `7` new `.cpp` files and `IupacCoreInternal.h`; stripped drug names and SMILES literals from extracted comments)
+- **Test & benchmark results:**
+  - `iupac_namer_test.exe`: `4,984 passed, 0 failed` (`+56` `WS3_P22` checks: `25` OPSIN-verified positives x `5` seeds + `1` preservation check + `5` negative pins)
+  - `iupac_golden_test.exe` (`IUPAC_GOLDEN_DETERMINISM=1`): `809 passed, 0 failed, 0 pin mismatches` (`3,121` determinism seeds verified, `924` skipped, `0` known pre-existing failures)
+  - `CTest`: `30/30` non-golden/non-namer targets passed (`32/32` total, `7.71s`)
+  - `OPSIN 2.8.0` InChIKey roundtrip (`WS3_P22`): `25/25` exact match
+  - `FDA 3,311` corpus (`v175_audit.tsv -> v176_audit.tsv`): `3,268/3,311` named (`diffs = 0`, `gains = 0`, `losses = 0`)
+  - `Beyond-FDA 132` corpus (`beyond_fda_v175_out.tsv -> beyond_fda_v176_out.tsv`): `128/132` named (`diffs = 0`, `gains = 0`, `losses = 0`)
+- **Follow-up note (pre-existing, out of WS3 pure-refactor scope):**
+  - Bare symmetric pyrazine `N`-oxide (`[O-][n+]1ccncc1`) exhibits a pre-existing tiebreak non-determinism between `pyrazine 1-oxide` and `pyrazine 4-oxide` under atom-order permutation because its two symmetric `N` atoms tie during `pyrazine` numbering (`IupacMonocyclicSubCollectAndStem.cpp:191`). `WS3_P22` exercises `iupacRecordMonoNOxideParentLocant` deterministically via asymmetric `2-methylpyrazine 1-oxide` (`Cc1cncc[n+]1[O-]`, `5/5` seeds, OPSIN exact InChIKey match).
