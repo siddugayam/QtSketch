@@ -137,6 +137,7 @@ set(IUPAC_NAMING_SOURCES
     src/app/IupacSpecialtyPeroxySelenoamideArsenicNamer.cpp
     src/app/IupacSpecialtyPhosphorohalidateThioanhydrideGermaneNamer.cpp
     src/app/IupacSpecialtyHaloboranePhosphaneTrisulfaneNamer.cpp
+    src/app/IupacSpecialtyBoranamineGroup14AntimonyNamer.cpp
     src/app/IupacHeteroParentNamer.cpp
     src/app/IupacDinuclearOxoacidNamer.cpp
     src/app/IupacOniumSaltNamer.h

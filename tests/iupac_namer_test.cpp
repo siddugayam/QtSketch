@@ -18429,6 +18429,191 @@ int main() {
         }
     }
 
+    {
+        // Phase 21 WS2 (v172): Boranamines/diamines/triamines, digermoxanes/distannoxanes/
+        // group-14 dichalcogenathianes, phosphoroselenoates/triamides, phosphorodi-/tri-/tetrathioates,
+        // and achiral organoantimony halostibanes, stibane oxides & oxyesters
+        struct Ws2P21Case {
+            const char *label;
+            const char *smiles;
+            const char *expected;
+            int minPermSeeds;
+        };
+        const std::vector<Ws2P21Case> ws2P21Cases = {
+            // 1. Boranamines, boranediamines & boranetriamines (12)
+            {"WS2_P21 BORAM_ME2_NH2", "CB(C)N", "1,1-dimethylboranamine", 5},
+            {"WS2_P21 BORAM_ET2_NH2", "CCB(CC)N", "1,1-diethylboranamine", 5},
+            {"WS2_P21 BORAM_PH2_NH2", "c1ccccc1B(c2ccccc2)N", "1,1-diphenylboranamine", 5},
+            {"WS2_P21 BORAM_ME2_NME", "CB(C)NC", "1,1,N-trimethylboranamine", 5},
+            {"WS2_P21 BORAM_ME2_NME2", "CB(C)N(C)C", "1,1,N,N-tetramethylboranamine", 5},
+            {"WS2_P21 BORAM_ET2_NME2", "CCB(CC)N(C)C", "1,1-diethyl-N,N-dimethylboranamine", 5},
+            {"WS2_P21 BORAM_PH2_NME2", "c1ccccc1B(c2ccccc2)N(C)C", "N,N-dimethyl-1,1-diphenylboranamine", 5},
+            {"WS2_P21 BORDIAM_ME_NH2_2", "CB(N)N", "1-methylboranediamine", 5},
+            {"WS2_P21 BORDIAM_ME_NME2_2", "CB(N(C)C)N(C)C", "1,N,N,N',N'-pentamethylboranediamine", 5},
+            {"WS2_P21 BORDIAM_4CLPH_NME2_2", "Clc1ccc(B(N(C)C)N(C)C)cc1", "1-(4-chlorophenyl)-N,N,N',N'-tetramethylboranediamine", 5},
+            {"WS2_P21 BORTRIAM_PARENT", "NB(N)N", "boranetriamine", 5},
+            {"WS2_P21 BORTRIAM_HEXA_ME", "CN(C)B(N(C)C)N(C)C", "N,N,N',N',N'',N''-hexamethylboranetriamine", 5},
+            // 2. Digermoxanes, distannoxanes & group-14 dichalcogenathianes (12)
+            {"WS2_P21 DIGERMOX_ME6", "C[Ge](C)(C)O[Ge](C)(C)C", "1,1,1,3,3,3-hexamethyldigermoxane", 5},
+            {"WS2_P21 DIGERMOX_ET6", "CC[Ge](CC)(CC)O[Ge](CC)(CC)CC", "1,1,1,3,3,3-hexaethyldigermoxane", 5},
+            {"WS2_P21 DIGERMOX_PH6", "c1ccccc1[Ge](c2ccccc2)(c3ccccc3)O[Ge](c4ccccc4)(c5ccccc5)c6ccccc6", "1,1,1,3,3,3-hexaphenyldigermoxane", 5},
+            {"WS2_P21 DIGERMOX_ET3_ME3", "CC[Ge](CC)(CC)O[Ge](C)(C)C", "1,1,1-triethyl-3,3,3-trimethyldigermoxane", 5},
+            {"WS2_P21 DISTANNOX_ME6", "C[Sn](C)(C)O[Sn](C)(C)C", "1,1,1,3,3,3-hexamethyldistannoxane", 5},
+            {"WS2_P21 DISTANNOX_ET6", "CC[Sn](CC)(CC)O[Sn](CC)(CC)CC", "1,1,1,3,3,3-hexaethyldistannoxane", 5},
+            {"WS2_P21 DISTANNOX_BU6", "CCCC[Sn](CCCC)(CCCC)O[Sn](CCCC)(CCCC)CCCC", "1,1,1,3,3,3-hexabutyldistannoxane", 5},
+            {"WS2_P21 DISTANNOX_PH6", "c1ccccc1[Sn](c2ccccc2)(c3ccccc3)O[Sn](c4ccccc4)(c5ccccc5)c6ccccc6", "1,1,1,3,3,3-hexaphenyldistannoxane", 5},
+            {"WS2_P21 DISTANNOX_ME4_PH2", "C[Sn](C)(c1ccccc1)O[Sn](C)(C)c2ccccc2", "1,1,3,3-tetramethyl-1,3-diphenyldistannoxane", 5},
+            {"WS2_P21 DISILATH_ME6", "C[Si](C)(C)S[Si](C)(C)C", "1,1,1,3,3,3-hexamethyldisilathiane", 5},
+            {"WS2_P21 DIGERMATH_ME6", "C[Ge](C)(C)S[Ge](C)(C)C", "1,1,1,3,3,3-hexamethyldigermathiane", 5},
+            {"WS2_P21 DISTANNATH_ME6", "C[Sn](C)(C)S[Sn](C)(C)C", "1,1,1,3,3,3-hexamethyldistannathiane", 5},
+            // 3. Phosphoroselenoates & phosphoroselenoic triamides (12)
+            {"WS2_P21 PHOSSEL_OOO_ME3", "COP(=[Se])(OC)OC", "O,O,O-trimethyl phosphoroselenoate", 5},
+            {"WS2_P21 PHOSSEL_OOO_ET3", "CCOP(=[Se])(OCC)OCC", "O,O,O-triethyl phosphoroselenoate", 5},
+            {"WS2_P21 PHOSSEL_OOO_PH3", "c1ccccc1OP(=[Se])(Oc2ccccc2)Oc3ccccc3", "O,O,O-triphenyl phosphoroselenoate", 5},
+            {"WS2_P21 PHOSSEL_OOO_ET_ME2", "CCOP(=[Se])(OC)OC", "O-ethyl O,O-dimethyl phosphoroselenoate", 5},
+            {"WS2_P21 PHOSSEL_OOO_4CLPH_ME2", "Clc1ccc(OP(=[Se])(OC)OC)cc1", "O-(4-chlorophenyl) O,O-dimethyl phosphoroselenoate", 5},
+            {"WS2_P21 PHOSSEL_OOSe_ME3", "COP(=O)(OC)[Se]C", "O,O,Se-trimethyl phosphoroselenoate", 5},
+            {"WS2_P21 PHOSSEL_OOSe_ET3", "CCOP(=O)(OCC)[Se]CC", "O,O,Se-triethyl phosphoroselenoate", 5},
+            {"WS2_P21 PHOSSEL_OO_ET2_Se_PH", "CCOP(=O)(OCC)[Se]c1ccccc1", "O,O-diethyl Se-phenyl phosphoroselenoate", 5},
+            {"WS2_P21 PHOSSEL_OO_ME2_Se_4CLPH", "COP(=O)(OC)[Se]c1ccc(Cl)cc1", "Se-(4-chlorophenyl) O,O-dimethyl phosphoroselenoate", 5},
+            {"WS2_P21 PHOSSELAM_PARENT", "NP(=[Se])(N)N", "phosphoroselenoic triamide", 5},
+            {"WS2_P21 PHOSSELAM_N3_ME3", "CNP(=[Se])(NC)NC", "N,N',N''-trimethylphosphoroselenoic triamide", 5},
+            {"WS2_P21 PHOSSELAM_HEXA_ME", "CN(C)P(=[Se])(N(C)C)N(C)C", "N,N,N',N',N'',N''-hexamethylphosphoroselenoic triamide", 5},
+            // 4. Phosphorodithioates, phosphorotrithioates & phosphorotetrathioates (12)
+            {"WS2_P21 PHOSDITH_OSS_ME3", "COP(=O)(SC)SC", "O,S,S-trimethyl phosphorodithioate", 5},
+            {"WS2_P21 PHOSDITH_OSS_ET3", "CCOP(=O)(SCC)SCC", "O,S,S-triethyl phosphorodithioate", 5},
+            {"WS2_P21 PHOSDITH_O_ET_SS_ME2", "CCOP(=O)(SC)SC", "O-ethyl S,S-dimethyl phosphorodithioate", 5},
+            {"WS2_P21 PHOSDITH_O_ET_SS_PR2", "CCOP(=O)(SCCC)SCCC", "O-ethyl S,S-dipropyl phosphorodithioate", 5},
+            {"WS2_P21 PHOSDITH_O_PH_SS_ME2", "c1ccccc1OP(=O)(SC)SC", "S,S-dimethyl O-phenyl phosphorodithioate", 5},
+            {"WS2_P21 PHOSDITH_O_4CLPH_SS_ME2", "Clc1ccc(OP(=O)(SC)SC)cc1", "O-(4-chlorophenyl) S,S-dimethyl phosphorodithioate", 5},
+            {"WS2_P21 PHOSTRITH_SSS_ME3", "CSP(=O)(SC)SC", "S,S,S-trimethyl phosphorotrithioate", 5},
+            {"WS2_P21 PHOSTRITH_SSS_ET3", "CCSP(=O)(SCC)SCC", "S,S,S-triethyl phosphorotrithioate", 5},
+            {"WS2_P21 PHOSTRITH_S_ET_SS_ME2", "CCSP(=O)(SC)SC", "S-ethyl S,S-dimethyl phosphorotrithioate", 5},
+            {"WS2_P21 PHOSTETTH_ME3", "CSP(=S)(SC)SC", "trimethyl phosphorotetrathioate", 5},
+            {"WS2_P21 PHOSTETTH_ET3", "CCSP(=S)(SCC)SCC", "triethyl phosphorotetrathioate", 5},
+            {"WS2_P21 PHOSTETTH_ET_ME2", "CCSP(=S)(SC)SC", "ethyl dimethyl phosphorotetrathioate", 5},
+            // 5. Organoantimony halostibanes, stibane oxides & oxyesters (12)
+            {"WS2_P21 HALOSTIB_ME_CL2", "C[Sb](Cl)Cl", "dichloro(methyl)stibane", 5},
+            {"WS2_P21 HALOSTIB_ET_F2", "CC[Sb](F)F", "ethyl(difluoro)stibane", 5},
+            {"WS2_P21 HALOSTIB_PH_CL2", "c1ccccc1[Sb](Cl)Cl", "dichloro(phenyl)stibane", 5},
+            {"WS2_P21 HALOSTIB_4CLPH_CL2", "Clc1ccc([Sb](Cl)Cl)cc1", "dichloro(4-chlorophenyl)stibane", 5},
+            {"WS2_P21 HALOSTIB_ME2_CL", "C[Sb](C)Cl", "chloro(dimethyl)stibane", 5},
+            {"WS2_P21 HALOSTIB_PH2_CL", "c1ccccc1[Sb](c2ccccc2)Cl", "chloro(diphenyl)stibane", 5},
+            {"WS2_P21 STIBOX_ME3", "C[Sb](=O)(C)C", "trimethylstibane oxide", 5},
+            {"WS2_P21 STIBOX_PH3", "c1ccccc1[Sb](=O)(c2ccccc2)c3ccccc3", "triphenylstibane oxide", 5},
+            {"WS2_P21 ANTIMONITE_ME3", "CO[Sb](OC)OC", "trimethyl antimonite", 5},
+            {"WS2_P21 ANTIMONITE_ET_ME2", "CCO[Sb](OC)OC", "ethyl dimethyl antimonite", 5},
+            {"WS2_P21 ANTIMONATE_ME3", "CO[Sb](=O)(OC)OC", "trimethyl antimonate", 5},
+            {"WS2_P21 STIBONATE_ME_DIME", "CO[Sb](=O)(C)OC", "dimethyl methylstibonate", 5},
+            // Preservation checks (5)
+            {"WS2_P21 PRESERVE_DISILOXANE", "C[Si](C)(C)O[Si](C)(C)C", "1,1,1,3,3,3-hexamethyldisiloxane", 0},
+            {"WS2_P21 PRESERVE_OO_S_DITHIO", "COP(=S)(OC)SC", "[(dimethoxyphosphorothioyl)sulfanyl]methane", 0},
+            {"WS2_P21 PRESERVE_OO_S_THIO", "COP(=O)(OC)SC", "[(dimethoxyphosphoryl)sulfanyl]methane", 0},
+            {"WS2_P21 PRESERVE_STIBONIC", "C[Sb](=O)(O)O", "methanestibonic acid", 0},
+            {"WS2_P21 PRESERVE_STIBINIC", "CC[Sb](=O)(O)CC", "diethylstibinic acid", 0},
+        };
+        for (const auto &c : ws2P21Cases) {
+            int mol = indigoLoadMoleculeFromString(c.smiles);
+            IupacResult res = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            if (mol >= 0) indigoFree(mol);
+            const QString expQ = QString::fromUtf8(c.expected);
+            if (res.success && res.name == expQ) {
+                std::cout << "[PASS] " << c.label << ": " << res.name.toStdString() << "\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] " << c.label << " expected='" << c.expected
+                          << "' got='" << res.name.toStdString()
+                          << "' err='" << res.error.toStdString() << "'\n";
+                failed++;
+            }
+
+            if (c.minPermSeeds <= 0) continue;
+            bool detOk = true;
+            std::string detDetail;
+            int mOrig = indigoLoadMoleculeFromString(c.smiles);
+            const int nAtoms = (mOrig > 0) ? indigoCountAtoms(mOrig) : 0;
+            const char *origInchiRaw = (mOrig > 0) ? indigoInchiGetInchi(mOrig) : nullptr;
+            const std::string origKey = origInchiRaw
+                ? (indigoInchiGetInchiKey(origInchiRaw) ? indigoInchiGetInchiKey(origInchiRaw) : "")
+                : "";
+            int verifiedSeeds = 0;
+            std::set<std::vector<int>> seenPerms;
+            if (nAtoms > 0) {
+                std::vector<int> identity(nAtoms);
+                for (int i = 0; i < nAtoms; ++i) identity[i] = i;
+                seenPerms.insert(std::move(identity));
+            }
+            for (int seed = 1; seed <= 30 && verifiedSeeds < c.minPermSeeds && detOk; ++seed) {
+                std::vector<int> perm(nAtoms);
+                for (int i = 0; i < nAtoms; ++i) perm[i] = i;
+                unsigned long long rng = 0x9E3779B97F4A7C15ULL ^ (static_cast<unsigned long long>(seed) * 0xBF58476D1CE4E5B9ULL);
+                for (int i = nAtoms - 1; i > 0; --i) {
+                    rng ^= rng >> 12;
+                    rng ^= rng << 25;
+                    rng ^= rng >> 27;
+                    int j = static_cast<int>((rng * 0x2545F4914F6CDD1DULL) % static_cast<unsigned long long>(i + 1));
+                    std::swap(perm[i], perm[j]);
+                }
+                if (!seenPerms.insert(perm).second) continue;
+                int mSub = indigoGetSubmolecule(mOrig, nAtoms, perm.data());
+                int mClone = (mSub > 0) ? indigoClone(mSub) : -1;
+                if (mSub > 0) indigoFree(mSub);
+                if (mClone <= 0) { detOk = false; detDetail = "clone failed"; break; }
+                if (!origKey.empty()) {
+                    const char *pInchiRaw = indigoInchiGetInchi(mClone);
+                    const std::string pKey = pInchiRaw
+                        ? (indigoInchiGetInchiKey(pInchiRaw) ? indigoInchiGetInchiKey(pInchiRaw) : "")
+                        : "";
+                    if (pKey != origKey) { indigoFree(mClone); continue; }
+                }
+                verifiedSeeds++;
+                IupacResult rSeed = IupacNamer::generateName(mClone);
+                indigoFree(mClone);
+                if (!rSeed.success || rSeed.name != expQ) {
+                    detOk = false;
+                    detDetail = "seed=" + std::to_string(seed) + " got='" + rSeed.name.toStdString() + "'";
+                    break;
+                }
+            }
+            if (mOrig >= 0) indigoFree(mOrig);
+            if (detOk && verifiedSeeds < c.minPermSeeds) {
+                detOk = false;
+                detDetail = "only " + std::to_string(verifiedSeeds) + " verified";
+            }
+            if (detOk) {
+                std::cout << "[PASS] " << c.label << " determinism\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] " << c.label << " determinism: " << detDetail << "\n";
+                failed++;
+            }
+        }
+        const std::vector<std::pair<const char *, const char *>> ws2P21Neg = {
+            {"WS2_P21 NEG_MIXED_GE_O_SN", "C[Ge](C)(C)O[Sn](C)(C)C"},
+            {"WS2_P21 NEG_CHIRAL_DISTANNOX", "C[Sn](CC)(CCC)O[Sn](C)(C)C"},
+            {"WS2_P21 NEG_CHIRAL_PHOSSEL_OOO", "COP(=[Se])(OCC)OCCC"},
+            {"WS2_P21 NEG_CHIRAL_PHOSSEL_OOSE", "COP(=O)(OCC)[Se]C"},
+            {"WS2_P21 NEG_CHIRAL_PHOSSELAM", "NP(=[Se])(NC)NCC"},
+            {"WS2_P21 NEG_CHIRAL_PHOSDITH", "COP(=O)(SC)SCC"},
+            {"WS2_P21 NEG_CHIRAL_PHOSTETTH", "CSP(=S)(SCC)SCCC"},
+            {"WS2_P21 NEG_CHIRAL_HALOSTIB", "C[Sb](Cl)F"},
+            {"WS2_P21 NEG_CHIRAL_STIBONATE", "CO[Sb](=O)(OCC)OCCC"},
+            {"WS2_P21 NEG_TRIMETHYLSTIBANE", "C[Sb](C)C"},
+        };
+        for (const auto &ng : ws2P21Neg) {
+            int mol = indigoLoadMoleculeFromString(ng.second);
+            IupacResult res = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            if (mol >= 0) indigoFree(mol);
+            if (!res.success) {
+                std::cout << "[PASS] " << ng.first << " refused\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] " << ng.first << " unexpectedly named: " << res.name.toStdString() << "\n";
+                failed++;
+            }
+        }
+    }
+
     std::cout << "\nSummary: " << passed << " passed, " << failed << " failed.\n";
     indigoInchiDispose(sid);
     indigoReleaseSessionId(sid);

@@ -180,8 +180,10 @@ bool tryNameDinuclearSilicon(const HeteroParentInput &in, int si0, int si1, Iupa
         else if (!nodeInRings(nb, in.localRings)) {
             const GraphNode &bn = g.nodes[nb];
             const bool isBridgeO = (bn.atomicNumber == 8 && bn.totalH == 0 && bn.neighbors.size() == 2);
+            const bool isBridgeS = (bn.atomicNumber == 16 && bn.totalH == 0 && bn.neighbors.size() == 2 &&
+                                    bn.bondOrders[0] == 1 && bn.bondOrders[1] == 1);
             const bool isBridgeN = (bn.atomicNumber == 7 && static_cast<int>(bn.neighbors.size()) + bn.totalH == 3);
-            if ((isBridgeO || isBridgeN) && std::find(bn.neighbors.begin(), bn.neighbors.end(), si1) != bn.neighbors.end()) {
+            if ((isBridgeO || isBridgeS || isBridgeN) && std::find(bn.neighbors.begin(), bn.neighbors.end(), si1) != bn.neighbors.end()) {
                 bridgeNode = nb;
             }
         }
@@ -232,6 +234,10 @@ bool tryNameDinuclearSilicon(const HeteroParentInput &in, int si0, int si1, Iupa
         }
         nSubs.push_back(silylSub);
         fullName = formatSilanamine(arms0, nSubs);
+    } else if (bridgeNode >= 0 && g.nodes[bridgeNode].atomicNumber == 16) {
+        if (std::set<QString>(arms0.begin(), arms0.end()).size() > 2 ||
+            std::set<QString>(arms1.begin(), arms1.end()).size() > 2) return false;
+        fullName = formatOrientedDinuclearSilicon(arms0, arms1, 3, QStringLiteral("disilathiane"));
     } else if (bridgeNode >= 0) {
         fullName = formatOrientedDinuclearSilicon(arms0, arms1, 3, QStringLiteral("disiloxane"));
     } else {
