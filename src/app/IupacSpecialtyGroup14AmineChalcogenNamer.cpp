@@ -168,10 +168,10 @@ bool tryNameAchiralGroup14MonoAmineOrChalcogen(const SpecialtyNamerContext &ctx,
             } else if (hc < 0 && !nodeInRings(nb, ctx.localRings)) {
                 if (nn.atomicNumber == 7 && static_cast<int>(nn.neighbors.size()) + nn.totalH == 3) {
                     hc = nb; kind = 1;
-                } else if ((nn.atomicNumber == 16 || nn.atomicNumber == 34) &&
+                } else if ((nn.atomicNumber == 16 || nn.atomicNumber == 34 || nn.atomicNumber == 52) &&
                            nn.totalH == 1 && nn.neighbors.size() == 1) {
                     hc = nb; kind = 2;
-                } else if ((nn.atomicNumber == 16 || nn.atomicNumber == 34) &&
+                } else if ((nn.atomicNumber == 16 || nn.atomicNumber == 34 || nn.atomicNumber == 52) &&
                            nn.totalH == 0 && nn.neighbors.size() == 2 &&
                            nn.bondOrders[0] == 1 && nn.bondOrders[1] == 1) {
                     const int other = (nn.neighbors[0] == idx) ? nn.neighbors[1] : nn.neighbors[0];
@@ -222,9 +222,8 @@ bool tryNameAchiralGroup14MonoAmineOrChalcogen(const SpecialtyNamerContext &ctx,
         std::map<QString, int> subCounts;
         for (const QString &cw : cWords) subCounts[cw]++;
         const QString prefix = iupacFormatMononuclearPrefix(subCounts);
-        const QString stem = isGe
-            ? ((hZ == 16) ? QStringLiteral("germanethiol") : QStringLiteral("germaneselenol"))
-            : ((hZ == 16) ? QStringLiteral("stannanethiol") : QStringLiteral("stannaneselenol"));
+        const QString chStem = (hZ == 16) ? QStringLiteral("thiol") : (hZ == 34) ? QStringLiteral("selenol") : QStringLiteral("tellurol");
+        const QString stem = (isGe ? QStringLiteral("germane") : QStringLiteral("stannane")) + chStem;
         return !prefix.isEmpty() && specEmitBalancedName(prefix + stem, outResult);
     }
     const GraphNode &hn = g.nodes[hNode];
@@ -233,7 +232,7 @@ bool tryNameAchiralGroup14MonoAmineOrChalcogen(const SpecialtyNamerContext &ctx,
         fixed.size() + visited.size() != g.nodes.size()) return false;
     const QString sWord = specNameLeadWord(ctx, cAlk, hNode, {mNode});
     if (sWord.isEmpty()) return false;
-    const QString chalcSuffix = (hZ == 16) ? QStringLiteral("sulfanyl") : QStringLiteral("selanyl");
+    const QString chalcSuffix = (hZ == 16) ? QStringLiteral("sulfanyl") : (hZ == 34) ? QStringLiteral("selanyl") : QStringLiteral("tellanyl");
     const QString chalcTok = encloseForNesting(wrapIfComplex(sWord) + chalcSuffix);
     const QString prefix = formatGroup14ChalcogenylPrefix(cWords, chalcTok);
     const QString stem = isGe ? QStringLiteral("germane") : QStringLiteral("stannane");
@@ -248,7 +247,7 @@ bool tryNameAchiralDinuclearGroup14AzaneOrSelenane(const SpecialtyNamerContext &
         const GraphNode &bn = g.nodes[i];
         if (nodeInRings(idx, ctx.localRings)) continue;
         const bool isN = (bn.atomicNumber == 7 && static_cast<int>(bn.neighbors.size()) + bn.totalH == 3);
-        const bool isSe = (bn.atomicNumber == 34 && bn.totalH == 0 && bn.neighbors.size() == 2);
+        const bool isSe = ((bn.atomicNumber == 34 || bn.atomicNumber == 52) && bn.totalH == 0 && bn.neighbors.size() == 2);
         if (!isN && !isSe) continue;
         std::vector<int> mCand;
         int armCand = -1;
@@ -296,11 +295,11 @@ bool tryNameAchiralDinuclearGroup14AzaneOrSelenane(const SpecialtyNamerContext &
         if (midSub.isEmpty()) return false;
     }
     if (fixed.size() + visited.size() != g.nodes.size()) return false;
-    const bool isNBridge = (g.nodes[brNode].atomicNumber == 7);
+    const int bZ = g.nodes[brNode].atomicNumber;
     const bool isGe = (g.nodes[m0].atomicNumber == 32);
-    const QString stem = isNBridge
-        ? (isGe ? QStringLiteral("digermazane") : QStringLiteral("distannazane"))
-        : (isGe ? QStringLiteral("digermaselenane") : QStringLiteral("distannaselenane"));
+    const QString stem = (bZ == 7) ? (isGe ? QStringLiteral("digermazane") : QStringLiteral("distannazane"))
+                       : (bZ == 34) ? (isGe ? QStringLiteral("digermaselenane") : QStringLiteral("distannaselenane"))
+                       : (isGe ? QStringLiteral("digermatellurane") : QStringLiteral("distannatellurane"));
     const QString full = formatDinuclear13Name(arms0, arms1, midSub, stem);
     return !full.isEmpty() && specEmitBalancedName(full, outResult);
 }

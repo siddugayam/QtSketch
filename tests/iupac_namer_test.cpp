@@ -18101,7 +18101,7 @@ int main() {
             {"WS2_P20 NEG_CHIRAL_SULFINIMID_UNSYM", "CS(=NC)NCC"},
             {"WS2_P20 NEG_CHIRAL_PHOSTHIO_MIXED_HAL", "COP(=S)(Cl)F"},
             {"WS2_P20 NEG_INORG_GECL4", "Cl[Ge](Cl)(Cl)Cl"},
-            {"WS2_P20 NEG_TRIGERMANE", "C[Ge](C)(C)[Ge](C)(C)[Ge](C)(C)C"},
+            {"WS2_P20 NEG_TETRAGERMANE", "C[Ge](C)(C)[Ge](C)(C)[Ge](C)(C)[Ge](C)(C)C"},
             {"WS2_P20 NEG_CHIRAL_STANNANE", "C[Sn](CC)(CCC)Cl"},
         };
         for (const auto &ng : ws2P20Neg) {
@@ -19923,6 +19923,185 @@ int main() {
             {"WS1_P24 NEG_3DIST_TRITELLUROBORATE", "C[Te]B([Te]CC)[Te]CCC"},
         };
         for (const auto &ng : ws1P24Neg) {
+            int mol = indigoLoadMoleculeFromString(ng.second);
+            IupacResult res = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            if (mol >= 0) indigoFree(mol);
+            if (!res.success) {
+                std::cout << "[PASS] " << ng.first << " refused\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] " << ng.first << " unexpectedly named: " << res.name.toStdString() << "\n";
+                failed++;
+            }
+        }
+    }
+
+    // Phase 24 WS2 (v181): Group-14 Te, trigermanes/tristannanes, tellurophosphorus esters, Group-15 tellurides & heavy chalcogenonic anhydrides
+    {
+        struct Ws2P24Case { const char *label; const char *smiles; const char *expected; int minPermSeeds; };
+        const std::vector<Ws2P24Case> ws2P24Cases = {
+            // Class 1: Achiral Group-14 (Si, Ge, Sn) tellurols & (organyltellanyl)silanes/germanes/stannanes (12)
+            {"WS2_P24 SILTELLUROL_ME3", "C[Si](C)(C)[TeH]", "trimethylsilanetellurol", 5},
+            {"WS2_P24 SILTELLUROL_ET3", "CC[Si](CC)(CC)[TeH]", "triethylsilanetellurol", 5},
+            {"WS2_P24 GERMTELLUROL_ME3", "C[Ge](C)(C)[TeH]", "trimethylgermanetellurol", 5},
+            {"WS2_P24 GERMTELLUROL_PH3", "[TeH][Ge](c1ccccc1)(c2ccccc2)c3ccccc3", "triphenylgermanetellurol", 5},
+            {"WS2_P24 STANNTELLUROL_ME3", "C[Sn](C)(C)[TeH]", "trimethylstannanetellurol", 5},
+            {"WS2_P24 STANNTELLUROL_ET3", "CC[Sn](CC)(CC)[TeH]", "triethylstannanetellurol", 5},
+            {"WS2_P24 SIL_TEME_ME3", "C[Te][Si](C)(C)C", "trimethyl(methyltellanyl)silane", 5},
+            {"WS2_P24 SIL_TEET_ME3", "CC[Te][Si](C)(C)C", "(ethyltellanyl)trimethylsilane", 5},
+            {"WS2_P24 GERM_TEME_ME3", "C[Te][Ge](C)(C)C", "trimethyl(methyltellanyl)germane", 5},
+            {"WS2_P24 GERM_TEET_ME3", "CC[Te][Ge](C)(C)C", "(ethyltellanyl)trimethylgermane", 5},
+            {"WS2_P24 STANN_TEME_ME3", "C[Te][Sn](C)(C)C", "trimethyl(methyltellanyl)stannane", 5},
+            {"WS2_P24 STANN_TEPH_ME3", "C[Sn](C)(C)[Te]c1ccccc1", "trimethyl(phenyltellanyl)stannane", 5},
+            // Class 2: Achiral disilatelluranes, digermatelluranes & distannatelluranes (12)
+            {"WS2_P24 DISILATELL_ME6", "C[Si](C)(C)[Te][Si](C)(C)C", "1,1,1,3,3,3-hexamethyldisilatellurane", 5},
+            {"WS2_P24 DISILATELL_ET6", "CC[Si](CC)(CC)[Te][Si](CC)(CC)CC", "1,1,1,3,3,3-hexaethyldisilatellurane", 5},
+            {"WS2_P24 DISILATELL_PH6", "c1ccccc1[Si](c2ccccc2)(c3ccccc3)[Te][Si](c4ccccc4)(c5ccccc5)c6ccccc6", "1,1,1,3,3,3-hexaphenyldisilatellurane", 5},
+            {"WS2_P24 DISILATELL_ET3_ME3", "CC[Si](CC)(CC)[Te][Si](C)(C)C", "1,1,1-triethyl-3,3,3-trimethyldisilatellurane", 5},
+            {"WS2_P24 DIGERMATELL_ME6", "C[Ge](C)(C)[Te][Ge](C)(C)C", "1,1,1,3,3,3-hexamethyldigermatellurane", 5},
+            {"WS2_P24 DIGERMATELL_ET6", "CC[Ge](CC)(CC)[Te][Ge](CC)(CC)CC", "1,1,1,3,3,3-hexaethyldigermatellurane", 5},
+            {"WS2_P24 DIGERMATELL_PH6", "c1ccccc1[Ge](c2ccccc2)(c3ccccc3)[Te][Ge](c4ccccc4)(c5ccccc5)c6ccccc6", "1,1,1,3,3,3-hexaphenyldigermatellurane", 5},
+            {"WS2_P24 DIGERMATELL_ET3_ME3", "CC[Ge](CC)(CC)[Te][Ge](C)(C)C", "1,1,1-triethyl-3,3,3-trimethyldigermatellurane", 5},
+            {"WS2_P24 DISTANNATELL_ME6", "C[Sn](C)(C)[Te][Sn](C)(C)C", "1,1,1,3,3,3-hexamethyldistannatellurane", 5},
+            {"WS2_P24 DISTANNATELL_ET6", "CC[Sn](CC)(CC)[Te][Sn](CC)(CC)CC", "1,1,1,3,3,3-hexaethyldistannatellurane", 5},
+            {"WS2_P24 DISTANNATELL_PH6", "c1ccccc1[Sn](c2ccccc2)(c3ccccc3)[Te][Sn](c4ccccc4)(c5ccccc5)c6ccccc6", "1,1,1,3,3,3-hexaphenyldistannatellurane", 5},
+            {"WS2_P24 DISTANNATELL_ET3_ME3", "CC[Sn](CC)(CC)[Te][Sn](C)(C)C", "1,1,1-triethyl-3,3,3-trimethyldistannatellurane", 5},
+            // Class 3: Achiral octasubstituted trigermanes & tristannanes (12)
+            {"WS2_P24 TRIGERM_ME8", "C[Ge](C)(C)[Ge](C)(C)[Ge](C)(C)C", "1,1,1,2,2,3,3,3-octamethyltrigermane", 5},
+            {"WS2_P24 TRIGERM_ET8", "CC[Ge](CC)(CC)[Ge](CC)(CC)[Ge](CC)(CC)CC", "1,1,1,2,2,3,3,3-octaethyltrigermane", 5},
+            {"WS2_P24 TRIGERM_ET3_ME5", "CC[Ge](CC)(CC)[Ge](C)(C)[Ge](C)(C)C", "1,1,1-triethyl-2,2,3,3,3-pentamethyltrigermane", 5},
+            {"WS2_P24 TRIGERM_22ET2_ME6", "C[Ge](C)(C)[Ge](CC)(CC)[Ge](C)(C)C", "2,2-diethyl-1,1,1,3,3,3-hexamethyltrigermane", 5},
+            {"WS2_P24 TRIGERM_ET6_22ME2", "CC[Ge](CC)(CC)[Ge](C)(C)[Ge](CC)(CC)CC", "1,1,1,3,3,3-hexaethyl-2,2-dimethyltrigermane", 5},
+            {"WS2_P24 TRIGERM_ME7_3PH", "C[Ge](C)(c1ccccc1)[Ge](C)(C)[Ge](C)(C)C", "1,1,1,2,2,3,3-heptamethyl-3-phenyltrigermane", 5},
+            {"WS2_P24 TRISTANN_ME8", "C[Sn](C)(C)[Sn](C)(C)[Sn](C)(C)C", "1,1,1,2,2,3,3,3-octamethyltristannane", 5},
+            {"WS2_P24 TRISTANN_ET8", "CC[Sn](CC)(CC)[Sn](CC)(CC)[Sn](CC)(CC)CC", "1,1,1,2,2,3,3,3-octaethyltristannane", 5},
+            {"WS2_P24 TRISTANN_ET3_ME5", "CC[Sn](CC)(CC)[Sn](C)(C)[Sn](C)(C)C", "1,1,1-triethyl-2,2,3,3,3-pentamethyltristannane", 5},
+            {"WS2_P24 TRISTANN_22ET2_ME6", "C[Sn](C)(C)[Sn](CC)(CC)[Sn](C)(C)C", "2,2-diethyl-1,1,1,3,3,3-hexamethyltristannane", 5},
+            {"WS2_P24 TRISTANN_ET6_22ME2", "CC[Sn](CC)(CC)[Sn](C)(C)[Sn](CC)(CC)CC", "1,1,1,3,3,3-hexaethyl-2,2-dimethyltristannane", 5},
+            {"WS2_P24 TRISTANN_ME7_3PH", "C[Sn](C)(c1ccccc1)[Sn](C)(C)[Sn](C)(C)C", "1,1,1,2,2,3,3-heptamethyl-3-phenyltristannane", 5},
+            // Class 4: Achiral Te-organyl phosphorotelluroates, phosphorotellurothioates, phosphoroselenotelluroates & phosphorotetratelluroates (12)
+            {"WS2_P24 PHOSTELL_OOTE_ME3", "COP(=O)(OC)[Te]C", "O,O,Te-trimethyl phosphorotelluroate", 5},
+            {"WS2_P24 PHOSTELL_OO_ET2_TEME", "CCOP(=O)(OCC)[Te]C", "O,O-diethyl Te-methyl phosphorotelluroate", 5},
+            {"WS2_P24 PHOSTELL_OO_ME2_TEPH", "COP(=O)(OC)[Te]c1ccccc1", "O,O-dimethyl Te-phenyl phosphorotelluroate", 5},
+            {"WS2_P24 PHOSTELLTHIO_OOTE_ME3", "COP(=S)(OC)[Te]C", "O,O,Te-trimethyl phosphorotellurothioate", 5},
+            {"WS2_P24 PHOSTELLTHIO_OO_ET2_TEME", "CCOP(=S)(OCC)[Te]C", "O,O-diethyl Te-methyl phosphorotellurothioate", 5},
+            {"WS2_P24 PHOSTELLTHIO_OO_ME2_TEET", "COP(=S)(OC)[Te]CC", "Te-ethyl O,O-dimethyl phosphorotellurothioate", 5},
+            {"WS2_P24 PHOSSELTELL_OOTE_ME3", "COP(=[Se])(OC)[Te]C", "O,O,Te-trimethyl phosphoroselenotelluroate", 5},
+            {"WS2_P24 PHOSSELTELL_OO_ET2_TEME", "CCOP(=[Se])(OCC)[Te]C", "O,O-diethyl Te-methyl phosphoroselenotelluroate", 5},
+            {"WS2_P24 PHOSSELTELL_OO_ME2_TEET", "COP(=[Se])(OC)[Te]CC", "Te-ethyl O,O-dimethyl phosphoroselenotelluroate", 5},
+            {"WS2_P24 PHOSTETRATELL_ME3", "C[Te]P(=[Te])([Te]C)[Te]C", "trimethyl phosphorotetratelluroate", 5},
+            {"WS2_P24 PHOSTETRATELL_ET3", "CC[Te]P(=[Te])([Te]CC)[Te]CC", "triethyl phosphorotetratelluroate", 5},
+            {"WS2_P24 PHOSTETRATELL_PH3", "c1ccc([Te]P(=[Te])([Te]c2ccccc2)[Te]c2ccccc2)cc1", "triphenyl phosphorotetratelluroate", 5},
+            // Class 5: Achiral Group-15 (P, As, Sb) tellurides & heavy chalcogenonic anhydrides (12)
+            {"WS2_P24 PTE_ME3", "CP(=[Te])(C)C", "trimethylphosphane telluride", 5},
+            {"WS2_P24 PTE_ET3", "CCP(=[Te])(CC)CC", "triethylphosphane telluride", 5},
+            {"WS2_P24 PTE_PH3", "c1ccc(P(=[Te])(c2ccccc2)c2ccccc2)cc1", "triphenylphosphane telluride", 5},
+            {"WS2_P24 ASTE_ME3", "C[As](=[Te])(C)C", "trimethylarsane telluride", 5},
+            {"WS2_P24 ASTE_PH3", "c1ccc([As](=[Te])(c2ccccc2)c2ccccc2)cc1", "triphenylarsane telluride", 5},
+            {"WS2_P24 SBTE_ME3", "C[Sb](=[Te])(C)C", "trimethylstibane telluride", 5},
+            {"WS2_P24 SELENONANH_ME", "C[Se](=O)(=O)O[Se](=O)(=O)C", "methaneselenonic anhydride", 5},
+            {"WS2_P24 SELENONANH_ET", "CC[Se](=O)(=O)O[Se](=O)(=O)CC", "ethaneselenonic anhydride", 5},
+            {"WS2_P24 SELENONANH_PH", "O=[Se](=O)(O[Se](=O)(=O)c1ccccc1)c1ccccc1", "benzeneselenonic anhydride", 5},
+            {"WS2_P24 TELLURONANH_ME", "C[Te](=O)(=O)O[Te](=O)(=O)C", "methanetelluronic anhydride", 5},
+            {"WS2_P24 TELLURONANH_ET", "CC[Te](=O)(=O)O[Te](=O)(=O)CC", "ethanetelluronic anhydride", 5},
+            {"WS2_P24 TELLURONANH_PH", "O=[Te](=O)(O[Te](=O)(=O)c1ccccc1)c1ccccc1", "benzenetelluronic anhydride", 5},
+            // Preservation checks (6)
+            {"WS2_P24 PRESERVE_SILANESELENOL", "C[Si](C)(C)[SeH]", "trimethylsilaneselenol", 0},
+            {"WS2_P24 PRESERVE_DISILASELENANE", "C[Si](C)(C)[Se][Si](C)(C)C", "1,1,1,3,3,3-hexamethyldisilaselenane", 0},
+            {"WS2_P24 PRESERVE_DIGERMANE", "C[Ge](C)(C)[Ge](C)(C)C", "1,1,1,2,2,2-hexamethyldigermane", 0},
+            {"WS2_P24 PRESERVE_PHOSSELTHIO", "COP(=S)(OC)[Se]C", "O,O,Se-trimethyl phosphoroselenothioate", 0},
+            {"WS2_P24 PRESERVE_PSE_TRIME", "CP(=[Se])(C)C", "trimethylphosphane selenide", 0},
+            {"WS2_P24 PRESERVE_SO2ANH_ME", "CS(=O)(=O)OS(=O)(=O)C", "methanesulfonic anhydride", 0},
+        };
+        for (const auto &c : ws2P24Cases) {
+            int mol = indigoLoadMoleculeFromString(c.smiles);
+            IupacResult res = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            if (mol >= 0) indigoFree(mol);
+            const QString expQ = QString::fromUtf8(c.expected);
+            if (res.success && res.name == expQ) {
+                std::cout << "[PASS] " << c.label << ": " << res.name.toStdString() << "\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] " << c.label << " expected='" << c.expected
+                          << "' got='" << res.name.toStdString()
+                          << "' err='" << res.error.toStdString() << "'\n";
+                failed++;
+            }
+
+            if (c.minPermSeeds <= 0) continue;
+            bool detOk = true;
+            std::string detDetail;
+            int mOrig = indigoLoadMoleculeFromString(c.smiles);
+            const int nAtoms = (mOrig > 0) ? indigoCountAtoms(mOrig) : 0;
+            const char *origInchiRaw = (mOrig > 0) ? indigoInchiGetInchi(mOrig) : nullptr;
+            const std::string origKey = origInchiRaw
+                ? (indigoInchiGetInchiKey(origInchiRaw) ? indigoInchiGetInchiKey(origInchiRaw) : "")
+                : "";
+            int verifiedSeeds = 0;
+            std::set<std::vector<int>> seenPerms;
+            if (nAtoms > 0) {
+                std::vector<int> identity(nAtoms);
+                for (int i = 0; i < nAtoms; ++i) identity[i] = i;
+                seenPerms.insert(std::move(identity));
+            }
+            for (int seed = 1; seed <= 30 && verifiedSeeds < c.minPermSeeds && detOk; ++seed) {
+                std::vector<int> perm(nAtoms);
+                for (int i = 0; i < nAtoms; ++i) perm[i] = i;
+                unsigned long long rng = 0x9E3779B97F4A7C15ULL ^ (static_cast<unsigned long long>(seed) * 0xBF58476D1CE4E5B9ULL);
+                for (int i = nAtoms - 1; i > 0; --i) {
+                    rng ^= rng >> 12;
+                    rng ^= rng << 25;
+                    rng ^= rng >> 27;
+                    int j = static_cast<int>((rng * 0x2545F4914F6CDD1DULL) % static_cast<unsigned long long>(i + 1));
+                    std::swap(perm[i], perm[j]);
+                }
+                if (!seenPerms.insert(perm).second) continue;
+                int mSub = indigoGetSubmolecule(mOrig, nAtoms, perm.data());
+                int mClone = (mSub > 0) ? indigoClone(mSub) : -1;
+                if (mSub > 0) indigoFree(mSub);
+                if (mClone <= 0) { detOk = false; detDetail = "clone failed"; break; }
+                if (!origKey.empty()) {
+                    const char *pInchiRaw = indigoInchiGetInchi(mClone);
+                    const std::string pKey = pInchiRaw
+                        ? (indigoInchiGetInchiKey(pInchiRaw) ? indigoInchiGetInchiKey(pInchiRaw) : "")
+                        : "";
+                    if (pKey != origKey) { indigoFree(mClone); continue; }
+                }
+                verifiedSeeds++;
+                IupacResult rSeed = IupacNamer::generateName(mClone);
+                indigoFree(mClone);
+                if (!rSeed.success || rSeed.name != expQ) {
+                    detOk = false;
+                    detDetail = "seed=" + std::to_string(seed) + " got='" + rSeed.name.toStdString() + "'";
+                    break;
+                }
+            }
+            if (mOrig >= 0) indigoFree(mOrig);
+            if (detOk && verifiedSeeds < c.minPermSeeds) {
+                detOk = false;
+                detDetail = "only " + std::to_string(verifiedSeeds) + " verified";
+            }
+            if (detOk) {
+                std::cout << "[PASS] " << c.label << " determinism\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] " << c.label << " determinism: " << detDetail << "\n";
+                failed++;
+            }
+        }
+        const std::vector<std::pair<const char *, const char *>> ws2P24Neg = {
+            {"WS2_P24 NEG_CHIRAL_SILTELLUROL", "C[Si](CC)(CCC)[TeH]"},
+            {"WS2_P24 NEG_CHIRAL_GERM_TEME", "C[Te][Ge](C)(CC)CCC"},
+            {"WS2_P24 NEG_MIXED_GESN_TELLURANE", "C[Ge](C)(C)[Te][Sn](C)(C)C"},
+            {"WS2_P24 NEG_CHIRAL_DISILATELLURANE", "C[Si](CC)(CCC)[Te][Si](C)(C)C"},
+            {"WS2_P24 NEG_TETRASTANNANE", "C[Sn](C)(C)[Sn](C)(C)[Sn](C)(C)[Sn](C)(C)C"},
+            {"WS2_P24 NEG_CHIRAL_TRIGERMANE", "C[Ge](CC)(CCC)[Ge](C)(C)[Ge](C)(C)C"},
+            {"WS2_P24 NEG_CHIRAL_PHOSTELL", "COP(=O)(OCC)[Te]C"},
+            {"WS2_P24 NEG_CHIRAL_PHOSTETRATELL", "C[Te]P(=[Te])([Te]CC)[Te]CCC"},
+            {"WS2_P24 NEG_CHIRAL_PHOSPHANE_TE", "CP(=[Te])(CC)CCC"},
+            {"WS2_P24 NEG_MIXED_SE_TE_ANHYDRIDE", "C[Se](=O)(=O)O[Te](=O)(=O)C"},
+        };
+        for (const auto &ng : ws2P24Neg) {
             int mol = indigoLoadMoleculeFromString(ng.second);
             IupacResult res = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
             if (mol >= 0) indigoFree(mol);
