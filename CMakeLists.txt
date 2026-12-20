@@ -123,6 +123,22 @@ set(IUPAC_NAMING_SOURCES
     src/app/IupacRingMonocyclicClassifier.cpp
     src/app/IupacRingSmallHeteroClassifier.cpp
     src/app/IupacFusionNamer.h src/app/IupacFusionNamer.cpp
+    src/app/IupacFusionInternal.h
+    src/app/IupacFusionBenzoClassify.cpp
+    src/app/IupacFusionBenzoAssemble.cpp
+    src/app/IupacFusionTwoRingSetup.cpp
+    src/app/IupacFusionTwoRingValidateAndCand.cpp
+    src/app/IupacFusionTwoRingSelectAndFormat.cpp
+    src/app/IupacFusionLinearSetupAndCarbocycle.cpp
+    src/app/IupacFusionLinearReclassify.cpp
+    src/app/IupacFusionLinearCandidatesAndRoots.cpp
+    src/app/IupacFusionLinearPrecompAndShortCircuit.cpp
+    src/app/IupacFusionLinearBlockSearch.cpp
+    src/app/IupacFusionLinearFinalize.cpp
+    src/app/IupacFusionBranchingSetupAndClassify.cpp
+    src/app/IupacFusionBranchingReclassifyAndParent.cpp
+    src/app/IupacFusionBranchingDescriptors.cpp
+    src/app/IupacFusionBranchingFinalize.cpp
     src/app/IupacSpecialtyFunctionalNamer.h src/app/IupacSpecialtyFunctionalNamer.cpp
     src/app/IupacSpecialtyInternal.h src/app/IupacSpecialtySulfurDiimineNamer.cpp
     src/app/IupacSpecialtySufexNamer.cpp

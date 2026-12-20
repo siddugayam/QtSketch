@@ -19617,6 +19617,146 @@ int main() {
         }
     }
 
+    // Phase 23 WS3 (v179): sub-1,500-line IupacFusionNamer.cpp extraction regression & determinism
+    {
+        struct Ws3P23Case {
+            const char *label;
+            const char *smiles;
+            const char *expected;
+            int minPermSeeds;
+        };
+        const std::vector<Ws3P23Case> ws3P23Cases = {
+            // Phase 31 benzo-fusions (7)
+            {"WS3_P23 BENZO_FURAN_2ME", "Cc1cc2ccccc2o1", "2-methylbenzofuran", 5},
+            {"WS3_P23 BENZO_ISOQUINOLINE_3CL", "Clc1cc2ccccc2cn1", "3-chloroisoquinoline", 5},
+            {"WS3_P23 BENZO_THIAZOLE_2NH2", "Nc1nc2ccccc2s1", "[1,3]benzothiazol-2-amine", 5},
+            {"WS3_P23 BENZO_QUINAZOLINE_4ME", "Cc1ncnc2ccccc12", "4-methylquinazoline", 5},
+            {"WS3_P23 BENZO_CHROMENONE", "O=c1ccc2ccccc2o1", "chromen-2-one", 5},
+            {"WS3_P23 BENZO_AZEPINE_1H", "N1C=CC=Cc2ccccc21", "1H-1-benzazepine", 5},
+            {"WS3_P23 BENZO_FURANDIONE", "O=C1OC(=O)c2ccccc12", "2-benzofuran-1,3-dione", 5},
+            // Two-ring hetero fusions (7)
+            {"WS3_P23 TWORING_THIENOPYRIDINE", "c1ccnc2sccc12", "thieno[2,3-b]pyridine", 5},
+            {"WS3_P23 TWORING_FUROPYRAZINE", "c1cnc2occc2n1", "furo[2,3-b]pyrazine", 5},
+            {"WS3_P23 TWORING_IMIDAZOPYRIDINE", "c1ccn2ccnc2c1", "imidazo[1,2-a]pyridine", 5},
+            {"WS3_P23 TWORING_PYRROLOPYRIDINONE", "O=c1[nH]ccc2[nH]ccc12", "1H-pyrrolo[3,2-c]pyridin-4(5H)-one", 5},
+            {"WS3_P23 TWORING_TETRAHYDROTHIENOPYRIDINE", "c1cc2c(s1)CNCC2", "4,5,6,7-tetrahydrothieno[2,3-c]pyridine", 5},
+            {"WS3_P23 TWORING_THIENOTHIOPHENE", "c1csc2sccc12", "thieno[2,3-b]thiophene", 5},
+            {"WS3_P23 TWORING_FUROPYRIDINE_2ME", "Cc1cc2cccnc2o1", "2-methylfuro[2,3-b]pyridine", 5},
+            // Linear chain fusions (9)
+            {"WS3_P23 LINEAR_DIBENZOFURAN_2CL", "Clc1ccc2oc3ccccc3c2c1", "2-chlorodibenzo[b,d]furan", 5},
+            {"WS3_P23 LINEAR_ACRIDINE_9CL", "Clc1c2ccccc2nc2ccccc12", "9-chloroacridine", 5},
+            {"WS3_P23 LINEAR_FLUORENE_9H", "C1c2ccccc2-c2ccccc12", "9H-fluorene", 5},
+            {"WS3_P23 LINEAR_BENZOE_INDOLE", "c1ccc2c(c1)ccc1[nH]ccc12", "3H-benzo[e]indole", 5},
+            {"WS3_P23 LINEAR_BENZOG_INDOLE", "c1ccc2c(c1)ccc1cc[nH]c12", "1H-benzo[g]indole", 5},
+            {"WS3_P23 LINEAR_PHENOXAZINE_10H", "c1ccc2c(c1)Nc1ccccc1O2", "phenoxazine", 5},
+            {"WS3_P23 LINEAR_TETRAHYDRODIBENZOFURAN", "C1CCc2c(C1)oc1ccccc21", "1,2,3,4-tetrahydrobenzo[b]benzofuran", 5},
+            {"WS3_P23 LINEAR_4RING_NAPHTHOFURAN", "c1ccc2cc3c(cc2c1)oc1ccccc31", "naphtho[2,3-b]benzofuran", 5},
+            {"WS3_P23 LINEAR_DIBENZOTHIOPHENE_AMINE", "Nc1ccc2c(c1)sc1ccccc12", "dibenzo[b,d]thiophen-3-amine", 5},
+            // Branching & 4-ring hetero fusions (7)
+            {"WS3_P23 BRANCH_TRIPHENYLENE", "C1=CC=CC=2C3=CC=CC=C3C3=CC=CC=C3C12", "triphenylene", 5},
+            {"WS3_P23 BRANCH_TRITHIENOBENZENE", "S1C2=C(C=C1)C=1SC=CC1C=1SC=CC12", "dithieno[2,3-e:2',3'-g]benzothiophene", 5},
+            {"WS3_P23 BRANCH_TRIFUROBENZENE", "O1C2=C(C=C1)C=1OC=CC1C=1OC=CC12", "difuro[2,3-e:2',3'-g]benzofuran", 5},
+            {"WS3_P23 BRANCH_BENZODIFURAN", "c1cc2oc3ccccc3c2c2occc12", "benzo[b]furo[2,3-e]benzofuran", 5},
+            {"WS3_P23 BRANCH_BENZODITHIOPHENE", "c1cc2sc3ccccc3c2c2sccc12", "benzo[b]thieno[2,3-e]benzothiophene", 5},
+            {"WS3_P23 BRANCH_TRITHIENO_2ME", "CC1=CC2=C(S1)C=1SC=CC1C=1SC=CC12", "14-methyl-3,8,15-trithiatetracyclo[10.3.0.0^{2,6}.0^{7,11}]pentadeca-1,4,6,9,11,13-hexaene", 5},
+            {"WS3_P23 BRANCH_TRITHIENO_2NH2", "NC1=CC2=C(S1)C=1SC=CC1C=1SC=CC12", "3,8,15-trithiatetracyclo[10.3.0.0^{2,6}.0^{7,11}]pentadeca-1,4,6,9,11,13-hexaen-14-amine", 5},
+        };
+        for (const auto &c : ws3P23Cases) {
+            int mol = indigoLoadMoleculeFromString(c.smiles);
+            IupacResult res = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            if (mol >= 0) indigoFree(mol);
+            const QString expQ = QString::fromUtf8(c.expected);
+            if (res.success && res.name == expQ) {
+                std::cout << "[PASS] " << c.label << ": " << res.name.toStdString() << "\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] " << c.label << " expected='" << c.expected
+                          << "' got='" << res.name.toStdString()
+                          << "' err='" << res.error.toStdString() << "'\n";
+                failed++;
+            }
+
+            if (c.minPermSeeds <= 0) continue;
+            bool detOk = true;
+            std::string detDetail;
+            int mOrig = indigoLoadMoleculeFromString(c.smiles);
+            const int nAtoms = (mOrig > 0) ? indigoCountAtoms(mOrig) : 0;
+            const char *origInchiRaw = (mOrig > 0) ? indigoInchiGetInchi(mOrig) : nullptr;
+            const std::string origKey = origInchiRaw
+                ? (indigoInchiGetInchiKey(origInchiRaw) ? indigoInchiGetInchiKey(origInchiRaw) : "")
+                : "";
+            int verifiedSeeds = 0;
+            std::set<std::vector<int>> seenPerms;
+            if (nAtoms > 0) {
+                std::vector<int> identity(nAtoms);
+                for (int i = 0; i < nAtoms; ++i) identity[i] = i;
+                seenPerms.insert(std::move(identity));
+            }
+            for (int seed = 1; seed <= 30 && verifiedSeeds < c.minPermSeeds && detOk; ++seed) {
+                std::vector<int> perm(nAtoms);
+                for (int i = 0; i < nAtoms; ++i) perm[i] = i;
+                unsigned long long rng = 0x9E3779B97F4A7C15ULL ^ (static_cast<unsigned long long>(seed) * 0xBF58476D1CE4E5B9ULL);
+                for (int i = nAtoms - 1; i > 0; --i) {
+                    rng ^= rng >> 12;
+                    rng ^= rng << 25;
+                    rng ^= rng >> 27;
+                    int j = static_cast<int>((rng * 0x2545F4914F6CDD1DULL) % static_cast<unsigned long long>(i + 1));
+                    std::swap(perm[i], perm[j]);
+                }
+                if (!seenPerms.insert(perm).second) continue;
+                int mSub = indigoGetSubmolecule(mOrig, nAtoms, perm.data());
+                int mClone = (mSub > 0) ? indigoClone(mSub) : -1;
+                if (mSub > 0) indigoFree(mSub);
+                if (mClone <= 0) { detOk = false; detDetail = "clone failed"; break; }
+                if (!origKey.empty()) {
+                    const char *pInchiRaw = indigoInchiGetInchi(mClone);
+                    const std::string pKey = pInchiRaw
+                        ? (indigoInchiGetInchiKey(pInchiRaw) ? indigoInchiGetInchiKey(pInchiRaw) : "")
+                        : "";
+                    if (pKey != origKey) { indigoFree(mClone); continue; }
+                }
+                verifiedSeeds++;
+                IupacResult rSeed = IupacNamer::generateName(mClone);
+                indigoFree(mClone);
+                if (!rSeed.success || rSeed.name != expQ) {
+                    detOk = false;
+                    detDetail = "seed=" + std::to_string(seed) + " got='" + rSeed.name.toStdString() + "'";
+                    break;
+                }
+            }
+            if (mOrig >= 0) indigoFree(mOrig);
+            if (detOk && verifiedSeeds < c.minPermSeeds) {
+                detOk = false;
+                detDetail = "only " + std::to_string(verifiedSeeds) + " verified";
+            }
+            if (detOk) {
+                std::cout << "[PASS] " << c.label << " determinism\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] " << c.label << " determinism: " << detDetail << "\n";
+                failed++;
+            }
+        }
+        const std::vector<std::pair<const char *, const char *>> ws3P23Neg = {
+            {"WS3_P23 NEG_FUSED_CARBAZOLE_TETRAHYDRO", "C1CCc2c(C1)[nH]c1ccccc21"},
+            {"WS3_P23 NEG_FUSED_PYRAZOLOPYRIMIDINE_SUB", "Cc1nn2ccnc2c1Cl"},
+            {"WS3_P23 NEG_FUSED_MULTI_IH_ALLCARBON", "C1c2cc3c(cc2-c2ccccc12)-c1ccccc1C3"},
+            {"WS3_P23 NEG_FUSED_GERMABENZENE", "c1ccc2cc[GeH]cc2c1"},
+        };
+        for (const auto &ng : ws3P23Neg) {
+            int mol = indigoLoadMoleculeFromString(ng.second);
+            IupacResult res = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            if (mol >= 0) indigoFree(mol);
+            if (!res.success) {
+                std::cout << "[PASS] " << ng.first << " refused\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] " << ng.first << " unexpectedly named: " << res.name.toStdString() << "\n";
+                failed++;
+            }
+        }
+    }
+
     std::cout << "\nSummary: " << passed << " passed, " << failed << " failed.\n";
     indigoInchiDispose(sid);
     indigoReleaseSessionId(sid);

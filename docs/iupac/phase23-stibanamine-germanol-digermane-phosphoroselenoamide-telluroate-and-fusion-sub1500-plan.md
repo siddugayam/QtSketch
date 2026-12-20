@@ -83,3 +83,41 @@
   - `iupac_namer_test.exe`: `5,268 passed, 0 failed`.
   - `iupac_golden_test.exe` (`IUPAC_GOLDEN_DETERMINISM=1`): `809 passed, 0 failed, 0 pin mismatches` (`3,121` seeds).
   - `ctest` (excluding golden/namer): `30 / 30` passed (`8.14s`; `32 / 32` total).
+
+## 6. Verified WS3 (`v179`) Scorecard
+
+- **Git State (`phase10-iupac`):** WS2 (`v178`) committed locally as `3660a84e` (`5` commits ahead of `origin/phase10-iupac`: `c4778e0f`, `ffb42fd1`, `0abac31a`, `2e9a038a`, `3660a84e`; NOT pushed). Phase 23 WS3 (`v179`) left **uncommitted** across exact `20` files (`4` modified + `16` new). `tests/data/iupac/golden/baseline.csv`, `src/app/IupacChargedNamer.cpp`, `src/app/IupacNamer.cpp` (`336` lines), and `src/app/IupacFusionNamer.h` untouched.
+- **Structural Extraction (Zero Behavioral Change):**
+  - `src/app/IupacFusionNamer.cpp`: **`5,805 -> 78` total lines** (thin forwarding facade implementing only the `6` public functions declared in `IupacFusionNamer.h`, packing the `11`-parameter entry points into `FusionChainQuery`).
+  - `src/app/IupacFusionInternal.h`: comma-free type aliases, query/state structs, `fusionLocantLess`, and `buildGraphRingCycleSimple`.
+  - Scrubbed all legacy drug names and SMILES literals from extracted comments.
+  - Added `WS3_P23` regression + 5-seed determinism suite in `tests/iupac_namer_test.cpp`: `30` OPSIN-roundtripping positives x `5` seeds + `4` negative pins = `+64` checks.
+- **Extracted Module Sizes (total / NCLOC):**
+  - `IupacFusionBenzoClassify.cpp`: `349 / 331`
+  - `IupacFusionBenzoAssemble.cpp`: `419 / 404`
+  - `IupacFusionTwoRingSetup.cpp`: `346 / 327`
+  - `IupacFusionTwoRingValidateAndCand.cpp`: `328 / 317`
+  - `IupacFusionTwoRingSelectAndFormat.cpp`: `289 / 273`
+  - `IupacFusionLinearSetupAndCarbocycle.cpp`: `203 / 189`
+  - `IupacFusionLinearReclassify.cpp`: `283 / 270`
+  - `IupacFusionLinearCandidatesAndRoots.cpp`: `357 / 343`
+  - `IupacFusionLinearPrecompAndShortCircuit.cpp`: `232 / 220`
+  - `IupacFusionLinearBlockSearch.cpp`: `349 / 322`
+  - `IupacFusionLinearFinalize.cpp`: `382 / 358`
+  - `IupacFusionBranchingSetupAndClassify.cpp`: `359 / 331`
+  - `IupacFusionBranchingReclassifyAndParent.cpp`: `303 / 277`
+  - `IupacFusionBranchingDescriptors.cpp`: `354 / 334`
+  - `IupacFusionBranchingFinalize.cpp`: `179 / 162`
+- **Static & Modular Audit:**
+  - `cppcheck` (sequential per file, `--enable=warning,style,performance,portability --std=c++17 --error-exitcode=1`, suppressing legacy `noExplicitConstructor` and `useStlAlgorithm`): `0` findings across all `16` fusion `.cpp` files (re-checked `IupacFusionLinearPrecompAndShortCircuit.cpp` and `IupacFusionBranchingDescriptors.cpp` after edits).
+  - `MODULAR_AUDIT (143 files)`: `max_ncloc = 466 <= 470`, `bad_params = []`.
+  - `HYGIENE_HITS`: `0`.
+  - `IupacNamer.cpp`: `336` total lines.
+  - `IupacFusionNamer.cpp`: `78` total lines (`< 1,500`).
+- **Verification Gates:**
+  - `WS3_P23 OPSIN EXACT_INCHIKEY`: `30 / 30`.
+  - `FDA_3311`: `3,268 / 3,311` named (`diffs = 0`, `gains = 0`, `losses = 0`).
+  - `BEYOND_FDA_132`: `128 / 132` named (`diffs = 0`, `gains = 0`, `losses = 0`).
+  - `iupac_namer_test.exe`: `5,332 passed, 0 failed`.
+  - `iupac_golden_test.exe` (`IUPAC_GOLDEN_DETERMINISM=1`): `809 passed, 0 failed, 0 pin mismatches` (`3,121` seeds verified, `924` skipped, `0` known pre-existing failures).
+  - `ctest` (excluding golden/namer): `30 / 30` passed (`27 / 27` sandboxed + `3 / 3` outside sandbox for Qt DLLs; `32 / 32` total).
