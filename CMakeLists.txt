@@ -106,6 +106,15 @@ set(IUPAC_NAMING_SOURCES
     src/app/BareFusedHydrocarbonNamer.h src/app/BareFusedHydrocarbonNamer.cpp
     src/app/SystemLocant.h
     src/app/FusionConstruction.h src/app/FusionConstruction.cpp
+    src/app/FusionConstructionInternal.h
+    src/app/FusionConstructionClassifyAndTree.cpp
+    src/app/FusionConstructionDecomposeAndMerge.cpp
+    src/app/FusionConstructionNumberingAndScore.cpp
+    src/app/FusionConstructionDescriptor.cpp
+    src/app/FusionConstructionNameSearch.cpp
+    src/app/FusionConstructionNameAssemble.cpp
+    src/app/FusionConstructionSkeletalFallback.cpp
+    src/app/FusionConstructionBridgedFallback.cpp
     src/app/NameAssembly.h src/app/NameAssembly.cpp
     src/app/IupacIsotopeNamer.h src/app/IupacIsotopeNamer.cpp
     src/app/IupacChargedNamer.h src/app/IupacChargedNamer.cpp

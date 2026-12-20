@@ -92,3 +92,35 @@
   - `iupac_namer_test.exe`: `5,604 passed, 0 failed`.
   - `iupac_golden_test.exe` (`IUPAC_GOLDEN_DETERMINISM=1`): `809 passed, 0 failed, 0 pin mismatches` (`3,121` seeds verified, `924` skipped, `0` known pre-existing failures).
   - `ctest` (excluding golden/namer): `30 / 30` passed (`27 / 27` non-Qt in `52.81s` + `3 / 3` Qt in `1.88s`; `32 / 32` total).
+
+## 6. Verified WS3 (`v182`) Scorecard
+
+- **Git State (`phase10-iupac`):** Phase 24 WS2 (`v181`) committed locally as `3701e8a5` (`8` commits ahead of `origin/phase10-iupac`: `c4778e0f`, `ffb42fd1`, `0abac31a`, `2e9a038a`, `3660a84e`, `68def800`, `a0c832c9`, `3701e8a5`; NOT pushed). Phase 24 WS3 (`v182`) left **uncommitted** across exact `13` files (`4` modified + `9` new). Protected files (`tests/data/iupac/golden/baseline.csv`, `src/app/IupacChargedNamer.cpp`, `src/app/IupacNamer.cpp` `336` lines, `src/app/IupacFusionNamer.cpp` `78` lines, and `src/app/FusionConstruction.h` `127` lines) untouched.
+- **Extraction (Zero Behavioral Change):**
+  - `src/app/FusionConstruction.cpp` reduced from `2,594` lines (`2,343` NCLOC) to `64` lines (`53` NCLOC, `< 1,500`) as a thin public forwarding facade implementing the `10` public functions declared in `src/app/FusionConstruction.h`.
+  - Added `src/app/FusionConstructionInternal.h` (`namespace fusion_construction_internal`, comma-free type aliases) and `8` modular `.cpp` files (total / NCLOC):
+    - `src/app/FusionConstructionClassifyAndTree.cpp`: `382 / 358`
+    - `src/app/FusionConstructionDecomposeAndMerge.cpp`: `308 / 281`
+    - `src/app/FusionConstructionNumberingAndScore.cpp`: `411 / 375`
+    - `src/app/FusionConstructionDescriptor.cpp`: `136 / 116`
+    - `src/app/FusionConstructionNameSearch.cpp`: `138 / 122`
+    - `src/app/FusionConstructionNameAssemble.cpp`: `311 / 283`
+    - `src/app/FusionConstructionSkeletalFallback.cpp`: `238 / 214`
+    - `src/app/FusionConstructionBridgedFallback.cpp`: `276 / 251`
+  - Preserved both parent predicates (`fcIsCoParent` vs `fcIsTreeParent`), replaced `stlFindInsert` patterns with `try_emplace(key, 0)` + conditional increment, and narrowed `z` scope in `FusionConstructionSkeletalFallback.cpp`.
+  - Unit tests (`WS3_P24`): `30` polycyclic fusion positives x `5` seeds + `4` negative pins = `+64` net checks.
+- **Static & Modular Audit:**
+  - `cppcheck` (sequential per file, `--enable=warning,performance,portability,style --inline-suppr --suppress=missingIncludeSystem --suppress=missingInclude --suppress=unusedFunction --suppress=unmatchedSuppression --suppress=useStlAlgorithm --suppress=cstyleCast --suppress=normalCheckLevelMaxBranches`): `0` new findings across all `9` `FusionConstruction*.cpp` files (only pre-existing `NamingTypes.h` `noExplicitConstructor` lines `16/25/34/48`).
+  - `MODULAR_AUDIT (154 files)`: `max_ncloc = 466 <= 470`, `bad_params = []`.
+  - `HYGIENE_HITS`: `0`.
+  - `IupacNamer.cpp`: `336` total lines.
+  - `IupacFusionNamer.cpp`: `78` total lines.
+  - `FusionConstruction.cpp`: `64` total lines (`53` NCLOC).
+- **Verification Gates:**
+  - `WS3_P24 OPSIN EXACT_INCHIKEY`: `30 / 30`.
+  - `FDA_3311`: `3,268 / 3,311` named (`diffs = 0`, `gains = 0`, `losses = 0`).
+  - `BEYOND_FDA_132`: `128 / 132` named (`diffs = 0`, `gains = 0`, `losses = 0`).
+  - `fusion_construction_test.exe`: `0` failed.
+  - `iupac_namer_test.exe`: `5,668 passed, 0 failed` (rebuilt explicitly via `--target iupac_namer_test`).
+  - `iupac_golden_test.exe` (`IUPAC_GOLDEN_DETERMINISM=1`): `809 passed, 0 failed, 0 pin mismatches` (`3,121` seeds verified, `924` skipped, `0` known pre-existing failures).
+  - `ctest` (excluding golden/namer): `30 / 30` passed (`27 / 27` non-Qt in `23.62s` + `3 / 3` Qt in `0.95s`; `32 / 32` total).
