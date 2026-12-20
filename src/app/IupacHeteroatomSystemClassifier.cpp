@@ -22,6 +22,19 @@ bool hasAromaticBond(const GraphNode &node) {
                        [](int order) { return order == 4; });
 }
 
+bool hasDivalentCarbonChalcogenPartner(const Graph &g, int selfIdx, int targetZ) {
+    for (size_t k = 0; k < g.nodes[selfIdx].neighbors.size(); ++k) {
+        const int pIdx = g.nodes[selfIdx].neighbors[k];
+        if (g.nodes[selfIdx].bondOrders[k] != 1 || g.nodes[pIdx].atomicNumber != targetZ) continue;
+        const GraphNode &pn = g.nodes[pIdx];
+        if (pn.neighbors.size() != 2 || pn.totalH != 0 ||
+            pn.bondOrders[0] != 1 || pn.bondOrders[1] != 1) return false;
+        const int other = (pn.neighbors[0] == selfIdx) ? pn.neighbors[1] : pn.neighbors[0];
+        return g.nodes[other].atomicNumber == 6;
+    }
+    return false;
+}
+
 bool classifySulfurNode(const Graph &g, size_t i, HeteroClassificationState &het,
                         std::optional<IupacResult> &outErr) {
     const GraphNode &node = g.nodes[i];
@@ -69,7 +82,8 @@ bool classifySulfurNode(const Graph &g, size_t i, HeteroClassificationState &het
         het.sulfoxideSulfurs.insert(idx);
     } else if (dblO == 2 && sglC == 2 && node.neighbors.size() == 4 && sglO_OH == 0) {
         het.sulfoneSulfurs.insert(idx);
-    } else if (sglS == 1 && sglC == 1 && dblO == 0 && sglO_OH == 0 && node.neighbors.size() == 2) {
+    } else if (sglS == 1 && sglC == 1 && dblO == 0 && sglO_OH == 0 && node.neighbors.size() == 2 &&
+               hasDivalentCarbonChalcogenPartner(g, idx, 16)) {
         het.disulfideSulfurs.insert(idx);
     } else if (dblC == 1 && node.neighbors.size() == 1) {
         // Thiocarbonyl sulfur
@@ -310,13 +324,15 @@ void classifyHeavyChalcogenNode(const Graph &g, size_t i, HeteroClassificationSt
         else if (sglC == 2 && node.neighbors.size() == 2 && !isChalcogenocyanateChalcogen(g, idx, -1)) het.selenoetherSeleniums.insert(idx);
         else if (dblO == 1 && sglC == 2 && node.neighbors.size() == 3) het.selenoxideSeleniums.insert(idx);
         else if (dblO == 2 && sglC == 2 && node.neighbors.size() == 4) het.selenoneSeleniums.insert(idx);
-        else if (sglSelf == 1 && sglC == 1 && dblO == 0 && node.neighbors.size() == 2) het.diselenideSeleniums.insert(idx);
+        else if (sglSelf == 1 && sglC == 1 && dblO == 0 && node.neighbors.size() == 2 &&
+                 hasDivalentCarbonChalcogenPartner(g, idx, 34)) het.diselenideSeleniums.insert(idx);
     } else {
         if (sglC == 1 && node.neighbors.size() == 1 && node.totalH >= 1) het.carbonTellurol[cNeighbors[0]] = idx;
         else if (sglC == 2 && node.neighbors.size() == 2 && !isChalcogenocyanateChalcogen(g, idx, -1)) het.telluroetherTelluriums.insert(idx);
         else if (dblO == 1 && sglC == 2 && node.neighbors.size() == 3) het.telluroxideTelluriums.insert(idx);
         else if (dblO == 2 && sglC == 2 && node.neighbors.size() == 4) het.telluroneTelluriums.insert(idx);
-        else if (sglSelf == 1 && sglC == 1 && dblO == 0 && node.neighbors.size() == 2) het.ditellurideTelluriums.insert(idx);
+        else if (sglSelf == 1 && sglC == 1 && dblO == 0 && node.neighbors.size() == 2 &&
+                 hasDivalentCarbonChalcogenPartner(g, idx, 52)) het.ditellurideTelluriums.insert(idx);
     }
 }
 

@@ -256,7 +256,7 @@ bool iupacCollectAcyclicChainSubstituents(const FusedRuntimeEnv &env, const Acyc
                     for (int oNei : g.nodes[neiChalc].neighbors) {
                         if (g.nodes[oNei].atomicNumber == chalcZ && oNei != cAttach) { c2Nei = oNei; break; }
                     }
-                    if (c2Nei == -1) return "";
+                    if (c2Nei == -1 || g.nodes[c2Nei].neighbors.size() != 2 || g.nodes[c2Nei].totalH != 0) return "";
                     int alkylNei = -1;
                     for (int oNei : g.nodes[c2Nei].neighbors) {
                         if (g.nodes[oNei].atomicNumber == 6 && oNei != neiChalc) { alkylNei = oNei; break; }

@@ -487,5 +487,6 @@ bool tryNameSpecialtyFunctionalParent(const SpecialtyNamerContext &ctx, IupacRes
     if (tryNameGroup14AmineChalcogen(ctx, outResult)) return true;
     if (tryNameStibanamineGroup14Ester(ctx, outResult)) return true;
     if (tryNamePhosphoselenoTelluro(ctx, outResult)) return true;
+    if (tryNamePhosphohalideTelluronyl(ctx, outResult)) return true;
     return false;
 }

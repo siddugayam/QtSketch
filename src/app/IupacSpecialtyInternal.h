@@ -63,5 +63,6 @@ bool tryNameOctasubstitutedTrisilane(const HeteroParentInput &in,
                                      const std::vector<int> &siNodes,
                                      IupacResult &outResult);
 bool tryNamePhosphoselenoTelluro(const SpecialtyNamerContext &ctx, IupacResult &outResult);
+bool tryNamePhosphohalideTelluronyl(const SpecialtyNamerContext &ctx, IupacResult &outResult);
 
 } // namespace specialty_internal

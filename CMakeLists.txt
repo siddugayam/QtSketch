@@ -158,6 +158,7 @@ set(IUPAC_NAMING_SOURCES
     src/app/IupacSpecialtyGroup14AmineChalcogenNamer.cpp
     src/app/IupacSpecialtyStibanamineGroup14EsterNamer.cpp
     src/app/IupacSpecialtyPhosphoselenoTelluroNamer.cpp
+    src/app/IupacSpecialtyPhosphohalideTelluronylNamer.cpp
     src/app/IupacHeteroParentNamer.cpp
     src/app/IupacDinuclearOxoacidNamer.cpp
     src/app/IupacOniumSaltNamer.h
