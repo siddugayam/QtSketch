@@ -286,12 +286,17 @@ int countSubstitutedPrincipalNitrogens(const Graph &g, const std::set<int> &pCar
     return count;
 }
 
-bool parentPrincipalSitesAreEquivalent(
-    const Graph &g, int mol, const std::set<int> &principalCarbons,
-    const std::set<int> &ringNodeSet, GroupType winningType,
-    const std::vector<std::set<int>> &allSSSRRings)
+bool parentPrincipalSitesAreEquivalent(const PrincipalSiteEquivQuery &q)
 {
+    const Graph &g = q.g;
+    const int mol = q.mol;
+    const auto &principalCarbons = q.principalCarbons;
+    const auto &ringNodeSet = q.ringNodeSet;
+    const GroupType winningType = q.winningType;
+    const auto &allSSSRRings = q.allSSSRRings;
+    const auto &siteSubsByPc = q.siteSubsByPc;
     if (mol < 0 || principalCarbons.size() < 2 || ringNodeSet.empty()) return true;
+    if (principalCarbons.size() > 6) return false;
     auto inAnyRing = [&](int node) -> bool {
         for (const auto &r : allSSSRRings) {
             if (r.count(node)) return true;
@@ -340,32 +345,55 @@ bool parentPrincipalSitesAreEquivalent(
             }
         }
     }
-    std::vector<int> removeIndigo(removeIndigoSet.begin(), removeIndigoSet.end());
-    std::set<QString> distinctSmiles;
-    for (int pc : principalCarbons) {
+    std::vector<int> pcVec(principalCarbons.begin(), principalCarbons.end());
+    for (int pc : pcVec) {
         if (pc < 0 || pc >= static_cast<int>(g.nodes.size()) || g.nodes[pc].indigoIdx < 0) return false;
+    }
+    std::map<std::vector<std::vector<QString>>, int> patternToTag;
+    int nextTag = 200;
+    std::vector<int> labels;
+    labels.reserve(pcVec.size());
+    for (int pc : pcVec) {
+        auto it = siteSubsByPc.find(pc);
+        if (it == siteSubsByPc.end() || it->second.empty()) {
+            labels.push_back(0);
+        } else {
+            auto [pIt, ins] = patternToTag.try_emplace(it->second, 0);
+            if (ins) pIt->second = nextTag++;
+            labels.push_back(pIt->second);
+        }
+    }
+    std::sort(labels.begin(), labels.end());
+    int permCount = 0;
+    std::vector<int> countCheck = labels;
+    do {
+        if (++permCount > 24) return false;
+    } while (std::next_permutation(countCheck.begin(), countCheck.end()));
+
+    std::vector<int> removeIndigo(removeIndigoSet.begin(), removeIndigoSet.end());
+    QString firstSmiles;
+    do {
         int probe = indigoClone(mol);
         if (probe < 0) return false;
-        int a = indigoGetAtom(probe, g.nodes[pc].indigoIdx);
-        if (a <= 0) {
-            indigoFree(probe);
-            return false;
+        for (size_t idx = 0; idx < pcVec.size(); ++idx) {
+            if (labels[idx] <= 0) continue;
+            int a = indigoGetAtom(probe, g.nodes[pcVec[idx]].indigoIdx);
+            if (a <= 0) { indigoFree(probe); return false; }
+            indigoSetIsotope(a, labels[idx]);
+            indigoFree(a);
         }
-        indigoSetIsotope(a, 99);
-        indigoFree(a);
         if (!removeIndigo.empty()) {
             indigoRemoveAtoms(probe, static_cast<int>(removeIndigo.size()), removeIndigo.data());
         }
         indigoAromatize(probe);
         const char *cs = indigoCanonicalSmiles(probe);
-        if (!cs) {
-            indigoFree(probe);
-            return false;
-        }
-        distinctSmiles.insert(QString::fromUtf8(cs));
+        if (!cs) { indigoFree(probe); return false; }
+        const QString curSmiles = QString::fromUtf8(cs);
         indigoFree(probe);
-    }
-    return distinctSmiles.size() <= 1;
+        if (firstSmiles.isEmpty()) firstSmiles = curSmiles;
+        else if (curSmiles != firstSmiles) return false;
+    } while (std::next_permutation(labels.begin(), labels.end()));
+    return true;
 }
 
 } // namespace iupac_core

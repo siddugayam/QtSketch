@@ -113,7 +113,7 @@ if (combinedWinner == GroupType::BORONIC_ACID || combinedWinner == GroupType::PH
     }
     if (pOrBCarbon != -1) {
         int pOrBNode = (combinedWinner == GroupType::PHOSPHINE) ? carbonPhosphine.at(pOrBCarbon) : carbonBoronicAcid.at(pOrBCarbon);
-        QString alkylName = nameBranchGraph(g, pOrBCarbon, pOrBNode, allSSSRRings, {}, {}, nullptr, mol);
+        QString alkylName = nameBranchGraph({g, pOrBCarbon, pOrBNode, allSSSRRings, {}, {}, nullptr, mol});
         if (alkylName.isEmpty()) {
             outRes = {false, "", "Unsupported boronic acid/phosphine alkyl group."};
             return true;
@@ -295,9 +295,9 @@ if (combinedWinner == GroupType::BORONIC_ACID || combinedWinner == GroupType::PH
                                                                  stereoByGraphId, &genNHandledStereo, chainBondStereo, &genNHandledBonds, ensureChainStereo});
                 if (nsub.handled && !nsub.fragments.empty() &&
                     nsub.coveredSubstitutedNitrogens == subNCount) {
-                    QString genChainName = nameAcyclicChainParentWithSubstituents(
+                    QString genChainName = nameAcyclicChainParentWithSubstituents({
                         g, seedPCs, seedPCs, allSSSRNodes, {}, combinedWinner, -1, mol,
-                        allSSSRRings, stereoByGraphId, &genNHandledStereo, chainBondStereo, &genNHandledBonds);
+                        allSSSRRings, stereoByGraphId, &genNHandledStereo, chainBondStereo, &genNHandledBonds});
                     if (!genChainName.isEmpty()) {
                         if (genNHandledBonds.size() < chainBondStereo.size()) {
                             outRes = {false, "", "Stereogenic double bonds not on the primary substituent path are not supported in this phase."};

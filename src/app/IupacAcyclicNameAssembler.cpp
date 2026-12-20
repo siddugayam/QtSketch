@@ -206,7 +206,7 @@ IupacResult iupacAssembleAcyclicChainName(const FusedRuntimeEnv &env, AcyclicWor
             }
             if (pCarbon != -1) {
                 int pNode = carbonPhosphine.at(pCarbon);
-                QString alkylName = nameBranchGraph(g, pCarbon, pNode, {}, {}, {}, nullptr, mol);
+                QString alkylName = nameBranchGraph({g, pCarbon, pNode, {}, {}, {}, nullptr, mol});
                 if (alkylName.isEmpty()) {
                     return {false, "", "Unsupported phosphine alkyl group."};
                 }
@@ -227,8 +227,8 @@ IupacResult iupacAssembleAcyclicChainName(const FusedRuntimeEnv &env, AcyclicWor
                     }
                 }
                 if (pCarbons.size() == 2) {
-                    QString name1 = nameBranchGraph(g, pCarbons[0], pNode, allSSSRRings, {}, {}, nullptr, mol);
-                    QString name2 = nameBranchGraph(g, pCarbons[1], pNode, allSSSRRings, {}, {}, nullptr, mol);
+                    QString name1 = nameBranchGraph({g, pCarbons[0], pNode, allSSSRRings, {}, {}, nullptr, mol});
+                    QString name2 = nameBranchGraph({g, pCarbons[1], pNode, allSSSRRings, {}, {}, nullptr, mol});
                     if (name1.isEmpty() || name2.isEmpty()) {
                         return {false, "", "Unsupported phosphinic acid alkyl group."};
                     }
@@ -266,8 +266,8 @@ IupacResult iupacAssembleAcyclicChainName(const FusedRuntimeEnv &env, AcyclicWor
                     }
                 }
                 if (asCarbons.size() == 2) {
-                    QString name1 = nameBranchGraph(g, asCarbons[0], asNode, allSSSRRings, {}, {}, nullptr, mol);
-                    QString name2 = nameBranchGraph(g, asCarbons[1], asNode, allSSSRRings, {}, {}, nullptr, mol);
+                    QString name1 = nameBranchGraph({g, asCarbons[0], asNode, allSSSRRings, {}, {}, nullptr, mol});
+                    QString name2 = nameBranchGraph({g, asCarbons[1], asNode, allSSSRRings, {}, {}, nullptr, mol});
                     if (name1.isEmpty() || name2.isEmpty()) {
                         return {false, "", "Unsupported arsinic acid alkyl group."};
                     }
@@ -305,8 +305,8 @@ IupacResult iupacAssembleAcyclicChainName(const FusedRuntimeEnv &env, AcyclicWor
                     }
                 }
                 if (sbCarbons.size() == 2) {
-                    QString name1 = nameBranchGraph(g, sbCarbons[0], sbNode, allSSSRRings, {}, {}, nullptr, mol);
-                    QString name2 = nameBranchGraph(g, sbCarbons[1], sbNode, allSSSRRings, {}, {}, nullptr, mol);
+                    QString name1 = nameBranchGraph({g, sbCarbons[0], sbNode, allSSSRRings, {}, {}, nullptr, mol});
+                    QString name2 = nameBranchGraph({g, sbCarbons[1], sbNode, allSSSRRings, {}, {}, nullptr, mol});
                     if (name1.isEmpty() || name2.isEmpty()) {
                         return {false, "", "Unsupported stibinic acid alkyl group."};
                     }
@@ -342,7 +342,7 @@ IupacResult iupacAssembleAcyclicChainName(const FusedRuntimeEnv &env, AcyclicWor
                 for (int nei : g.nodes[bNode].neighbors) {
                     int nz = g.nodes[nei].atomicNumber;
                     if (nz == 6) {
-                        subNames.push_back(nameBranchGraph(g, nei, bNode, allSSSRRings, {}, {}, nullptr, mol));
+                        subNames.push_back(nameBranchGraph({g, nei, bNode, allSSSRRings, {}, {}, nullptr, mol}));
                     } else if ((nz == 9 || nz == 17 || nz == 35 || nz == 53) &&
                                g.nodes[nei].neighbors.size() == 1 && g.nodes[nei].bondOrders[0] == 1) {
                         subNames.push_back(halogenPrefix(nz));
@@ -383,7 +383,7 @@ IupacResult iupacAssembleAcyclicChainName(const FusedRuntimeEnv &env, AcyclicWor
             }
             if (bCarbon != -1) {
                 int bNode = carbonBoronicAcid.at(bCarbon);
-                QString alkylName = nameBranchGraph(g, bCarbon, bNode, {}, {}, {}, nullptr, mol);
+                QString alkylName = nameBranchGraph({g, bCarbon, bNode, {}, {}, {}, nullptr, mol});
                 if (alkylName.isEmpty()) {
                     return {false, "", "Unsupported boronic acid alkyl group."};
                 }

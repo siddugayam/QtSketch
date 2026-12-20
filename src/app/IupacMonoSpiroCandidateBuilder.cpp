@@ -77,9 +77,9 @@ for (int n : unionNodes) {
                                                    bondCIP, &outPrep.handledBonds});
             }
             if (subName.isEmpty()) {
-                subName = nameBranchGraph(g, nei, n, allSSSRRings, unionNodes, stereoByGraphId, &outPrep.handledStereoIds, mol, bondCIP, &outPrep.handledBonds);
+                subName = nameBranchGraph({g, nei, n, allSSSRRings, unionNodes, stereoByGraphId, &outPrep.handledStereoIds, mol, bondCIP, &outPrep.handledBonds});
                 if (!subName.isEmpty() && iupacBranchHasStereoOrCIP(BranchStereoCheckQuery{g, nei, n, unionNodes, stereoByGraphId, bondCIP, &outPrep.handledStereoIds, &outPrep.handledBonds})) {
-                    subName = spliceAcyclicBranchStereo(subName, g, nei, n, allSSSRRings, stereoByGraphId, &outPrep.handledStereoIds, bondCIP, &outPrep.handledBonds);
+                    subName = spliceAcyclicBranchStereo({subName, g, nei, n, allSSSRRings, stereoByGraphId, &outPrep.handledStereoIds, bondCIP, &outPrep.handledBonds});
                 }
             }
         }

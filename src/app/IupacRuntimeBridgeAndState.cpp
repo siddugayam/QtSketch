@@ -68,6 +68,32 @@ ScopedAtomLocantCapture::~ScopedAtomLocantCapture() {
     t_atomLocantCaptureMol = prevMol;
 }
 
+AtomLocantTrialGuard::AtomLocantTrialGuard(int molH) {
+    if (t_atomLocantCapture && t_atomLocantCaptureMol == molH) {
+        outerMap = t_atomLocantCapture;
+        trialMap = *outerMap;
+        t_atomLocantCapture = &trialMap;
+    }
+}
+
+AtomLocantTrialGuard::~AtomLocantTrialGuard() {
+    if (outerMap) {
+        t_atomLocantCapture = outerMap;
+    }
+}
+
+void AtomLocantTrialGuard::commit() {
+    if (outerMap) {
+        *outerMap = trialMap;
+    }
+}
+
+void iupacCommitCapturedAtomLocants(int mol, const AtomLocantStrMap &locs) {
+    if (t_atomLocantCapture && t_atomLocantCaptureMol == mol) {
+        *t_atomLocantCapture = locs;
+    }
+}
+
 ScopedNOxideMask::ScopedNOxideMask(int currentMol)
     : prevIdx(t_activeNOxideIndigoIdx), prevMol(t_activeNOxideMol) {
     if (prevIdx >= 0 && currentMol != prevMol) {
@@ -209,7 +235,7 @@ QString iupacFormatMononuclearPrefix(const std::map<QString, int> &subCounts) {
 QString iupacNameSimpleBranch(const Graph &g, int rootIdx, int parentIdx,
                               const std::vector<std::set<int>> &rings,
                               const std::set<int> &forbidden, int mol) {
-    return nameBranchGraph(g, rootIdx, parentIdx, rings, forbidden, {}, nullptr, mol);
+    return nameBranchGraph({g, rootIdx, parentIdx, rings, forbidden, {}, nullptr, mol});
 }
 
 IupacResult iupacGenerateNameDemotingRingAtom(int mol, int demoteIndigoIdx) {
@@ -260,13 +286,13 @@ QString iupacNameSection4ChainParent(const Section4ChainParentQuery &q) {
     const auto &rings = q.rings ? *q.rings : emptyRings;
     const auto &atomCIP = q.stereo ? q.stereo->atomCIP : emptyAtomCIP;
     const auto &bondCIP = q.stereo ? q.stereo->bondCIP : emptyBondCIP;
-    return nameAcyclicChainParentWithSubstituents(
+    return nameAcyclicChainParentWithSubstituents({
         q.g, q.seedCarbons, q.principalCarbons, q.excludeNodes, q.extraSubstituents,
         toInternalGroupType(q.kind), -1, q.mol, rings, atomCIP,
         q.stereo ? q.stereo->handledAtoms : nullptr,
         bondCIP,
         q.stereo ? q.stereo->handledBonds : nullptr,
-        q.outNodeLocants);
+        q.outNodeLocants});
 }
 
 QString iupacNameSection4Branch(const Section4BranchQuery &q) {
@@ -276,11 +302,11 @@ QString iupacNameSection4Branch(const Section4BranchQuery &q) {
     const auto &rings = q.rings ? *q.rings : emptyRings;
     const auto &atomCIP = q.stereo ? q.stereo->atomCIP : emptyAtomCIP;
     const auto &bondCIP = q.stereo ? q.stereo->bondCIP : emptyBondCIP;
-    return nameBranchGraph(
+    return nameBranchGraph({
         q.g, q.rootIdx, q.parentIdx, rings, q.forbiddenNodes, atomCIP,
         q.stereo ? q.stereo->handledAtoms : nullptr,
         q.mol, bondCIP,
-        q.stereo ? q.stereo->handledBonds : nullptr);
+        q.stereo ? q.stereo->handledBonds : nullptr});
 }
 
 QString iupacNameAmineCandidateSub(const Graph &g, int attachC, int nei,
@@ -292,7 +318,7 @@ QString iupacNameAmineCandidateSub(const Graph &g, int attachC, int nei,
             FusedRingSubQuery{g, attachC, nei, candComp, rings, mol, false});
     }
     if (sName.isEmpty()) {
-        sName = nameBranchGraph(g, nei, attachC, rings, candComp, {}, nullptr, mol);
+        sName = nameBranchGraph({g, nei, attachC, rings, candComp, {}, nullptr, mol});
     }
     return sName;
 }

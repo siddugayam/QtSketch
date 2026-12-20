@@ -287,8 +287,8 @@ bool iupacCollectAcyclicChainSubstituents(const FusedRuntimeEnv &env, const Acyc
                         QString alkylName;
                         if ((sulfoxideSulfurs.count(nei) || sulfoneSulfurs.count(nei)) &&
                             isTerminalSulfonylAlkylCarbon(g, alkylNei, nei)) {
-                            alkylName = nameAcyclicChainParentWithSubstituents(g, {alkylNei}, {alkylNei}, {nei}, {}, GroupType::NONE, -1, mol,
-                                                                               allSSSRRings, stereoByGraphId, &handledBranchStereoIds, branchBondStereo, &handledBranchBonds);
+                            alkylName = nameAcyclicChainParentWithSubstituents({g, {alkylNei}, {alkylNei}, {nei}, {}, GroupType::NONE, -1, mol,
+                                                                               allSSSRRings, stereoByGraphId, &handledBranchStereoIds, branchBondStereo, &handledBranchBonds});
                         }
                         if (alkylName.isEmpty()) {
                             alkylName = nameSubstituentSubtree(alkylNei, nei, sForbidden, acycSubCtx);
@@ -316,7 +316,7 @@ bool iupacCollectAcyclicChainSubstituents(const FusedRuntimeEnv &env, const Acyc
                     if (alkylNei != -1) {
                         std::set<int> sForbidden = chainSet;
                         sForbidden.insert(nei);
-                        QString alkylName = nameBranchGraph(g, alkylNei, nei, allSSSRRings, sForbidden, stereoByGraphId, &handledBranchStereoIds, mol, branchBondStereo);
+                        QString alkylName = nameBranchGraph({g, alkylNei, nei, allSSSRRings, sForbidden, stereoByGraphId, &handledBranchStereoIds, mol, branchBondStereo});
                         if (alkylName.isEmpty()) { st.earlyResult = IupacResult{false, "", "Unrecognized or unsupported substituent."}; return false; }
                         alkylName += selenoxideSeleniums.count(nei) ? "seleninyl" : "selenonyl";
                         locantSubstituents[locant].append(alkylName);
@@ -329,7 +329,7 @@ bool iupacCollectAcyclicChainSubstituents(const FusedRuntimeEnv &env, const Acyc
                     if (alkylNei != -1) {
                         std::set<int> sForbidden = chainSet;
                         sForbidden.insert(nei);
-                        QString alkylName = nameBranchGraph(g, alkylNei, nei, allSSSRRings, sForbidden, stereoByGraphId, &handledBranchStereoIds, mol, branchBondStereo);
+                        QString alkylName = nameBranchGraph({g, alkylNei, nei, allSSSRRings, sForbidden, stereoByGraphId, &handledBranchStereoIds, mol, branchBondStereo});
                         if (alkylName.isEmpty()) { st.earlyResult = IupacResult{false, "", "Unrecognized or unsupported substituent."}; return false; }
                         alkylName += telluroxideTelluriums.count(nei) ? "tellurinyl" : "telluronyl";
                         locantSubstituents[locant].append(alkylName);

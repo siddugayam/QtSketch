@@ -192,6 +192,7 @@ NSubstituentPrefixResult iupacTryBuildPrincipalNSubPrefixImpl(
         int parentLocant = -1;
     };
     std::vector<NSubGroup> substitutedGroups;
+    std::map<int, std::vector<std::vector<QString>>> siteSubsByPc;
 
     auto resolvePrincipalLocant = [&](int pc) -> int {
         if (!parentLocantMap) return -1;
@@ -270,6 +271,7 @@ NSubstituentPrefixResult iupacTryBuildPrincipalNSubPrefixImpl(
                 return alphabetizationKey(a).toLower() < alphabetizationKey(b).toLower();
             });
             grp.minAlphaKey = alphabetizationKey(grp.subs[0]).toLower();
+            siteSubsByPc[pc].push_back(grp.subs);
             substitutedGroups.push_back(std::move(grp));
         }
     }
@@ -313,8 +315,10 @@ NSubstituentPrefixResult iupacTryBuildPrincipalNSubPrefixImpl(
                     (substitutedGroups.size() == principalCarbons.size() &&
                      distinctLocs.size() == principalCarbons.size() &&
                      allSameSubs);
+                for (auto &skv : siteSubsByPc) std::sort(skv.second.begin(), skv.second.end());
                 if (!everySiteIdenticallySubstituted &&
-                    !parentPrincipalSitesAreEquivalent(g, mol, principalCarbons, ringNodeSet, winningType, allSSSRRings)) {
+                    !parentPrincipalSitesAreEquivalent(PrincipalSiteEquivQuery{
+                        g, mol, principalCarbons, ringNodeSet, winningType, allSSSRRings, siteSubsByPc})) {
                     useLocantSuperscript = true;
                 }
             }

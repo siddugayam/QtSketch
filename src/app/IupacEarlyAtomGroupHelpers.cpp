@@ -2,21 +2,20 @@
 #include "IupacSpecialtyFunctionalNamer.h"
 #include "indigo.h"
 #include "indigo-inchi.h"
-#include <cstring>
 #include <cctype>
 
 namespace iupac_core {
 
 QString getInchiKeyForMol(int mol) {
     const char* inchi = indigoInchiGetInchi(mol);
-    if (inchi && strlen(inchi) > 0) {
+    if (inchi && inchi[0] != '\0') {
         // Must copy InChI string to QString first, as the pointer from indigoInchiGetInchi
         // may point to a buffer that gets overwritten by subsequent Indigo calls
         QString inchiQt = QString::fromUtf8(inchi);
         QByteArray inchiBa = inchiQt.toUtf8();
         const char* inchikey = indigoInchiGetInchiKey(inchiBa.constData());
-        if (inchikey && strlen(inchikey) > 0) {
-            return QString(inchikey);
+        if (inchikey && inchikey[0] != '\0') {
+            return QString::fromUtf8(inchikey);
         }
     }
     return QString();

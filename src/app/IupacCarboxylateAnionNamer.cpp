@@ -139,6 +139,7 @@ bool tryNameMixedOxyAcidAlkoxideAnion(int mol, int chargedAtomCount, IupacResult
     std::vector<int> mixedOxyAcidOIndices;
     std::vector<int> mixedAlkoxideOIndices;
     bool mixedOk = true;
+    bool hasDeprotMixedCarbonyl = false;
     const int itMix = indigoIterateAtoms(mol);
     if (itMix >= 0) {
         int ah = 0;
@@ -150,6 +151,15 @@ bool tryNameMixedOxyAcidAlkoxideAnion(int mol, int chargedAtomCount, IupacResult
                 mixedAllOIndices.push_back(oIdx);
                 if (isOxyAcidAnionOxygen(ah)) {
                     mixedOxyAcidOIndices.push_back(oIdx);
+                    const int oxNeiIt = indigoIterateNeighbors(ah);
+                    if (oxNeiIt >= 0) {
+                        const int oxNb = indigoNext(oxNeiIt);
+                        if (oxNb > 0) {
+                            if (indigoAtomicNumber(oxNb) == 6) hasDeprotMixedCarbonyl = true;
+                            indigoFree(oxNb);
+                        }
+                        indigoFree(oxNeiIt);
+                    }
                 } else {
                     const int neiIt = indigoIterateNeighbors(ah);
                     bool singleC = false;
@@ -210,8 +220,13 @@ bool tryNameMixedOxyAcidAlkoxideAnion(int mol, int chargedAtomCount, IupacResult
             workNm = nextNm;
         }
         if (convOk) {
-            const QString finalAnion = neutralAcidOrAlcoholToAnionName(
-                workNm, static_cast<int>(mixedOxyAcidOIndices.size()));
+            QString finalAnion = applyOxyAcidAnionList(clMix, workNm, mixedOxyAcidOIndices);
+            if (finalAnion.isEmpty() &&
+                (hasDeprotMixedCarbonyl || (!workNm.endsWith(QLatin1String("oic acid")) &&
+                                            !workNm.endsWith(QLatin1String("carboxylic acid"))))) {
+                finalAnion = neutralAcidOrAlcoholToAnionName(
+                    workNm, static_cast<int>(mixedOxyAcidOIndices.size()));
+            }
             if (!finalAnion.isEmpty() && hasBalancedDelimiters(finalAnion)) {
                 indigoFree(clMix);
                 outRes = {true, finalAnion + QString("(%1-)").arg(chargedAtomCount), QString()};
@@ -265,8 +280,20 @@ bool tryNameStandaloneCarboxylateOrMixedAnion(int mol, IupacResult &outRes) {
     }
 
     bool allCarboxylate = true;
+    bool hasDeprotCarbonyl = false;
+    std::vector<int> oxyAcidOIndices;
     for (int chargedOxygenAtom : chargedOxygenAtoms) {
         if (!isOxyAcidAnionOxygen(chargedOxygenAtom)) allCarboxylate = false;
+        oxyAcidOIndices.push_back(indigoIndex(chargedOxygenAtom));
+        const int nIt = indigoIterateNeighbors(chargedOxygenAtom);
+        if (nIt >= 0) {
+            const int nb = indigoNext(nIt);
+            if (nb > 0) {
+                if (indigoAtomicNumber(nb) == 6) hasDeprotCarbonyl = true;
+                indigoFree(nb);
+            }
+            indigoFree(nIt);
+        }
         indigoFree(chargedOxygenAtom);
     }
 
@@ -309,19 +336,27 @@ bool tryNameStandaloneCarboxylateOrMixedAnion(int mol, IupacResult &outRes) {
 
     indigoAromatize(cloned);
     const IupacResult neutralRes = IupacNamer::generateName(cloned);
-    indigoFree(cloned);
-
     if (!neutralRes.success) {
+        indigoFree(cloned);
         outRes = {false, QString(), QStringLiteral("Cannot name the neutral acid for anion: ") + neutralRes.error};
         return true;
     }
 
     if (neutralRes.name == QLatin1String("phosphonoformic acid") &&
         tryNamePhosphonoformateSpecial(mol, outRes)) {
+        indigoFree(cloned);
         return true;
     }
 
-    QString anionName = neutralAcidOrAlcoholToAnionName(neutralRes.name, anionCount);
+    QString anionName;
+    if (!hasDeprotCarbonyl &&
+        (neutralRes.name.endsWith(QLatin1String("oic acid")) ||
+         neutralRes.name.endsWith(QLatin1String("carboxylic acid")))) {
+        anionName = applyOxyAcidAnionList(cloned, neutralRes.name, oxyAcidOIndices);
+    } else {
+        anionName = neutralAcidOrAlcoholToAnionName(neutralRes.name, anionCount);
+    }
+    indigoFree(cloned);
     if (anionName.isEmpty()) {
         outRes = {false, QString(), QStringLiteral("Failed to generate anion name for carboxylate.")};
         return true;

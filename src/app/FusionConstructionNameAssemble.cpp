@@ -130,7 +130,7 @@ static bool buildJunctionDetailMap(
         const auto &j = tree.junctions[ji];
         auto [host, att] = fcSelectHostAndAtt(tree, j.comp1, j.comp2, true);
         auto [u, v] = fcFindJunctionEndpoints(j);
-        if (u == -1 || v == -1) continue;
+        if (u == -1 || v == -1) return false;
 
         const auto &hostNum = plan.allCompNumberings[host][plan.bestConfig[host]];
         const auto &attNum = plan.allCompNumberings[att][plan.bestConfig[att]];
@@ -156,21 +156,25 @@ static bool buildJunctionDetailMap(
         QString periAttLocants;
         if (j.sharedBonds.size() >= 2) {
             IntVec path = fcBuildOrientedPeriPath(j, hostNum, attNum);
-            if (path.size() >= 2) {
-                QStringList aLocList;
-                for (int pAtom : path) {
-                    if (attNum.atomLocants.count(pAtom)) {
-                        const QString &rawLoc = attNum.atomLocants.at(pAtom);
-                        if (fcIsFusionCarbonLocant(rawLoc, g.nodes[pAtom].atomicNumber)) continue;
-                        aLocList.append(fcAddPrimesToLocant(rawLoc, totalPrimes));
-                    }
-                }
-                periAttLocants = aLocList.join(",");
-                for (size_t pi = 0; pi + 1 < path.size(); ++pi) {
-                    EdgePair bKey{std::min(path[pi], path[pi + 1]), std::max(path[pi], path[pi + 1])};
-                    if (hostNum.bondLetters.count(bKey)) periParentLetters += hostNum.bondLetters.at(bKey);
+            if (path.size() != j.sharedBonds.size() + 1) return false;
+            QStringList aLocList;
+            for (int pAtom : path) {
+                if (attNum.atomLocants.count(pAtom)) {
+                    const QString &rawLoc = attNum.atomLocants.at(pAtom);
+                    if (fcIsFusionCarbonLocant(rawLoc, g.nodes[pAtom].atomicNumber)) continue;
+                    aLocList.append(fcAddPrimesToLocant(rawLoc, totalPrimes));
                 }
             }
+            periAttLocants = aLocList.join(",");
+            size_t foundPeriBonds = 0;
+            for (size_t pi = 0; pi + 1 < path.size(); ++pi) {
+                EdgePair bKey{std::min(path[pi], path[pi + 1]), std::max(path[pi], path[pi + 1])};
+                if (hostNum.bondLetters.count(bKey)) {
+                    periParentLetters += hostNum.bondLetters.at(bKey);
+                    foundPeriBonds++;
+                }
+            }
+            if (foundPeriBonds != j.sharedBonds.size()) periParentLetters.clear();
         }
 
         if (isHostParent) {

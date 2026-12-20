@@ -176,8 +176,8 @@ QString nameSubstituentSubtree(
 
         if (subName.isEmpty()) {
             usedBranchGraphFallback = true;
-            subName = nameBranchGraph(g, rootIdx, parentIdx, ctx.allIndependentRings, forbiddenNodes,
-                                      ctx.stereoByGraphId, ctx.handledBranchStereoIds, ctx.mol, bondStereo, ctx.handledBranchBonds);
+            subName = nameBranchGraph({g, rootIdx, parentIdx, ctx.allIndependentRings, forbiddenNodes,
+                                      ctx.stereoByGraphId, ctx.handledBranchStereoIds, ctx.mol, bondStereo, ctx.handledBranchBonds});
         }
     } else if (nZ == 5) {
         int sglO_OH = 0;
@@ -204,9 +204,9 @@ QString nameSubstituentSubtree(
             SpecialtyNamerContext bSpecCtx{
                 g, ctx.mol, ctx.allIndependentRings,
                 [&](int rIdx, int pIdx, const std::set<int> &forb) -> QString {
-                    QString res = nameBranchGraph(g, rIdx, pIdx, ctx.allIndependentRings, forb,
+                    QString res = nameBranchGraph({g, rIdx, pIdx, ctx.allIndependentRings, forb,
                                                   ctx.stereoByGraphId, ctx.handledBranchStereoIds,
-                                                  ctx.mol, bondStereo, ctx.handledBranchBonds);
+                                                  ctx.mol, bondStereo, ctx.handledBranchBonds});
                     if (res.isEmpty()) res = nameSubstituentSubtree(rIdx, pIdx, forb, ctx);
                     return res;
                 }
@@ -215,8 +215,8 @@ QString nameSubstituentSubtree(
         }
         if (subName.isEmpty()) {
             usedBranchGraphFallback = true;
-            subName = nameBranchGraph(g, rootIdx, parentIdx, ctx.allIndependentRings, forbiddenNodes,
-                                      ctx.stereoByGraphId, ctx.handledBranchStereoIds, ctx.mol, bondStereo, ctx.handledBranchBonds);
+            subName = nameBranchGraph({g, rootIdx, parentIdx, ctx.allIndependentRings, forbiddenNodes,
+                                      ctx.stereoByGraphId, ctx.handledBranchStereoIds, ctx.mol, bondStereo, ctx.handledBranchBonds});
         }
     } else if (nZ == 15) {
         int dblO = 0, dblS = 0, sglO_OH = 0;
@@ -265,8 +265,32 @@ QString nameSubstituentSubtree(
                 }
             }
             if (pOk && pSubs.size() == 2) {
-                std::sort(pSubs.begin(), pSubs.end(), [](const QString &a, const QString &b) {
-                    return alphabetizationKey(a).toLower() < alphabetizationKey(b).toLower();
+                auto leadLocants = [](const QString &s) {
+                    int idx = 0;
+                    while (idx < s.size() && (s[idx] == '(' || s[idx] == '[' || s[idx] == '{')) ++idx;
+                    static const QRegularExpression reSt(
+                        QStringLiteral("^\\(\\d*[RSEZrsez](?:,\\d*[RSEZrsez])*\\)-?"));
+                    const auto sm = reSt.match(s.mid(idx));
+                    if (sm.hasMatch()) idx += sm.capturedLength();
+                    while (idx < s.size() && (s[idx] == '(' || s[idx] == '[' || s[idx] == '{')) ++idx;
+                    std::vector<int> locs;
+                    static const QRegularExpression reLoc(QStringLiteral("^(\\d+(?:,\\d+)*)-"));
+                    const auto lm = reLoc.match(s.mid(idx));
+                    if (lm.hasMatch()) {
+                        for (const QString &p : lm.captured(1).split(',')) locs.push_back(p.toInt());
+                    }
+                    return locs;
+                };
+                std::sort(pSubs.begin(), pSubs.end(), [&](const QString &a, const QString &b) {
+                    const QString ka = alphabetizationKey(a).toLower();
+                    const QString kb = alphabetizationKey(b).toLower();
+                    if (ka != kb) return ka < kb;
+                    const auto la = leadLocants(a), lb = leadLocants(b);
+                    if (la != lb) {
+                        if (la.empty() != lb.empty()) return la.empty();
+                        return la < lb;
+                    }
+                    return a < b;
                 });
                 QString lig;
                 if (pSubs[0] == pSubs[1]) {
@@ -308,8 +332,8 @@ QString nameSubstituentSubtree(
         }
         if (subName.isEmpty()) {
             usedBranchGraphFallback = true;
-            subName = nameBranchGraph(g, rootIdx, parentIdx, ctx.allIndependentRings, forbiddenNodes,
-                                      ctx.stereoByGraphId, ctx.handledBranchStereoIds, ctx.mol, bondStereo, ctx.handledBranchBonds);
+            subName = nameBranchGraph({g, rootIdx, parentIdx, ctx.allIndependentRings, forbiddenNodes,
+                                      ctx.stereoByGraphId, ctx.handledBranchStereoIds, ctx.mol, bondStereo, ctx.handledBranchBonds});
         }
     } else if (nZ == 33) {
         int dblO = 0, sglO_OH = 0;
@@ -331,8 +355,8 @@ QString nameSubstituentSubtree(
         }
         if (subName.isEmpty()) {
             usedBranchGraphFallback = true;
-            subName = nameBranchGraph(g, rootIdx, parentIdx, ctx.allIndependentRings, forbiddenNodes,
-                                      ctx.stereoByGraphId, ctx.handledBranchStereoIds, ctx.mol, bondStereo, ctx.handledBranchBonds);
+            subName = nameBranchGraph({g, rootIdx, parentIdx, ctx.allIndependentRings, forbiddenNodes,
+                                      ctx.stereoByGraphId, ctx.handledBranchStereoIds, ctx.mol, bondStereo, ctx.handledBranchBonds});
         }
     } else if ((nZ == 9 || nZ == 17 || nZ == 35 || nZ == 53) &&
                g.nodes[rootIdx].neighbors.size() == 1 && order == 1) {
@@ -353,8 +377,8 @@ QString nameSubstituentSubtree(
     } else if (iupacTrySubtreeSulfurOxoFallback(stepEnv, subName)) {
     } else {
         usedBranchGraphFallback = true;
-        subName = nameBranchGraph(g, rootIdx, parentIdx, ctx.allIndependentRings, forbiddenNodes,
-                                  ctx.stereoByGraphId, ctx.handledBranchStereoIds, ctx.mol, bondStereo, ctx.handledBranchBonds);
+        subName = nameBranchGraph({g, rootIdx, parentIdx, ctx.allIndependentRings, forbiddenNodes,
+                                  ctx.stereoByGraphId, ctx.handledBranchStereoIds, ctx.mol, bondStereo, ctx.handledBranchBonds});
     }
 
     if (!subName.isEmpty() && usedBranchGraphFallback) {
@@ -372,9 +396,9 @@ QString nameSubstituentSubtree(
             bool hadParens = subName.startsWith("(") && subName.endsWith(")");
             std::set<int> localHandledStereo;
             std::set<int> &handledStereoTarget = ctx.handledBranchStereoIds ? *ctx.handledBranchStereoIds : localHandledStereo;
-            QString branchStereo = formatBranchStereoPrefix(
+            QString branchStereo = formatBranchStereoPrefix({
                 g, rootIdx, parentIdx, ctx.stereoByGraphId, handledStereoTarget,
-                ctx.allIndependentRings, bondStereo, ctx.handledBranchBonds);
+                ctx.allIndependentRings, bondStereo, ctx.handledBranchBonds});
             if (!branchStereo.isEmpty()) {
                 QString inner = hadParens ? subName.mid(1, subName.length() - 2) : subName;
                 subName = QString("[%1%2]").arg(branchStereo, inner);

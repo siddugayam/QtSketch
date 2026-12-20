@@ -51,6 +51,9 @@ FunctionalGroupClassification iupacClassifyFunctionalGroupsImpl(const ClassifyFG
     std::map<int, int> &carbonImine = result.carbonImine;
     bool hasDeferredOximeEarlyExit = false;
 
+    std::set<int> allSSSRNodesScan;
+    for (const auto &r : allSSSRRings) allSSSRNodesScan.insert(r.begin(), r.end());
+
     for (size_t i = 0; i < g.nodes.size(); ++i) {
         const GraphNode &node = g.nodes[i];
         if (node.atomicNumber == 6) {
@@ -64,8 +67,6 @@ FunctionalGroupClassification iupacClassifyFunctionalGroupsImpl(const ClassifyFG
                 }
                 if (hcDoubleN && hcDoubleOorS) continue; // heterocumulene carbon of an isocyanate/isothiocyanate substituent, not a principal-group carbon itself
             }
-            std::set<int> allSSSRNodesScan;
-            for (const auto &r : allSSSRRings) allSSSRNodesScan.insert(r.begin(), r.end());
             std::vector<int> doubleO, singleO, singleN, tripleN, halogens, doubleS, doubleN;
             std::vector<int> pseudohalides; // azide/isocyanate/isothiocyanate nitrogen
 

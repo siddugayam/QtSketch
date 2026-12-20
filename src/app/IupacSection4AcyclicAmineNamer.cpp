@@ -39,8 +39,9 @@ struct AcyclicAmineParentChoice {
     int bestLen = 0;
     int bestUnsat = -1;
     int bestLoc = INT_MAX;
-    int bestSubCount = INT_MAX;
-    QStringList bestSubNames;
+    int bestSubCount = -1;
+    std::vector<int> bestSubLocs;
+    std::vector<std::pair<QString, int>> bestAlphaSubs;
 };
 
 int selectBestAcyclicAmineCarbon(const Section4Env &env,
@@ -56,23 +57,6 @@ int selectBestAcyclicAmineCarbon(const Section4Env &env,
         collectAcyclicChainPaths(st, cNei);
         const auto &pathsFromNei = st.pathsFromNei;
 
-        std::set<int> candComp;
-        for (const auto &p : pathsFromNei) {
-            for (int u : p) candComp.insert(u);
-        }
-        int candSubCount = 0;
-        QStringList candSubNames;
-        for (int u : candComp) {
-            for (int nei : g.nodes[u].neighbors) {
-                if (nei == nNode || candComp.count(nei) || g.nodes[nei].atomicNumber == 1) continue;
-                candSubCount++;
-                QString sName = iupacNameAmineCandidateSub(g, u, nei, candComp, sssrRings, env.mol);
-                if (sName.isEmpty()) sName = QString::number(g.nodes[nei].atomicNumber);
-                candSubNames.append(sName);
-            }
-        }
-        std::sort(candSubNames.begin(), candSubNames.end());
-
         std::vector<std::vector<int>> fullChains = pathsFromNei;
         for (size_t i = 0; i < pathsFromNei.size(); ++i) {
             for (size_t j = i + 1; j < pathsFromNei.size(); ++j) {
@@ -86,7 +70,6 @@ int selectBestAcyclicAmineCarbon(const Section4Env &env,
             }
         }
 
-        int candMaxLen = 0, candMaxUnsat = -1, candMinLoc = INT_MAX;
         for (const auto &ch : fullChains) {
             const int len = static_cast<int>(ch.size());
             int unsat = 0;
@@ -99,36 +82,45 @@ int selectBestAcyclicAmineCarbon(const Section4Env &env,
                     }
                 }
             }
-            int locInChain = 1;
-            for (size_t i = 0; i < ch.size(); ++i) {
-                if (ch[i] == cNei) {
-                    locInChain = std::min(static_cast<int>(i + 1), len - static_cast<int>(i));
-                    break;
+            const std::set<int> chSet(ch.begin(), ch.end());
+            std::vector<std::vector<int>> dirs = {ch};
+            if (len > 1) {
+                std::vector<int> rev = ch;
+                std::reverse(rev.begin(), rev.end());
+                if (rev != ch) dirs.push_back(std::move(rev));
+            }
+            for (const auto &dCh : dirs) {
+                int amineLoc = 1;
+                std::vector<int> subLocs;
+                std::vector<std::pair<int, int>> subAtt;
+                for (int i = 0; i < len; ++i) {
+                    const int u = dCh[i];
+                    if (u == cNei) amineLoc = i + 1;
+                    for (int nei : g.nodes[u].neighbors) {
+                        if (nei == nNode || chSet.count(nei) || g.nodes[nei].atomicNumber == 1) continue;
+                        subLocs.push_back(i + 1);
+                        subAtt.push_back({u, nei});
+                    }
+                }
+                const int subCount = static_cast<int>(subLocs.size());
+                const auto candKey = std::make_tuple(-len, -unsat, amineLoc, -subCount, subLocs);
+                const auto bestKey = std::make_tuple(-best.bestLen, -best.bestUnsat, best.bestLoc,
+                                                     -best.bestSubCount, best.bestSubLocs);
+                if (best.bestC != -1 && bestKey < candKey) continue;
+                std::set<int> chForb = chSet;
+                chForb.insert(nNode);
+                std::vector<std::pair<QString, int>> alphaSubs;
+                for (size_t si = 0; si < subAtt.size(); ++si) {
+                    QString sName = iupacNameAmineCandidateSub(
+                        g, subAtt[si].first, subAtt[si].second, chForb, sssrRings, env.mol);
+                    if (sName.isEmpty()) sName = QString::number(g.nodes[subAtt[si].second].atomicNumber);
+                    alphaSubs.push_back({alphabetizationKey(sName).toLower(), subLocs[si]});
+                }
+                std::sort(alphaSubs.begin(), alphaSubs.end());
+                if (best.bestC == -1 || candKey < bestKey || alphaSubs < best.bestAlphaSubs) {
+                    best = {cNei, len, unsat, amineLoc, subCount, std::move(subLocs), std::move(alphaSubs)};
                 }
             }
-            if (len > candMaxLen) {
-                candMaxLen = len;
-                candMaxUnsat = unsat;
-                candMinLoc = locInChain;
-            } else if (len == candMaxLen) {
-                if (unsat > candMaxUnsat) {
-                    candMaxUnsat = unsat;
-                    candMinLoc = locInChain;
-                } else if (unsat == candMaxUnsat && locInChain < candMinLoc) {
-                    candMinLoc = locInChain;
-                }
-            }
-        }
-
-        if (best.bestC == -1 ||
-            std::make_tuple(-candMaxLen, -candMaxUnsat, candMinLoc, -candSubCount, candSubNames) <
-            std::make_tuple(-best.bestLen, -best.bestUnsat, best.bestLoc, -best.bestSubCount, best.bestSubNames)) {
-            best.bestC = cNei;
-            best.bestLen = candMaxLen;
-            best.bestUnsat = candMaxUnsat;
-            best.bestLoc = candMinLoc;
-            best.bestSubCount = candSubCount;
-            best.bestSubNames = candSubNames;
         }
     }
     return best.bestC;

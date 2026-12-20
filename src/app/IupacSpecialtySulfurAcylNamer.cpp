@@ -44,7 +44,7 @@ bool hasCleanMolState(int mol, const std::set<int> &allowedChargedIndigo) {
     if (aIt < 0) return false;
     bool ok = true;
     int ah = 0;
-    while ((ah = indigoNext(aIt)) != 0) {
+    while ((ah = indigoNext(aIt)) > 0) {
         int rad = 0, chg = 0;
         if (indigoGetRadicalElectrons(ah, &rad) == 1 && rad > 0) ok = false;
         if (indigoIsotope(ah) > 0) ok = false;
@@ -52,6 +52,7 @@ bool hasCleanMolState(int mol, const std::set<int> &allowedChargedIndigo) {
         indigoFree(ah);
         if (!ok) break;
     }
+    if (ah < 0) ok = false;
     indigoFree(aIt);
     return ok;
 }
@@ -101,20 +102,25 @@ QString buildProxyParentName(int mol,
     const int aHandle = indigoGetAtom(probe, g.nodes[anchorNode].indigoIdx);
     if (aHandle < 0) { indigoFree(probe); return QString(); }
     std::sort(remIndigo.begin(), remIndigo.end());
-    if (!remIndigo.empty()) indigoRemoveAtoms(probe, static_cast<int>(remIndigo.size()), remIndigo.data());
-    const int newO = indigoAddAtom(probe, "O");
-    const int newN = asAmide ? indigoAddAtom(probe, "N") : -1;
-    if (newO < 0 || (asAmide && newN < 0)) {
-        if (newO >= 0) indigoFree(newO);
-        if (newN >= 0) indigoFree(newN);
+    if (!remIndigo.empty() &&
+        indigoRemoveAtoms(probe, static_cast<int>(remIndigo.size()), remIndigo.data()) < 0) {
         indigoFree(aHandle);
         indigoFree(probe);
         return QString();
     }
-    indigoAddBond(aHandle, newO, asAmide ? 2 : 1);
-    indigoFree(newO);
-    if (asAmide) { indigoAddBond(aHandle, newN, 1); indigoFree(newN); }
+    const int newO = indigoAddAtom(probe, "O");
+    const int newN = asAmide ? indigoAddAtom(probe, "N") : -1;
+    const int bO = (newO >= 0) ? indigoAddBond(aHandle, newO, asAmide ? 2 : 1) : -1;
+    const int bN = (asAmide && newN >= 0 && bO >= 0) ? indigoAddBond(aHandle, newN, 1) : -1;
+    if (bO >= 0) indigoFree(bO);
+    if (bN >= 0) indigoFree(bN);
+    if (newO >= 0) indigoFree(newO);
+    if (newN >= 0) indigoFree(newN);
     indigoFree(aHandle);
+    if (bO < 0 || (asAmide && bN < 0)) {
+        indigoFree(probe);
+        return QString();
+    }
     indigoAromatize(probe);
     const IupacResult res = IupacNamer::generateName(probe);
     indigoFree(probe);
@@ -407,11 +413,11 @@ bool tryNameCarboximidoylHalide(const SpecialtyNamerContext &ctx, IupacResult &o
         return false;
     }
     static const QString kImidoylTailRegex = QStringLiteral(
-        "((?:bicyclo\\[[^\\]]+\\]|spiro\\[[^\\]]+\\]|"
-        "cyclo(?:prop|but|pent|hex|hept|oct|non|dec|undec|dodec)(?:an|a-\\d[\\d,]*-(?:di|tri|tetra)?(?:en|yn)|-\\d+-(?:en|yn)|en|yn)e?|"
-        "benzene|naphthalene|anthracene|phenanthrene|indene|fluorene|pyrene|azulene|"
+        "((?:cyclo(?:prop|but|pent|hex|hept|oct|non|dec|undec|dodec)(?:an|a-\\d[\\d,]*-(?:di|tri|tetra)?(?:en|yn)|-\\d+-(?:en|yn)|en|yn)e?|"
+        "benzene|naphthalene|anthracene|phenanthrene|indene|fluorene|pyrene|azulene|adamantane|"
         "pyridine|pyrimidine|pyrazine|pyridazine|thiophene|furan|1H-pyrrole|pyrrole|1H-pyrazole|1H-imidazole|"
         "1,3-thiazole|1,3-oxazole|1,2-oxazole|1,2-thiazole|quinoline|isoquinoline|1H-indole|indole|1-benzothiophene|1-benzofuran|"
+        "(?:(?:\\d+(?:,\\d+)*-(?:di|tri|tetra)?(?:oxa|thia|aza|arsa|phospha|sila)-?)*(?:(?:bi|tri|tetra)?cyclo\\[[^\\]]+\\]|(?:di|tri)?spiro\\[[^\\]]+\\]))?"
         "(?:meth|eth|prop|but|pent|hex|hept|oct|non|dec|undec|dodec|tridec|tetradec|pentadec|hexadec|heptadec|octadec|nonadec|icos)"
         "(?:an|a-\\d[\\d,]*-(?:di|tri|tetra)?(?:en|yn)|-\\d+-(?:en|yn)|en|yn)e?)"
         "(?:-\\d+-)?(?:carbox)?imidoyl)$");

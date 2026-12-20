@@ -39,7 +39,7 @@ Rows below are intentionally preserved because each name is either pinned in `te
 
 | Family | Example input | Name produced | Status / Pin |
 |---|---|---|---|
-| Retained fused names | `c1ccc2ccc3cccnc3c2c1` | phenanthridine | Golden-pinned in Row 1065 (with three phenanthrolines in Rows 1066–1068, phosphanthridine in Row 1054, and 3H-pyrrolizine in Row 1030). |
+| Retained fused names | `c1ccc2ccc3cccnc3c2c1` | phenanthridine | Golden-pinned in Row 1065 (with three phenanthrolines in Rows 1066–1068; 3H-pyrrolizine entries in Rows 889–890 have empty SMILES). |
 | Compound amino prefixes | `CN(CC)CCC(=O)O` | 3-ethyl(methyl)aminopropanoic acid | Golden-pinned in Row 261 (and related amino acid/ester pins). |
 | N-oxides | chlordiazepoxide | "… N-oxide" | Golden-pinned in Row 694 (unbranched monocyclic/minoxidil N-oxides include the locant, e.g. `3-oxide`). |
 | Acylamino written as "(R)amido" | `OC(=O)CCC1CCC(NC(=O)CCCl)CC1` | 3-{4-[(2-chloroethyl)amido]cyclohexyl}propanoic acid | Golden-pinned in Rows 13–14. |

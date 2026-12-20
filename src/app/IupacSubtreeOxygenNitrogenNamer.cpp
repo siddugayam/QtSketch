@@ -92,9 +92,9 @@ bool iupacTrySubtreeOxygenOrNitrogen(SubtreeStepEnv &env, QString &outSubName) {
         if (isChalcogenocyanateChalcogen(g, rootIdx, parentIdx)) {
             subName = chalcogenocyanatePrefixForZ(8);
         } else {
-            subName = tryNameAcyloxySubstituent(rootIdx, parentIdx, g, ctx.allIndependentRings, ctx.mol,
+            subName = tryNameAcyloxySubstituent({rootIdx, parentIdx, g, ctx.allIndependentRings, ctx.mol,
                                                   ctx.stereoByGraphId, ctx.handledBranchStereoIds,
-                                                  bondStereo, ctx.handledBranchBonds);
+                                                  bondStereo, ctx.handledBranchBonds});
         }
         if (subName.isEmpty() && g.nodes[rootIdx].neighbors.size() == 2) {
             int cAcyl = -1;
@@ -262,11 +262,11 @@ bool iupacTrySubtreeOxygenOrNitrogen(SubtreeStepEnv &env, QString &outSubName) {
     } else if (nZ == 7 && order == 1 && isAzideNitrogen(rootIdx, parentIdx, g)) {
         subName = "azido";
     } else if (nZ == 7 && order == 1 && isAzoNitrogen(rootIdx, parentIdx, g)) {
-        subName = tryNameDiazenylSubstituent(rootIdx, parentIdx, g, ctx.allIndependentRings, nextForbidden, ctx.mol,
-                                               ctx.stereoByGraphId, ctx.handledBranchStereoIds, bondStereo, ctx.handledBranchBonds);
+        subName = tryNameDiazenylSubstituent({rootIdx, parentIdx, g, ctx.allIndependentRings, nextForbidden, ctx.mol,
+                                               ctx.stereoByGraphId, ctx.handledBranchStereoIds, bondStereo, ctx.handledBranchBonds});
     } else if (nZ == 7 && order == 1 && isTriazenylNitrogen(rootIdx, parentIdx, g)) {
-        subName = tryNameTriazenylSubstituent(rootIdx, parentIdx, g, ctx.allIndependentRings, nextForbidden, ctx.mol,
-                                                 ctx.stereoByGraphId, ctx.handledBranchStereoIds, bondStereo, ctx.handledBranchBonds);
+        subName = tryNameTriazenylSubstituent({rootIdx, parentIdx, g, ctx.allIndependentRings, nextForbidden, ctx.mol,
+                                                 ctx.stereoByGraphId, ctx.handledBranchStereoIds, bondStereo, ctx.handledBranchBonds});
     } else if (nZ == 7 && order == 1 && isIsocyanateNitrogen(rootIdx, parentIdx, g)) {
         subName = isocyanateSubstituentPrefix(rootIdx, parentIdx, g);
     } else if (nZ == 7 && order == 1 && isNitroNitrogen(rootIdx, parentIdx, g)) {
@@ -283,11 +283,11 @@ bool iupacTrySubtreeOxygenOrNitrogen(SubtreeStepEnv &env, QString &outSubName) {
         }
         if (rootInRing) {
             env.usedBranchGraphFallback = true;
-            subName = nameBranchGraph(g, rootIdx, parentIdx, ctx.allIndependentRings, env.forbiddenNodes,
-                                      ctx.stereoByGraphId, ctx.handledBranchStereoIds, ctx.mol, bondStereo, ctx.handledBranchBonds);
+            subName = nameBranchGraph({g, rootIdx, parentIdx, ctx.allIndependentRings, env.forbiddenNodes,
+                                      ctx.stereoByGraphId, ctx.handledBranchStereoIds, ctx.mol, bondStereo, ctx.handledBranchBonds});
         } else {
-            subName = tryNameAmidoSubstituent(rootIdx, parentIdx, g, ctx.allIndependentRings, ctx.mol,
-                                              ctx.stereoByGraphId, ctx.handledBranchStereoIds, bondStereo, ctx.handledBranchBonds, nextForbidden);
+            subName = tryNameAmidoSubstituent({rootIdx, parentIdx, g, ctx.allIndependentRings, ctx.mol,
+                                              ctx.stereoByGraphId, ctx.handledBranchStereoIds, bondStereo, ctx.handledBranchBonds, nextForbidden});
             if (subName.isEmpty()) {
                 subName = tryNameSulfonamidoSubstituent(rootIdx, parentIdx, nextForbidden, ctx);
             }
@@ -419,8 +419,8 @@ bool iupacTrySubtreeOxygenOrNitrogen(SubtreeStepEnv &env, QString &outSubName) {
                     }
                 }
                 if (subName.isEmpty()) {
-                    subName = nameAmineSubstituentPrefix(rootIdx, parentIdx, g, ctx.allIndependentRings, nextForbidden, ctx.mol,
-                                                         ctx.stereoByGraphId, ctx.handledBranchStereoIds, bondStereo, ctx.handledBranchBonds);
+                    subName = nameAmineSubstituentPrefix({rootIdx, parentIdx, g, ctx.allIndependentRings, nextForbidden, ctx.mol,
+                                                         ctx.stereoByGraphId, ctx.handledBranchStereoIds, bondStereo, ctx.handledBranchBonds});
                     if (subName.isEmpty()) {
                         if (ctx.outErr) *ctx.outErr = true;
                         outSubName = QString();

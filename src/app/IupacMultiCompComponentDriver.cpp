@@ -266,9 +266,9 @@ std::optional<IupacResult> iupacTryNameMultiComponentRingSystem(const FusedRunti
                             for (size_t k = 0; k < isolatedAttachPairs.size(); ++k) {
                                 int attachReal = isolatedAttachPairs[k].first;
                                 int attachIso = isolatedAttachPairs[k].second;
-                                QString subName = nameRingAsSubstituent(
+                                QString subName = nameRingAsSubstituent({
                                     g, isolatedGraphRings[k], attachIso, attachReal, allSSSRRings, realComponentGraphUnion,
-                                    stereoByGraphId, &isoHandledStereo, carbonSulfonamide, carbonSulfinamide, nullptr, mol, mcBondCIP, &isoHandledBonds);
+                                    stereoByGraphId, &isoHandledStereo, carbonSulfonamide, carbonSulfinamide, nullptr, mol, mcBondCIP, &isoHandledBonds});
                                 if (subName.isEmpty()) { namesOk = false; break; }
                                 if (graphBondOrder(g, attachReal, attachIso) == 2) {
                                     if (!convertAttachPrefixByBondOrder(subName, 2)) {
@@ -326,12 +326,14 @@ std::optional<IupacResult> iupacTryNameMultiComponentRingSystem(const FusedRunti
                     bool foundIsoTier = false;
                     size_t isoWinIdx = 0;
                     IupacResult bestIsoRes;
+                    AtomLocantStrMap bestIsoLocs;
                     bool haveBestIso = false;
                     int triedIso = 0;
                     for (size_t idx = 0; idx < candIsolatedRings.size(); ++idx) {
                         if (triedIso >= 8) break;
                         if (foundIsoTier && !sameIsoTier(candIsolatedRings[isoWinIdx], candIsolatedRings[idx])) break;
                         ++triedIso;
+                        AtomLocantTrialGuard locTrial(env.mol);
                         phase2ForcedHandledStereoIds.clear();
                         phase2ForcedHandledBranchBonds.clear();
                         phase2ForcedRingSubstituentNames.clear();
@@ -343,13 +345,18 @@ std::optional<IupacResult> iupacTryNameMultiComponentRingSystem(const FusedRunti
                                 foundIsoTier = true;
                                 isoWinIdx = idx;
                                 bestIsoRes = res;
+                                bestIsoLocs = std::move(locTrial.trialMap);
                                 haveBestIso = true;
                             } else if (res.name < bestIsoRes.name) {
                                 bestIsoRes = res;
+                                bestIsoLocs = std::move(locTrial.trialMap);
                             }
                         }
                     }
-                    if (haveBestIso) return bestIsoRes;
+                    if (haveBestIso) {
+                        iupacCommitCapturedAtomLocants(env.mol, bestIsoLocs);
+                        return bestIsoRes;
+                    }
     return std::nullopt;
 }
 

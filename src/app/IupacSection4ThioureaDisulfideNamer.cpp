@@ -263,13 +263,17 @@ bool tryNameSymmetricCarbamothioylDisulfide(const Section4Env &env, IupacResult 
             break;
         }
     }
-    if (sBr1 == -1 || sBr2 == -1) return false;
+    if (sBr1 == -1 || sBr2 == -1 || g.nodes[sBr2].neighbors.size() != 2 ||
+        g.nodes[sBr1].totalH != 0 || g.nodes[sBr2].totalH != 0) {
+        return false;
+    }
 
     auto extractCarbamothioylUnit = [&](int sBr, int otherSBr, int &outC, int &outN) -> bool {
         outC = -1;
         outN = -1;
-        for (int nb : g.nodes[sBr].neighbors) {
-            if (nb != otherSBr && g.nodes[nb].atomicNumber == 6) outC = nb;
+        for (size_t k = 0; k < g.nodes[sBr].neighbors.size(); ++k) {
+            const int nb = g.nodes[sBr].neighbors[k];
+            if (nb != otherSBr && g.nodes[sBr].bondOrders[k] == 1 && g.nodes[nb].atomicNumber == 6) outC = nb;
         }
         if (outC == -1 || g.nodes[outC].neighbors.size() != 3) return false;
         int dblS = -1;

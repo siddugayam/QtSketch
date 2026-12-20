@@ -173,7 +173,7 @@ std::optional<IupacResult> iupacTryNamePhase28_2PolycyclicRingAssembly(const Fus
                                             if (compNodes.count(nei) || nei == otherAttach || g.nodes[nei].atomicNumber == 1) continue;
                                             if (prep.ctx.handledExocyclicNeighbors.count(nei)) continue;
                                             QString sName = iupacNameFusedRingSubstituentImpl(FusedRingSubQuery{g, n, nei, allUnionNodes, allSSSRRings, mol, false});
-                                            if (sName.isEmpty()) sName = nameBranchGraph(g, nei, n, allSSSRRings, allUnionNodes, {}, nullptr, mol);
+                                            if (sName.isEmpty()) sName = nameBranchGraph({g, nei, n, allSSSRRings, allUnionNodes, {}, nullptr, mol});
                                             if (sName.isEmpty()) { subsOk = false; return; }
                                             if (sName.startsWith("(") && sName.endsWith(")")) {
                                                 QString inner = sName.mid(1, sName.length() - 2);

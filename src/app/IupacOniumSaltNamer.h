@@ -32,6 +32,11 @@ QString iupacNameSimpleBranch(const Graph &g,
                               int mol);
 IupacResult iupacGenerateNameDemotingRingAtom(int mol, int demoteIndigoIdx);
 QString iupacNameSubstitutedPyridiniumCut(const PyridiniumCutQuery &q);
+bool iupacBuildCloneRemovalList(int srcMol,
+                                int cloneMol,
+                                const std::set<int> &removeHeavySrc,
+                                std::map<int, int> &outSrcToClone,
+                                std::vector<int> &outCloneRemove);
 
 // Extracted P-77 salt, onium, quaternary ammonium, and mesoionic namers
 bool tryNameP77MultiComponentSalt(int mol, int numComponents, IupacResult &outRes);

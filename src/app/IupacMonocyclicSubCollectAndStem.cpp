@@ -245,7 +245,6 @@ bool iupacBuildMonocyclicStemAndCollectSubs(const FusedRuntimeEnv &env, Monocycl
         }
         int ketoNode = *principalCarbons.begin();
         if (hasUnsaturatedRingBond && graphIdToLocant.count(ketoNode)) {
-            int ketoLoc = graphIdToLocant[ketoNode];
             std::vector<int> nhLocs;
             for (size_t i = 0; i < bestSig.ringChain.size(); ++i) {
                 int rNode = bestSig.ringChain[i];
@@ -264,6 +263,7 @@ bool iupacBuildMonocyclicStemAndCollectSubs(const FusedRuntimeEnv &env, Monocycl
             }
             if (nhLocs.size() == 2) {
                 std::sort(nhLocs.begin(), nhLocs.end());
+                const int ketoLoc = graphIdToLocant[ketoNode];
                 parentNameRoot = QString("%1,%2-dihydro-%3H-").arg(nhLocs[0]).arg(nhLocs[1]).arg(ketoLoc) + parentNameRoot;
             }
         }

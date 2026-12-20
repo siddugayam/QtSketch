@@ -195,9 +195,8 @@ void iupacScoreNaphthaleneFusion(const FusedRuntimeEnv &env, const NaphthaleneFu
     std::set<int> &principalCarbons = ws.principalCarbons;
     if (winningType != GroupType::NONE) {
         for (const auto &pair : carbonGroup) {
-            int cNode = pair.first;
-            GroupType gt = pair.second;
-            if (gt == winningType) {
+            if (pair.second == winningType) {
+                const int cNode = pair.first;
                 if (isExocyclicPrincipalCarbonOnRing(g, cNode, winningType, ringNodeSet)) {
                     principalCarbons.insert(cNode);
                 }
@@ -295,9 +294,9 @@ void iupacScoreNaphthaleneFusion(const FusedRuntimeEnv &env, const NaphthaleneFu
                                                            stereoByGraphId, &sig.handledBranchStereoIds, branchBondStereo, &sig.handledBranchBonds});
                     }
                     if (subName.isEmpty()) {
-                        subName = nameBranchGraph(g, nei, rNode, allSSSRRings, ringNodeSet, stereoByGraphId, &sig.handledBranchStereoIds, mol, branchBondStereo, &sig.handledBranchBonds);
+                        subName = nameBranchGraph({g, nei, rNode, allSSSRRings, ringNodeSet, stereoByGraphId, &sig.handledBranchStereoIds, mol, branchBondStereo, &sig.handledBranchBonds});
                         if (!subName.isEmpty() && iupacBranchHasStereoOrCIP(BranchStereoCheckQuery{g, nei, rNode, ringNodeSet, stereoByGraphId, branchBondStereo, &sig.handledBranchStereoIds, &sig.handledBranchBonds})) {
-                            subName = spliceAcyclicBranchStereo(subName, g, nei, rNode, allSSSRRings, stereoByGraphId, &sig.handledBranchStereoIds, branchBondStereo, &sig.handledBranchBonds);
+                            subName = spliceAcyclicBranchStereo({subName, g, nei, rNode, allSSSRRings, stereoByGraphId, &sig.handledBranchStereoIds, branchBondStereo, &sig.handledBranchBonds});
                         }
                     }
                 }
@@ -328,8 +327,12 @@ void iupacScoreNaphthaleneFusion(const FusedRuntimeEnv &env, const NaphthaleneFu
         signatures.push_back(sig);
     }
 
+    const int multNode = (localOutMultAttachLocant && localMultAttachIndigoIdx >= 0 &&
+                          indigoToGraphIdx.count(localMultAttachIndigoIdx))
+                             ? indigoToGraphIdx.at(localMultAttachIndigoIdx)
+                             : -1;
     auto bestIt = std::min_element(signatures.begin(), signatures.end(),
-        [](const NaphthaleneSignature &a, const NaphthaleneSignature &b) {
+        [multNode](const NaphthaleneSignature &a, const NaphthaleneSignature &b) {
             if (a.principalLocants != b.principalLocants) return a.principalLocants < b.principalLocants;
             if (a.substituentLocants != b.substituentLocants) return a.substituentLocants < b.substituentLocants;
 
@@ -338,13 +341,19 @@ void iupacScoreNaphthaleneFusion(const FusedRuntimeEnv &env, const NaphthaleneFu
                 auto bKey = buildAlphabeticalLocantKey(b.namedSubstituents);
                 if (aKey != bKey) return aKey < bKey;
             }
+            if (multNode >= 0) {
+                const auto itA = a.locantMap.find(multNode);
+                const auto itB = b.locantMap.find(multNode);
+                const int mA = (itA != a.locantMap.end()) ? itA->second : 9999;
+                const int mB = (itB != b.locantMap.end()) ? itB->second : 9999;
+                if (mA != mB) return mA < mB;
+            }
             return false;
         });
 
     ws.bestSig = *bestIt; NaphthaleneSignature &bestSig = ws.bestSig;
     ws.graphIdToLocant = bestSig.locantMap; std::map<int, int> &graphIdToLocant = ws.graphIdToLocant;
-    if (localOutMultAttachLocant && localMultAttachIndigoIdx >= 0 && indigoToGraphIdx.count(localMultAttachIndigoIdx)) {
-        int multNode = indigoToGraphIdx.at(localMultAttachIndigoIdx);
+    if (multNode >= 0) {
         auto itM = graphIdToLocant.find(multNode);
         if (itM != graphIdToLocant.end()) {
             *localOutMultAttachLocant = itM->second;

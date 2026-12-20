@@ -163,9 +163,9 @@ bool iupacPrepareMonocyclicAndHeteroAcids(const FusedRuntimeEnv &env, const Phas
                 int nz = g.nodes[nei].atomicNumber;
                 if (nz == 6) {
                     if (ringNodeSet.count(nei)) {
-                        subNames.push_back(nameRingAsSubstituent(g, ringNodeSet, nei, bNode, allSSSRRings, ringNodeSet, {}, nullptr, {}, {}, nullptr, mol));
+                        subNames.push_back(nameRingAsSubstituent({g, ringNodeSet, nei, bNode, allSSSRRings, ringNodeSet, {}, nullptr, {}, {}, nullptr, mol}));
                     } else {
-                        subNames.push_back(nameBranchGraph(g, nei, bNode, allSSSRRings, ringNodeSet, {}, nullptr, mol));
+                        subNames.push_back(nameBranchGraph({g, nei, bNode, allSSSRRings, ringNodeSet, {}, nullptr, mol}));
                     }
                 } else if ((nz == 9 || nz == 17 || nz == 35 || nz == 53) &&
                            g.nodes[nei].neighbors.size() == 1 && g.nodes[nei].bondOrders[0] == 1) {
@@ -208,9 +208,9 @@ bool iupacPrepareMonocyclicAndHeteroAcids(const FusedRuntimeEnv &env, const Phas
             if (pCarbons.size() == 2) {
                 auto nameOneBranch = [&](int pc) {
                     if (ringNodeSet.count(pc)) {
-                        return nameRingAsSubstituent(g, ringNodeSet, pc, pNode, allSSSRRings, ringNodeSet, {}, nullptr, {}, {}, nullptr, mol);
+                        return nameRingAsSubstituent({g, ringNodeSet, pc, pNode, allSSSRRings, ringNodeSet, {}, nullptr, {}, {}, nullptr, mol});
                     }
-                    return nameBranchGraph(g, pc, pNode, allSSSRRings, ringNodeSet, {}, nullptr, mol);
+                    return nameBranchGraph({g, pc, pNode, allSSSRRings, ringNodeSet, {}, nullptr, mol});
                 };
                 QString name1 = nameOneBranch(pCarbons[0]);
                 QString name2 = nameOneBranch(pCarbons[1]);
@@ -247,9 +247,9 @@ bool iupacPrepareMonocyclicAndHeteroAcids(const FusedRuntimeEnv &env, const Phas
             if (asCarbons.size() == 2) {
                 auto nameOneBranch = [&](int pc) {
                     if (ringNodeSet.count(pc)) {
-                        return nameRingAsSubstituent(g, ringNodeSet, pc, asNode, allSSSRRings, ringNodeSet, {}, nullptr, {}, {}, nullptr, mol);
+                        return nameRingAsSubstituent({g, ringNodeSet, pc, asNode, allSSSRRings, ringNodeSet, {}, nullptr, {}, {}, nullptr, mol});
                     }
-                    return nameBranchGraph(g, pc, asNode, allSSSRRings, ringNodeSet, {}, nullptr, mol);
+                    return nameBranchGraph({g, pc, asNode, allSSSRRings, ringNodeSet, {}, nullptr, mol});
                 };
                 QString name1 = nameOneBranch(asCarbons[0]);
                 QString name2 = nameOneBranch(asCarbons[1]);
@@ -286,9 +286,9 @@ bool iupacPrepareMonocyclicAndHeteroAcids(const FusedRuntimeEnv &env, const Phas
             if (sbCarbons.size() == 2) {
                 auto nameOneBranch = [&](int sbc) {
                     if (ringNodeSet.count(sbc)) {
-                        return nameRingAsSubstituent(g, ringNodeSet, sbc, sbNode, allSSSRRings, ringNodeSet, {}, nullptr, {}, {}, nullptr, mol);
+                        return nameRingAsSubstituent({g, ringNodeSet, sbc, sbNode, allSSSRRings, ringNodeSet, {}, nullptr, {}, {}, nullptr, mol});
                     }
-                    return nameBranchGraph(g, sbc, sbNode, allSSSRRings, ringNodeSet, {}, nullptr, mol);
+                    return nameBranchGraph({g, sbc, sbNode, allSSSRRings, ringNodeSet, {}, nullptr, mol});
                 };
                 QString name1 = nameOneBranch(sbCarbons[0]);
                 QString name2 = nameOneBranch(sbCarbons[1]);

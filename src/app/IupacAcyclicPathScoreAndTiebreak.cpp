@@ -116,7 +116,7 @@ bool iupacScoreAndSelectAcyclicPath(const FusedRuntimeEnv &env, const AcyclicDis
                         } else if (nz == 8 || nz == 7) {
                             subName = (nz == 8) ? "hydroxy" : "amino";
                         } else if (nz == 6) {
-                            subName = nameBranchGraph(g, nei, c, allSSSRRings, dChainSet, {}, nullptr, mol);
+                            subName = nameBranchGraph({g, nei, c, allSSSRRings, dChainSet, {}, nullptr, mol});
                             if (subName.startsWith("(")) subName = subName.mid(1);
                         }
                         if (!subName.isEmpty()) {

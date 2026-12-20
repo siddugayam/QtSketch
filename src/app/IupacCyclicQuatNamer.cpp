@@ -243,6 +243,47 @@ QString disambiguateMultiAzaPolyQuat(const DupRingProbeInput &in,
     return (!finalNm.isEmpty() && hasBalancedDelimiters(finalNm)) ? finalNm : QString();
 }
 
+bool isValidCyclicQuatUpgrade(const QString &baseName,
+                              const QString &upgraded,
+                              const QString &expectedStem,
+                              bool nHasOtherMethyl) {
+    if (upgraded.isEmpty()) return false;
+    static const QRegularExpression reGemDiMe(QStringLiteral("(?<![0-9,])(\\d+),\\1-dimethyl"));
+    auto countGem = [](const QString &s) {
+        int c = 0;
+        auto it = reGemDiMe.globalMatch(s);
+        while (it.hasNext()) { it.next(); ++c; }
+        return c;
+    };
+    if (!nHasOtherMethyl && countGem(upgraded) > countGem(baseName)) return false;
+    if (!expectedStem.isEmpty()) {
+        const QRegularExpression reStemIum(
+            QStringLiteral("(%1)-(\\d+)-ium").arg(QRegularExpression::escape(expectedStem)));
+        auto it = reStemIum.globalMatch(upgraded);
+        while (it.hasNext()) {
+            const QString loc = it.next().captured(2);
+            if ((expectedStem == QLatin1String("piperidin") ||
+                 expectedStem == QLatin1String("pyrrolidin") ||
+                 expectedStem == QLatin1String("azepan")) && loc != QLatin1String("1")) {
+                return false;
+            }
+            if (expectedStem == QLatin1String("morpholin") && loc != QLatin1String("4")) return false;
+            if (expectedStem == QLatin1String("piperazin") &&
+                loc != QLatin1String("1") && loc != QLatin1String("4")) {
+                return false;
+            }
+        }
+    }
+    static const QRegularExpression rePolyIum(QStringLiteral(
+        "(?<![0-9,])(\\d+(?:,\\d+)*)-(?:di|tri|tetra)?aza(?:bi|tri|tetra|penta|hexa|hepta|octa|nona)cyclo\\[[^\\]]+\\][a-z0-9,-]*?-(\\d+)-ium"));
+    auto pIt = rePolyIum.globalMatch(upgraded);
+    while (pIt.hasNext()) {
+        const auto pm = pIt.next();
+        if (!pm.captured(1).split(',').contains(pm.captured(2))) return false;
+    }
+    return true;
+}
+
 } // namespace
 
 bool tryNameCyclicOrZwitterionQuat(int mol, IupacResult &outRes) {
@@ -379,8 +420,16 @@ bool tryNameCyclicOrZwitterionQuat(int mol, IupacResult &outRes) {
 
         std::set<int> targetRing;
         const QString expectedStem = deriveExpectedRingStem(locG, locRings, nGIdx, targetRing);
+        bool nHasOtherMethyl = false;
+        for (int exoG : exoGIndices) {
+            if (exoG != cand.cGIdx && locG.nodes[exoG].atomicNumber == 6 &&
+                locG.nodes[exoG].neighbors.size() == 1 && locG.nodes[exoG].totalH == 3) {
+                nHasOtherMethyl = true;
+            }
+        }
         const bool nIsAttach = (ringBondCount == 2 && exoGIndices.size() == 2);
         QString upgraded = upgradeNeutralRingToQuatToken(baseNameSR, remSubName, ringBondCount, nIsAttach, expectedStem);
+        if (!isValidCyclicQuatUpgrade(baseNameSR, upgraded, expectedStem, nHasOtherMethyl)) upgraded.clear();
         const DupRingProbeInput probeIn{mol, nIdxSR, nGIdx, locG, targetRing, cand.indigoToRemove};
         if (upgraded.isEmpty() && !expectedStem.isEmpty() && ringBondCount == 2 && !targetRing.empty() && !cycZwit) {
             upgraded = disambiguateDupRingQuat(probeIn, baseNameSR, remSubName, expectedStem);

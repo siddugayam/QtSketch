@@ -368,6 +368,9 @@ QString iupacBranchGraphUnsatFallback(const BranchGraphQuery &q,
         if (a.doubleBondLocants != b.doubleBondLocants) {
             return (a.doubleBondLocants < b.doubleBondLocants) ? 1 : -1;
         }
+        if (a.substituentLocants.size() != b.substituentLocants.size()) {
+            return (a.substituentLocants.size() > b.substituentLocants.size()) ? 1 : -1;
+        }
         if (a.substituentLocants != b.substituentLocants) {
             return (a.substituentLocants < b.substituentLocants) ? 1 : -1;
         }

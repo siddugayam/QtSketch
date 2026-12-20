@@ -87,6 +87,16 @@ static IntVecVec buildBranchingRingNumberingCands(const Graph &g, const Branchin
                 else if (locs == bestSet) cands.push_back(cand);
             }
         }
+    } else if (rHet.empty() && rt == RingType::BENZENE) {
+        for (int startIdx = 0; startIdx < rSize; ++startIdx) {
+            std::vector<int> fwd(rSize), bwd(rSize);
+            for (int i = 0; i < rSize; ++i) {
+                fwd[i] = rCyc[(startIdx + i) % rSize];
+                bwd[i] = rCyc[(startIdx - i + rSize) % rSize];
+            }
+            cands.push_back(std::move(fwd));
+            cands.push_back(std::move(bwd));
+        }
     } else {
         cands.push_back(rCyc);
         std::vector<int> rev = rCyc;
@@ -260,6 +270,81 @@ bool buildBranchingAttachedDescriptors(const FusionChainQuery &q, BranchingFusio
         return false;
     }
 
+    auto letterForAtoms = [](const std::vector<int> &cyc, int a0, int a1) -> char {
+        int pos0 = -1, pos1 = -1;
+        for (int i = 0; i < static_cast<int>(cyc.size()); ++i) {
+            if (cyc[i] == a0) pos0 = i;
+            if (cyc[i] == a1) pos1 = i;
+        }
+        if (pos0 == -1 || pos1 == -1) return '?';
+        int p0 = std::min(pos0, pos1), p1 = std::max(pos0, pos1);
+        if (p1 - p0 == 1) return sideLetterForPair(p0 + 1, p1 + 1);
+        if (p1 - p0 == static_cast<int>(cyc.size()) - 1) return sideLetterForPair(static_cast<int>(cyc.size()), 1);
+        return '?';
+    };
+
+    std::map<int, char> bestLevel1Letters;
+    if (st.maxLevel >= 1 && !st.levels[1].empty()) {
+        struct Level1Entry {
+            int ringIdx;
+            QString prefixSortKey;
+            int a0;
+            int a1;
+        };
+        std::vector<Level1Entry> l1Entries;
+        for (int rIdx : st.levels[1]) {
+            std::vector<int> fAtoms;
+            for (const auto &f : st.detectedInputGraph.fusions) {
+                if ((f.ring1 == rIdx && f.ring2 == st.parentRing) ||
+                    (f.ring1 == st.parentRing && f.ring2 == rIdx)) {
+                    for (int a : st.detectedInputGraph.ringAtoms[rIdx]) {
+                        if (st.detectedInputGraph.ringAtoms[st.parentRing].count(a)) fAtoms.push_back(a);
+                    }
+                    break;
+                }
+            }
+            if (fAtoms.size() != 2) continue;
+            RingType rtk = st.typesN_d[rIdx];
+            QString psk = (rtk == RingType::GENERAL_HETEROCYCLE)
+                ? alphabetizationKey(toFusionPrefix(buildCanonicalGeneralHeterocycleName(g, st.cyclesN_d[rIdx], st.rHeteroN_d[rIdx])))
+                : alphabetizationKey(getFusionPrefixShared(rtk));
+            l1Entries.push_back({rIdx, psk, fAtoms[0], fAtoms[1]});
+        }
+        std::sort(l1Entries.begin(), l1Entries.end(), [](const Level1Entry &a, const Level1Entry &b) {
+            return a.prefixSortKey < b.prefixSortKey;
+        });
+        IntVecVec sharedParentCands = buildBranchingRingNumberingCands(g, st, st.parentRing, true);
+        std::vector<char> bestSorted, bestCit;
+        bool haveShared = false;
+        for (const auto &cand : sharedParentCands) {
+            std::map<int, char> curMap;
+            std::set<char> used;
+            bool ok = true;
+            std::vector<char> sortedL, citL;
+            for (const auto &e : l1Entries) {
+                char lt = letterForAtoms(cand, e.a0, e.a1);
+                if (lt == '?' || !used.insert(lt).second) { ok = false; break; }
+                curMap[e.ringIdx] = lt;
+                sortedL.push_back(lt);
+                citL.push_back(lt);
+            }
+            if (!ok || curMap.empty()) continue;
+            std::sort(sortedL.begin(), sortedL.end());
+            for (size_t i = 0; i < l1Entries.size(); ) {
+                size_t j = i + 1;
+                while (j < l1Entries.size() && l1Entries[j].prefixSortKey == l1Entries[i].prefixSortKey) ++j;
+                std::sort(citL.begin() + static_cast<ptrdiff_t>(i), citL.begin() + static_cast<ptrdiff_t>(j));
+                i = j;
+            }
+            if (!haveShared || std::tie(sortedL, citL) < std::tie(bestSorted, bestCit)) {
+                haveShared = true;
+                bestSorted = std::move(sortedL);
+                bestCit = std::move(citL);
+                bestLevel1Letters = std::move(curMap);
+            }
+        }
+    }
+
     for (int level = st.maxLevel; level >= 1; --level) {
         for (int ringIdx : st.levels[level]) {
             int treeParent = -1;
@@ -286,25 +371,17 @@ bool buildBranchingAttachedDescriptors(const FusionChainQuery &q, BranchingFusio
 
             char sideLetter = '?';
             if (fusedToTrueParent) {
-                auto letterForCycle = [&](const std::vector<int> &cyc) -> char {
-                    int pos0 = -1, pos1 = -1;
-                    for (int i = 0; i < static_cast<int>(cyc.size()); ++i) {
-                        if (cyc[i] == fusionAtoms[0]) pos0 = i;
-                        if (cyc[i] == fusionAtoms[1]) pos1 = i;
+                auto blIt = bestLevel1Letters.find(ringIdx);
+                if (blIt != bestLevel1Letters.end()) {
+                    sideLetter = blIt->second;
+                } else {
+                    IntVecVec parentCands = buildBranchingRingNumberingCands(g, st, treeParent, false);
+                    for (const auto &cand : parentCands) {
+                        char letter = letterForAtoms(cand, fusionAtoms[0], fusionAtoms[1]);
+                        if (letter != '?' && (sideLetter == '?' || letter < sideLetter)) sideLetter = letter;
                     }
-                    if (pos0 == -1 || pos1 == -1) return '?';
-                    int p0 = std::min(pos0, pos1), p1 = std::max(pos0, pos1);
-                    if (p1 - p0 == 1) return sideLetterForPair(p0 + 1, p1 + 1);
-                    if (p1 - p0 == static_cast<int>(cyc.size()) - 1) return sideLetterForPair(static_cast<int>(cyc.size()), 1);
-                    return '?';
-                };
-
-                IntVecVec parentCands = buildBranchingRingNumberingCands(g, st, treeParent, false);
-                for (const auto &cand : parentCands) {
-                    char letter = letterForCycle(cand);
-                    if (letter != '?' && (sideLetter == '?' || letter < sideLetter)) sideLetter = letter;
+                    if (sideLetter == '?') sideLetter = sideLetterFromLocants(loc1, loc2);
                 }
-                if (sideLetter == '?') sideLetter = sideLetterFromLocants(loc1, loc2);
             }
 
             RingType rt = st.typesN_d[ringIdx];

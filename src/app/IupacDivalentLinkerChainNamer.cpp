@@ -105,7 +105,7 @@ QString iupacNameDivalentLinkerCaseD(const DivalentLinkerQuery &q)
             int expectedCount = static_cast<int>(bSet.size()) + (oxo0 != -1 ? 1 : 0) + (oxo1 != -1 ? 1 : 0);
             if (ok && expectedCount == static_cast<int>(linkerNodes.size()) && (oxo0 != -1) == (oxo1 != -1)) {
                 int kSkel = static_cast<int>(bPath.size());
-                auto evalDir = [&](const std::vector<int> &dir) -> std::pair<std::vector<int>, QString> {
+                auto evalDir = [&](const std::vector<int> &dir) -> std::pair<std::vector<std::vector<int>>, QString> {
                     std::vector<int> hetLocs;
                     std::map<QString, std::vector<int>> prefixLocs;
                     for (int i = 0; i < kSkel; ++i) {
@@ -129,10 +129,13 @@ QString iupacNameDivalentLinkerCaseD(const DivalentLinkerQuery &q)
                         prefParts.append(ls.join(",") + "-" + mp + pf);
                     }
                     QString pfx = prefParts.join("-");
+                    std::vector<std::vector<int>> rankKey = {
+                        hetLocs, prefixLocs[QStringLiteral("oxa")],
+                        prefixLocs[QStringLiteral("thia")], prefixLocs[QStringLiteral("aza")]};
                     if (oxo0 != -1) {
-                        return {hetLocs, pfx + root + "anedioyl"};
+                        return {rankKey, pfx + root + "anedioyl"};
                     }
-                    return {hetLocs, pfx + root + QString("ane-1,%1-diyl").arg(kSkel)};
+                    return {rankKey, pfx + root + QString("ane-1,%1-diyl").arg(kSkel)};
                 };
                 auto rFwd = evalDir(bPath);
                 std::vector<int> rev = bPath; std::reverse(rev.begin(), rev.end());
@@ -175,6 +178,38 @@ QString iupacNameDivalentLinkerCaseD(const DivalentLinkerQuery &q)
             std::set<int> chainSet(dChain.begin(), dChain.end());
             std::map<int, int> nodeLoc;
             for (int i = 0; i < k; ++i) nodeLoc[dChain[i]] = i + 1;
+
+            bool touchesCycleOnChain = false;
+            for (int i = 0; i < k && !touchesCycleOnChain; ++i) {
+                int u = dChain[i];
+                for (int nei : g.nodes[u].neighbors) {
+                    if (chainSet.count(nei) && std::abs(nodeLoc[nei] - (i + 1)) != 1) {
+                        touchesCycleOnChain = true;
+                        break;
+                    }
+                }
+            }
+            std::set<int> offChainVis;
+            for (int i = 0; i < k && !touchesCycleOnChain; ++i) {
+                int u = dChain[i];
+                for (int nei : g.nodes[u].neighbors) {
+                    if (chainSet.count(nei) || outsideForbidden.count(nei) ||
+                        !linkerNodes.count(nei) || g.nodes[nei].atomicNumber <= 1 ||
+                        offChainVis.count(nei)) continue;
+                    std::vector<int> qSub{nei};
+                    offChainVis.insert(nei);
+                    int chainLinks = 0;
+                    for (size_t qi = 0; qi < qSub.size(); ++qi) {
+                        for (int nxt : g.nodes[qSub[qi]].neighbors) {
+                            if (outsideForbidden.count(nxt) || g.nodes[nxt].atomicNumber <= 1) continue;
+                            if (chainSet.count(nxt)) { ++chainLinks; continue; }
+                            if (linkerNodes.count(nxt) && offChainVis.insert(nxt).second) qSub.push_back(nxt);
+                        }
+                    }
+                    if (chainLinks > 1) { touchesCycleOnChain = true; break; }
+                }
+            }
+            if (touchesCycleOnChain) continue;
 
             LinkerCand lc;
             lc.chain = dChain;

@@ -39,7 +39,9 @@ bool tryNameUniqueElementChargedIsotope(int mol,
     indigoFree(clIso);
     if (!baseIso.success) return false;
 
-    const QString isoDesc = QString("[%1%2]").arg(lIso).arg(isotopeElementSymbol(lZ));
+    const QString sym = isotopeElementSymbol(lZ);
+    if (sym.isEmpty()) return false;
+    const QString isoDesc = QString("[%1%2]").arg(lIso).arg(sym);
     const QString inlined = insertUniqueHeteroatomIsotopeDescriptor(baseIso.name, lZ, isoDesc);
     if (!inlined.isEmpty()) {
         outRes = {true, inlined, QString()};
@@ -243,6 +245,7 @@ bool tryNameUniformHalogenProbeIsotope(int mol,
     QStringList lStrs;
     for (int l : sulfLocs) lStrs.append(QString::number(l));
     const QString sym = isotopeElementSymbol(targetZ);
+    if (sym.isEmpty()) return false;
 
     QString labeledTok;
     if (sulfLocs.size() == 1) {

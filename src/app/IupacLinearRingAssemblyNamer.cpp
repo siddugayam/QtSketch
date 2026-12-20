@@ -94,11 +94,10 @@ std::optional<IupacResult> iupacTryNamePhase28_3LinearRingAssembly(const FusedRu
                                     else { att2 = e.myAtom; lnk2 = e.otherAtom; }
                                 }
                             }
-                            analyses[idx] = computeRingAssemblyCandidates(g, allSSSRRings[rIdx], att1, lnk1, allSSSRRings,
-                                                                          carbonSulfonamide, carbonSulfinamide, mol, att2, lnk2);
+                            analyses[idx] = computeRingAssemblyCandidates({g, allSSSRRings[rIdx], att1, lnk1, allSSSRRings,
+                                                                          carbonSulfonamide, carbonSulfinamide, mol, att2, lnk2});
                             if (!analyses[idx].ok || analyses[idx].outErr) return std::nullopt;
-                            if (analyses[idx].bareParentName != analyses[0].bareParentName ||
-                                analyses[idx].rType != analyses[0].rType) return std::nullopt;
+                            if (analyses[idx].rType != analyses[0].rType) return std::nullopt;
                         }
 
                         std::vector<std::vector<RingAssemblyCandidate>> dedupCands(N_rings);
@@ -109,14 +108,14 @@ std::optional<IupacResult> iupacTryNamePhase28_3LinearRingAssembly(const FusedRu
                                 if (idx > 0 && e.otherRing == order[idx - 1]) leftAtt = e.myAtom;
                                 if (idx + 1 < N_rings && e.otherRing == order[idx + 1]) rightAtt = e.myAtom;
                             }
-                            std::set<std::tuple<int, int, std::vector<std::pair<QString, int>>>> seenSig;
+                            std::set<std::tuple<QString, int, int, std::vector<std::pair<QString, int>>>> seenSig;
                             for (const auto &c : analyses[idx].candidates) {
                                 int lLoc = (leftAtt != -1 && c.locantOf.count(leftAtt)) ? c.locantOf.at(leftAtt) : 0;
                                 int rLoc = (rightAtt != -1 && c.locantOf.count(rightAtt)) ? c.locantOf.at(rightAtt) : 0;
                                 std::vector<std::pair<QString, int>> svec;
                                 for (const auto &sub : c.substituents) svec.push_back({sub.name, sub.locant});
                                 std::sort(svec.begin(), svec.end());
-                                if (seenSig.insert({lLoc, rLoc, svec}).second) dedupCands[idx].push_back(c);
+                                if (seenSig.insert({c.bareParentName, lLoc, rLoc, svec}).second) dedupCands[idx].push_back(c);
                             }
                         }
 
@@ -160,7 +159,7 @@ std::optional<IupacResult> iupacTryNamePhase28_3LinearRingAssembly(const FusedRu
                                 QString subPfx = pp.join("-");
 
                                 static const char *asmMults[] = {"", "", "bi", "ter", "quater", "quinque", "sexi"};
-                                QString stemWord = (analyses[0].rType == RingType::BENZENE) ? "phenyl" : analyses[0].bareParentName;
+                                QString stemWord = (analyses[0].rType == RingType::BENZENE) ? "phenyl" : chosen[0]->bareParentName;
                                 QString baseAsm = jPairs.join(":") + "-" + QString::fromLatin1(asmMults[N_rings]) + stemWord;
                                 QString fullName = subPfx.isEmpty() ? baseAsm : (subPfx + "-" + baseAsm);
 
@@ -169,6 +168,7 @@ std::optional<IupacResult> iupacTryNamePhase28_3LinearRingAssembly(const FusedRu
                                 return;
                             }
                             for (const auto &cand : dedupCands[depth]) {
+                                if (cand.bareParentName.isEmpty() || (depth > 0 && cand.bareParentName != chosen[0]->bareParentName)) continue;
                                 chosen[depth] = &cand;
                                 dfs(depth + 1);
                             }

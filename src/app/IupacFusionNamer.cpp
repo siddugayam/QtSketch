@@ -39,40 +39,10 @@ TwoRingHeteroResult detectTwoRingHeteroFusion(
     return iupac_fusion::detectTwoRingHeteroFusionImpl(q);
 }
 
-std::vector<RingSystemNameResult> nameLinearChainFusion(
-    const Graph &g,
-    int mol,
-    const std::map<int, int> &indigoToGraphIdx,
-    int ringCount,
-    int freeValenceAtom,
-    const std::vector<std::set<int>> *ringSubsetOverride,
-    const std::vector<std::pair<int, QString>> &extraSubstituents,
-    const FusedParentContext *parentCtx,
-    bool omitPrefixInBaseName,
-    std::set<int> *outHandledStereo,
-    std::set<std::pair<int, int>> *outHandledBonds) {
-    iupac_fusion::FusionChainQuery q{
-        g, mol, indigoToGraphIdx, ringCount, freeValenceAtom,
-        ringSubsetOverride, extraSubstituents, parentCtx,
-        omitPrefixInBaseName, outHandledStereo, outHandledBonds};
+std::vector<RingSystemNameResult> nameLinearChainFusion(const FusionChainQuery &q) {
     return iupac_fusion::nameLinearChainFusionImpl(q);
 }
 
-std::vector<RingSystemNameResult> nameBranchingFusion(
-    const Graph &g,
-    int mol,
-    const std::map<int, int> &indigoToGraphIdx,
-    int ringCount,
-    int freeValenceAtom,
-    const std::vector<std::set<int>> *ringSubsetOverride,
-    const std::vector<std::pair<int, QString>> &extraSubstituents,
-    const FusedParentContext *parentCtx,
-    bool omitPrefixInBaseName,
-    std::set<int> *outHandledStereo,
-    std::set<std::pair<int, int>> *outHandledBonds) {
-    iupac_fusion::FusionChainQuery q{
-        g, mol, indigoToGraphIdx, ringCount, freeValenceAtom,
-        ringSubsetOverride, extraSubstituents, parentCtx,
-        omitPrefixInBaseName, outHandledStereo, outHandledBonds};
+std::vector<RingSystemNameResult> nameBranchingFusion(const FusionChainQuery &q) {
     return iupac_fusion::nameBranchingFusionImpl(q);
 }

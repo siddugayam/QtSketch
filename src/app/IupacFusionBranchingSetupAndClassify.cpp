@@ -267,21 +267,25 @@ bool setupAndClassifyBranchingRings(const FusionChainQuery &q, BranchingFusionSt
         int sIter = indigoIterateSSSR(q.mol);
         if (sIter >= 0) {
             int subMol = 0;
-            while ((subMol = indigoNext(sIter)) != 0) {
+            while ((subMol = indigoNext(sIter)) > 0) {
                 std::set<int> rNodes;
                 int aIter = indigoIterateAtoms(subMol);
+                bool ringOk = (aIter >= 0);
                 if (aIter >= 0) {
                     int aHandle = 0;
-                    while ((aHandle = indigoNext(aIter)) != 0) {
+                    while ((aHandle = indigoNext(aIter)) > 0) {
                         int idx = indigoIndex(aHandle);
                         if (q.indigoToGraphIdx.count(idx)) rNodes.insert(q.indigoToGraphIdx.at(idx));
                         indigoFree(aHandle);
                     }
+                    if (aHandle < 0) ringOk = false;
                     indigoFree(aIter);
                 }
-                st.allMoleculeRings.push_back(rNodes);
                 indigoFree(subMol);
+                if (!ringOk) { st.allMoleculeRings.clear(); break; }
+                st.allMoleculeRings.push_back(std::move(rNodes));
             }
+            if (subMol < 0) st.allMoleculeRings.clear();
             indigoFree(sIter);
         }
     }

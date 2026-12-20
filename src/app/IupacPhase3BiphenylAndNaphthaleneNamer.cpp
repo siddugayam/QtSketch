@@ -94,30 +94,34 @@ std::optional<IupacResult> iupacTryNamePhase3TwoRingSystem(const FusedRuntimeEnv
                         int attSub = (ring1Nodes.size() > ring2Nodes.size()) ? attach2 : attach1;
                         const int interOrderUnequal = graphBondOrder(g, attParent, attSub);
                         ensureStereo();
-                        p2.phase2ForcedHandledStereoIds.clear();
-                        p2.phase2ForcedHandledBranchBonds.clear();
-                        QString subName = nameRingAsSubstituent(g, subRing, attSub, attParent, allSSSRRings, parentRing, stereoByGraphId, &p2.phase2ForcedHandledStereoIds, carbonSulfonamide, carbonSulfinamide, nullptr, mol, directPairBondCIP, &p2.phase2ForcedHandledBranchBonds);
-                        if (wrapDirectPairAttachment(subName, interOrderUnequal, attParent, attSub, p2.phase2ForcedHandledBranchBonds)) {
-                            p2.phase2ForcedRingNodeSet = parentRing;
-                            p2.phase2ForcedRingSubstituentNames[{attParent, attSub}] = subName;
-                            p2.phase2ForcedRingSubstituentNames[{attSub, attParent}] = subName;
-                            IupacResult rUnequal = namePhase2Monocyclic();
-                            p2.phase2ForcedRingNodeSet.clear();
-                            p2.phase2ForcedRingSubstituentNames.clear();
-                            if (rUnequal.success) return rUnequal;
+                        {
+                            AtomLocantTrialGuard locTrial(mol);
+                            p2.phase2ForcedHandledStereoIds.clear();
+                            p2.phase2ForcedHandledBranchBonds.clear();
+                            QString subName = nameRingAsSubstituent({g, subRing, attSub, attParent, allSSSRRings, parentRing, stereoByGraphId, &p2.phase2ForcedHandledStereoIds, carbonSulfonamide, carbonSulfinamide, nullptr, mol, directPairBondCIP, &p2.phase2ForcedHandledBranchBonds});
+                            if (wrapDirectPairAttachment(subName, interOrderUnequal, attParent, attSub, p2.phase2ForcedHandledBranchBonds)) {
+                                p2.phase2ForcedRingNodeSet = parentRing;
+                                p2.phase2ForcedRingSubstituentNames[{attParent, attSub}] = subName;
+                                p2.phase2ForcedRingSubstituentNames[{attSub, attParent}] = subName;
+                                IupacResult rUnequal = namePhase2Monocyclic();
+                                p2.phase2ForcedRingNodeSet.clear();
+                                p2.phase2ForcedRingSubstituentNames.clear();
+                                if (rUnequal.success) { locTrial.commit(); return rUnequal; }
+                            }
                         }
                     }
                     for (const std::set<int> *candRing : {&ring1Nodes, &ring2Nodes}) {
                         if (selectSeniorParent(g, *candRing, allSSSRRings, fgcSubScan).kind != SeniorParentKind::CHAIN_PARENT) {
                             continue;
                         }
+                        AtomLocantTrialGuard locTrial(mol);
                         p2.phase2ForcedHandledStereoIds.clear();
                         p2.phase2ForcedHandledBranchBonds.clear();
                         p2.phase2ForcedRingSubstituentNames.clear();
                         p2.phase2ForcedRingNodeSet = *candRing;
                         IupacResult res = namePhase2Monocyclic();
                         p2.phase2ForcedRingNodeSet.clear();
-                        if (res.success) return res;
+                        if (res.success) { locTrial.commit(); return res; }
                     }
                 }
             } else {
@@ -141,8 +145,10 @@ std::optional<IupacResult> iupacTryNamePhase3TwoRingSystem(const FusedRuntimeEnv
                               : std::vector<const std::set<int> *>{&ring1Nodes, &ring2Nodes};
                 if (cmp == 0) {
                     IupacResult bestRes;
+                    AtomLocantStrMap bestLocs;
                     bool haveRes = false;
                     for (const std::set<int> *candRing : candRings) {
+                        AtomLocantTrialGuard locTrial(mol);
                         p2.phase2ForcedHandledStereoIds.clear();
                         p2.phase2ForcedHandledBranchBonds.clear();
                         p2.phase2ForcedRingSubstituentNames.clear();
@@ -151,12 +157,17 @@ std::optional<IupacResult> iupacTryNamePhase3TwoRingSystem(const FusedRuntimeEnv
                         p2.phase2ForcedRingNodeSet.clear();
                         if (res.success && (!haveRes || res.name < bestRes.name)) {
                             bestRes = res;
+                            bestLocs = std::move(locTrial.trialMap);
                             haveRes = true;
                         }
                     }
-                    if (haveRes) return bestRes;
+                    if (haveRes) {
+                        iupacCommitCapturedAtomLocants(mol, bestLocs);
+                        return bestRes;
+                    }
                 } else {
                     for (const std::set<int> *candRing : candRings) {
+                        AtomLocantTrialGuard locTrial(mol);
                         p2.phase2ForcedHandledStereoIds.clear();
                         p2.phase2ForcedHandledBranchBonds.clear();
                         p2.phase2ForcedRingSubstituentNames.clear();
@@ -164,6 +175,7 @@ std::optional<IupacResult> iupacTryNamePhase3TwoRingSystem(const FusedRuntimeEnv
                         IupacResult res = namePhase2Monocyclic();
                         p2.phase2ForcedRingNodeSet.clear();
                         if (res.success) {
+                            locTrial.commit();
                             return res;
                         }
                     }

@@ -242,9 +242,9 @@ for (int rNode : ringNodeSet) {
                                                activePrepStereo, &out.handledStereoIds, prepBondStereo, &out.handledBonds});
         }
         if (subName.isEmpty()) {
-            subName = nameBranchGraph(g, nei, rNode, allSSSRRings, ringNodeSet, activePrepStereo, &out.handledStereoIds, mol, prepBondStereo, &out.handledBonds);
+            subName = nameBranchGraph({g, nei, rNode, allSSSRRings, ringNodeSet, activePrepStereo, &out.handledStereoIds, mol, prepBondStereo, &out.handledBonds});
             if (!subName.isEmpty() && iupacBranchHasStereoOrCIP(BranchStereoCheckQuery{g, nei, rNode, ringNodeSet, activePrepStereo, prepBondStereo, &out.handledStereoIds, &out.handledBonds})) {
-                subName = spliceAcyclicBranchStereo(subName, g, nei, rNode, allSSSRRings, activePrepStereo, &out.handledStereoIds, prepBondStereo, &out.handledBonds);
+                subName = spliceAcyclicBranchStereo({subName, g, nei, rNode, allSSSRRings, activePrepStereo, &out.handledStereoIds, prepBondStereo, &out.handledBonds});
             }
         }
         if (subName.isEmpty()) {

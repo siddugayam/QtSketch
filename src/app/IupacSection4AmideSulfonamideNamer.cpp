@@ -115,14 +115,16 @@ bool tryNameSection4NSubstitutedAmide(const Section4Env &env, IupacResult &outRe
     for (size_t j = 0; j < g.nodes[nNode].neighbors.size(); ++j) {
         const int nei = g.nodes[nNode].neighbors[j];
         if (g.nodes[nei].atomicNumber == 6 && g.nodes[nNode].bondOrders[j] == 1) {
-            bool isAcyl = false;
+            bool hasDblO = false;
+            bool hasSglO = false;
             for (size_t k = 0; k < g.nodes[nei].neighbors.size(); ++k) {
-                if (g.nodes[g.nodes[nei].neighbors[k]].atomicNumber == 8 && g.nodes[nei].bondOrders[k] == 2) {
-                    isAcyl = true;
-                    break;
+                if (g.nodes[g.nodes[nei].neighbors[k]].atomicNumber == 8) {
+                    if (g.nodes[nei].bondOrders[k] == 2) hasDblO = true;
+                    else if (g.nodes[nei].bondOrders[k] == 1) hasSglO = true;
                 }
             }
-            if (isAcyl) acylNeighbors.push_back(nei);
+            if (hasDblO && hasSglO) return false;
+            if (hasDblO) acylNeighbors.push_back(nei);
             else alkylNeighbors.push_back(nei);
         }
     }

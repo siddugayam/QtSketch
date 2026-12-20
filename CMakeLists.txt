@@ -193,6 +193,10 @@ set(IUPAC_NAMING_SOURCES
     src/app/IupacSection4ThioureaDisulfideNamer.cpp
     src/app/IupacSection4EsterThioamideHydrazideNamer.cpp
     src/app/IupacCoreInternal.h
+    src/app/IupacCoreTypesAndState.h
+    src/app/IupacCoreSubstituentInternal.h
+    src/app/IupacCoreRingInternal.h
+    src/app/IupacCoreChainAndDispatchInternal.h
     src/app/IupacPrincipalSuffixHelpers.cpp
     src/app/IupacAcyclicChainParentNamer.cpp
     src/app/IupacPrincipalNSubHelpers.cpp

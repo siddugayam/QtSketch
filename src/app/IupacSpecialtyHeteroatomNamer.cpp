@@ -110,10 +110,11 @@ QString buildProxyOxoOrAcidName(int mol,
     std::sort(remIndigo.begin(), remIndigo.end());
     if (!remIndigo.empty()) indigoRemoveAtoms(probe, static_cast<int>(remIndigo.size()), remIndigo.data());
     const int newO = indigoAddAtom(probe, "O");
-    if (newO < 0) { indigoFree(aHandle); indigoFree(probe); return QString(); }
-    indigoAddBond(aHandle, newO, addOxoBondOrder);
-    indigoFree(newO);
+    const int bO = (newO >= 0) ? indigoAddBond(aHandle, newO, addOxoBondOrder) : -1;
+    if (bO >= 0) indigoFree(bO);
+    if (newO >= 0) indigoFree(newO);
     indigoFree(aHandle);
+    if (bO < 0) { indigoFree(probe); return QString(); }
     indigoAromatize(probe);
     const IupacResult res = IupacNamer::generateName(probe);
     indigoFree(probe);
@@ -373,9 +374,9 @@ bool tryNameNitrone(int mol, IupacResult &outResult) {
         }
         const QString baseImine = ketName.left(ketName.length() - 3) + QStringLiteral("imine");
         static const QString kImineTailRegex = QStringLiteral(
-            "((?:bicyclo\\[[^\\]]+\\]|spiro\\[[^\\]]+\\]|"
-            "cyclo(?:prop|but|pent|hex|hept|oct|non|dec|undec|dodec)(?:an|a-\\d[\\d,]*-(?:di|tri|tetra)?(?:en|yn)|-\\d+-(?:en|yn)|en|yn)e?|"
+            "((?:cyclo(?:prop|but|pent|hex|hept|oct|non|dec|undec|dodec)(?:an|a-\\d[\\d,]*-(?:di|tri|tetra)?(?:en|yn)|-\\d+-(?:en|yn)|en|yn)e?|"
             "benzene|naphthalene|anthracene|phenanthrene|indene|fluorene|pyrene|azulene|"
+            "(?:(?:bi|tri|tetra)?cyclo\\[[^\\]]+\\]|(?:di|tri)?spiro\\[[^\\]]+\\])?"
             "(?:meth|eth|prop|but|pent|hex|hept|oct|non|dec|undec|dodec|tridec|tetradec|pentadec|hexadec|heptadec|octadec|nonadec|icos)"
             "(?:an|a-\\d[\\d,]*-(?:di|tri|tetra)?(?:en|yn)|-\\d+-(?:en|yn)|en|yn)e?)"
             "(?:-\\d+-)?imine)$");

@@ -287,31 +287,28 @@ std::optional<IupacResult> iupacTryNamePhase29DispiroAndSpirobiBicyclic(const Fu
                                 QString root = chainRoot(res1.totalCarbons);
                                 bracket.replace("alkane", root + "ane");
                                 
-                                QString prefix = "";
-                                if (!bestIt->locsByZ.empty()) {
-                                    static const int citationOrder[] = {8, 16, 34, 52, 7, 15, 33, 51, 83, 14, 32, 50, 82, 5};
-                                    QStringList chunks;
-                                    for (int z : citationOrder) {
-                                        auto it = bestIt->locsByZ.find(z);
-                                        if (it != bestIt->locsByZ.end()) {
-                                            QStringList locStrs;
-                                            for (const auto& sl : it->second) locStrs.push_back(sl.toString());
-                                            
-                                            QString aPrefix = hwAPrefix(z);
-                                            QString prefixWord;
-                                            if (it->second.size() == 1) {
-                                                prefixWord = aPrefix;
-                                            } else {
-                                                QString mp = multiPrefix(static_cast<int>(it->second.size()));
-                                                if (mp.endsWith('a') && isVowel(aPrefix[0])) mp.chop(1);
-                                                prefixWord = mp + aPrefix;
-                                            }
-                                            
-                                            chunks.push_back(locStrs.join(",") + "-" + prefixWord);
+                                static const int citationOrder[] = {8, 16, 34, 52, 7, 15, 33, 51, 83, 14, 32, 50, 82, 5};
+                                QStringList chunks;
+                                for (int z : citationOrder) {
+                                    auto it = bestIt->locsByZ.find(z);
+                                    if (it != bestIt->locsByZ.end()) {
+                                        QStringList locStrs;
+                                        for (const auto& sl : it->second) locStrs.push_back(sl.toString());
+
+                                        QString aPrefix = hwAPrefix(z);
+                                        QString prefixWord;
+                                        if (it->second.size() == 1) {
+                                            prefixWord = aPrefix;
+                                        } else {
+                                            QString mp = multiPrefix(static_cast<int>(it->second.size()));
+                                            if (mp.endsWith('a') && isVowel(aPrefix[0])) mp.chop(1);
+                                            prefixWord = mp + aPrefix;
                                         }
+
+                                        chunks.push_back(locStrs.join(",") + "-" + prefixWord);
                                     }
-                                    prefix = chunks.join("-") + "-";
                                 }
+                                const QString prefix = chunks.isEmpty() ? QString() : (chunks.join("-") + "-");
                                 
                                 QString fullName = QString("%1%2,%3'-spirobi[%4]").arg(prefix).arg(bestIt->spiroA).arg(bestIt->spiroB).arg(bracket);
                                 return {true, fullName, ""};

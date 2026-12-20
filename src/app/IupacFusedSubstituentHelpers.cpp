@@ -74,7 +74,7 @@ QString simpleRingSubstituentName(const Graph &g, int ringAtom, int exoNei,
         }
     }
 
-    return nameBranchGraph(g, exoNei, ringAtom, {}, ringUnionNodes, {}, nullptr, mol);
+    return nameBranchGraph({g, exoNei, ringAtom, {}, ringUnionNodes, {}, nullptr, mol});
 }
 
 bool isPotentialPrincipalGroup(const Graph &g, int ringAtom, int exoNei, int order) {
@@ -237,13 +237,13 @@ QString iupacNameFusedRingSubstituentImpl(const FusedRingSubQuery &q) {
     if (!subName.isEmpty()) return subName;
 
     // 3. Fallback: try nameBranchGraph directly
-    subName = nameBranchGraph(g, exoNei, ringAtom, allIndependentRings, ringUnionNodes,
-                              stereoByGraphId, handledBranchStereoIds, mol, branchBondStereo, handledBranchBonds);
+    subName = nameBranchGraph({g, exoNei, ringAtom, allIndependentRings, ringUnionNodes,
+                              stereoByGraphId, handledBranchStereoIds, mol, branchBondStereo, handledBranchBonds});
     if (!subName.isEmpty() && handledBranchStereoIds &&
         iupacBranchHasStereoOrCIP(BranchStereoCheckQuery{g, exoNei, ringAtom, ringUnionNodes, stereoByGraphId, branchBondStereo,
                              handledBranchStereoIds, handledBranchBonds})) {
-        subName = spliceAcyclicBranchStereo(subName, g, exoNei, ringAtom, allIndependentRings, stereoByGraphId,
-                                            handledBranchStereoIds, branchBondStereo, handledBranchBonds);
+        subName = spliceAcyclicBranchStereo({subName, g, exoNei, ringAtom, allIndependentRings, stereoByGraphId,
+                                            handledBranchStereoIds, branchBondStereo, handledBranchBonds});
     }
     return subName;
 }

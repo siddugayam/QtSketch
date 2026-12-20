@@ -253,11 +253,11 @@ std::vector<RingSystemNameResult> iupacResolveSpiroComponentCandidatesImpl(const
         }
         if (!bestBCands.empty()) return bestBCands;
     } else {
-        auto linRes = nameLinearChainFusion(g, mol, indigoToGraphIdx, static_cast<int>(compRings.size()), -1, &indRings, {}, nullptr, true);
+        auto linRes = nameLinearChainFusion({g, mol, indigoToGraphIdx, static_cast<int>(compRings.size()), -1, &indRings, {}, nullptr, true});
         if (!linRes.empty() && linRes[0].success && linRes[0].locantMap.size() == compNodes.size()) {
             return linRes;
         }
-        auto brRes = nameBranchingFusion(g, mol, indigoToGraphIdx, static_cast<int>(compRings.size()), -1, &indRings, {}, nullptr, true);
+        auto brRes = nameBranchingFusion({g, mol, indigoToGraphIdx, static_cast<int>(compRings.size()), -1, &indRings, {}, nullptr, true});
         if (!brRes.empty() && brRes[0].success && brRes[0].locantMap.size() == compNodes.size()) {
             return brRes;
         }

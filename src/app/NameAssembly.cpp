@@ -103,7 +103,8 @@ QString alphabetizationKey(const QString &pName) {
                         continue;
                     }
                 }
-                s = s.mid(1);
+                const int innerMc = matchingClose(s, 0);
+                s = (innerMc == s.length() - 1) ? s.mid(1, s.length() - 2) : s.mid(1);
                 changed = true;
                 continue;
             }
@@ -111,14 +112,19 @@ QString alphabetizationKey(const QString &pName) {
         }
         return s;
     }
-    const int mc = matchingClose(s, 0);
-    if ((s.startsWith('(') || s.startsWith('[')) && mc == s.length() - 1) {
+    bool strippedOuter = false;
+    while ((s.startsWith('(') || s.startsWith('[')) && matchingClose(s, 0) == s.length() - 1) {
         s = s.mid(1, s.length() - 2);
-    } else if (s.startsWith('[')) {
-        s = s.mid(1);
-    } else if (s.startsWith('(')) {
-        const bool isStereoPrefix = (mc != -1 && mc + 1 < s.length() && s[mc + 1] == '-');
-        if (!isStereoPrefix) s = s.mid(1);
+        strippedOuter = true;
+    }
+    if (!strippedOuter) {
+        const int mc = matchingClose(s, 0);
+        if (s.startsWith('[')) {
+            s = s.mid(1);
+        } else if (s.startsWith('(')) {
+            const bool isStereoPrefix = (mc != -1 && mc + 1 < s.length() && s[mc + 1] == '-');
+            if (!isStereoPrefix) s = s.mid(1);
+        }
     }
     if (s.startsWith('(')) {
         const int cp = s.indexOf(')');
@@ -273,27 +279,45 @@ QString insertSubstituentSortedInSpan(const QString &baseName,
 }
 
 
+static bool isGroupingSquareBracket(const QString &str, int op, int cl) {
+    if (op < 0 || cl <= op + 1 || cl >= str.length() || str[op] != '[' || str[cl] != ']') return false;
+    const QString before = str.left(op);
+    if (before.endsWith(QLatin1String("cyclo")) || before.endsWith(QLatin1String("spiro")) ||
+        before.endsWith(QLatin1String("spirobi")) || before.endsWith(QLatin1String("spiroter"))) {
+        return false;
+    }
+    int lowerRun = 0;
+    for (int k = op + 1; k < cl; ++k) {
+        if (str[k] >= QLatin1Char('a') && str[k] <= QLatin1Char('z')) {
+            if (++lowerRun >= 3) return true;
+        } else {
+            lowerRun = 0;
+        }
+    }
+    return false;
+}
+
 QString replaceAndUpgradeEnclosingBrackets(const QString &src,
-                                                    int repStart,
-                                                    int repLen,
-                                                    const QString &replacement) {
+                                           int repStart,
+                                           int repLen,
+                                           const QString &replacement) {
     QString work = src;
     work.replace(repStart, repLen, replacement);
-    if (!replacement.contains('(')) {
+    if (!replacement.contains('(') && !replacement.contains('[') && !replacement.contains('{')) {
         return hasBalancedDelimiters(work) ? work : QString();
     }
-    // Walk outward from repStart: if immediately enclosed by (...), upgrade that pair to [...];
-    // if that creates [...] inside [...], upgrade the enclosing [...] to {...}.
     std::vector<int> openStack;
+    std::vector<std::pair<int, int>> allPairs;
     std::vector<std::pair<int, int>> enclosingPairs;
     for (int i = 0; i < work.length(); ++i) {
-        QChar c = work[i];
+        const QChar c = work[i];
         if (c == '(' || c == '[' || c == '{') {
             openStack.push_back(i);
         } else if (c == ')' || c == ']' || c == '}') {
             if (openStack.empty()) return QString();
-            int op = openStack.back();
+            const int op = openStack.back();
             openStack.pop_back();
+            allPairs.emplace_back(op, i);
             if (op < repStart && i >= repStart + replacement.length()) {
                 enclosingPairs.emplace_back(op, i);
             }
@@ -304,24 +328,27 @@ QString replaceAndUpgradeEnclosingBrackets(const QString &src,
     for (const auto &pr : enclosingPairs) {
         const int op = pr.first;
         const int cl = pr.second;
+        if (work[op] == '[' && !isGroupingSquareBracket(work, op, cl)) continue;
+        if (work[op] == '{' && op > 0 && work[op - 1] == '^') continue;
+        bool hasInnerParen = false, hasInnerGroupBracket = false, hasInnerBrace = false;
+        for (const auto &inPr : allPairs) {
+            if (inPr.first <= op || inPr.second >= cl) continue;
+            const QChar ic = work[inPr.first];
+            if (ic == '(') hasInnerParen = true;
+            else if (ic == '[' && isGroupingSquareBracket(work, inPr.first, inPr.second)) hasInnerGroupBracket = true;
+            else if (ic == '{' && !(inPr.first > 0 && work[inPr.first - 1] == '^')) hasInnerBrace = true;
+        }
         if (work[op] == '(' && work[cl] == ')') {
-            bool hasInnerParen = false;
-            for (int k = op + 1; k < cl; ++k) {
-                if (work[k] == '(' || work[k] == ')') { hasInnerParen = true; break; }
-            }
-            if (hasInnerParen) {
+            if (hasInnerGroupBracket && !hasInnerBrace) {
+                work[op] = '{';
+                work[cl] = '}';
+            } else if (hasInnerParen) {
                 work[op] = '[';
                 work[cl] = ']';
             }
-        } else if (work[op] == '[' && work[cl] == ']') {
-            bool hasInnerBracket = false;
-            for (int k = op + 1; k < cl; ++k) {
-                if (work[k] == '[' || work[k] == ']') { hasInnerBracket = true; break; }
-            }
-            if (hasInnerBracket) {
-                work[op] = '{';
-                work[cl] = '}';
-            }
+        } else if (work[op] == '[' && work[cl] == ']' && hasInnerGroupBracket) {
+            work[op] = '{';
+            work[cl] = '}';
         }
     }
     return hasBalancedDelimiters(work) ? work : QString();
@@ -415,10 +442,30 @@ QString joinLocantsAndSubstituent(const QStringList &locStrs, const QString &pNa
         QString mult = multiPrefix(locStrs.size());
         if (locStrs.size() == 2) mult = "bis";
         else if (locStrs.size() == 3) mult = "tris";
-        else if (locStrs.size() == 4) mult = "tetrakis";
-        else if (locStrs.size() == 5) mult = "pentakis";
-        else if (locStrs.size() == 6) mult = "hexakis";
-        QString wrapped = isEntirelyBracketEnclosed(pName) ? pName : ("(" + pName + ")");
+        else if (!mult.isEmpty()) mult += "kis";
+        QString wrapped = pName;
+        if (!isEntirelyBracketEnclosed(pName)) {
+            bool hasTopBrace = false, hasTopGroupBracket = false, hasTopParen = false;
+            std::vector<int> st;
+            for (int i = 0; i < pName.size(); ++i) {
+                const QChar c = pName[i];
+                if (c == '(' || c == '[' || c == '{') {
+                    st.push_back(i);
+                } else if ((c == ')' || c == ']' || c == '}') && !st.empty()) {
+                    const int op = st.back();
+                    st.pop_back();
+                    if (st.empty()) {
+                        if (pName[op] == '(') hasTopParen = true;
+                        else if (pName[op] == '[' && isGroupingSquareBracket(pName, op, i)) hasTopGroupBracket = true;
+                        else if (pName[op] == '{' && !(op > 0 && pName[op - 1] == '^')) hasTopBrace = true;
+                    }
+                }
+            }
+            if (hasTopBrace) wrapped = "(" + pName + ")";
+            else if (hasTopGroupBracket) wrapped = "{" + pName + "}";
+            else if (hasTopParen) wrapped = "[" + pName + "]";
+            else wrapped = "(" + pName + ")";
+        }
         return base + mult + wrapped;
     }
     return base + multiPrefix(locStrs.size()) + pName;

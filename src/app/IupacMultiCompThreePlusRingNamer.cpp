@@ -83,7 +83,7 @@ void iupacTryMultiCompThreePlusRetainedAndFusion(const FusedRuntimeEnv &env, Mul
                                         // N==3-only; only call it with extraSubs for that case.
                                         std::set<int> linHS;
                                         std::set<std::pair<int, int>> linHB;
-                                        auto chainRes = nameLinearChainFusion(g, mol, indigoToGraphIdx, NC, freeValAtom, &realComponentIndigo, extraSubs, nullptr, false, &linHS, &linHB);
+                                        auto chainRes = nameLinearChainFusion({g, mol, indigoToGraphIdx, NC, freeValAtom, &realComponentIndigo, extraSubs, nullptr, false, &linHS, &linHB});
                                         if (!chainRes.empty() && chainRes[0].success) {
                                             linHS.insert(isoHandledStereo.begin(), isoHandledStereo.end());
                                             linHB.insert(isoHandledBonds.begin(), isoHandledBonds.end());
@@ -120,7 +120,7 @@ void iupacTryMultiCompThreePlusRetainedAndFusion(const FusedRuntimeEnv &env, Mul
                                                         }
                                                         std::set<int> rHS;
                                                         std::set<std::pair<int, int>> rHB;
-                                                        auto retryResults = nameLinearChainFusion(g, mol, indigoToGraphIdx, NC, freeValAtom, &realComponentIndigo, prep.extraSubs, &prep.ctx, false, &rHS, &rHB);
+                                                        auto retryResults = nameLinearChainFusion({g, mol, indigoToGraphIdx, NC, freeValAtom, &realComponentIndigo, prep.extraSubs, &prep.ctx, false, &rHS, &rHB});
                                                         if (!retryResults.empty() && retryResults[0].success) {
                                                             rHS.insert(prep.handledStereoIds.begin(), prep.handledStereoIds.end());
                                                             rHS.insert(isoHandledStereo.begin(), isoHandledStereo.end());
@@ -139,7 +139,7 @@ void iupacTryMultiCompThreePlusRetainedAndFusion(const FusedRuntimeEnv &env, Mul
                                     } else if (!mcSuccess && validFusionC && hasBranchingC && extraSubs.size() <= 1) {
                                         std::set<int> brHS;
                                         std::set<std::pair<int, int>> brHB;
-                                        auto branchRes = nameBranchingFusion(g, mol, indigoToGraphIdx, NC, freeValAtom, &realComponentIndigo, extraSubs, nullptr, false, &brHS, &brHB);
+                                        auto branchRes = nameBranchingFusion({g, mol, indigoToGraphIdx, NC, freeValAtom, &realComponentIndigo, extraSubs, nullptr, false, &brHS, &brHB});
                                         if (!branchRes.empty() && branchRes[0].success) {
                                             brHS.insert(isoHandledStereo.begin(), isoHandledStereo.end());
                                             brHB.insert(isoHandledBonds.begin(), isoHandledBonds.end());
@@ -176,7 +176,7 @@ void iupacTryMultiCompThreePlusRetainedAndFusion(const FusedRuntimeEnv &env, Mul
                                                         }
                                                         std::set<int> rHS;
                                                         std::set<std::pair<int, int>> rHB;
-                                                        auto retryResults = nameBranchingFusion(g, mol, indigoToGraphIdx, NC, freeValAtom, &realComponentIndigo, prep.extraSubs, &prep.ctx, false, &rHS, &rHB);
+                                                        auto retryResults = nameBranchingFusion({g, mol, indigoToGraphIdx, NC, freeValAtom, &realComponentIndigo, prep.extraSubs, &prep.ctx, false, &rHS, &rHB});
                                                         if (!retryResults.empty() && retryResults[0].success) {
                                                             rHS.insert(prep.handledStereoIds.begin(), prep.handledStereoIds.end());
                                                             rHS.insert(isoHandledStereo.begin(), isoHandledStereo.end());

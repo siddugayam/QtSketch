@@ -13,49 +13,27 @@
 #include <vector>
 
 QString isotopeElementSymbol(int atomicNumber) {
-    switch (atomicNumber) {
-        case 1: return "H";
-        case 6: return "C";
-        case 7: return "N";
-        case 8: return "O";
-        case 9: return "F";
-        case 14: return "Si";
-        case 15: return "P";
-        case 16: return "S";
-        case 17: return "Cl";
-        case 34: return "Se";
-        case 35: return "Br";
-        case 53: return "I";
-        default: return QString("E%1").arg(atomicNumber);
-    }
+    static const std::map<int, const char *> kSyms = {
+        {1, "H"}, {3, "Li"}, {5, "B"}, {6, "C"}, {7, "N"}, {8, "O"}, {9, "F"},
+        {11, "Na"}, {12, "Mg"}, {14, "Si"}, {15, "P"}, {16, "S"}, {17, "Cl"},
+        {19, "K"}, {20, "Ca"}, {32, "Ge"}, {33, "As"}, {34, "Se"}, {35, "Br"},
+        {50, "Sn"}, {51, "Sb"}, {52, "Te"}, {53, "I"}, {80, "Hg"}, {83, "Bi"}};
+    const auto it = kSyms.find(atomicNumber);
+    return (it != kSyms.end()) ? QString::fromLatin1(it->second) : QString();
 }
 
 QString isoMultiPrefix(size_t k) {
-    switch (k) {
-        case 2: return QStringLiteral("bis");
-        case 3: return QStringLiteral("tris");
-        case 4: return QStringLiteral("tetrakis");
-        case 5: return QStringLiteral("pentakis");
-        case 6: return QStringLiteral("hexakis");
-        default: return QString();
-    }
+    static const char *const kPfx[] = {"", "", "bis", "tris", "tetrakis", "pentakis", "hexakis"};
+    return (k >= 2 && k <= 6) ? QString::fromLatin1(kPfx[k]) : QString();
 }
 
-QString insertUniqueHeteroatomIsotopeDescriptor(const QString &baseName,
-                                                       int atomicNumber,
-                                                       const QString &isoDesc) {
-    QString tok;
-    switch (atomicNumber) {
-        case  9: tok = QStringLiteral("fluoro"); break;
-        case 17: tok = QStringLiteral("chloro"); break;
-        case 35: tok = QStringLiteral("bromo"); break;
-        case 53: tok = QStringLiteral("iodo"); break;
-        case 34: tok = QStringLiteral("selanyl"); break;
-        case 16: tok = QStringLiteral("sulfanyl"); break;
-        default: return QString();
-    }
-    if (baseName.count(tok) != 1) return QString();
-    const int pos = baseName.indexOf(tok);
+QString insertUniqueHeteroatomIsotopeDescriptor(const QString &baseName, int atomicNumber, const QString &isoDesc) {
+    static const std::map<int, const char *> kTok = {
+        {9, "fluoro"}, {16, "sulfanyl"}, {17, "chloro"}, {34, "selanyl"}, {35, "bromo"}, {53, "iodo"}};
+    const auto it = kTok.find(atomicNumber);
+    if (it == kTok.end()) return QString();
+    const QString tok = QString::fromLatin1(it->second);
+    const int pos = (baseName.count(tok) == 1) ? baseName.indexOf(tok) : -1;
     if (pos < 0) return QString();
     QString out = baseName;
     out.insert(pos, isoDesc);
@@ -490,12 +468,12 @@ QString tryFormatDeuteratedSubstituentName(
     // Class D5: Symmetrical terminal hexadeuterated propane derivatives ([1,1,1,3,3,3-2H6]propan-2-*)
     if (dListByParent.size() == 2 && dAtoms.size() == 6 &&
         std::count(zOf.begin(), zOf.end(), 6) == 3) {
-        auto it = dListByParent.begin();
-        const int c1 = it->first;
-        const size_t n1 = it->second.size();
-        ++it;
-        const int c2 = it->first;
-        const size_t n2 = it->second.size();
+        auto dIt = dListByParent.begin();
+        const int c1 = dIt->first;
+        const size_t n1 = dIt->second.size();
+        ++dIt;
+        const int c2 = dIt->first;
+        const size_t n2 = dIt->second.size();
         if (n1 == 3 && n2 == 3 && zOf[c1] == 6 && zOf[c2] == 6 &&
             heavyAdj[c1].size() == 1 && heavyAdj[c2].size() == 1 &&
             heavyAdj[c1][0] == heavyAdj[c2][0] && zOf[heavyAdj[c1][0]] == 6) {

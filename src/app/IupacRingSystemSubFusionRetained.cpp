@@ -59,7 +59,7 @@ bool iupacPopulateFusedAndRetainedSubCands(const RingSystemAsSubQuery &q, RingSy
 
     if (candidates.empty() && !isBridgedPolyCage) {
         // Confirmed at lines 7046/7372: empty extraSubstituents leaves prefixPart empty, so baseName has no extra substituent text.
-        std::vector<RingSystemNameResult> chainResults = nameLinearChainFusion(g, mol, indigoToGraphIdx, ringCount, rootAtom, &systemRingsIndigo, {}, nullptr, true);
+        std::vector<RingSystemNameResult> chainResults = nameLinearChainFusion({g, mol, indigoToGraphIdx, ringCount, rootAtom, &systemRingsIndigo, {}, nullptr, true});
 
         for (const auto &result : chainResults) {
             if (result.success && !result.locantMap.empty()) {
@@ -80,7 +80,7 @@ bool iupacPopulateFusedAndRetainedSubCands(const RingSystemAsSubQuery &q, RingSy
 
     if (candidates.empty() && !isBridgedPolyCage && !deferredHardReject) {
         // Confirmed at lines 8169/8260: empty extraSubstituents leaves prefixPart empty, so baseName has no extra substituent text.
-        std::vector<RingSystemNameResult> branchResults = nameBranchingFusion(g, mol, indigoToGraphIdx, ringCount, rootAtom, &systemRingsIndigo, {}, nullptr, true);
+        std::vector<RingSystemNameResult> branchResults = nameBranchingFusion({g, mol, indigoToGraphIdx, ringCount, rootAtom, &systemRingsIndigo, {}, nullptr, true});
         for (const auto &result : branchResults) {
             if (result.success && !result.locantMap.empty()) {
                 candidates.push_back(result);
@@ -409,7 +409,6 @@ bool iupacPopulateFusedAndRetainedSubCands(const RingSystemAsSubQuery &q, RingSy
                         }
                         if (mesoAtoms.size() == 2) {
                             int mesoA = mesoAtoms[0];
-                            int mesoB = mesoAtoms[1];
 
                             int bh1A = -1, bh2A = -1;
                             for (int nei : g.nodes[mesoA].neighbors) {
@@ -456,6 +455,7 @@ bool iupacPopulateFusedAndRetainedSubCands(const RingSystemAsSubQuery &q, RingSy
                             if (path1.size() == 4 && path2.size() == 4) {
                                 int e1_1 = path1[0], e1_2 = path1[1], e1_3 = path1[2], e1_4 = path1[3];
                                 int e2_1 = path2[0], e2_2 = path2[1], e2_3 = path2[2], e2_4 = path2[3];
+                                const int mesoB = mesoAtoms[1];
 
                                 auto addCandidate = [&](int a1, int a2, int a3, int a4, int a4a,
                                                         int a10, int a10a,

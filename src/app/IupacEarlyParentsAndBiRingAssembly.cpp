@@ -96,7 +96,7 @@ std::optional<IupacResult> iupacTryEarlyAndSection4Parents(int mol, int ringCoun
         SpecialtyNamerContext specCtx{
             g, mol, localRingsSpec,
             [&](int rIdx, int pIdx, const std::set<int> &forb) -> QString {
-                QString res = nameBranchGraph(g, rIdx, pIdx, localRingsSpec, forb, {}, nullptr, mol);
+                QString res = nameBranchGraph({g, rIdx, pIdx, localRingsSpec, forb, {}, nullptr, mol});
                 if (res.isEmpty()) {
                     ChalcogenOxidationSets subChalc = classifyChalcogenOxidationStates(g);
                     std::map<int, int> subSulf, subSulfin;
@@ -184,10 +184,10 @@ std::optional<IupacResult> iupacTryNameSymmetricTwoRingAssembly(int mol, int rin
         return std::nullopt;
     }
 
-    RingAssemblyAnalysis analysis1 = computeRingAssemblyCandidates(
-        g, ring1Nodes, attach1, attach2, het.allSSSRRings, het.carbonSulfonamide, het.carbonSulfinamide, mol);
-    RingAssemblyAnalysis analysis2 = computeRingAssemblyCandidates(
-        g, ring2Nodes, attach2, attach1, het.allSSSRRings, het.carbonSulfonamide, het.carbonSulfinamide, mol);
+    RingAssemblyAnalysis analysis1 = computeRingAssemblyCandidates({
+        g, ring1Nodes, attach1, attach2, het.allSSSRRings, het.carbonSulfonamide, het.carbonSulfinamide, mol});
+    RingAssemblyAnalysis analysis2 = computeRingAssemblyCandidates({
+        g, ring2Nodes, attach2, attach1, het.allSSSRRings, het.carbonSulfonamide, het.carbonSulfinamide, mol});
     if (analysis1.outErr || analysis2.outErr) {
         return IupacResult{false, "", "N-substituted amino ring substituents are not supported"};
     }
@@ -200,28 +200,29 @@ std::optional<IupacResult> iupacTryNameSymmetricTwoRingAssembly(int mol, int rin
                                    analysis1.rType == RingType::PYRROLIDINE ||
                                    analysis1.rType == RingType::PIPERAZINE);
     if (!analysis1.ok || !analysis2.ok || !smallSizeOk || !doubleBondTypeOk ||
-        analysis1.bareParentName != analysis2.bareParentName) {
+        analysis1.rType != analysis2.rType) {
         return std::nullopt;
     }
 
-    const QString &parentName = analysis1.bareParentName;
     const bool phenylLike = (analysis1.rType == RingType::BENZENE);
     const bool cyclohexylLike = (analysis1.rType == RingType::CYCLOALKANE && ring1Nodes.size() == 6);
 
     struct AssemblyChoice {
         int attach0;
         int attach1v;
+        QString parentName;
         std::vector<std::tuple<QString, int, int>> subs;
     };
     std::vector<AssemblyChoice> choices;
     for (const auto &ca : analysis1.candidates) {
         for (const auto &cb : analysis2.candidates) {
-            AssemblyChoice c1{ca.attachLocant, cb.attachLocant, {}};
+            if (ca.bareParentName.isEmpty() || ca.bareParentName != cb.bareParentName) continue;
+            AssemblyChoice c1{ca.attachLocant, cb.attachLocant, ca.bareParentName, {}};
             for (const auto &s : ca.substituents) c1.subs.push_back({s.name, s.locant, 0});
             for (const auto &s : cb.substituents) c1.subs.push_back({s.name, s.locant, 1});
             choices.push_back(std::move(c1));
 
-            AssemblyChoice c2{cb.attachLocant, ca.attachLocant, {}};
+            AssemblyChoice c2{cb.attachLocant, ca.attachLocant, cb.bareParentName, {}};
             for (const auto &s : cb.substituents) c2.subs.push_back({s.name, s.locant, 0});
             for (const auto &s : ca.substituents) c2.subs.push_back({s.name, s.locant, 1});
             choices.push_back(std::move(c2));
@@ -252,9 +253,12 @@ std::optional<IupacResult> iupacTryNameSymmetricTwoRingAssembly(int mol, int rin
         if (c.attach1v != best->attach1v) { if (c.attach1v < best->attach1v) best = &c; continue; }
         auto k2c = key2(c), k2b = key2(*best);
         if (k2c != k2b) { if (k2c < k2b) best = &c; continue; }
-        if (key3(c) < key3(*best)) best = &c;
+        auto k3c = key3(c), k3b = key3(*best);
+        if (k3c != k3b) { if (k3c < k3b) best = &c; continue; }
+        if (c.parentName < best->parentName) best = &c;
     }
     if (!best) return std::nullopt;
+    const QString &parentName = best->parentName;
 
     QString biBlock;
     if (interBondOrder == 2) {

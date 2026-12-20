@@ -42,10 +42,10 @@ int spiroDeg = 0;
 for (int nei : g.nodes[spiroAtom].neighbors) if (allUnion.count(nei)) spiroDeg++;
 if (spiroDeg != 4) return false;
 
-std::vector<RingSystemNameResult> candsA = resolveSpiroComponentCandidates(
-    g, mol, indigoToGraphIdx, ringList, spiroAtom, compRingsA, nodesA);
-std::vector<RingSystemNameResult> candsB = resolveSpiroComponentCandidates(
-    g, mol, indigoToGraphIdx, ringList, spiroAtom, compRingsB, nodesB);
+std::vector<RingSystemNameResult> candsA = resolveSpiroComponentCandidates({
+    g, mol, indigoToGraphIdx, ringList, spiroAtom, compRingsA, nodesA});
+std::vector<RingSystemNameResult> candsB = resolveSpiroComponentCandidates({
+    g, mol, indigoToGraphIdx, ringList, spiroAtom, compRingsB, nodesB});
 if (candsA.empty() || candsB.empty()) return false;
 
 FunctionalGroupClassification fgcSp = iupacClassifyFunctionalGroupsImpl(ClassifyFGQuery{env.g, env.mol, allUnion, env.allSSSRRings, env.fg});
@@ -111,9 +111,9 @@ for (int n : allUnion) {
                                                  bondCIP, &prepSp.handledBonds});
             }
             if (sName.isEmpty()) {
-                sName = nameBranchGraph(g, nei, n, allSSSRRings, allUnion, stereoByGraphId, &prepSp.handledStereoIds, mol, bondCIP, &prepSp.handledBonds);
+                sName = nameBranchGraph({g, nei, n, allSSSRRings, allUnion, stereoByGraphId, &prepSp.handledStereoIds, mol, bondCIP, &prepSp.handledBonds});
                 if (!sName.isEmpty() && iupacBranchHasStereoOrCIP(BranchStereoCheckQuery{g, nei, n, allUnion, stereoByGraphId, bondCIP, &prepSp.handledStereoIds, &prepSp.handledBonds})) {
-                    sName = spliceAcyclicBranchStereo(sName, g, nei, n, allSSSRRings, stereoByGraphId, &prepSp.handledStereoIds, bondCIP, &prepSp.handledBonds);
+                    sName = spliceAcyclicBranchStereo({sName, g, nei, n, allSSSRRings, stereoByGraphId, &prepSp.handledStereoIds, bondCIP, &prepSp.handledBonds});
                 }
             }
         }

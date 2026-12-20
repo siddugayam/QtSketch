@@ -147,8 +147,14 @@ bool iupacClassifyCarbonDoubleO(const ClassifyFGQuery &q, ClassifyFGCarbonWork &
         if (singleC == 0) {
             { result.hasEarlyResult = true; result.earlyResult = {false, "", "Carbonic/carbamic acid derivatives (rootless acyl carbons) are not supported in this phase."}; return true; }
         }
+        if (!pseudohalides.empty() &&
+            isChalcogenocyanateChalcogen(g, pseudohalides[0], static_cast<int>(i))) {
+            result.hasEarlyResult = true;
+            result.earlyResult = {false, "", "Acyl cyanates are not supported in this phase."};
+            return true;
+        }
         std::map<int, int> &acylHalideHalogen = result.acylHalideHalogen;
-    carbonGroup[i] = GroupType::ACYL_HALIDE;
+        carbonGroup[i] = GroupType::ACYL_HALIDE;
         if (!halogens.empty()) {
             acylHalideHalogen[i] = g.nodes[halogens[0]].atomicNumber;
         } else if (!pseudohalides.empty()) {

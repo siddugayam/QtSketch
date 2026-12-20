@@ -28,7 +28,7 @@ FusionNamePlan fcSearchBestFusionConfig(const ComponentTree &tree, const Graph &
             const auto &j = tree.junctions[ji];
             auto [host, att] = fcSelectHostAndAtt(tree, j.comp1, j.comp2, false);
             auto [u, v] = fcFindJunctionEndpoints(j);
-            if (u == -1 || v == -1) continue;
+            if (u == -1 || v == -1) { invalidConfig = true; break; }
 
             const auto &hostNum = plan.allCompNumberings[host][currentConfig[host]];
             const auto &attNum = plan.allCompNumberings[att][currentConfig[att]];
@@ -67,7 +67,7 @@ FusionNamePlan fcSearchBestFusionConfig(const ComponentTree &tree, const Graph &
                                 foundPeriBonds++;
                             }
                         }
-                        if (foundPeriBonds != path.size() - 1) {
+                        if (foundPeriBonds != j.sharedBonds.size()) {
                             periParentLetters.clear();
                             periParentLetterTokens.clear();
                         }

@@ -226,7 +226,7 @@ bool iupacDiscoverRingSystemSub(const RingSystemAsSubQuery &q, RingSystemSubWork
             if (forbiddenNodes.count(n)) { startRingForbidden = true; break; }
         }
     }
-    if (!startRingForbidden && spiroSystemRingIdx.empty() && !isRetainedCage) {
+    if (!startRingForbidden && spiroSystemRingIdx.empty()) {
         std::set<int> allCompRingSet{startRingIdx};
         std::vector<int> allCompQueue{startRingIdx};
         bool hitForbidden = false;
@@ -309,6 +309,7 @@ bool iupacDiscoverRingSystemSub(const RingSystemAsSubQuery &q, RingSystemSubWork
 
     std::set<int> &fullSystemNodes = st.fullSystemNodes;
     if (polySpiroAtom != -1) {
+        isRetainedCage = false;
         fullSystemNodes = polySpiroNodesA;
         fullSystemNodes.insert(polySpiroNodesB.begin(), polySpiroNodesB.end());
     } else if (isBridgedPolyCage) {
@@ -385,10 +386,10 @@ bool iupacDiscoverRingSystemSub(const RingSystemAsSubQuery &q, RingSystemSubWork
             ~PolySpiroDepthGuard() { --d; }
         } depthGuard(polySpiroRecDepth);
         // reuse st.indigoToGraphIdx
-        std::vector<RingSystemNameResult> candsA = resolveSpiroComponentCandidates(
-            g, mol, indigoToGraphIdx, allIndependentRings, polySpiroAtom, polySpiroRingsA, polySpiroNodesA);
-        std::vector<RingSystemNameResult> candsB = resolveSpiroComponentCandidates(
-            g, mol, indigoToGraphIdx, allIndependentRings, polySpiroAtom, polySpiroRingsB, polySpiroNodesB);
+        std::vector<RingSystemNameResult> candsA = resolveSpiroComponentCandidates({
+            g, mol, indigoToGraphIdx, allIndependentRings, polySpiroAtom, polySpiroRingsA, polySpiroNodesA});
+        std::vector<RingSystemNameResult> candsB = resolveSpiroComponentCandidates({
+            g, mol, indigoToGraphIdx, allIndependentRings, polySpiroAtom, polySpiroRingsB, polySpiroNodesB});
         if (!candsA.empty() && !candsB.empty()) {
             auto splitBaseName = [](const QString &raw, QString &outHydro, QString &outIH, QString &outStem) {
                 static const QRegularExpression re("^(?:((?:[0-9a-z]+,)*[0-9a-z]+)-[a-z]*hydro-?)?(?:([0-9a-z]+)H-)?(.+)$");

@@ -116,7 +116,9 @@ QString formatDiaminePrefix(const std::vector<QString> &n1Substs,
         groups.push_back({it->first, sortedLocs});
     }
     std::sort(groups.begin(), groups.end(), [](const SubGroup &a, const SubGroup &b) {
-        return alphabetizationKey(a.name).toLower() < alphabetizationKey(b.name).toLower();
+        const QString ka = alphabetizationKey(a.name).toLower();
+        const QString kb = alphabetizationKey(b.name).toLower();
+        return (ka != kb) ? (ka < kb) : (a.name < b.name);
     });
 
     QString prefix;
@@ -238,8 +240,7 @@ bool tryNameSection4NSubstitutedDiamine(const Section4Env &env, IupacResult &out
         q.erase(q.begin());
         if (curr == nNode2) break;
         for (int nei : g.nodes[curr].neighbors) {
-            if (parentMap.find(nei) == parentMap.end()) {
-                parentMap[nei] = curr;
+            if (parentMap.try_emplace(nei, curr).second) {
                 q.push_back(nei);
             }
         }
@@ -341,7 +342,9 @@ bool tryNameSection4NSubstitutedDiamine(const Section4Env &env, IupacResult &out
         std::vector<QString> n1Sorted = n1Substs;
         std::vector<QString> n2Sorted = n2Substs;
         auto cmpAlpha = [](const QString &a, const QString &b) {
-            return alphabetizationKey(a).toLower() < alphabetizationKey(b).toLower();
+            const QString ka = alphabetizationKey(a).toLower();
+            const QString kb = alphabetizationKey(b).toLower();
+            return (ka != kb) ? (ka < kb) : (a < b);
         };
         std::sort(n1Sorted.begin(), n1Sorted.end(), cmpAlpha);
         std::sort(n2Sorted.begin(), n2Sorted.end(), cmpAlpha);

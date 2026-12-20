@@ -153,6 +153,11 @@ bool iupacRunAcyclicFunctionalScan(const FusedRuntimeEnv &env, AcyclicWorkState 
             if (singleC == 0) {
                 { st.earlyResult = IupacResult{false, "", "Carbonic/carbamic acid derivatives (rootless acyl carbons) are not supported in this phase."}; return false; }
             }
+            if (!pseudohalides.empty() &&
+                isChalcogenocyanateChalcogen(g, pseudohalides[0], static_cast<int>(i))) {
+                st.earlyResult = IupacResult{false, "", "Acyl cyanates are not supported in this phase."};
+                return false;
+            }
             carbonGroup[i] = GroupType::ACYL_HALIDE;
             if (!halogens.empty()) {
                 acylHalideHalogen[i] = g.nodes[halogens[0]].atomicNumber;

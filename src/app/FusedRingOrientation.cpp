@@ -285,7 +285,7 @@ std::vector<FusedRingOrientationResult> computeAllPreferredOrientations(const Fu
 
             int max_block_size = 0;
             double best_spread = 1e18;
-            size_t best_l = 0, best_r = 0;
+            std::vector<bool> in_main_row(num_rings, false);
             size_t rIdx = 0;
             for (size_t lIdx = 0; lIdx < idxByY.size(); ++lIdx) {
                 if (rIdx < lIdx) rIdx = lIdx;
@@ -293,25 +293,41 @@ std::vector<FusedRingOrientationResult> computeAllPreferredOrientations(const Fu
                        (cur_pos[idxByY[rIdx]].second - cur_pos[idxByY[lIdx]].second) < rowTol) {
                     ++rIdx;
                 }
-                const int blockSize = static_cast<int>(rIdx - lIdx);
-                const double spread = (rIdx > lIdx)
-                    ? (cur_pos[idxByY[rIdx - 1]].second - cur_pos[idxByY[lIdx]].second)
-                    : 0.0;
-                if (blockSize > max_block_size ||
-                    (blockSize == max_block_size && spread + 1e-12 < best_spread)) {
-                    max_block_size = blockSize;
-                    best_spread = spread;
-                    best_l = lIdx;
-                    best_r = rIdx;
+                std::vector<bool> inWin(num_rings, false);
+                for (size_t k = lIdx; k < rIdx; ++k) inWin[idxByY[k]] = true;
+                std::vector<bool> visWin(num_rings, false);
+                for (size_t k = lIdx; k < rIdx; ++k) {
+                    const int seed = idxByY[k];
+                    if (visWin[seed]) continue;
+                    std::vector<int> comp = {seed};
+                    visWin[seed] = true;
+                    double minY = cur_pos[seed].second, maxY = minY;
+                    for (size_t qi = 0; qi < comp.size(); ++qi) {
+                        for (const auto &nbr : adj[comp[qi]]) {
+                            if (inWin[nbr.neighbor] && !visWin[nbr.neighbor]) {
+                                visWin[nbr.neighbor] = true;
+                                comp.push_back(nbr.neighbor);
+                                minY = std::min(minY, cur_pos[nbr.neighbor].second);
+                                maxY = std::max(maxY, cur_pos[nbr.neighbor].second);
+                            }
+                        }
+                    }
+                    const int blockSize = static_cast<int>(comp.size());
+                    const double spread = maxY - minY;
+                    if (blockSize > max_block_size ||
+                        (blockSize == max_block_size && spread + 1e-12 < best_spread)) {
+                        max_block_size = blockSize;
+                        best_spread = spread;
+                        std::fill(in_main_row.begin(), in_main_row.end(), false);
+                        for (int ri : comp) in_main_row[ri] = true;
+                    }
                 }
             }
 
-            std::vector<bool> in_main_row(num_rings, false);
             double y_sum = 0.0;
             double x_sum = 0.0;
-            for (size_t k = best_l; k < best_r; ++k) {
-                const int ri = idxByY[k];
-                in_main_row[ri] = true;
+            for (int ri = 0; ri < num_rings; ++ri) {
+                if (!in_main_row[ri]) continue;
                 y_sum += cur_pos[ri].second;
                 x_sum += cur_pos[ri].first;
             }

@@ -358,6 +358,31 @@ bool iupacScoreAndSelectMonocyclicCandidate(const FusedRuntimeEnv &env, const Ph
                 auto bKey = buildAlphabeticalLocantKey(b.namedSubstituents);
                 if (aKey != bKey) return aKey < bKey;
             }
+            if (principalCarbons.size() >= 2 &&
+                (winningType == GroupType::AMIDE || winningType == GroupType::THIOAMIDE ||
+                 winningType == GroupType::SULFONAMIDE || winningType == GroupType::SULFINAMIDE)) {
+                auto buildNSupKey = [&](const std::vector<int> &rc) {
+                    std::map<int, int> lm;
+                    for (int idx = 0; idx < static_cast<int>(rc.size()); ++idx) lm[rc[idx]] = idx + 1;
+                    NSubstituentPrefixResult nRes = iupacTryBuildPrincipalNSubPrefixImpl(PrincipalNSubQuery{
+                        g, principalCarbons, winningType, allSSSRRings, ringNodeSet, mol,
+                        stereoByGraphId, nullptr, branchBondStereo, nullptr, ensureStereo, &lm});
+                    static const QRegularExpression reNSup(QStringLiteral("N\\^\\{(\\d+)\\}"));
+                    std::vector<int> citSup;
+                    QString joined;
+                    for (const auto &fr : nRes.fragments) {
+                        joined += fr.first + "=" + fr.second + ";";
+                        auto it = reNSup.globalMatch(fr.first);
+                        while (it.hasNext()) citSup.push_back(it.next().captured(1).toInt());
+                    }
+                    std::vector<int> sortedSup = citSup;
+                    std::sort(sortedSup.begin(), sortedSup.end());
+                    return std::make_tuple(std::move(sortedSup), std::move(citSup), std::move(joined));
+                };
+                const auto aNSup = buildNSupKey(a.ringChain);
+                const auto bNSup = buildNSupKey(b.ringChain);
+                if (aNSup != bNSup) return aNSup < bNSup;
+            }
             if (a.nOxideLocant != b.nOxideLocant) return a.nOxideLocant < b.nOxideLocant;
             if (a.multAttachLocant != b.multAttachLocant) return a.multAttachLocant < b.multAttachLocant;
             if (!stereoByGraphId.empty()) {

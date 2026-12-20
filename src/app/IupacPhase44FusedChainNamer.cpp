@@ -152,7 +152,7 @@ std::optional<IupacResult> iupacTryNamePhase44ConnectedFusion(const FusedRuntime
             std::set<int> fusedHandledStereo;
             std::set<std::pair<int, int>> fusedHandledBonds;
             if (validFusion && ends == 2 && centers == N - 2) {
-                chainResults = nameLinearChainFusion(g, mol, indigoToGraphIdx, ringCount, -1, nullptr, {}, nullptr, false, &fusedHandledStereo, &fusedHandledBonds);
+                chainResults = nameLinearChainFusion({g, mol, indigoToGraphIdx, ringCount, -1, nullptr, {}, nullptr, false, &fusedHandledStereo, &fusedHandledBonds});
                 linearChainApplies = !chainResults.empty() && chainResults[0].error != "Linear chain: no match";
             }
             if (linearChainApplies) {
@@ -179,7 +179,7 @@ std::optional<IupacResult> iupacTryNamePhase44ConnectedFusion(const FusedRuntime
                             if (prep.supported && (!prep.ctx.suffixWord.isEmpty() || !prep.ctx.nSubFragments.empty() || !prep.extraSubs.empty())) {
                                 std::set<int> rHS;
                                 std::set<std::pair<int, int>> rHB;
-                                auto retryResults = nameLinearChainFusion(g, mol, indigoToGraphIdx, ringCount, -1, nullptr, prep.extraSubs, &prep.ctx, false, &rHS, &rHB);
+                                auto retryResults = nameLinearChainFusion({g, mol, indigoToGraphIdx, ringCount, -1, nullptr, prep.extraSubs, &prep.ctx, false, &rHS, &rHB});
                                 if (!retryResults.empty() && retryResults[0].success) {
                                     rHS.insert(prep.handledStereoIds.begin(), prep.handledStereoIds.end());
                                     rHB.insert(prep.handledBonds.begin(), prep.handledBonds.end());
@@ -211,7 +211,7 @@ std::optional<IupacResult> iupacTryNamePhase44ConnectedFusion(const FusedRuntime
             std::set<int> branchHandledStereo;
             std::set<std::pair<int, int>> branchHandledBonds;
             if (validFusion && hasBranching) {
-                branchResults = nameBranchingFusion(g, mol, indigoToGraphIdx, ringCount, -1, nullptr, {}, nullptr, false, &branchHandledStereo, &branchHandledBonds);
+                branchResults = nameBranchingFusion({g, mol, indigoToGraphIdx, ringCount, -1, nullptr, {}, nullptr, false, &branchHandledStereo, &branchHandledBonds});
                 branchingApplies = !branchResults.empty() && branchResults[0].error != "Branching fusion: no match";
             }
             if (branchingApplies) {
@@ -238,7 +238,7 @@ std::optional<IupacResult> iupacTryNamePhase44ConnectedFusion(const FusedRuntime
                             if (prep.supported && (!prep.ctx.suffixWord.isEmpty() || !prep.ctx.nSubFragments.empty() || !prep.extraSubs.empty())) {
                                 std::set<int> rHS;
                                 std::set<std::pair<int, int>> rHB;
-                                auto retryResults = nameBranchingFusion(g, mol, indigoToGraphIdx, ringCount, -1, nullptr, prep.extraSubs, &prep.ctx, false, &rHS, &rHB);
+                                auto retryResults = nameBranchingFusion({g, mol, indigoToGraphIdx, ringCount, -1, nullptr, prep.extraSubs, &prep.ctx, false, &rHS, &rHB});
                                 if (!retryResults.empty() && retryResults[0].success) {
                                     rHS.insert(prep.handledStereoIds.begin(), prep.handledStereoIds.end());
                                     rHB.insert(prep.handledBonds.begin(), prep.handledBonds.end());

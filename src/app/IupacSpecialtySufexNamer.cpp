@@ -115,21 +115,25 @@ QString buildSulfonimidicParentStem(const SpecialtyNamerContext &ctx,
     const int sHandle = indigoGetAtom(probe, ctx.g.nodes[sNode].indigoIdx);
     if (sHandle < 0) { indigoFree(probe); return QString(); }
     std::sort(remIndigo.begin(), remIndigo.end());
-    if (!remIndigo.empty()) indigoRemoveAtoms(probe, static_cast<int>(remIndigo.size()), remIndigo.data());
-    const int newO = indigoAddAtom(probe, "O");
-    const int newN = indigoAddAtom(probe, "N");
-    if (newO < 0 || newN < 0) {
-        if (newO >= 0) indigoFree(newO);
-        if (newN >= 0) indigoFree(newN);
+    if (!remIndigo.empty() &&
+        indigoRemoveAtoms(probe, static_cast<int>(remIndigo.size()), remIndigo.data()) < 0) {
         indigoFree(sHandle);
         indigoFree(probe);
         return QString();
     }
-    indigoAddBond(sHandle, newO, 2);
-    indigoAddBond(sHandle, newN, 1);
-    indigoFree(newO);
-    indigoFree(newN);
+    const int newO = indigoAddAtom(probe, "O");
+    const int newN = indigoAddAtom(probe, "N");
+    const int bO = (newO >= 0 && newN >= 0) ? indigoAddBond(sHandle, newO, 2) : -1;
+    const int bN = (bO >= 0) ? indigoAddBond(sHandle, newN, 1) : -1;
+    if (bO >= 0) indigoFree(bO);
+    if (bN >= 0) indigoFree(bN);
+    if (newO >= 0) indigoFree(newO);
+    if (newN >= 0) indigoFree(newN);
     indigoFree(sHandle);
+    if (bO < 0 || bN < 0) {
+        indigoFree(probe);
+        return QString();
+    }
     indigoAromatize(probe);
     const IupacResult baseRes = IupacNamer::generateName(probe);
     indigoFree(probe);
@@ -141,11 +145,11 @@ QString buildSulfonimidicParentStem(const SpecialtyNamerContext &ctx,
     if (nSubName.isEmpty()) return baseStem;
 
     static const QRegularExpression reParentTail(QStringLiteral(
-        "((?:bicyclo\\[[^\\]]+\\]|spiro\\[[^\\]]+\\]|"
-        "cyclo(?:prop|but|pent|hex|hept|oct|non|dec|undec|dodec)(?:an|a-\\d[\\d,]*-(?:di|tri|tetra)?(?:en|yn)|-\\d+-(?:en|yn)|en|yn)e?|"
-        "benzene|naphthalene|anthracene|phenanthrene|indene|fluorene|pyrene|azulene|"
+        "((?:cyclo(?:prop|but|pent|hex|hept|oct|non|dec|undec|dodec)(?:an|a-\\d[\\d,]*-(?:di|tri|tetra)?(?:en|yn)|-\\d+-(?:en|yn)|en|yn)e?|"
+        "benzene|naphthalene|anthracene|phenanthrene|indene|fluorene|pyrene|azulene|adamantane|"
         "pyridine|pyrimidine|pyrazine|pyridazine|thiophene|furan|1H-pyrrole|pyrrole|1H-pyrazole|1H-imidazole|"
         "1,3-thiazole|1,3-oxazole|1,2-oxazole|1,2-thiazole|quinoline|isoquinoline|1H-indole|indole|1-benzothiophene|1-benzofuran|"
+        "(?:(?:\\d+(?:,\\d+)*-(?:di|tri|tetra)?(?:oxa|thia|aza|arsa|phospha|sila)-?)*(?:(?:bi|tri|tetra)?cyclo\\[[^\\]]+\\]|(?:di|tri)?spiro\\[[^\\]]+\\]))?"
         "(?:meth|eth|prop|but|pent|hex|hept|oct|non|dec|undec|dodec|tridec|tetradec|pentadec|hexadec|heptadec|octadec|nonadec|icos)"
         "(?:an|a-\\d[\\d,]*-(?:di|tri|tetra)?(?:en|yn)|-\\d+-(?:en|yn)|en|yn)e?)"
         "(?:-\\d+-)?(?:sulfonimidoyl|sulfonimidate))$"));

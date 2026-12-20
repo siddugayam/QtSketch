@@ -693,7 +693,7 @@ int main() {
         {"C1CCCCC1CNNCCCC(=O)O", "4-(2-cyclohexylmethylhydrazin-1-yl)butanoic acid"},
         // Longer N-N-N chain now names correctly as a triazanyl substituent
         // (bare, since N1 and the terminal N carry no further substituent).
-        {"NNNCCCC(=O)O", "4-triazanylbutanoic acid"},
+        {"NNNCCCC(=O)O", "4-(triazan-1-yl)butanoic acid"},
         // Acyl-linked hydrazide (-C(=O)-NH-NH2 cited as a substituent) stays
         // rejected: this is a structurally different shape (the hydrazine
         // hangs off an acyl carbon, not a plain chain/ring atom) that Wave 4A
@@ -8360,11 +8360,11 @@ int main() {
             // locant set was never independently hand-verified as the genuinely lowest
             // one either before or after; both are characterizations of this mechanism's
             // actual behavior.
-            if (r.success && n == "dibenzo[4b,8a:8b,12a]benzo[a]1,2,3-triazine") {
+            if (r.success && n == "dibenzo[4b,8a:8b,12a]benzo[d]1,2,3-triazine") {
                 std::cout << "[PASS] Branching GENERAL_HETEROCYCLE test: " << n << "\n";
                 passed++;
             } else {
-                std::cout << "[FAIL] Branching GENERAL_HETEROCYCLE test: expected 'dibenzo[4b,8a:8b,12a]benzo[a]1,2,3-triazine', got success=" << r.success << " name='" << n << "' err='" << r.error.toStdString() << "'\n";
+                std::cout << "[FAIL] Branching GENERAL_HETEROCYCLE test: expected 'dibenzo[4b,8a:8b,12a]benzo[d]1,2,3-triazine', got success=" << r.success << " name='" << n << "' err='" << r.error.toStdString() << "'\n";
                 failed++;
             }
         } else {
@@ -11508,7 +11508,7 @@ int main() {
              true},
             {"WS4_P8 MUPIROCIN",
              R"(C/C(/C[C@H]1[C@H](O)[C@H](O)[C@@H](C[C@H]2[C@H]([C@H]([C@@H](O)C)C)O2)CO1)=C\C(OCCCCCCCCC(O)=O)=O)",
-             "9-([(2E)-3-((2S,3R,4R,5S)-3,4-dihydroxy-5-({(2S,3S)-3-[(1S,2S)-2-hydroxy-1-methylpropyl]oxiran-2-yl}methyl)oxan-2-ylmethyl)-1-oxobut-2-en-1-yl])oxynonanoic acid",
+             "9-([(2E)-4-((2S,3R,4R,5S)-3,4-dihydroxy-5-({(2S,3S)-3-[(1S,2S)-2-hydroxy-1-methylpropyl]oxiran-2-yl}methyl)oxan-2-yl)-3-methyl-1-oxobut-2-en-1-yl])oxynonanoic acid",
              false},
             {"WS4_P8 CALCIPOTRIENE",
              R"(C=C1[C@@H](O)C[C@H](O)C/C/1=C/C=C1/[C@H]2[C@]([C@H](CC2)[C@@H](/C=C/[C@H](C2CC2)O)C)(C)CCC/1)",
@@ -12229,7 +12229,7 @@ int main() {
              "6,6'-{3,3'-dimethyl-[1,1'-biphenyl]-4,4'-diyl}bis[(E)-diazene-2,1-diyl]bis(4-amino-5-hydroxynaphthalene-2,7-disulfonate)(4-)"},
             {"WS7_P8 IXAZOMIB CITRATE",
              R"(CC(C[C@@H](B1OC(CC(O)=O)(CC(O)=O)C(=O)O1)NC(CNC(c1c(Cl)ccc(Cl)c1)=O)=O)C)",
-             "2,2'-{5-[(1R)-1-[((2,5-dichlorobenzamido)methyl)carbonylamino]-3-methylbutyl]-3-oxo-1,4,5-dioxaborolane-2,2-diyl}bis(ethanoic acid)"},
+             "2,2'-{2-[(1R)-1-[((2,5-dichlorobenzamido)methyl)carbonylamino]-3-methylbutyl]-5-oxo-1,3,2-dioxaborolane-4,4-diyl}bis(ethanoic acid)"},
             {"WS7_P8 SULFOXONE",
              R"(O=S(CNc1ccc(S(c2ccc(NCS(O)=O)cc2)(=O)=O)cc1)O)",
              "[(4-{{4-[(sulfinomethyl)amino]phenyl}sulfonyl}phenyl)amino]methanesulfinic acid"},
@@ -13770,7 +13770,7 @@ int main() {
              "3,3-bis(4-hydroxyphenyl)-2-benzofuran-1-one"},
             {"WS3_P11 BUTENAFINE",
              R"(CN(Cc1c2c(cccc2)ccc1)Cc1ccc(C(C)(C)C)cc1)",
-             "N-{[4-(1,1-dimethylethyl)phenyl]methyl}-N-methyl-1-(naphthalen-1-yl)methanamine"},
+             "1-[4-(1,1-dimethylethyl)phenyl]-N-methyl-N-(naphthalen-1-ylmethyl)methanamine"},
             {"WS3_P11 PINAVERIUM",
              R"(COc1c(OC)cc(C[N+]2(CCOCC2)CCOCCC2C3C(C)(C)C(C3)CC2)c(Br)c1)",
              "2-(2-[(2-[4-[(2-bromo-4,5-dimethoxyphenyl)methyl]morpholin-4-ium-4-yl]ethyl)oxy]ethyl)-6,6-dimethylbicyclo[3.1.1]heptane"},
@@ -20246,6 +20246,137 @@ int main() {
                 passed++;
             } else {
                 std::cout << "[FAIL] " << ng.first << " unexpectedly named: " << res.name.toStdString() << "\n";
+                failed++;
+            }
+        }
+    }
+
+    // PR25_SWEEP: targeted regressions for PR #25 full-sweep fixes (Waves 2-4)
+    {
+        struct SweepCase {
+            const char *label;
+            const char *smiles;
+            const char *expected;
+        };
+        const std::vector<SweepCase> pr25Pos = {
+            {"PR25_SWEEP B05_PROPANEDIOL", "OCC(CO)(c1ccccc1)CCC=C", "2-but-3-en-1-yl-2-phenylpropane-1,3-diol"},
+            {"PR25_SWEEP B07_PHOSPHONIC_CL2", "ClP(=O)(Cl)Cc1ccccc1", "phenylmethanephosphonic dichloride"},
+            {"PR25_SWEEP B07_PHOSPHONIC_BR2", "BrP(=O)(Br)Cc1ccccc1", "phenylmethanephosphonic dibromide"},
+            {"PR25_SWEEP B11_TETRACARB_12", "CNC(=O)c1cc(C(=O)N)c(C(=O)N)cc1C(=O)NC", "N^{1},N^{2}-dimethylbenzene-1,2,4,5-dicarboxamide"},
+            {"PR25_SWEEP B11_TETRACARB_14", "CNC(=O)c1cc(C(=O)N)c(C(=O)NC)cc1C(=O)N", "N^{1},N^{4}-dimethylbenzene-1,2,4,5-dicarboxamide"},
+            {"PR25_SWEEP B11_TETRACARB_15", "CNC(=O)c1cc(C(=O)NC)c(C(=O)N)cc1C(=O)N", "N^{1},N^{5}-dimethylbenzene-1,2,4,5-dicarboxamide"},
+            {"PR25_SWEEP B13_SELENAZOLYL_THIAZOLE", "c1csc(-c2nc[se]c2)n1", "2-selenazol-4-ylthiazole"},
+            {"PR25_SWEEP B13_BISELENAZOLE", "c1[se]cnc1-c1nc[se]c1", "4,4'-biselenazole"},
+            {"PR25_SWEEP C27_HEX_ENYNOL", "C#CC(O)CC=C", "hex-5-en-1-yn-3-ol"},
+            {"PR25_SWEEP C27_HEPT_ENYNOL", "C=CCC(O)CC#C", "hept-1-en-6-yn-4-ol"},
+            {"PR25_SWEEP D11_SULFONATOPROPANOATE", "O=C(O)CCS(=O)(=O)[O-]", "3-sulfonatopropanoic acid(1-)"},
+            {"PR25_SWEEP D11_MIXED_SULFONATO_OXIDO", "O=C(O)CC(CC[O-])S(=O)(=O)[O-]", "5-oxido-3-sulfonatopentanoic acid(2-)"},
+            {"PR25_SWEEP D13_10B_METHYLBORONIC", "[10B](C)(O)O", "[10B]methylboronic acid"},
+            {"PR25_SWEEP D16_TETRAAZAN_BUTANOIC", "NNNNCCCC(=O)O", "4-(tetraazan-1-yl)butanoic acid"},
+            {"PR25_SWEEP D43_36_DIHYDRO_2H_PYRAN", "O1CC=CCC1", "3,6-dihydro-2H-pyran"},
+        };
+        for (const auto &c : pr25Pos) {
+            int mol = indigoLoadMoleculeFromString(c.smiles);
+            if (mol < 0) {
+                std::cout << "[FAIL] " << c.label << ": load failed\n";
+                failed++;
+                continue;
+            }
+            indigoAromatize(mol);
+            IupacResult r = IupacNamer::generateName(mol);
+            const QString expQ = QString::fromUtf8(c.expected);
+            if (r.success && r.name == expQ) {
+                std::cout << "[PASS] " << c.label << ": " << r.name.toStdString() << "\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] " << c.label << ": expected '" << c.expected
+                          << "', got ok=" << r.success << " '" << r.name.toStdString()
+                          << "' err='" << r.error.toStdString() << "'\n";
+                failed++;
+            }
+            const int nAtoms = indigoCountAtoms(mol);
+            bool detOk = true;
+            std::string detDetail;
+            for (int seed = 1; seed <= 5 && detOk; ++seed) {
+                std::vector<int> perm(nAtoms);
+                for (int i = 0; i < nAtoms; ++i) perm[i] = i;
+                unsigned long long rng = 0x517CC1B727220A95ULL ^ (static_cast<unsigned long long>(seed) * 0xBF58476D1CE4E5B9ULL);
+                for (int i = nAtoms - 1; i > 0; --i) {
+                    rng ^= rng >> 12; rng ^= rng << 25; rng ^= rng >> 27;
+                    int j = static_cast<int>((rng * 0x2545F4914F6CDD1DULL) % static_cast<unsigned long long>(i + 1));
+                    std::swap(perm[i], perm[j]);
+                }
+                int mSub = indigoGetSubmolecule(mol, nAtoms, perm.data());
+                int mCl = (mSub > 0) ? indigoClone(mSub) : -1;
+                if (mSub > 0) indigoFree(mSub);
+                if (mCl <= 0) { detOk = false; detDetail = "clone failed"; break; }
+                indigoAromatize(mCl);
+                IupacResult rs = IupacNamer::generateName(mCl);
+                indigoFree(mCl);
+                if (!rs.success || rs.name != expQ) {
+                    detOk = false;
+                    detDetail = "seed=" + std::to_string(seed) + " got='" + rs.name.toStdString() + "'";
+                }
+            }
+            indigoFree(mol);
+            if (detOk) { std::cout << "[PASS] " << c.label << " determinism\n"; passed++; }
+            else { std::cout << "[FAIL] " << c.label << " determinism: " << detDetail << "\n"; failed++; }
+        }
+
+        const std::vector<std::pair<const char *, const char *>> pr25Neg = {
+            {"PR25_SWEEP B08_CYCLIC_LINKER", "c1ccc(C2CCCCC2c2ccccc2)cc1"},
+            {"PR25_SWEEP B12_AZO_AMINE", "CN=NCN"},
+            {"PR25_SWEEP D08_VINYLIMINIUM", "C=C[NH+]=C(C)C"},
+            {"PR25_SWEEP D18_PEROXYNITRITE", "O=NO[O-]"},
+            {"PR25_SWEEP D42_ACYL_CYANATE", "CC(=O)OC#N"},
+        };
+        for (const auto &ng : pr25Neg) {
+            int mol = indigoLoadMoleculeFromString(ng.second);
+            if (mol >= 0) indigoAromatize(mol);
+            IupacResult res = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            if (mol >= 0) indigoFree(mol);
+            if (!res.success) { std::cout << "[PASS] " << ng.first << " refused\n"; passed++; }
+            else { std::cout << "[FAIL] " << ng.first << " unexpectedly named: " << res.name.toStdString() << "\n"; failed++; }
+        }
+
+        {
+            int mol = indigoLoadMoleculeFromString("Fc1ccc(Oc2ccc(Cl)cc2)cc1");
+            std::map<int, QString> locants;
+            IupacResult res = (mol >= 0) ? IupacNamer::generateNameWithAtomLocants(mol, locants) : IupacResult{};
+            int clCarbonIdx = -1;
+            if (mol >= 0) {
+                int aIt = indigoIterateAtoms(mol);
+                for (int a = indigoNext(aIt); a > 0; a = indigoNext(aIt)) {
+                    if (indigoAtomicNumber(a) == 17) {
+                        int nIt = indigoIterateNeighbors(a);
+                        int nb = (nIt >= 0) ? indigoNext(nIt) : 0;
+                        if (nb > 0) { clCarbonIdx = indigoIndex(nb); indigoFree(nb); }
+                        if (nIt >= 0) indigoFree(nIt);
+                    }
+                    indigoFree(a);
+                }
+                if (aIt >= 0) indigoFree(aIt);
+                indigoFree(mol);
+            }
+            int rejMol = indigoLoadMoleculeFromString("CC(=O)OC#N");
+            std::map<int, QString> rejLocs = {{0, QStringLiteral("stale")}};
+            IupacResult rejRes = (rejMol >= 0) ? IupacNamer::generateNameWithAtomLocants(rejMol, rejLocs) : IupacResult{};
+            if (rejMol >= 0) indigoFree(rejMol);
+            const bool isoOk = res.success &&
+                               res.name == QStringLiteral("1-(4-chlorophenoxy)-4-fluorobenzene") &&
+                               locants.size() == 12 &&
+                               clCarbonIdx >= 0 &&
+                               locants.count(clCarbonIdx) &&
+                               locants.at(clCarbonIdx) == QStringLiteral("4") &&
+                               !rejRes.success &&
+                               rejLocs.empty();
+            if (isoOk) {
+                std::cout << "[PASS] PR25_SWEEP D44_LOCANT_ISOLATION: size=" << locants.size()
+                          << " clLoc=" << locants.at(clCarbonIdx).toStdString() << "\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] PR25_SWEEP D44_LOCANT_ISOLATION: ok=" << res.success
+                          << " size=" << locants.size() << " name=" << res.name.toStdString() << "\n";
                 failed++;
             }
         }

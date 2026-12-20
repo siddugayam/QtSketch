@@ -385,38 +385,10 @@ bool iupacTryBranchGraphPrimaryPaths(const BranchGraphQuery &q,
         // P-29.3.2 substituent criteria (max substituents -> lowest substituent
         // locants -> lowest locants in alphabetical order for matching sets);
         // reject as ambiguous only if best-ranked paths still tie yet disagree.
-        bool parentIsCarbonylC = false;
-        if (parentIdx >= 0 && parentIdx < static_cast<int>(g.nodes.size()) && g.nodes[parentIdx].atomicNumber == 6) {
-            for (size_t pk = 0; pk < g.nodes[parentIdx].neighbors.size(); ++pk) {
-                if (g.nodes[parentIdx].bondOrders[pk] == 2 &&
-                    g.nodes[g.nodes[parentIdx].neighbors[pk]].atomicNumber == 8) {
-                    parentIsCarbonylC = true;
-                    break;
-                }
-            }
-        }
-        bool allowMixedNameAlphaTiebreak =
-            (parentIdx >= 0 && parentIdx < static_cast<int>(g.nodes.size()) &&
-             (g.nodes[parentIdx].atomicNumber == 8 || parentIsCarbonylC));
         auto cmpBranchBetter = [&](const BranchPathInfo &a, const BranchPathInfo &b) -> int {
             if (a.subCount != b.subCount) return (a.subCount > b.subCount) ? 1 : -1;
             if (a.subLocants != b.subLocants) return (a.subLocants < b.subLocants) ? 1 : -1;
-            if (a.alphaSubs.size() == b.alphaSubs.size()) {
-                bool sameNames = true;
-                for (size_t i = 0; i < a.alphaSubs.size(); ++i) {
-                    if (a.alphaSubs[i].first != b.alphaSubs[i].first) { sameNames = false; break; }
-                }
-                if (sameNames) {
-                    for (size_t i = 0; i < a.alphaSubs.size(); ++i) {
-                        if (a.alphaSubs[i].second != b.alphaSubs[i].second) {
-                            return (a.alphaSubs[i].second < b.alphaSubs[i].second) ? 1 : -1;
-                        }
-                    }
-                }
-            }
-            if (allowMixedNameAlphaTiebreak && a.alphaSubs != b.alphaSubs) {
-                return (a.alphaSubs < b.alphaSubs) ? 1 : -1;
-            }
+            if (a.alphaSubs != b.alphaSubs) return (a.alphaSubs < b.alphaSubs) ? 1 : -1;
             return 0;
         };
 

@@ -184,10 +184,12 @@ RingAssemblyAnalysis iupacComputeRingAssemblyCandidatesImpl(const RingAssemblyQu
             if (fwd[sep] == otherNode) ringCandidates.push_back(fwd);
             if (bwd[sep] == otherNode) ringCandidates.push_back(bwd);
         }
-    } else if (rType == RingType::OXAZOLE || rType == RingType::ISOXAZOLE || rType == RingType::THIAZOLE || rType == RingType::ISOTHIAZOLE) {
+    } else if (rType == RingType::OXAZOLE || rType == RingType::ISOXAZOLE ||
+               rType == RingType::THIAZOLE || rType == RingType::ISOTHIAZOLE ||
+               rType == RingType::SELENAZOLE || rType == RingType::ISOSELENAZOLE) {
         int hOS = -1, hN = -1;
         int z0 = g.nodes[ringHeteroNodes[0]].atomicNumber;
-        if (z0 == 8 || z0 == 16) {
+        if (z0 == 8 || z0 == 16 || z0 == 34) {
             hOS = ringHeteroNodes[0]; hN = ringHeteroNodes[1];
         } else {
             hOS = ringHeteroNodes[1]; hN = ringHeteroNodes[0];
@@ -201,7 +203,8 @@ RingAssemblyAnalysis iupacComputeRingAssemblyCandidatesImpl(const RingAssemblyQu
             fwd[i] = ringCycle[(hIdx + i) % ringSize];
             bwd[i] = ringCycle[(hIdx - i + ringSize) % ringSize];
         }
-        int reqNIdx = (rType == RingType::ISOXAZOLE || rType == RingType::ISOTHIAZOLE) ? 1 : 2;
+        int reqNIdx = (rType == RingType::ISOXAZOLE || rType == RingType::ISOTHIAZOLE ||
+                       rType == RingType::ISOSELENAZOLE) ? 1 : 2;
         if (fwd[reqNIdx] == hN) ringCandidates.push_back(fwd);
         if (bwd[reqNIdx] == hN) ringCandidates.push_back(bwd);
     } else if (rType == RingType::GENERAL_HETEROCYCLE || rType == RingType::LARGE_HETEROCYCLE) {
@@ -210,6 +213,30 @@ RingAssemblyAnalysis iupacComputeRingAssemblyCandidatesImpl(const RingAssemblyQu
             int r = hwSeniorityRank(g.nodes[nodeIdx].atomicNumber);
             if (r < minRank) minRank = r;
         }
+        std::vector<int> bestHetLocs;
+        std::vector<std::vector<int>> bestByRank;
+        bool haveBestHet = false;
+        auto considerGenCand = [&](const std::vector<int> &gc) {
+            std::vector<int> hLocs;
+            std::map<int, std::vector<int>> byRank;
+            for (int i = 0; i < ringSize; ++i) {
+                int z = g.nodes[gc[i]].atomicNumber;
+                if (z != 6) {
+                    hLocs.push_back(i + 1);
+                    byRank[hwSeniorityRank(z)].push_back(i + 1);
+                }
+            }
+            std::vector<std::vector<int>> rankVec;
+            for (auto &rk : byRank) rankVec.push_back(std::move(rk.second));
+            if (!haveBestHet || std::tie(hLocs, rankVec) < std::tie(bestHetLocs, bestByRank)) {
+                haveBestHet = true;
+                bestHetLocs = std::move(hLocs);
+                bestByRank = std::move(rankVec);
+                ringCandidates = {gc};
+            } else if (hLocs == bestHetLocs && rankVec == bestByRank) {
+                ringCandidates.push_back(gc);
+            }
+        };
         for (int st = 0; st < ringSize; ++st) {
             int z = g.nodes[ringCycle[st]].atomicNumber;
             if (hwSeniorityRank(z) == minRank) {
@@ -218,8 +245,8 @@ RingAssemblyAnalysis iupacComputeRingAssemblyCandidatesImpl(const RingAssemblyQu
                     fwd2[i] = ringCycle[(st + i) % ringSize];
                     bwd2[i] = ringCycle[(st - i + ringSize) % ringSize];
                 }
-                ringCandidates.push_back(fwd2);
-                ringCandidates.push_back(bwd2);
+                considerGenCand(fwd2);
+                considerGenCand(bwd2);
             }
         }
     } else {
@@ -316,6 +343,7 @@ RingAssemblyAnalysis iupacComputeRingAssemblyCandidatesImpl(const RingAssemblyQu
         RingAssemblyCandidate rc;
         rc.attachLocant = attachLocant;
         rc.substituents = subs;
+        rc.bareParentName = bareName;
         for (int i = 0; i < ringSize; ++i) rc.locantOf[cand[i]] = i + 1;
         result.candidates.push_back(rc);
     }

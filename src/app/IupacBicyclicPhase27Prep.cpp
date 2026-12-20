@@ -332,13 +332,13 @@ void iupacPrepareBicyclicPhase27(const FusedRuntimeEnv &env, int ringCount, Bicy
                                                                                stereoByGraphId, &handledBicycBranchStereo,
                                                                                bicycBondCIP, &handledBicycBranchBonds});
                                             if (subName.isEmpty()) {
-                                                subName = nameBranchGraph(g, nei, n, allSSSRRings, ringUnionNodes,
+                                                subName = nameBranchGraph({g, nei, n, allSSSRRings, ringUnionNodes,
                                                                           stereoByGraphId, &handledBicycBranchStereo,
-                                                                          mol, bicycBondCIP, &handledBicycBranchBonds);
+                                                                          mol, bicycBondCIP, &handledBicycBranchBonds});
                                                 if (!subName.isEmpty() && iupacBranchHasStereoOrCIP(BranchStereoCheckQuery{g, nei, n, ringUnionNodes, stereoByGraphId, bicycBondCIP,
                                                                                                 &handledBicycBranchStereo, &handledBicycBranchBonds})) {
-                                                    subName = spliceAcyclicBranchStereo(subName, g, nei, n, allSSSRRings, stereoByGraphId,
-                                                                                        &handledBicycBranchStereo, bicycBondCIP, &handledBicycBranchBonds);
+                                                    subName = spliceAcyclicBranchStereo({subName, g, nei, n, allSSSRRings, stereoByGraphId,
+                                                                                        &handledBicycBranchStereo, bicycBondCIP, &handledBicycBranchBonds});
                                                 }
                                             }
                                         }

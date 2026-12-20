@@ -201,7 +201,7 @@ void iupacTryMultiCompTwoRingFusedAndSpiro(const FusedRuntimeEnv &env, MultiComp
                                                                 if (extraIsoNodes.count(nei)) continue;
                                                                 if (principalCarbons.count(n) && order >= 2) continue;
 
-                                                                QString subName = nameBranchGraph(g, nei, n, allSSSRRings, spiroSystemNodes, {}, nullptr, mol);
+                                                                QString subName = nameBranchGraph({g, nei, n, allSSSRRings, spiroSystemNodes, {}, nullptr, mol});
                                                                 if (subName.isEmpty()) { scanOk = false; break; }
                                                                 allNamedSubsSpiro.push_back({subName, locN});
                                                             }

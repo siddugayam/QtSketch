@@ -27,7 +27,7 @@ bool isCleanNeutralMolNoAtomStereo(int mol, int centerIndigoIdx = -1) {
     if (aIt < 0) return false;
     bool ok = true;
     int ah = 0;
-    while ((ah = indigoNext(aIt)) != 0) {
+    while ((ah = indigoNext(aIt)) > 0) {
         int rad = 0, chg = 0;
         if ((indigoGetRadicalElectrons(ah, &rad) == 1 && rad > 0) ||
             indigoIsotope(ah) > 0 ||
@@ -37,6 +37,7 @@ bool isCleanNeutralMolNoAtomStereo(int mol, int centerIndigoIdx = -1) {
         indigoFree(ah);
         if (!ok) break;
     }
+    if (ah < 0) ok = false;
     indigoFree(aIt);
     return ok;
 }
@@ -413,7 +414,10 @@ bool tryNameOximeEther(const SpecialtyNamerContext &ctx, IupacResult &outResult)
         std::sort(remIndigo.begin(), remIndigo.end());
         const int probe = indigoClone(ctx.mol);
         if (probe < 0) return false;
-        indigoRemoveAtoms(probe, static_cast<int>(remIndigo.size()), remIndigo.data());
+        if (indigoRemoveAtoms(probe, static_cast<int>(remIndigo.size()), remIndigo.data()) < 0) {
+            indigoFree(probe);
+            return false;
+        }
         indigoAromatize(probe);
         const IupacResult baseRes = IupacNamer::generateName(probe);
         indigoFree(probe);
@@ -422,9 +426,9 @@ bool tryNameOximeEther(const SpecialtyNamerContext &ctx, IupacResult &outResult)
             return false;
         }
         static const QString kImineTailRegex = QStringLiteral(
-            "((?:bicyclo\\[[^\\]]+\\]|spiro\\[[^\\]]+\\]|"
-            "cyclo(?:prop|but|pent|hex|hept|oct|non|dec|undec|dodec)(?:an|a-\\d[\\d,]*-(?:di|tri|tetra)?(?:en|yn)|-\\d+-(?:en|yn)|en|yn)e?|"
-            "benzene|naphthalene|anthracene|phenanthrene|indene|fluorene|pyrene|azulene|"
+            "((?:cyclo(?:prop|but|pent|hex|hept|oct|non|dec|undec|dodec)(?:an|a-\\d[\\d,]*-(?:di|tri|tetra)?(?:en|yn)|-\\d+-(?:en|yn)|en|yn)e?|"
+            "benzene|naphthalene|anthracene|phenanthrene|indene|fluorene|pyrene|azulene|adamantane|"
+            "(?:(?:bi|tri|tetra)?cyclo\\[[^\\]]+\\]|(?:di|tri)?spiro\\[[^\\]]+\\])?"
             "(?:meth|eth|prop|but|pent|hex|hept|oct|non|dec|undec|dodec|tridec|tetradec|pentadec|hexadec|heptadec|octadec|nonadec|icos)"
             "(?:an|a-\\d[\\d,]*-(?:di|tri|tetra)?(?:en|yn)|-\\d+-(?:en|yn)|en|yn)e?)"
             "(?:-\\d+-)?imine)$");

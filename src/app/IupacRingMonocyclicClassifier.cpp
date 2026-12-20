@@ -49,6 +49,7 @@ bool isValidSevenMemberMancudeHeterocycle(
     }
     int singleOnlyVertices = 0;
     int singleOnlyVertex = -1;
+    int singleOnlyIdx = -1;
     for (int i = 0; i < 7; ++i) {
         int prevOrd = edgeOrders[(i + 6) % 7];
         int nextOrd = edgeOrders[i];
@@ -56,9 +57,16 @@ bool isValidSevenMemberMancudeHeterocycle(
         if (prevOrd == 1 && nextOrd == 1) {
             ++singleOnlyVertices;
             singleOnlyVertex = ringCycle[i];
+            singleOnlyIdx = i;
         }
     }
     if (doubleOrAromEdges < 3 || singleOnlyVertices != 1) return false;
+    const auto canBeDouble = [&](int idx) { return edgeOrders[idx] == 2 || edgeOrders[idx] == 4; };
+    if (!canBeDouble((singleOnlyIdx + 1) % 7) || edgeOrders[(singleOnlyIdx + 2) % 7] == 2 ||
+        !canBeDouble((singleOnlyIdx + 3) % 7) || edgeOrders[(singleOnlyIdx + 4) % 7] == 2 ||
+        !canBeDouble((singleOnlyIdx + 5) % 7)) {
+        return false;
+    }
     int indicatedH = findIndicatedHydrogenLocant(g, ringCycle);
     return indicatedH > 0 || (indicatedH == -1 && singleOnlyVertex == heteroNode);
 }
@@ -241,7 +249,7 @@ bool classifyMonocyclicHeteroRing(const Graph &g, const std::vector<int> &ringHe
 
     // P-22.2.3/P-22.2.4: heteromonocycles of 11-20 ring members use skeletal
     // replacement ('a') nomenclature (cyclo+root+ane, or a mancude '-ene' chain)
-    if (ringSize >= 11 && ringSize <= 40 && !chainRoot(ringSize).isEmpty()) {
+    if (!ringHeteroNodes.empty() && ringSize >= 11 && ringSize <= 40 && !chainRoot(ringSize).isEmpty()) {
         bool allSupportedElements = true;
         for (int nIdx : ringHeteroNodes) {
             if (hwSeniorityRank(g.nodes[nIdx].atomicNumber) == 99) { allSupportedElements = false; break; }

@@ -52,7 +52,11 @@ bool tryExocyclicIminium(int mol,
             !hitsF && rA == 0 && (rem.size() == 1 || rem.size() == 2)) {
             bool straight = true;
             for (int oi : rem) {
-                if (locG.nodes[locI2G.at(oi)].atomicNumber != 6) straight = false;
+                const GraphNode &gn = locG.nodes[locI2G.at(oi)];
+                if (gn.atomicNumber != 6) straight = false;
+                for (int bo : gn.bondOrders) {
+                    if (bo != 1) straight = false;
+                }
             }
             if (straight) cands.push_back({static_cast<int>(rem.size()), rem, rem.size() == 1 ? QStringLiteral("methyl") : QStringLiteral("ethyl")});
         }
@@ -160,8 +164,20 @@ bool tryEndocyclicIminium(int mol,
     }
     const int nG = locI2G.at(nIdx), cG = locI2G.at(dblC);
     bool same56Ring = false;
+    bool ring5SatUnsub = true;
     for (const auto &r : locRings) {
-        if ((r.size() == 5 || r.size() == 6) && r.count(nG) && r.count(cG)) { same56Ring = true; break; }
+        if ((r.size() == 5 || r.size() == 6) && r.count(nG) && r.count(cG)) {
+            same56Ring = true;
+            if (r.size() == 5) {
+                for (int rn : r) {
+                    if (rn != nG && rn != cG &&
+                        (locG.nodes[rn].atomicNumber != 6 || locG.nodes[rn].neighbors.size() != 2)) {
+                        ring5SatUnsub = false;
+                    }
+                }
+            }
+            break;
+        }
     }
     if (!same56Ring) return false;
 
@@ -186,10 +202,13 @@ bool tryEndocyclicIminium(int mol,
         {"2,3-dihydro-1H-benzo\\[e\\]indol-2-yl(?!idene)", "1H-benzo[e]indol-3-ium-2-yl"},
         {"2,3-dihydro-1H-benzo\\[g\\]indol-2-yl(?!idene)", "1H-benzo[g]indol-1-ium-2-yl"},
         {"2,3-dihydroindol-2-yl(?!idene)", "3H-indol-1-ium-2-yl"},
-        {"pyrrolidin-2-yl(?!idene)", "pyrrol-1-ium-2-yl"},
+        {"pyrrolidin-2-yl(?!idene)", "3,4-dihydro-2H-pyrrol-1-ium-5-yl"},
         {"piperidin-2-yl(?!idene)", "3,4,5,6-tetrahydropyridin-1-ium-2-yl"},
     };
     for (const auto &er : kEndoRules) {
+        if (!ring5SatUnsub && QLatin1String(er.rep) == QLatin1String("3,4-dihydro-2H-pyrrol-1-ium-5-yl")) {
+            continue;
+        }
         const QRegularExpression reRing(QString::fromLatin1(er.pat));
         auto it = reRing.globalMatch(nm);
         if (!it.hasNext()) continue;

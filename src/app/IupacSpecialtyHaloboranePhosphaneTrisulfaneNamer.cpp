@@ -276,7 +276,7 @@ bool tryNameAchiralPhosphorousTriamideOrTrithioite(const SpecialtyNamerContext &
         if (!collectNArms(ctx, nNodes[m], pNode, fixed, visited, nArms[m])) return false;
     }
     if (4 + visited.size() != g.nodes.size()) return false;
-    if (std::set<std::vector<QString>>(nArms.begin(), nArms.end()).size() > 2) return false;
+    if (nArms[0] != nArms[1] && nArms[0] != nArms[2] && nArms[1] != nArms[2]) return false;
     const QString tail = QStringLiteral("phosphorous triamide");
     if (nArms[0].empty() && nArms[1].empty() && nArms[2].empty()) return specEmitBalancedName(tail, outResult);
     std::sort(nArms.begin(), nArms.end(), [](const auto &a, const auto &b) {

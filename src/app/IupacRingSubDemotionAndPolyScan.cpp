@@ -240,10 +240,10 @@ std::optional<IupacResult> scanMonocyclicRingSubstituents(const FusedRuntimeEnv 
         const std::map<std::pair<int, int>, QChar> ringInfoBondCIP =
             molHasStereoOrCisTrans(env.mol) ? env.computeGraphBondCIP() : std::map<std::pair<int, int>, QChar>{};
         bool ringSubErr = false;
-        QString pName = nameRingAsSubstituent(
+        QString pName = nameRingAsSubstituent({
             g, rNodes, scan.attachRingNode, scan.foundAttachChainNode, env.allSSSRRings, {},
             env.stereoByGraphId, &ringInfoHandledStereoIds, env.fg.carbonSulfonamide,
-            env.fg.carbonSulfinamide, &ringSubErr, env.mol, ringInfoBondCIP, &ringInfoHandledBondIds);
+            env.fg.carbonSulfinamide, &ringSubErr, env.mol, ringInfoBondCIP, &ringInfoHandledBondIds});
         if (ringSubErr) return IupacResult{false, "", "N-substituted amino ring substituents are not supported"};
         if (!pName.isEmpty() && convertAttachPrefixByBondOrder(pName, graphBondOrder(g, scan.attachRingNode, scan.foundAttachChainNode))) {
             outSt.ringSubstituentInfos.push_back(
@@ -433,10 +433,10 @@ void scanPolycyclicComponentSubstituents(const FusedRuntimeEnv &env, PreDispatch
         std::set<std::pair<int, int>> compHandledBondIds;
         const std::map<std::pair<int, int>, QChar> compBondCIP =
             molHasStereoOrCisTrans(env.mol) ? env.computeGraphBondCIP() : std::map<std::pair<int, int>, QChar>{};
-        QString pName = nameRingSystemAsSubstituent(
+        QString pName = nameRingSystemAsSubstituent({
             g, env.mol, attachRingNode, seedRing, env.allSSSRRings, {}, env.stereoByGraphId,
             foundAttachChainNode, env.fg.carbonSulfonamide, env.fg.carbonSulfinamide,
-            env.ensureStereo, &compHandledStereoIds, compBondCIP, &compHandledBondIds);
+            env.ensureStereo, &compHandledStereoIds, compBondCIP, &compHandledBondIds});
         if (!pName.isEmpty() && convertAttachPrefixByBondOrder(pName, graphBondOrder(g, attachRingNode, foundAttachChainNode))) {
             outSt.ringSubstituentInfos.push_back(
                 {compNodes, pName, foundAttachChainNode, compHandledStereoIds, compHandledBondIds});

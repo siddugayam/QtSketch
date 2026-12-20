@@ -152,12 +152,14 @@ std::optional<IupacResult> iupacTryNamePhase44MultiRingSystem(const FusedRuntime
                 bool foundWinningTier = false;
                 size_t winTierStart = 0;
                 IupacResult bestMonoRes;
+                AtomLocantStrMap bestMonoLocs;
                 bool haveBestMono = false;
                 for (size_t idx = 0; idx < rankedCandidates.size(); ++idx) {
                     const auto &rc = rankedCandidates[idx];
                     if (rc.first != topRank || triedCount >= 4) break;
                     if (foundWinningTier && !sameTier(rankedCandidates[winTierStart], rc)) break;
                     ++triedCount;
+                    AtomLocantTrialGuard locTrial(env.mol);
                     p2.phase2ForcedHandledStereoIds.clear();
                     p2.phase2ForcedHandledBranchBonds.clear();
                     p2.phase2ForcedRingSubstituentNames.clear();
@@ -169,13 +171,18 @@ std::optional<IupacResult> iupacTryNamePhase44MultiRingSystem(const FusedRuntime
                             foundWinningTier = true;
                             winTierStart = idx;
                             bestMonoRes = res;
+                            bestMonoLocs = std::move(locTrial.trialMap);
                             haveBestMono = true;
                         } else if (res.name < bestMonoRes.name) {
                             bestMonoRes = res;
+                            bestMonoLocs = std::move(locTrial.trialMap);
                         }
                     }
                 }
-                if (haveBestMono) return bestMonoRes;
+                if (haveBestMono) {
+                    iupacCommitCapturedAtomLocants(env.mol, bestMonoLocs);
+                    return bestMonoRes;
+                }
             }
         }
         if (!allDisjoint) {

@@ -69,6 +69,13 @@ QString iupacNameRingAsSubstituent(const RingAsSubQuery &q) {
                 if (a.heteroatomLocants != b.heteroatomLocants) return a.heteroatomLocants < b.heteroatomLocants;
                 if (a.heteroatomSeniorityAtLocants != b.heteroatomSeniorityAtLocants) return a.heteroatomSeniorityAtLocants < b.heteroatomSeniorityAtLocants;
                 if (a.attachLocant != b.attachLocant) return a.attachLocant < b.attachLocant;
+                std::vector<int> aMultiple = a.doubleBondLocants;
+                aMultiple.insert(aMultiple.end(), a.tripleBondLocants.begin(), a.tripleBondLocants.end());
+                std::sort(aMultiple.begin(), aMultiple.end());
+                std::vector<int> bMultiple = b.doubleBondLocants;
+                bMultiple.insert(bMultiple.end(), b.tripleBondLocants.begin(), b.tripleBondLocants.end());
+                std::sort(bMultiple.begin(), bMultiple.end());
+                if (aMultiple != bMultiple) return aMultiple < bMultiple;
                 if (a.doubleBondLocants != b.doubleBondLocants) return a.doubleBondLocants < b.doubleBondLocants;
                 if (a.tripleBondLocants != b.tripleBondLocants) return a.tripleBondLocants < b.tripleBondLocants;
                 if (a.sortedSubLocants != b.sortedSubLocants) return a.sortedSubLocants < b.sortedSubLocants;

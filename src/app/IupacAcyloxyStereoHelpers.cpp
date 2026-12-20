@@ -138,13 +138,13 @@ QString iupacTryNameAcyloxySubstituentImpl(const AcyloxySubQuery &q) {
         QString stem = chainRoot(chainLen + 1);
         if (!stem.isEmpty()) return stem + "anoyloxy";
     }
-    QString rName = nameBranchGraph(g, rGroup, cAcyl, allIndependentRings, {cAcyl},
+    QString rName = nameBranchGraph({g, rGroup, cAcyl, allIndependentRings, {cAcyl},
                                     stereoByGraphId, handledBranchStereoIds, mol,
-                                    branchBondStereo, handledBranchBonds);
+                                    branchBondStereo, handledBranchBonds});
     if (rName.isEmpty()) return "";
-    rName = spliceAcyclicBranchStereo(rName, g, rGroup, cAcyl, allIndependentRings,
+    rName = spliceAcyclicBranchStereo({rName, g, rGroup, cAcyl, allIndependentRings,
                                       stereoByGraphId, handledBranchStereoIds,
-                                      branchBondStereo, handledBranchBonds);
+                                      branchBondStereo, handledBranchBonds});
     QChar openCh, closeCh;
     QString inner = rName;
     if ((inner.startsWith("(") && inner.endsWith(")")) ||

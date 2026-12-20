@@ -125,6 +125,34 @@ QString rewriteBisQuatDiazaPoly(int mol,
     return (!updated.isEmpty() && hasBalancedDelimiters(updated)) ? updated : QString();
 }
 
+int countTerminalMethylsOnChargedN(int nHandle) {
+    int termMe = 0;
+    const int nIt = indigoIterateNeighbors(nHandle);
+    if (nIt < 0) return 0;
+    int nei = 0;
+    while ((nei = indigoNext(nIt)) > 0) {
+        const int bh = indigoBond(nei);
+        const int ord = (bh >= 0) ? indigoBondOrder(bh) : 0;
+        if (bh >= 0) indigoFree(bh);
+        if (indigoAtomicNumber(nei) == 6 && ord == 1) {
+            int heavyDeg = 0;
+            const int cIt = indigoIterateNeighbors(nei);
+            if (cIt >= 0) {
+                int cn = 0;
+                while ((cn = indigoNext(cIt)) > 0) {
+                    if (indigoAtomicNumber(cn) > 1) heavyDeg++;
+                    indigoFree(cn);
+                }
+                indigoFree(cIt);
+            }
+            if (heavyDeg == 1) termMe++;
+        }
+        indigoFree(nei);
+    }
+    indigoFree(nIt);
+    return termMe;
+}
+
 QString rewriteBisMethylName(int mol, const std::vector<int> &chargedNitrogens, const QString &bisName) {
     if (bisName.endsWith(QLatin1String("diamine"))) {
         QString cationName = bisName;
@@ -149,8 +177,18 @@ QString rewriteBisMethylName(int mol, const std::vector<int> &chargedNitrogens, 
     if (bisName.contains(QLatin1String("di(piperidin-1-yl)"))) {
         return QString(bisName).replace(QStringLiteral("di(piperidin-1-yl)"), QStringLiteral("bis(1-methylpiperidin-1-ium-1-yl)"));
     }
-    if (bisName.contains(QLatin1String("di(4-methylpiperazin-1-yl)"))) {
-        return QString(bisName).replace(QStringLiteral("di(4-methylpiperazin-1-yl)"), QStringLiteral("bis(4,4-dimethylpiperazin-4-ium-1-yl)"));
+    if (bisName.contains(QLatin1String("di(4-methylpiperazin-1-yl)")) && chargedNitrogens.size() == 2) {
+        const int m0 = countTerminalMethylsOnChargedN(chargedNitrogens[0]);
+        const int m1 = countTerminalMethylsOnChargedN(chargedNitrogens[1]);
+        if (m0 == 1 && m1 == 1) {
+            return QString(bisName).replace(QStringLiteral("di(4-methylpiperazin-1-yl)"),
+                                            QStringLiteral("bis(1,4-dimethylpiperazin-1-ium-1-yl)"));
+        }
+        if (m0 == 2 && m1 == 2) {
+            return QString(bisName).replace(QStringLiteral("di(4-methylpiperazin-1-yl)"),
+                                            QStringLiteral("bis(4,4-dimethylpiperazin-4-ium-1-yl)"));
+        }
+        return QString();
     }
     if (bisName.startsWith(QLatin1String("bis(2-dimethylaminoethyl) "))) {
         return QString(bisName).replace(QStringLiteral("bis(2-dimethylaminoethyl) "), QStringLiteral("bis[2-(trimethylazaniumyl)ethyl] "));

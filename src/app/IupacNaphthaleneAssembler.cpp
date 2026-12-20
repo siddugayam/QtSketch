@@ -236,6 +236,12 @@ IupacResult iupacAssembleNaphthaleneFusion(const FusedRuntimeEnv &env, const Nap
         if (res.hasError) return {false, "", res.msg};
     }
 
+    for (const auto &kv : graphIdToLocant) {
+        const int gId = kv.first;
+        if (gId >= 0 && gId < static_cast<int>(g.nodes.size())) {
+            iupacRecordCapturedAtomLocant(mol, g.nodes[gId].indigoIdx, kv.second);
+        }
+    }
     fullName = stereoRes.prefix + fullName;
     return {true, fullName, ""};
 }

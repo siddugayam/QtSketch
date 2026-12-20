@@ -16,20 +16,24 @@ bool setupAndClassifyTwoRingHetero(const TwoRingHeteroQuery &q, TwoRingHeteroSta
         int sssrIter = indigoIterateSSSR(q.mol);
         if (sssrIter >= 0) {
             int subMol = 0;
-            while ((subMol = indigoNext(sssrIter)) != 0) {
+            while ((subMol = indigoNext(sssrIter)) > 0) {
                 std::set<int> rAtoms;
                 int ringAtomIter = indigoIterateAtoms(subMol);
+                bool ringOk = (ringAtomIter >= 0);
                 if (ringAtomIter >= 0) {
                     int ringAtomHandle = 0;
-                    while ((ringAtomHandle = indigoNext(ringAtomIter)) != 0) {
+                    while ((ringAtomHandle = indigoNext(ringAtomIter)) > 0) {
                         rAtoms.insert(indigoIndex(ringAtomHandle));
                         indigoFree(ringAtomHandle);
                     }
+                    if (ringAtomHandle < 0) ringOk = false;
                     indigoFree(ringAtomIter);
                 }
-                sssrRings.push_back(rAtoms);
                 indigoFree(subMol);
+                if (!ringOk) { sssrRings.clear(); break; }
+                sssrRings.push_back(std::move(rAtoms));
             }
+            if (subMol < 0) sssrRings.clear();
             indigoFree(sssrIter);
         }
     }

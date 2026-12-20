@@ -143,29 +143,28 @@ bool tryNameSection4NSubstitutedAmidine(const Section4Env &env, IupacResult &out
     }
     if (nNodes.size() != 2) return false;
 
-    int amidineCarbon = -1, imidoN = -1, aminoN = -1, aminoSubCarbon = -1;
+    int amidineCarbon = -1, imidoN = -1, aminoN = -1, aminoSubCarbon = -1, amidineCount = 0;
     bool structureOk = true;
     for (size_t i = 0; i < g.nodes.size() && structureOk; ++i) {
         if (g.nodes[i].atomicNumber != 6) continue;
-        int dblN = -1, sglN = -1, otherC = -1;
+        int dblN = -1, sglN = -1, otherC = 0;
         for (size_t j = 0; j < g.nodes[i].neighbors.size(); ++j) {
             const int nei = g.nodes[i].neighbors[j];
             const int order = g.nodes[i].bondOrders[j];
             const int nz = g.nodes[nei].atomicNumber;
-            if (nz == 7 && order == 2) dblN = nei;
-            else if (nz == 7 && order == 1) sglN = nei;
-            else if (nz == 6 && order == 1) otherC = nei;
+            if (nz == 7 && order == 2 && dblN == -1) dblN = nei;
+            else if (nz == 7 && order == 1 && sglN == -1) sglN = nei;
+            else if (nz == 6 && order == 1) otherC++;
             else { structureOk = false; break; }
         }
-        if (!structureOk) break;
-        if (dblN != -1 && sglN != -1 && otherC == -1) {
+        if (structureOk && dblN != -1 && sglN != -1 && otherC == 0) {
             amidineCarbon = static_cast<int>(i);
             imidoN = dblN;
             aminoN = sglN;
-            break;
+            amidineCount++;
         }
     }
-    if (!structureOk || amidineCarbon == -1 ||
+    if (!structureOk || amidineCount != 1 || amidineCarbon == -1 ||
         g.nodes[imidoN].neighbors.size() != 1 || g.nodes[aminoN].neighbors.size() != 2) {
         return false;
     }

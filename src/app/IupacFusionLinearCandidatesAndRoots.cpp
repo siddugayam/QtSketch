@@ -334,11 +334,11 @@ bool selectLinearFusionRoots(const FusionChainQuery &q, LinearFusionState &st) {
                     if (node == q.freeValenceAtom) continue;
                     if (q.parentCtx && q.parentCtx->handledExocyclicNeighbors.count(nei)) continue;
                     if (N >= 2) {
-                        QString subName = iupacNameFusedRingSubstituent(
+                        QString subName = iupacNameFusedRingSubstituent({
                             g, node, nei, st.allSystemNodesUnion, st.allMoleculeRings, q.mol,
                             (q.parentCtx != nullptr || q.freeValenceAtom != -1),
                             fusedStereoPre, &st.fusedHandledStereoPre,
-                            fusedBondStereoPre, &st.fusedHandledBondsPre);
+                            fusedBondStereoPre, &st.fusedHandledBondsPre});
                         if (subName.isEmpty()) st.hasUnsupportedSubstituentPre = true;
                         else st.collectedSubstituents.push_back({node, subName});
                     } else {

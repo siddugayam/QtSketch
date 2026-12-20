@@ -40,7 +40,7 @@ QString fcEncodeFusionDescriptor(const ComponentTree &tree, const Graph &g, int 
             const auto &j = tree.junctions[ji];
             auto [host, att] = fcSelectHostAndAtt(tree, j.comp1, j.comp2, false);
             auto [u, v] = fcFindJunctionEndpoints(j);
-            if (u == -1 || v == -1) continue;
+            if (u == -1 || v == -1) { invalidConfig = true; break; }
 
             const auto &hostNum = allCompNumberings[host][currentConfig[host]];
             const auto &attNum = allCompNumberings[att][currentConfig[att]];
@@ -71,19 +71,55 @@ QString fcEncodeFusionDescriptor(const ComponentTree &tree, const Graph &g, int 
             bool omitLocants = (!hasHigherOrderChildren && tree.components[att].prefix == "benzo" && isHostParent);
 
             if (isHostParent) {
-                if (letter.isEmpty()) { invalidConfig = true; break; }
-                if (omitLocants) {
-                    pieces.append(letter);
+                if (j.sharedBonds.size() >= 2) {
+                    IntVec path = fcBuildOrientedPeriPath(j, hostNum, attNum);
+                    if (path.size() != j.sharedBonds.size() + 1) { invalidConfig = true; break; }
+                    QString periParentLetters;
+                    QStringList periAttLocantTokens;
+                    for (int pAtom : path) {
+                        if (attNum.atomLocants.count(pAtom)) {
+                            const QString &rawLoc = attNum.atomLocants.at(pAtom);
+                            if (fcIsFusionCarbonLocant(rawLoc, g.nodes[pAtom].atomicNumber)) continue;
+                            periAttLocantTokens.append(fcAddPrimesToLocant(rawLoc, attPrimes));
+                        }
+                    }
+                    size_t foundPeriBonds = 0;
+                    for (size_t pi = 0; pi + 1 < path.size(); ++pi) {
+                        EdgePair bKey{std::min(path[pi], path[pi + 1]), std::max(path[pi], path[pi + 1])};
+                        if (hostNum.bondLetters.count(bKey)) {
+                            const QString &tok = hostNum.bondLetters.at(bKey);
+                            score.parentLettersSet.push_back(tok);
+                            periParentLetters += tok;
+                            foundPeriBonds++;
+                        }
+                    }
+                    if (foundPeriBonds != j.sharedBonds.size() || periParentLetters.isEmpty()) {
+                        invalidConfig = true;
+                        break;
+                    }
+                    const int hPrimes = distinctParents[host];
+                    periParentLetters = fcAddPrimesToLocant(periParentLetters, hPrimes);
+                    pieces.append(omitLocants ? periParentLetters : (periAttLocantTokens.join(",") + "-" + periParentLetters));
+                    score.parentLettersCitation.push_back(periParentLetters);
+                    for (const QString &aLoc : periAttLocantTokens) {
+                        score.firstOrderLocantsSet.push_back(aLoc);
+                        score.firstOrderLocantsCitation.push_back(aLoc);
+                    }
                 } else {
-                    if (loc1.isEmpty() || loc2.isEmpty()) { invalidConfig = true; break; }
-                    pieces.append(loc1 + "," + loc2 + "-" + letter);
+                    if (letter.isEmpty()) { invalidConfig = true; break; }
+                    if (omitLocants) {
+                        pieces.append(letter);
+                    } else {
+                        if (loc1.isEmpty() || loc2.isEmpty()) { invalidConfig = true; break; }
+                        pieces.append(loc1 + "," + loc2 + "-" + letter);
+                    }
+                    score.parentLettersSet.push_back(letter);
+                    score.parentLettersCitation.push_back(letter);
+                    score.firstOrderLocantsSet.push_back(loc1);
+                    score.firstOrderLocantsSet.push_back(loc2);
+                    score.firstOrderLocantsCitation.push_back(loc1);
+                    score.firstOrderLocantsCitation.push_back(loc2);
                 }
-                score.parentLettersSet.push_back(letter);
-                score.parentLettersCitation.push_back(letter);
-                score.firstOrderLocantsSet.push_back(loc1);
-                score.firstOrderLocantsSet.push_back(loc2);
-                score.firstOrderLocantsCitation.push_back(loc1);
-                score.firstOrderLocantsCitation.push_back(loc2);
             } else {
                 QString hLoc1 = hostNum.atomLocants.count(firstHost) ? hostNum.atomLocants.at(firstHost) : QString();
                 QString hLoc2 = hostNum.atomLocants.count(secondHost) ? hostNum.atomLocants.at(secondHost) : QString();

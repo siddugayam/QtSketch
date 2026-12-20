@@ -92,19 +92,7 @@ struct FusionStereoQuery {
     const std::set<int> &ringUnionNodes;
 };
 
-struct FusionChainQuery {
-    const Graph &g;
-    int mol = -1;
-    const IndigoToGraphMap &indigoToGraphIdx;
-    int ringCount = 0;
-    int freeValenceAtom = -1;
-    const RingNodeSetVec *ringSubsetOverride = nullptr;
-    const SubPairVec &extraSubstituents;
-    const FusedParentContext *parentCtx = nullptr;
-    bool omitPrefixInBaseName = false;
-    std::set<int> *outHandledStereo = nullptr;
-    BondPairSet *outHandledBonds = nullptr;
-};
+using ::FusionChainQuery;
 
 struct BenzoFusionState {
     std::set<int> ring1Nodes;

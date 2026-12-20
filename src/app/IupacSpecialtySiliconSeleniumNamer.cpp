@@ -308,9 +308,18 @@ bool tryNameOrganoseleniumOxoacid(const SpecialtyNamerContext &ctx, IupacResult 
     const Graph &g = ctx.g;
     int seCount = 0, seNode = -1;
     for (size_t i = 0; i < g.nodes.size(); ++i) {
-        if (g.nodes[i].atomicNumber == 34) {
+        const GraphNode &nd = g.nodes[i];
+        if (nd.atomicNumber == 34) {
             seCount++;
             seNode = static_cast<int>(i);
+        } else if (nd.atomicNumber == 16) {
+            for (size_t k = 0; k < nd.neighbors.size(); ++k) {
+                const GraphNode &nb = g.nodes[nd.neighbors[k]];
+                if (nd.bondOrders[k] == 1 && nb.neighbors.size() == 1 && nb.totalH == 1 &&
+                    (nb.atomicNumber == 8 || (nb.atomicNumber == 16 && nd.neighbors.size() >= 3))) {
+                    return false;
+                }
+            }
         }
     }
     if (seCount != 1 || seNode < 0 || nodeInRings(seNode, ctx.localRings) ||

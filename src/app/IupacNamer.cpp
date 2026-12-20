@@ -5,203 +5,73 @@
 
 namespace iupac_core {
 
-QString tryNameAcyloxySubstituent(
-    int oNode, int fromNode, const Graph &g, const std::vector<std::set<int>> &allIndependentRings,
-    int mol, const std::map<int, QChar> &stereoByGraphId, std::set<int> *handledBranchStereoIds,
-    const std::map<std::pair<int, int>, QChar> &branchBondStereo,
-    std::set<std::pair<int, int>> *handledBranchBonds) {
-    return iupacTryNameAcyloxySubstituentImpl(AcyloxySubQuery{
-        oNode, fromNode, g, allIndependentRings, mol, stereoByGraphId,
-        handledBranchStereoIds, branchBondStereo, handledBranchBonds});
+QString tryNameAcyloxySubstituent(const AcyloxySubQuery &q) {
+    return iupacTryNameAcyloxySubstituentImpl(q);
 }
 
-QString tryNameAmidoSubstituent(
-    int nNode, int fromNode, const Graph &g, const std::vector<std::set<int>> &allIndependentRings,
-    int mol, const std::map<int, QChar> &stereoByGraphId, std::set<int> *handledBranchStereoIds,
-    const std::map<std::pair<int, int>, QChar> &branchBondStereo,
-    std::set<std::pair<int, int>> *handledBranchBonds, const std::set<int> &callerForbidden) {
-    return iupacTryNameAmidoSubstituentImpl(AmidoSubQuery{
-        nNode, fromNode, g, allIndependentRings, mol, stereoByGraphId,
-        handledBranchStereoIds, branchBondStereo, handledBranchBonds, callerForbidden});
+QString tryNameAmidoSubstituent(const AmidoSubQuery &q) {
+    return iupacTryNameAmidoSubstituentImpl(q);
 }
 
-QString nameRingAsSubstituent(
-    const Graph &g, const std::set<int> &ringNodes, int attachmentNode, int parentLinkNode,
-    const std::vector<std::set<int>> &allIndependentRings,
-    const std::set<int> &forbiddenNodes,
-    const std::map<int, QChar> &stereoByGraphId,
-    std::set<int> *handledBranchStereoIds,
-    const std::map<int, int> &carbonSulfonamide,
-    const std::map<int, int> &carbonSulfinamide,
-    bool *outErr,
-    int mol,
-    const std::map<std::pair<int, int>, QChar> &branchBondStereo,
-    std::set<std::pair<int, int>> *handledBranchBonds) {
-    return iupacNameRingAsSubstituent(RingAsSubQuery{
-        g, ringNodes, attachmentNode, parentLinkNode, allIndependentRings, forbiddenNodes,
-        stereoByGraphId, handledBranchStereoIds, carbonSulfonamide, carbonSulfinamide,
-        outErr, mol, branchBondStereo, handledBranchBonds});
+QString nameRingAsSubstituent(const RingAsSubQuery &q) {
+    return iupacNameRingAsSubstituent(q);
 }
 
-RingAssemblyAnalysis computeRingAssemblyCandidates(
-    const Graph &g, const std::set<int> &ringNodes, int attachmentNode, int parentLinkNode,
-    const std::vector<std::set<int>> &allIndependentRings,
-    const std::map<int, int> &carbonSulfonamide,
-    const std::map<int, int> &carbonSulfinamide,
-    int mol,
-    int otherAttachNode,
-    int otherLinkNode) {
-    return iupacComputeRingAssemblyCandidatesImpl(RingAssemblyQuery{
-        g, ringNodes, attachmentNode, parentLinkNode, allIndependentRings,
-        carbonSulfonamide, carbonSulfinamide, mol, otherAttachNode, otherLinkNode});
+RingAssemblyAnalysis computeRingAssemblyCandidates(const RingAssemblyQuery &q) {
+    return iupacComputeRingAssemblyCandidatesImpl(q);
 }
 
-std::vector<RingSystemNameResult> resolveSpiroComponentCandidates(
-    const Graph &g,
-    int mol,
-    const std::map<int, int> &indigoToGraphIdx,
-    const std::vector<std::set<int>> &allSSSRRings,
-    int spiroAtom,
-    const std::vector<int> &compRings,
-    const std::set<int> &compNodes) {
-    return iupacResolveSpiroComponentCandidatesImpl(SpiroCompResolveQuery{
-        g, mol, indigoToGraphIdx, allSSSRRings, spiroAtom, compRings, compNodes});
+std::vector<RingSystemNameResult> resolveSpiroComponentCandidates(const SpiroCompResolveQuery &q) {
+    return iupacResolveSpiroComponentCandidatesImpl(q);
 }
 
-QString nameRingSystemAsSubstituent(
-    const Graph &g,
-    int mol,
-    int rootAtom,
-    const std::set<int> &ringSystemNodes,
-    const std::vector<std::set<int>> &allIndependentRings,
-    const std::set<int> &forbiddenNodes,
-    const std::map<int, QChar> &stereoByGraphId,
-    int parentIdx,
-    const std::map<int, int> &carbonSulfonamide,
-    const std::map<int, int> &carbonSulfinamide,
-    const std::function<void()> &ensureStereoFn,
-    std::set<int> *handledBranchStereoIds,
-    const std::map<std::pair<int, int>, QChar> &branchBondStereo,
-    std::set<std::pair<int, int>> *handledBranchBonds) {
-    return iupacNameRingSystemAsSubstituent(RingSystemAsSubQuery{
-        g, mol, rootAtom, ringSystemNodes, allIndependentRings, forbiddenNodes,
-        stereoByGraphId, parentIdx, carbonSulfonamide, carbonSulfinamide, ensureStereoFn,
-        handledBranchStereoIds, branchBondStereo, handledBranchBonds});
+QString nameRingSystemAsSubstituent(const RingSystemAsSubQuery &q) {
+    return iupacNameRingSystemAsSubstituent(q);
 }
 
-QString nameBranchGraph(
-    const Graph &g, int rootIdx, int parentIdx,
-    const std::vector<std::set<int>> &allIndependentRings,
-    const std::set<int> &forbiddenNodes,
-    const std::map<int, QChar> &stereoByGraphId,
-    std::set<int> *handledBranchStereoIds,
-    int mol,
-    const std::map<std::pair<int, int>, QChar> &branchBondStereo,
-    std::set<std::pair<int, int>> *handledBranchBonds) {
-    return iupacNameBranchGraph(BranchGraphQuery{
-        g, rootIdx, parentIdx, allIndependentRings, forbiddenNodes,
-        stereoByGraphId, handledBranchStereoIds, mol, branchBondStereo, handledBranchBonds});
+QString nameBranchGraph(const BranchGraphQuery &q) {
+    return iupacNameBranchGraph(q);
 }
 
-QString nameAcyclicChainParentWithSubstituents(
-    const Graph &g, const std::set<int> &seedCarbons, const std::set<int> &principalCarbons,
-    const std::set<int> &excludeNodes, const std::vector<std::pair<int, QString>> &extraSubstituents,
-    GroupType winningType, int acylHalideHalogenZ, int mol,
-    const std::vector<std::set<int>> &allIndependentRings,
-    const std::map<int, QChar> &stereoByGraphId, std::set<int> *handledBranchStereoIds,
-    const std::map<std::pair<int, int>, QChar> &branchBondStereo,
-    std::set<std::pair<int, int>> *handledBranchBonds, std::map<int, int> *outNodeLocants) {
-    return iupacNameAcyclicChainParentImpl(AcyclicChainParentQuery{
-        g, seedCarbons, principalCarbons, excludeNodes, extraSubstituents, winningType,
-        acylHalideHalogenZ, mol, allIndependentRings, stereoByGraphId, handledBranchStereoIds,
-        branchBondStereo, handledBranchBonds, outNodeLocants});
+QString nameAcyclicChainParentWithSubstituents(const AcyclicChainParentQuery &q) {
+    return iupacNameAcyclicChainParentImpl(q);
 }
 
-QString formatBranchStereoPrefix(
-    const Graph &g, int rootIdx, int parentIdx, const std::map<int, QChar> &stereoByGraphId,
-    std::set<int> &handledBranchStereoIds, const std::vector<std::set<int>> &allRings,
-    const std::map<std::pair<int, int>, QChar> &branchBondStereo,
-    std::set<std::pair<int, int>> *handledBranchBonds) {
-    return iupacFormatBranchStereoPrefixImpl(BranchStereoQuery{
-        g, rootIdx, parentIdx, stereoByGraphId, handledBranchStereoIds,
-        allRings, branchBondStereo, handledBranchBonds});
+QString formatBranchStereoPrefix(const BranchStereoQuery &q) {
+    return iupacFormatBranchStereoPrefixImpl(q);
 }
 
-QString spliceAcyclicBranchStereo(
-    QString subName, const Graph &g, int rootIdx, int parentIdx,
-    const std::vector<std::set<int>> &allIndependentRings,
-    const std::map<int, QChar> &stereoByGraphId, std::set<int> *handledBranchStereoIds,
-    const std::map<std::pair<int, int>, QChar> &branchBondStereo,
-    std::set<std::pair<int, int>> *handledBranchBonds) {
-    return iupacSpliceAcyclicBranchStereoImpl(SpliceBranchStereoQuery{
-        std::move(subName), g, rootIdx, parentIdx, allIndependentRings, stereoByGraphId,
-        handledBranchStereoIds, branchBondStereo, handledBranchBonds});
+QString spliceAcyclicBranchStereo(const SpliceBranchStereoQuery &q) {
+    return iupacSpliceAcyclicBranchStereoImpl(q);
 }
 
-QString nameAmineSubstituentPrefix(
-    int nNode, int fromNode, const Graph &g, const std::vector<std::set<int>> &allIndependentRings,
-    const std::set<int> &forbiddenNodes, int mol, const std::map<int, QChar> &stereoByGraphId,
-    std::set<int> *handledBranchStereoIds, const std::map<std::pair<int, int>, QChar> &branchBondStereo,
-    std::set<std::pair<int, int>> *handledBranchBonds) {
-    return iupacNameAmineSubstituentPrefixImpl(AmineSubPrefixQuery{
-        nNode, fromNode, g, allIndependentRings, forbiddenNodes, mol,
-        stereoByGraphId, handledBranchStereoIds, branchBondStereo, handledBranchBonds});
+QString nameAmineSubstituentPrefix(const AmineSubPrefixQuery &q) {
+    return iupacNameAmineSubstituentPrefixImpl(q);
 }
 
-QString tryNameDiazenylSubstituent(
-    int nNode, int fromNode, const Graph &g, const std::vector<std::set<int>> &allIndependentRings,
-    const std::set<int> &forbiddenNodes, int mol, const std::map<int, QChar> &stereoByGraphId,
-    std::set<int> *handledBranchStereoIds, const std::map<std::pair<int, int>, QChar> &branchBondStereo,
-    std::set<std::pair<int, int>> *handledBranchBonds) {
-    return iupacTryNameDiazenylSubstituentImpl(DiazenylSubQuery{
-        nNode, fromNode, g, allIndependentRings, forbiddenNodes, mol,
-        stereoByGraphId, handledBranchStereoIds, branchBondStereo, handledBranchBonds});
+QString tryNameDiazenylSubstituent(const DiazenylSubQuery &q) {
+    return iupacTryNameDiazenylSubstituentImpl(q);
 }
 
-QString tryNameTriazenylSubstituent(
-    int nNode, int fromNode, const Graph &g, const std::vector<std::set<int>> &allIndependentRings,
-    const std::set<int> &forbiddenNodes, int mol, const std::map<int, QChar> &stereoByGraphId,
-    std::set<int> *handledBranchStereoIds, const std::map<std::pair<int, int>, QChar> &branchBondStereo,
-    std::set<std::pair<int, int>> *handledBranchBonds) {
-    return iupacTryNameTriazenylSubstituentImpl(DiazenylSubQuery{
-        nNode, fromNode, g, allIndependentRings, forbiddenNodes, mol,
-        stereoByGraphId, handledBranchStereoIds, branchBondStereo, handledBranchBonds});
+QString tryNameTriazenylSubstituent(const DiazenylSubQuery &q) {
+    return iupacTryNameTriazenylSubstituentImpl(q);
 }
 
 } // namespace iupac_core
 
 using namespace iupac_core;
 
-StereoResult iupacProcessDoubleBondStereo(
-    int mol,
-    const Graph &g,
-    const std::set<int> &ringNodeSet,
-    const std::map<int, int> &graphIdToLocant,
-    std::map<int, QChar> &stereoByGraphId,
-    std::map<std::pair<int, int>, QChar> &branchBondStereo,
-    bool diagnosticOnly,
-    const std::set<int> &allSSSRNodes) {
+StereoResult iupacProcessDoubleBondStereo(const FusionDoubleBondStereoQuery &q) {
     return iupacProcessDoubleBondStereoImpl(DoubleBondStereoQuery{
-        mol, g, ringNodeSet, graphIdToLocant, stereoByGraphId,
-        branchBondStereo, diagnosticOnly, allSSSRNodes});
+        q.mol, q.g, q.ringNodeSet, q.graphIdToLocant, q.stereoByGraphId,
+        q.branchBondStereo, q.diagnosticOnly, q.allSSSRNodes});
 }
 
-QString iupacNameFusedRingSubstituent(
-    const Graph &g,
-    int ringAtom,
-    int exoNei,
-    const std::set<int> &ringUnionNodes,
-    const std::vector<std::set<int>> &allIndependentRings,
-    int mol,
-    bool allowPrincipalGroups,
-    const std::map<int, QChar> &stereoByGraphId,
-    std::set<int> *handledBranchStereoIds,
-    const std::map<std::pair<int, int>, QChar> &branchBondStereo,
-    std::set<std::pair<int, int>> *handledBranchBonds) {
+QString iupacNameFusedRingSubstituent(const FusedRingSubArgs &q) {
     return iupacNameFusedRingSubstituentImpl(FusedRingSubQuery{
-        g, ringAtom, exoNei, ringUnionNodes, allIndependentRings, mol,
-        allowPrincipalGroups, stereoByGraphId, handledBranchStereoIds,
-        branchBondStereo, handledBranchBonds});
+        q.g, q.ringAtom, q.exoNei, q.ringUnionNodes, q.allIndependentRings, q.mol,
+        q.allowPrincipalGroups, q.stereoByGraphId, q.handledBranchStereoIds,
+        q.branchBondStereo, q.handledBranchBonds});
 }
 
 IupacResult IupacNamer::generateName(int mol) {
@@ -229,7 +99,9 @@ IupacResult IupacNamer::generateName(int mol) {
 IupacResult IupacNamer::generateNameWithAtomLocants(int mol, std::map<int, QString> &outAtomLocants) {
     outAtomLocants.clear();
     ScopedAtomLocantCapture guard(&outAtomLocants, mol);
-    return generateName(mol);
+    IupacResult res = generateName(mol);
+    if (!res.success) outAtomLocants.clear();
+    return res;
 }
 
 IupacResult IupacNamer::generateNameImpl(int mol) {

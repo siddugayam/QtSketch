@@ -320,8 +320,11 @@ RootlessOutcome iupacClassifyRootlessImpl(const RootlessClassifyQuery &q, IupacR
                     outRes = {true, "di" + alkName1 + " carbonate", ""};
                     return RootlessOutcome::EarlyResult;
                 } else {
-                    QString a = alphabetizationKey(alkName1).toLower() < alphabetizationKey(alkName2).toLower() ? alkName1 : alkName2;
-                    QString b = alphabetizationKey(alkName1).toLower() < alphabetizationKey(alkName2).toLower() ? alkName2 : alkName1;
+                    const bool firstWins =
+                        std::make_pair(alphabetizationKey(alkName1).toLower(), alkName1) <
+                        std::make_pair(alphabetizationKey(alkName2).toLower(), alkName2);
+                    const QString &a = firstWins ? alkName1 : alkName2;
+                    const QString &b = firstWins ? alkName2 : alkName1;
                     outRes = {true, a + " " + b + " carbonate", ""};
                     return RootlessOutcome::EarlyResult;
                 }

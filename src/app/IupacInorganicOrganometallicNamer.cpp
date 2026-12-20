@@ -54,6 +54,69 @@ QString lookupMonoatomicInorganicIon(const std::map<int, int> &elementCounts,
     return QString();
 }
 
+bool hasStarCenterConnectivity(int mol, int centerZ, int expectedLeaves, bool forbidCenterH = true) {
+    int centerMatches = 0, leafMatches = 0;
+    const int it = indigoIterateAtoms(mol);
+    if (it < 0) return false;
+    int a = 0;
+    bool ok = true;
+    while ((a = indigoNext(it)) > 0) {
+        const int z = indigoAtomicNumber(a);
+        if (z != 1) {
+            int heavyDeg = 0, expH = 0;
+            const int nIt = indigoIterateNeighbors(a);
+            if (nIt >= 0) {
+                int nb = 0;
+                while ((nb = indigoNext(nIt)) > 0) {
+                    if (indigoAtomicNumber(nb) == 1) expH++;
+                    else heavyDeg++;
+                    indigoFree(nb);
+                }
+                indigoFree(nIt);
+            }
+            const int totH = expH + std::max(0, indigoCountImplicitHydrogens(a));
+            if (z == centerZ && heavyDeg == expectedLeaves && (!forbidCenterH || totH == 0)) {
+                centerMatches++;
+            } else if (heavyDeg == 1) {
+                leafMatches++;
+            } else {
+                ok = false;
+            }
+        }
+        indigoFree(a);
+    }
+    indigoFree(it);
+    return ok && centerMatches == 1 && leafMatches == expectedLeaves;
+}
+
+bool hasArsenicTrioxideConnectivity(int mol) {
+    int asOk = 0;
+    bool noPeroxide = true;
+    const int it = indigoIterateAtoms(mol);
+    if (it < 0) return false;
+    int a = 0;
+    while ((a = indigoNext(it)) > 0) {
+        const int z = indigoAtomicNumber(a);
+        int heavyDeg = 0;
+        const int nIt = indigoIterateNeighbors(a);
+        if (nIt >= 0) {
+            int nb = 0;
+            while ((nb = indigoNext(nIt)) > 0) {
+                const int nz = indigoAtomicNumber(nb);
+                if (nz != 1) heavyDeg++;
+                if (z == 8 && nz == 8) noPeroxide = false;
+                indigoFree(nb);
+            }
+            indigoFree(nIt);
+        }
+        if (z == 33 && heavyDeg >= 2) asOk++;
+        if (z == 8 && (heavyDeg < 1 || heavyDeg > 2)) noPeroxide = false;
+        indigoFree(a);
+    }
+    indigoFree(it);
+    return noPeroxide && asOk == 2;
+}
+
 } // namespace
 
 bool tryNameBareInorganicIonOrZeroCarbon(int mol, IupacResult &outRes) {
@@ -104,28 +167,39 @@ bool tryNameBareInorganicIonOrZeroCarbon(int mol, IupacResult &outRes) {
     QString ionName;
     if (heavyAtomCount == 1 && totalAtomCount == 1 && totalHydrogens == 0) {
         ionName = lookupMonoatomicInorganicIon(elementCounts, elementIsotope, totalCharge);
-    } else if (heavyAtomCount == 3 && cnt(N) == 1 && cnt(O) == 2 && totalCharge == -1 && totalHydrogens == 0) {
+    } else if (heavyAtomCount == 3 && cnt(N) == 1 && cnt(O) == 2 && totalCharge == -1 && totalHydrogens == 0 &&
+               hasStarCenterConnectivity(mol, N, 2)) {
         ionName = QStringLiteral("nitrite");
-    } else if (heavyAtomCount == 4 && cnt(N) == 1 && cnt(O) == 3 && totalCharge == -1 && totalHydrogens == 0) {
+    } else if (heavyAtomCount == 4 && cnt(N) == 1 && cnt(O) == 3 && totalCharge == -1 && totalHydrogens == 0 &&
+               hasStarCenterConnectivity(mol, N, 3)) {
         ionName = QStringLiteral("nitrate");
-    } else if (heavyAtomCount == 3 && cnt(N) == 2 && cnt(O) == 1 && totalCharge == 0 && totalHydrogens == 0) {
+    } else if (heavyAtomCount == 3 && cnt(N) == 2 && cnt(O) == 1 && totalCharge == 0 && totalHydrogens == 0 &&
+               hasStarCenterConnectivity(mol, N, 2)) {
         ionName = QStringLiteral("nitrous oxide");
-    } else if (heavyAtomCount == 2 && cnt(Cl) == 1 && cnt(O) == 1 && totalCharge == -1 && totalHydrogens == 0) {
+    } else if (heavyAtomCount == 2 && cnt(Cl) == 1 && cnt(O) == 1 && totalCharge == -1 && totalHydrogens == 0 &&
+               hasStarCenterConnectivity(mol, Cl, 1)) {
         ionName = QStringLiteral("hypochlorite");
-    } else if (heavyAtomCount == 5 && cnt(P) == 1 && cnt(O) == 4 && totalCharge == -2 && totalHydrogens == 1) {
+    } else if (heavyAtomCount == 5 && cnt(P) == 1 && cnt(O) == 4 && totalCharge == -2 && totalHydrogens == 1 &&
+               hasStarCenterConnectivity(mol, P, 4)) {
         ionName = (iso(P) == 32) ? QStringLiteral("[32P]hydrogen phosphate")
                                  : QStringLiteral("hydrogen phosphate");
-    } else if (heavyAtomCount == 5 && cnt(P) == 1 && cnt(O) == 4 && totalCharge == -1 && totalHydrogens == 2) {
+    } else if (heavyAtomCount == 5 && cnt(P) == 1 && cnt(O) == 4 && totalCharge == -1 && totalHydrogens == 2 &&
+               hasStarCenterConnectivity(mol, P, 4)) {
         ionName = QStringLiteral("dihydrogen phosphate");
-    } else if (heavyAtomCount == 5 && cnt(S) == 1 && cnt(O) == 4 && totalCharge == -2 && totalHydrogens == 0) {
+    } else if (heavyAtomCount == 5 && cnt(S) == 1 && cnt(O) == 4 && totalCharge == -2 && totalHydrogens == 0 &&
+               hasStarCenterConnectivity(mol, S, 4)) {
         ionName = QStringLiteral("sulfate");
-    } else if (heavyAtomCount == 5 && cnt(Cl) == 1 && cnt(O) == 4 && totalCharge == -1 && totalHydrogens == 0) {
+    } else if (heavyAtomCount == 5 && cnt(Cl) == 1 && cnt(O) == 4 && totalCharge == -1 && totalHydrogens == 0 &&
+               hasStarCenterConnectivity(mol, Cl, 4)) {
         ionName = QStringLiteral("perchlorate");
-    } else if (heavyAtomCount == 5 && cnt(S) == 2 && cnt(O) == 3 && totalCharge == -2 && totalHydrogens == 0) {
+    } else if (heavyAtomCount == 5 && cnt(S) == 2 && cnt(O) == 3 && totalCharge == -2 && totalHydrogens == 0 &&
+               hasStarCenterConnectivity(mol, S, 4)) {
         ionName = QStringLiteral("thiosulfate");
-    } else if (heavyAtomCount == 5 && cnt(P) == 1 && cnt(O) == 3 && cnt(F) == 1 && totalCharge == -2 && totalHydrogens == 0) {
+    } else if (heavyAtomCount == 5 && cnt(P) == 1 && cnt(O) == 3 && cnt(F) == 1 && totalCharge == -2 && totalHydrogens == 0 &&
+               hasStarCenterConnectivity(mol, P, 4)) {
         ionName = QStringLiteral("monofluorophosphate");
-    } else if (heavyAtomCount == 5 && cnt(As) == 2 && cnt(O) == 3 && totalCharge == 0 && totalHydrogens == 0) {
+    } else if (heavyAtomCount == 5 && cnt(As) == 2 && cnt(O) == 3 && totalCharge == 0 && totalHydrogens == 0 &&
+               hasArsenicTrioxideConnectivity(mol)) {
         ionName = QStringLiteral("arsenic trioxide");
     }
 
@@ -139,11 +213,6 @@ bool tryNameGroup12Organometallic(int mol,
                                   const Graph &g,
                                   const std::map<int, int> &indigoToGraphIdx,
                                   IupacResult &outRes) {
-    std::vector<std::set<int>> localSSSRRings;
-    if (ringCount > 0) {
-        localSSSRRings = iupacCollectGraphSSSRRings(mol, indigoToGraphIdx);
-    }
-
     std::vector<int> metalAtoms;
     for (size_t i = 0; i < g.nodes.size(); ++i) {
         const int z = g.nodes[i].atomicNumber;
@@ -176,6 +245,8 @@ bool tryNameGroup12Organometallic(int mol,
             outRes = {false, QString(), QStringLiteral("Unsupported organometallic structure")};
             return true;
         }
+        const std::vector<std::set<int>> localSSSRRings =
+            (ringCount > 0) ? iupacCollectGraphSSSRRings(mol, indigoToGraphIdx) : std::vector<std::set<int>>{};
         const int alkylRoot = neighbors[0];
         const QString groupName = iupacNameSimpleBranch(g, alkylRoot, metalAtom, localSSSRRings, {}, mol);
         if (groupName.isEmpty()) {
@@ -208,6 +279,8 @@ bool tryNameGroup12Organometallic(int mol,
         outRes = {false, QString(), QStringLiteral("Unsupported organometallic structure")};
         return true;
     }
+    const std::vector<std::set<int>> localSSSRRings =
+        (ringCount > 0) ? iupacCollectGraphSSSRRings(mol, indigoToGraphIdx) : std::vector<std::set<int>>{};
     const QString groupName = iupacNameSimpleBranch(g, alkylRoot, metalAtom, localSSSRRings, {}, mol);
     if (groupName.isEmpty()) {
         outRes = {false, QString(), QStringLiteral("Unsupported organometallic substituent group")};
@@ -249,6 +322,7 @@ bool tryNameDinuclearSulfurOxoacid(const Graph &g, IupacResult &outRes) {
     if (sIndices[0] != -1 && sIndices[1] != -1) {
         for (size_t j = 0; j < g.nodes[sIndices[0]].neighbors.size(); ++j) {
             if (g.nodes[sIndices[0]].neighbors[j] == sIndices[1]) {
+                if (g.nodes[sIndices[0]].bondOrders[j] != 1) return false;
                 hasDirectSS = true;
                 break;
             }
@@ -262,37 +336,43 @@ bool tryNameDinuclearSulfurOxoacid(const Graph &g, IupacResult &outRes) {
 
     for (int sIdx = 0; sIdx < 2; ++sIdx) {
         const int si = sIndices[sIdx];
-        if (si == -1) {
+        if (si == -1 || g.nodes[si].totalH != 0) {
             valid = false;
             break;
         }
         for (size_t j = 0; j < g.nodes[si].neighbors.size(); ++j) {
             const int nei = g.nodes[si].neighbors[j];
             const int order = g.nodes[si].bondOrders[j];
-            if (g.nodes[nei].atomicNumber != 8) continue;
-            if (nei == bridgingO && order == 1) {
+            if (hasDirectSS && nei == sIndices[1 - sIdx] && order == 1) {
+                continue;
+            } else if (!hasDirectSS && g.nodes[nei].atomicNumber == 8 && nei == bridgingO && order == 1) {
                 bridgeO[sIdx]++;
-            } else if (order == 2 && g.nodes[nei].neighbors.size() == 1 && g.nodes[nei].totalH == 0) {
+            } else if (g.nodes[nei].atomicNumber == 8 && order == 2 &&
+                       g.nodes[nei].neighbors.size() == 1 && g.nodes[nei].totalH == 0) {
                 doubleO[sIdx]++;
-            } else if (order == 1 && g.nodes[nei].neighbors.size() == 1 && g.nodes[nei].totalH > 0) {
+            } else if (g.nodes[nei].atomicNumber == 8 && order == 1 &&
+                       g.nodes[nei].neighbors.size() == 1 && g.nodes[nei].totalH == 1) {
                 terminalOH[sIdx]++;
+            } else {
+                valid = false;
+                break;
             }
         }
     }
 
     if (!valid || terminalOH[0] != 1 || terminalOH[1] != 1) return false;
 
-    if (hasDirectSS) {
-        if (doubleO[0] == 2 && doubleO[1] == 2) {
+    if (hasDirectSS && bridgingCount == 0) {
+        if (doubleO[0] == 2 && doubleO[1] == 2 && g.nodes.size() == 8) {
             outRes = {true, QStringLiteral("dithionic acid"), QString()};
             return true;
         }
-        if (doubleO[0] == 1 && doubleO[1] == 1) {
+        if (doubleO[0] == 1 && doubleO[1] == 1 && g.nodes.size() == 6) {
             outRes = {true, QStringLiteral("dithionous acid"), QString()};
             return true;
         }
-    } else if (bridgingCount == 1 && doubleO[0] == 2 && doubleO[1] == 2 &&
-               bridgeO[0] == 1 && bridgeO[1] == 1) {
+    } else if (!hasDirectSS && bridgingCount == 1 && doubleO[0] == 2 && doubleO[1] == 2 &&
+               bridgeO[0] == 1 && bridgeO[1] == 1 && g.nodes.size() == 9) {
         outRes = {true, QStringLiteral("disulfuric acid"), QString()};
         return true;
     }

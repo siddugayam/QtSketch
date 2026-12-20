@@ -76,12 +76,12 @@ QString iupacNameBranchGraph(const BranchGraphQuery &q) {
                 if (isFusedOrBridged) {
                     std::set<int> combinedForbidden = forbiddenNodes;
                     combinedForbidden.insert(parentIdx);
-                    return nameRingSystemAsSubstituent(g, mol, rootIdx, rNodes, allIndependentRings, combinedForbidden, stereoByGraphId, parentIdx, {}, {}, {}, handledBranchStereoIds, branchBondStereo, handledBranchBonds);
+                    return nameRingSystemAsSubstituent({g, mol, rootIdx, rNodes, allIndependentRings, combinedForbidden, stereoByGraphId, parentIdx, {}, {}, {}, handledBranchStereoIds, branchBondStereo, handledBranchBonds});
                 }
 
                 std::set<int> combinedForbidden = forbiddenNodes;
                 for (int n : rNodes) combinedForbidden.insert(n);
-                QString ringSub = nameRingAsSubstituent(g, rNodes, rootIdx, parentIdx, allIndependentRings, combinedForbidden, stereoByGraphId, handledBranchStereoIds, {}, {}, nullptr, mol, branchBondStereo, handledBranchBonds);
+                QString ringSub = nameRingAsSubstituent({g, rNodes, rootIdx, parentIdx, allIndependentRings, combinedForbidden, stereoByGraphId, handledBranchStereoIds, {}, {}, nullptr, mol, branchBondStereo, handledBranchBonds});
                 if (!ringSub.isEmpty() && parentIdx >= 0) {
                     int attachOrd = 1;
                     for (size_t k = 0; k < g.nodes[rootIdx].neighbors.size(); ++k) {
@@ -143,8 +143,8 @@ QString iupacNameBranchGraph(const BranchGraphQuery &q) {
         if (alkylNei != -1) {
             std::set<int> newForbidden = forbiddenNodes;
             newForbidden.insert(rootIdx);
-            QString alkylName = nameBranchGraph(g, alkylNei, rootIdx, allIndependentRings, newForbidden, stereoByGraphId, handledBranchStereoIds, mol, branchBondStereo, handledBranchBonds);
-            alkylName = spliceAcyclicBranchStereo(alkylName, g, alkylNei, rootIdx, allIndependentRings, stereoByGraphId, handledBranchStereoIds, branchBondStereo, handledBranchBonds);
+            QString alkylName = nameBranchGraph({g, alkylNei, rootIdx, allIndependentRings, newForbidden, stereoByGraphId, handledBranchStereoIds, mol, branchBondStereo, handledBranchBonds});
+            alkylName = spliceAcyclicBranchStereo({alkylName, g, alkylNei, rootIdx, allIndependentRings, stereoByGraphId, handledBranchStereoIds, branchBondStereo, handledBranchBonds});
             if (alkylName.isEmpty()) {
                 if (g.nodes[alkylNei].atomicNumber != 6) {
                     ChalcogenOxidationSets subChalc = classifyChalcogenOxidationStates(g);
@@ -191,16 +191,16 @@ QString iupacNameBranchGraph(const BranchGraphQuery &q) {
     if (rZ == 7) {
         // Check for azo nitrogen first (before azide) - try to name as diazenyl
         if (isAzoNitrogen(rootIdx, parentIdx, g)) {
-            QString diazenylName = tryNameDiazenylSubstituent(rootIdx, parentIdx, g, allIndependentRings, forbiddenNodes, mol,
-                                                              stereoByGraphId, handledBranchStereoIds, branchBondStereo, handledBranchBonds);
+            QString diazenylName = tryNameDiazenylSubstituent({rootIdx, parentIdx, g, allIndependentRings, forbiddenNodes, mol,
+                                                              stereoByGraphId, handledBranchStereoIds, branchBondStereo, handledBranchBonds});
             if (!diazenylName.isEmpty()) {
                 return diazenylName;
             }
             // If diazenyl naming failed, fall through to other checks
         }
         if (isTriazenylNitrogen(rootIdx, parentIdx, g)) {
-            QString triazName = tryNameTriazenylSubstituent(rootIdx, parentIdx, g, allIndependentRings, forbiddenNodes, mol,
-                                                            stereoByGraphId, handledBranchStereoIds, branchBondStereo, handledBranchBonds);
+            QString triazName = tryNameTriazenylSubstituent({rootIdx, parentIdx, g, allIndependentRings, forbiddenNodes, mol,
+                                                            stereoByGraphId, handledBranchStereoIds, branchBondStereo, handledBranchBonds});
             if (!triazName.isEmpty()) {
                 return triazName;
             }
@@ -242,8 +242,8 @@ QString iupacNameBranchGraph(const BranchGraphQuery &q) {
                     QString stem = chainRoot(chainLen + 1);
                     if (!stem.isEmpty()) return stem + "anamido";
                 }
-                QString rName = nameBranchGraph(g, rGroup, cAcyl, allIndependentRings, forbiddenNodes, stereoByGraphId, handledBranchStereoIds, mol, branchBondStereo, handledBranchBonds);
-                rName = spliceAcyclicBranchStereo(rName, g, rGroup, cAcyl, allIndependentRings, stereoByGraphId, handledBranchStereoIds, branchBondStereo, handledBranchBonds);
+                QString rName = nameBranchGraph({g, rGroup, cAcyl, allIndependentRings, forbiddenNodes, stereoByGraphId, handledBranchStereoIds, mol, branchBondStereo, handledBranchBonds});
+                rName = spliceAcyclicBranchStereo({rName, g, rGroup, cAcyl, allIndependentRings, stereoByGraphId, handledBranchStereoIds, branchBondStereo, handledBranchBonds});
                 if (!rName.isEmpty()) {
                     QString cleanName = rName;
                     if (cleanName.startsWith("(") && cleanName.endsWith(")")) {
@@ -281,8 +281,8 @@ QString iupacNameBranchGraph(const BranchGraphQuery &q) {
         // substituted-hydrazinyl "R" uniformly, and still correctly returns ""
         // for anything beyond that, e.g. a longer N-N-N chain or more than two
         // substituents).
-        return nameAmineSubstituentPrefix(rootIdx, parentIdx, g, allIndependentRings, forbiddenNodes, mol,
-                                           stereoByGraphId, handledBranchStereoIds, branchBondStereo, handledBranchBonds);
+        return nameAmineSubstituentPrefix({rootIdx, parentIdx, g, allIndependentRings, forbiddenNodes, mol,
+                                           stereoByGraphId, handledBranchStereoIds, branchBondStereo, handledBranchBonds});
     }
 
     if (rZ == 15) {
@@ -299,9 +299,9 @@ QString iupacNameBranchGraph(const BranchGraphQuery &q) {
         SpecialtyNamerContext bSpecCtx{
             g, mol, allIndependentRings,
             [&](int rIdx, int pIdx, const std::set<int> &forb) -> QString {
-                return nameBranchGraph(g, rIdx, pIdx, allIndependentRings, forb,
+                return nameBranchGraph({g, rIdx, pIdx, allIndependentRings, forb,
                                        stereoByGraphId, handledBranchStereoIds,
-                                       mol, branchBondStereo, handledBranchBonds);
+                                       mol, branchBondStereo, handledBranchBonds});
             }
         };
         return formatDialkoxyboranylPrefix(bSpecCtx, rootIdx, parentIdx);
@@ -383,8 +383,8 @@ QString iupacNameBranchGraph(const BranchGraphQuery &q) {
                         bigForb.insert(c2);
                         bigForb.insert(dblN2);
                         bigForb.insert(sglN2);
-                        QString rSub = nameBranchGraph(g, n2Subs[0], sglN2, allIndependentRings, bigForb,
-                                                       stereoByGraphId, handledBranchStereoIds, mol, branchBondStereo, handledBranchBonds);
+                        QString rSub = nameBranchGraph({g, n2Subs[0], sglN2, allIndependentRings, bigForb,
+                                                       stereoByGraphId, handledBranchStereoIds, mol, branchBondStereo, handledBranchBonds});
                         if (!rSub.isEmpty()) {
                             QString rWrap = isSingleEnclosed(rSub) ? rSub : ("(" + rSub + ")");
                             return "{N-[" + rWrap + "carbamimidoyl]carbamimidoyl}";

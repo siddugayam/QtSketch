@@ -130,6 +130,11 @@ bool tryNameGroup12Organometallic(int mol,
                                   const Graph &g,
                                   const std::map<int, int> &indigoToGraphIdx,
                                   IupacResult &outRes);
+// Section 4 functional-parent dispatch contract:
+// Returning false means "decline and continue searching later handlers/fallbacks."
+// Returning true stops the search immediately and returns outRes to the caller,
+// including when outRes.success is false (explicit domain rejection). Partial
+// structural matches that belong to later naming paths must return false.
 bool tryNameSection4FunctionalParent(const Section4Env &env, IupacResult &outRes);
 
 bool tryNameSection4Amidoxime(const Graph &g, IupacResult &outRes);

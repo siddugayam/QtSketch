@@ -355,8 +355,7 @@ static int countPrincipalAmineNitrogensOnCarbon(const Graph &g, int c, const std
         int nei = g.nodes[c].neighbors[j];
         if (excludeSet.count(nei)) continue;
         if (g.nodes[nei].atomicNumber == 7 && g.nodes[c].bondOrders[j] == 1 &&
-            !isNitroNitrogen(nei, c, g) && !isNitrosoNitrogen(nei, c, g) &&
-            !isAzideNitrogen(nei, c, g) && !isIsocyanateNitrogen(nei, c, g)) {
+            !isNonAminePrincipalNitrogen(nei, c, g)) {
             bool hasAcyl = false;
             for (size_t nk = 0; nk < g.nodes[nei].neighbors.size(); ++nk) {
                 int nNei = g.nodes[nei].neighbors[nk];

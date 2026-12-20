@@ -146,91 +146,66 @@ std::map<int, QString> computePeripheralNumbering3Ring(
                     }
                 }
                 
+                auto tryParseNumericLocant = [&](int node, int &outNumLoc) -> bool {
+                    const auto it = cand.locantMap.find(node);
+                    if (it == cand.locantMap.end()) return false;
+                    int numLoc = 0;
+                    bool hasDigit = false;
+                    for (QChar ch : it->second) {
+                        if (ch.isDigit()) {
+                            numLoc = numLoc * 10 + ch.digitValue();
+                            hasDigit = true;
+                        } else {
+                            break;
+                        }
+                    }
+                    if (!hasDigit) return false;
+                    outNumLoc = numLoc;
+                    return true;
+                };
+
+                bool candOk = true;
                 for (int node : allNodes) {
-                    int z = g.nodes[node].atomicNumber;
+                    const int z = g.nodes[node].atomicNumber;
                     if (z != 6) {
-                        QString locStr = cand.locantMap[node];
                         int numLoc = 0;
-                        std::string s = locStr.toStdString();
-                        for (char c : s) {
-                            if (std::isdigit(static_cast<unsigned char>(c))) {
-                                numLoc = numLoc * 10 + (c - '0');
-                            } else {
-                                break;
-                            }
+                        if (!tryParseNumericLocant(node, numLoc)) {
+                            candOk = false;
+                            break;
                         }
                         int rank = 99;
                         if (z == 8) rank = 0;
                         else if (z == 16) rank = 1;
                         else if (z == 7) {
-                            // Wave 3 Part 2: an N-substituted pyrrole/imidazole/pyrazole
-                            // nitrogen (e.g. Imiquimod's N1: 2 ring bonds + 1 exocyclic
-                            // substituent bond) has totalH == 0 but still carries the
-                            // ring's indicated hydrogen position -- neighbors.size() == 3
-                            // catches it the same way getCandidates' own hNH check does.
                             if (preferIndicatedHydrogenLocant && (g.nodes[node].totalH >= 1 || g.nodes[node].neighbors.size() == 3)) rank = 2;
                             else if (preferIndicatedHydrogenLocant) rank = 3;
                             else rank = 2;
                         }
                         else rank = z + 10;
-        
+
                         cand.heteroatomLocants.push_back(numLoc);
                         cand.heteroatomSeniorityAtLocants.push_back({numLoc, rank});
                     }
                 }
-        
+                if (!candOk) continue;
+
                 for (int node : substituentBearingNodes) {
-                    auto it = cand.locantMap.find(node);
-                    if (it != cand.locantMap.end()) {
-                        QString locStr = it->second;
-                        int numLoc = 0;
-                        std::string s = locStr.toStdString();
-                        for (char c : s) {
-                            if (std::isdigit(static_cast<unsigned char>(c))) {
-                                numLoc = numLoc * 10 + (c - '0');
-                            } else {
-                                break;
-                            }
-                        }
+                    int numLoc = 0;
+                    if (tryParseNumericLocant(node, numLoc)) {
                         cand.substituentLocants.push_back(numLoc);
                     }
                 }
 
-                // Hydro-prefix fused-ring plan, Task 3: same locant-extraction shape
-                // as substituentBearingNodes just above, for the hydro-prefix
-                // positions -- folded into this same per-candidate pass so the
-                // comparator below can weigh it alongside heteroatom/substituent
-                // locants, not as a separate search that could diverge.
                 for (int node : hydroLocantBearingNodes) {
-                    auto it = cand.locantMap.find(node);
-                    if (it != cand.locantMap.end()) {
-                        QString locStr = it->second;
-                        int numLoc = 0;
-                        std::string s = locStr.toStdString();
-                        for (char c : s) {
-                            if (std::isdigit(static_cast<unsigned char>(c))) {
-                                numLoc = numLoc * 10 + (c - '0');
-                            } else {
-                                break;
-                            }
-                        }
+                    int numLoc = 0;
+                    if (tryParseNumericLocant(node, numLoc)) {
                         cand.hydroLocants.push_back(numLoc);
                     }
                 }
 
                 for (int node : principalGroupBearingNodes) {
-                    auto it = cand.locantMap.find(node);
-                    if (it != cand.locantMap.end()) {
-                        QString locStr = it->second;
-                        int numLoc = 0;
-                        std::string s = locStr.toStdString();
-                        for (char c : s) {
-                            if (std::isdigit(static_cast<unsigned char>(c))) {
-                                numLoc = numLoc * 10 + (c - '0');
-                            } else {
-                                break;
-                            }
-                        }
+                    int numLoc = 0;
+                    if (tryParseNumericLocant(node, numLoc)) {
                         cand.principalGroupLocants.push_back(numLoc);
                     }
                 }

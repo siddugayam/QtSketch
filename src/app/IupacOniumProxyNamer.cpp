@@ -8,6 +8,72 @@
 #include <set>
 #include <vector>
 
+bool iupacBuildCloneRemovalList(int srcMol,
+                                int cloneMol,
+                                const std::set<int> &removeHeavySrc,
+                                std::map<int, int> &outSrcToClone,
+                                std::vector<int> &outCloneRemove) {
+    outSrcToClone.clear();
+    outCloneRemove.clear();
+    const int itS = indigoIterateAtoms(srcMol);
+    const int itC = indigoIterateAtoms(cloneMol);
+    if (itS < 0 || itC < 0) {
+        if (itS >= 0) indigoFree(itS);
+        if (itC >= 0) indigoFree(itC);
+        return false;
+    }
+    bool mapOk = true;
+    while (true) {
+        const int aS = indigoNext(itS);
+        const int aC = indigoNext(itC);
+        if (aS <= 0 || aC <= 0) {
+            if (aS > 0) indigoFree(aS);
+            if (aC > 0) indigoFree(aC);
+            if (aS != 0 || aC != 0) mapOk = false;
+            break;
+        }
+        if (indigoAtomicNumber(aS) != indigoAtomicNumber(aC)) mapOk = false;
+        outSrcToClone[indigoIndex(aS)] = indigoIndex(aC);
+        indigoFree(aS);
+        indigoFree(aC);
+        if (!mapOk) break;
+    }
+    indigoFree(itS);
+    indigoFree(itC);
+    if (!mapOk) return false;
+
+    std::set<int> remSet;
+    for (int srcIdx : removeHeavySrc) {
+        const auto it = outSrcToClone.find(srcIdx);
+        if (it == outSrcToClone.end()) return false;
+        remSet.insert(it->second);
+    }
+    const int aIt = indigoIterateAtoms(cloneMol);
+    if (aIt < 0) return false;
+    int ah = 0;
+    while ((ah = indigoNext(aIt)) > 0) {
+        if (indigoAtomicNumber(ah) == 1) {
+            bool touchesRem = false, touchesKeep = false;
+            const int nIt = indigoIterateNeighbors(ah);
+            if (nIt >= 0) {
+                int nei = 0;
+                while ((nei = indigoNext(nIt)) > 0) {
+                    if (remSet.count(indigoIndex(nei))) touchesRem = true;
+                    else touchesKeep = true;
+                    indigoFree(nei);
+                }
+                indigoFree(nIt);
+            }
+            if (touchesRem && !touchesKeep) remSet.insert(indigoIndex(ah));
+        }
+        indigoFree(ah);
+    }
+    indigoFree(aIt);
+    if (ah < 0) return false;
+    outCloneRemove.assign(remSet.begin(), remSet.end());
+    return true;
+}
+
 namespace {
 
 QString extractAmideOrBranchSubFromIodoName(const QString &origName) {
@@ -58,13 +124,23 @@ QString nameNonArom2RingCut(const ProxyCutContext &ctx,
                     if (v != ctx.nG && rSide.insert(v).second) qR.push_back(v);
                 }
             }
-            std::vector<int> rmR;
+            std::set<int> rmSrc;
             for (const auto &nd : ctx.locG.nodes) {
-                if (!rSide.count(nd.id)) rmR.push_back(nd.indigoIdx);
+                if (!rSide.count(nd.id)) rmSrc.insert(nd.indigoIdx);
             }
-            const int iAt = indigoGetAtom(rClone, ctx.nOrig);
-            if (iAt >= 0) { indigoResetAtom(iAt, "I"); indigoSetCharge(iAt, 0); indigoFree(iAt); }
-            if (!rmR.empty()) indigoRemoveAtoms(rClone, static_cast<int>(rmR.size()), rmR.data());
+            std::map<int, int> srcToCl;
+            std::vector<int> rmR;
+            if (!iupacBuildCloneRemovalList(ctx.mol, rClone, rmSrc, srcToCl, rmR) || !srcToCl.count(ctx.nOrig)) {
+                indigoFree(rClone);
+                return QString();
+            }
+            const int iAt = indigoGetAtom(rClone, srcToCl.at(ctx.nOrig));
+            if (iAt < 0) { indigoFree(rClone); return QString(); }
+            indigoResetAtom(iAt, "I"); indigoSetCharge(iAt, 0); indigoFree(iAt);
+            if (!rmR.empty() && indigoRemoveAtoms(rClone, static_cast<int>(rmR.size()), rmR.data()) < 0) {
+                indigoFree(rClone);
+                return QString();
+            }
             compactIndigoMol(rClone);
             if (indigoCountComponents(rClone) == 1) {
                 indigoAromatize(rClone);
@@ -105,14 +181,26 @@ QString resolveCutSubtreeName(const ProxyCutContext &ctx, const std::vector<int>
 
     int isoSub = indigoClone(ctx.mol);
     if (isoSub < 0) return qSubName;
-    if (nArom && rBonds == 2) indigoDearomatize(isoSub);
-    const int nCl = indigoGetAtom(isoSub, ctx.nOrig);
-    if (nCl >= 0) { indigoResetAtom(nCl, "N"); indigoSetCharge(nCl, 0); indigoFree(nCl); }
-    std::vector<int> outsideOrig;
+    std::set<int> outsideSrc;
     for (const auto &nd : ctx.locG.nodes) {
-        if (!qSubGSet.count(nd.id)) outsideOrig.push_back(nd.indigoIdx);
+        if (!qSubGSet.count(nd.id)) outsideSrc.insert(nd.indigoIdx);
     }
-    if (!outsideOrig.empty()) indigoRemoveAtoms(isoSub, static_cast<int>(outsideOrig.size()), outsideOrig.data());
+    std::map<int, int> srcToCl;
+    std::vector<int> outsideClone;
+    if (!iupacBuildCloneRemovalList(ctx.mol, isoSub, outsideSrc, srcToCl, outsideClone) ||
+        !srcToCl.count(ctx.nOrig)) {
+        indigoFree(isoSub);
+        return qSubName;
+    }
+    if (nArom && rBonds == 2) indigoDearomatize(isoSub);
+    const int nCl = indigoGetAtom(isoSub, srcToCl.at(ctx.nOrig));
+    if (nCl < 0) { indigoFree(isoSub); return qSubName; }
+    indigoResetAtom(nCl, "N"); indigoSetCharge(nCl, 0); indigoFree(nCl);
+    if (!outsideClone.empty() &&
+        indigoRemoveAtoms(isoSub, static_cast<int>(outsideClone.size()), outsideClone.data()) < 0) {
+        indigoFree(isoSub);
+        return qSubName;
+    }
     compactIndigoMol(isoSub);
     if (indigoCountComponents(isoSub) == 1) {
         indigoAromatize(isoSub);
@@ -272,11 +360,18 @@ bool tryNameQuaternaryOrAziniumSubstituentViaProxy(int mol, IupacResult &outRes)
         int sClone = indigoClone(mol);
         if (sClone < 0) continue;
 
-        std::vector<int> atomsToRemove;
-        bool prepOk = true;
+        std::set<int> remHeavySrc;
         for (const auto &c : cuts) {
             const int nOrig = locG.nodes[c.qNG].indigoIdx;
-            const int pAt = indigoGetAtom(sClone, nOrig);
+            for (int orig : c.qSubOrigIndices) if (orig != nOrig) remHeavySrc.insert(orig);
+        }
+        std::map<int, int> srcToCl;
+        std::vector<int> atomsToRemove;
+        bool prepOk = iupacBuildCloneRemovalList(mol, sClone, remHeavySrc, srcToCl, atomsToRemove);
+        for (const auto &c : cuts) {
+            if (!prepOk) break;
+            const int nOrig = locG.nodes[c.qNG].indigoIdx;
+            const int pAt = srcToCl.count(nOrig) ? indigoGetAtom(sClone, srcToCl.at(nOrig)) : -1;
             if (pAt < 0) { prepOk = false; break; }
             if (ps.isNitro) {
                 indigoResetAtom(pAt, "N");
@@ -298,10 +393,13 @@ bool tryNameQuaternaryOrAziniumSubstituentViaProxy(int mol, IupacResult &outRes)
                 indigoSetCharge(pAt, 0);
             }
             indigoFree(pAt);
-            for (int orig : c.qSubOrigIndices) if (orig != nOrig) atomsToRemove.push_back(orig);
         }
         if (!prepOk) { indigoFree(sClone); continue; }
-        if (!atomsToRemove.empty()) indigoRemoveAtoms(sClone, static_cast<int>(atomsToRemove.size()), atomsToRemove.data());
+        if (!atomsToRemove.empty() &&
+            indigoRemoveAtoms(sClone, static_cast<int>(atomsToRemove.size()), atomsToRemove.data()) < 0) {
+            indigoFree(sClone);
+            continue;
+        }
         if (indigoCountComponents(sClone) != 1) { indigoFree(sClone); continue; }
         const std::vector<int> postONeg = collectPostRemovalONegAndNeutralize(sClone);
         if (postONeg.size() != oNegIndices.size()) { indigoFree(sClone); continue; }

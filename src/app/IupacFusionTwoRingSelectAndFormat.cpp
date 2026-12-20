@@ -283,7 +283,7 @@ void computeStereoMapsForFusedImpl(const FusionStereoQuery &q, StereoByGraphMap 
     }
     std::map<int, int> dummyLocs;
     for (int n : q.ringUnionNodes) dummyLocs[n] = 1;
-    iupacProcessDoubleBondStereo(q.mol, q.g, q.ringUnionNodes, dummyLocs, outStereoByGraphId, outBondStereo, false, q.ringUnionNodes);
+    iupacProcessDoubleBondStereo({q.mol, q.g, q.ringUnionNodes, dummyLocs, outStereoByGraphId, outBondStereo, false, q.ringUnionNodes});
 }
 
 } // namespace iupac_fusion

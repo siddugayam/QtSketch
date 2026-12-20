@@ -41,15 +41,15 @@
 ## 4. Verified WS1 (`v156`) Scorecard (Uncommitted Working Tree on `phase10-iupac`, `HEAD` at `e06c6b08`)
 
 - **Scope & Changed Files (`tests/data/iupac/golden/baseline.csv` and `src/app/IupacChargedNamer.cpp` untouched):**
-  - [CMakeLists.txt](file:///c:/Users/jp18b/Desktop/sketch/CMakeLists.txt): registered `src/app/IupacSpecialtySufexNamer.cpp` in `IUPAC_NAMING_SOURCES`.
-  - [IupacOniumProxyNamer.cpp](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacOniumProxyNamer.cpp) (`337` NCLOC, max `6` params): closed PR #25's sole Codacy warning (`nameNonArom2RingCut` `9 -> 3` params, `resolveCutSubtreeName` `7 -> 2` params via `ProxyCutContext`, removed unused `qSubGSet`).
-  - [IupacSpecialtyInternal.h](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacSpecialtyInternal.h), [IupacSpecialtyFunctionalNamer.cpp](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacSpecialtyFunctionalNamer.cpp) (`287` NCLOC), [IupacSpecialtySufexNamer.cpp](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacSpecialtySufexNamer.cpp) (`415` NCLOC, all helpers `<= 5` params): implemented SuFEx & organosulfur classes:
+  - [CMakeLists.txt](../../CMakeLists.txt): registered `src/app/IupacSpecialtySufexNamer.cpp` in `IUPAC_NAMING_SOURCES`.
+  - [IupacOniumProxyNamer.cpp](../../src/app/IupacOniumProxyNamer.cpp) (`337` NCLOC, max `6` params): closed PR #25's sole Codacy warning (`nameNonArom2RingCut` `9 -> 3` params, `resolveCutSubtreeName` `7 -> 2` params via `ProxyCutContext`, removed unused `qSubGSet`).
+  - [IupacSpecialtyInternal.h](../../src/app/IupacSpecialtyInternal.h), [IupacSpecialtyFunctionalNamer.cpp](../../src/app/IupacSpecialtyFunctionalNamer.cpp) (`287` NCLOC), [IupacSpecialtySufexNamer.cpp](../../src/app/IupacSpecialtySufexNamer.cpp) (`415` NCLOC, all helpers `<= 5` params): implemented SuFEx & organosulfur classes:
     1. Sulfonimidoyl halides (`R-S(=O)(=NR')-X`, `X in {F, Cl, Br, I}`)
     2. Sulfonimidate esters (`R-S(=O)(=NR')-OR''`)
     3. Sulfamoyl halides (`R1R2N-S(=O)2-X`)
     4. Sulfamate esters (`R1R2N-S(=O)2-OR3`, strict C/halogen `R3` scope preserving `TOPIRAMATE`)
     5. Sulfilimines / `lambda4`-sulfanimines & `N`-cyanosulfilimines (`R1R2S=NR3`)
-  - [iupac_namer_test.cpp](file:///c:/Users/jp18b/Desktop/sketch/tests/iupac_namer_test.cpp): `+67` `WS1_P16` assertions (`32` exact + `32` 5-seed determinism + `3` chiral/inorganic negative guards).
+  - [iupac_namer_test.cpp](../../tests/iupac_namer_test.cpp): `+67` `WS1_P16` assertions (`32` exact + `32` 5-seed determinism + `3` chiral/inorganic negative guards).
 - **Build (`all`, `smiles_driver_v72`):** exit `0`.
 - **Golden Determinism (`IUPAC_GOLDEN_DETERMINISM=1` `iupac_golden_test.exe`):** **`809 passed, 0 failed, 0 pin mismatches`** (`3,121` seeds verified, `924` skipped, `0` pre-existing failures).
 - **Unit Tests (`iupac_namer_test.exe`):** **`3,231 passed, 0 failed`** (`3,164 -> 3,231`).
@@ -62,17 +62,17 @@
 ## 5. Verified WS2 (`v157`) Scorecard (Uncommitted Working Tree on `phase10-iupac`, WS1 at `ea54c332`)
 
 - **Scope & Changed Files (`tests/data/iupac/golden/baseline.csv` and `src/app/IupacChargedNamer.cpp` untouched):**
-  - [CMakeLists.txt](file:///c:/Users/jp18b/Desktop/sketch/CMakeLists.txt): registered `IupacSpecialtySiliconSeleniumNamer.cpp` and `IupacSpecialtyPhosphorusImidateNamer.cpp` in `IUPAC_NAMING_SOURCES`.
-  - [IupacSpecialtyFunctionalNamer.h](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacSpecialtyFunctionalNamer.h), [IupacSpecialtyInternal.h](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacSpecialtyInternal.h), [IupacSpecialtyFunctionalNamer.cpp](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacSpecialtyFunctionalNamer.cpp) (`345` NCLOC), [IupacHeteroParentNamer.cpp](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacHeteroParentNamer.cpp), [IupacNamer.cpp](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacNamer.cpp) (`+1` line dispatch hook): shared imidic/ester formatting helpers and delegated extended Si & isocyanide paths.
-  - [IupacSpecialtySiliconSeleniumNamer.cpp](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacSpecialtySiliconSeleniumNamer.cpp) (`395` NCLOC, all helpers `<= 5` params):
+  - [CMakeLists.txt](../../CMakeLists.txt): registered `IupacSpecialtySiliconSeleniumNamer.cpp` and `IupacSpecialtyPhosphorusImidateNamer.cpp` in `IUPAC_NAMING_SOURCES`.
+  - [IupacSpecialtyFunctionalNamer.h](../../src/app/IupacSpecialtyFunctionalNamer.h), [IupacSpecialtyInternal.h](../../src/app/IupacSpecialtyInternal.h), [IupacSpecialtyFunctionalNamer.cpp](../../src/app/IupacSpecialtyFunctionalNamer.cpp) (`345` NCLOC), [IupacHeteroParentNamer.cpp](../../src/app/IupacHeteroParentNamer.cpp), [IupacNamer.cpp](../../src/app/IupacNamer.cpp) (`+1` line dispatch hook): shared imidic/ester formatting helpers and delegated extended Si & isocyanide paths.
+  - [IupacSpecialtySiliconSeleniumNamer.cpp](../../src/app/IupacSpecialtySiliconSeleniumNamer.cpp) (`395` NCLOC, all helpers `<= 5` params):
     1. Extended organosilicon: disiloxanes (`R3Si-O-SiR3'`), disilanes (`R3Si-SiR3'`), monosilylamines & symmetric disilazanes (`R3Si-NR'R''`, `P-68.2` / `P-14.4`).
     2. Organoselenium oxoacids: seleninic (`R-Se(=O)OH`) & selenonic (`R-Se(=O)2OH`) acids.
     3. Isocyanides (`R-[N+]#[C-]`, including di-isocyanides and `(2S)` CIP-safe amino-acid isocyanides via iodinated proxy).
-  - [IupacSpecialtyPhosphorusImidateNamer.cpp](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacSpecialtyPhosphorusImidateNamer.cpp) (`296` NCLOC, all helpers `<= 5` params):
+  - [IupacSpecialtyPhosphorusImidateNamer.cpp](../../src/app/IupacSpecialtyPhosphorusImidateNamer.cpp) (`296` NCLOC, all helpers `<= 5` params):
     1. Phosphane selenides (`R1R2R3P=Se`).
     2. Phosphinate esters (`R1R2P(=O)OR3`) & `O,O,O`-phosphorothioate triesters (`(RO)3P=S`).
     3. Carboximidate & formimidate esters (`R-C(=NR')-OR''`).
-  - [iupac_namer_test.cpp](file:///c:/Users/jp18b/Desktop/sketch/tests/iupac_namer_test.cpp): `+89` `WS2_P16` assertions (`43` exact + `43` 5-seed determinism + `3` chiral/oxosiloxane/acyl-isocyanide negative guards).
+  - [iupac_namer_test.cpp](../../tests/iupac_namer_test.cpp): `+89` `WS2_P16` assertions (`43` exact + `43` 5-seed determinism + `3` chiral/oxosiloxane/acyl-isocyanide negative guards).
 - **Build (`iupac_namer_test`, `iupac_golden_test`, `smiles_driver_v72`, `sketch`):** exit `0`.
 - **Golden Determinism (`IUPAC_GOLDEN_DETERMINISM=1` `iupac_golden_test.exe`):** **`809 passed, 0 failed, 0 pin mismatches`** (`3,121` seeds verified, `924` skipped, `0` pre-existing failures).
 - **Unit Tests (`iupac_namer_test.exe`):** **`3,320 passed, 0 failed`** (`3,231 -> 3,320`).
@@ -85,22 +85,22 @@
 ## 6. Verified WS3 (`v158`) & Phase 16 Final Release Gate Scorecard (Uncommitted Working Tree on `phase10-iupac`, WS2 at `5cb47ce7`)
 
 - **Scope & Extracted Files (`tests/data/iupac/golden/baseline.csv` and `src/app/IupacChargedNamer.cpp` untouched):**
-  - [CMakeLists.txt](file:///c:/Users/jp18b/Desktop/sketch/CMakeLists.txt): registered `IupacSection4Namer.h` and `12` modular Section 4 / early-ion / organometallic `.cpp` files in `IUPAC_NAMING_SOURCES`.
-  - [IupacNamer.cpp](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacNamer.cpp): shrank from **`33,284` lines to `29,276` lines** (`-4,008` lines, `< 30,000` target met) while adding thin `iupac*` Section 4 bridge helpers and clean 1-to-1 dispatch calls.
-  - [IupacSection4Namer.h](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacSection4Namer.h) + `12` extracted `.cpp` modules (`191..439` NCLOC each, all functions `<= 6` parameters):
-    1. [IupacInorganicOrganometallicNamer.cpp](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacInorganicOrganometallicNamer.cpp) (`292` NCLOC): bare inorganic/zero-carbon ions, Group 1–2 organometallics (`P-69.3`), dinuclear sulfur oxoacids (`P-67.2`), and `tryNameSection4FunctionalParent` orchestrator.
-    2. [IupacChargedIsotopeNamer.cpp](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacChargedIsotopeNamer.cpp) (`314` NCLOC): charged single-element isotopes, quaternary `[N+]` methyl `[11C]`/`[13C]`, and uniform halogen sulfanyl probes.
-    3. [IupacCarboxylateAnionNamer.cpp](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacCarboxylateAnionNamer.cpp) (`313` NCLOC): carboxylate/S/P oxy-acid anions, phosphonoformates, deprotonated prefix upgrades, and mixed oxyacid-alkoxide anions.
-    4. [IupacNitrogenAnionZwitterionNamer.cpp](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacNitrogenAnionZwitterionNamer.cpp) (`229` NCLOC): stabilized `N(-1)` anions and quaternary ammonium oxyacid zwitterions.
-    5. [IupacSection4DiamineAmidoximeNamer.cpp](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacSection4DiamineAmidoximeNamer.cpp) (`342` NCLOC): amidoximes (`P-66.4.4`) and N-substituted diamines (`P-62.2.4`).
-    6. [IupacSection4AcyclicAmineNamer.cpp](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacSection4AcyclicAmineNamer.cpp) (`439` NCLOC): N-substituted acyclic/aniline amines (`P-62.2.4`) and shared amine grouping helpers.
-    7. [IupacSection4CyclicAmineCarbamateNamer.cpp](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacSection4CyclicAmineCarbamateNamer.cpp) (`398` NCLOC): ring-parent amine resolution, exocyclic N-heterocycle amines, and carbamate esters (`P-65.2.1.1`).
-    8. [IupacSection4AmideSulfonamideNamer.cpp](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacSection4AmideSulfonamideNamer.cpp) (`217` NCLOC): N-substituted amides (`P-66.1.1.3.1`), acyclic imide refusal, and N-substituted sulfonamides/sulfinamides.
-    9. [IupacSection4ImineAmidineGuanidineNamer.cpp](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacSection4ImineAmidineGuanidineNamer.cpp) (`310` NCLOC): N-substituted imines (`P-62.3`), N'-substituted amidines (`P-66.4`), and substituted/cyanoguanidines (`P-66.4.1.2.1`).
-    10. [IupacSection4UreaNamer.cpp](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacSection4UreaNamer.cpp) (`191` NCLOC): ureas and substituted ureas.
-    11. [IupacSection4ThioureaDisulfideNamer.cpp](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacSection4ThioureaDisulfideNamer.cpp) (`322` NCLOC): acyclic/ring/halo thioureas and symmetric carbamothioyl disulfides.
-    12. [IupacSection4EsterThioamideHydrazideNamer.cpp](file:///c:/Users/jp18b/Desktop/sketch/src/app/IupacSection4EsterThioamideHydrazideNamer.cpp) (`375` NCLOC): alkyl dihydrogen phosphates/sulfates/phosphorohalidates, N-substituted thioamides, and N-substituted hydrazides (`P-66.3.3.1`).
-  - [iupac_namer_test.cpp](file:///c:/Users/jp18b/Desktop/sketch/tests/iupac_namer_test.cpp): `+67` `WS3_P16` assertions (`33` exact + `32` 5-seed determinism + `2` negative guards).
+  - [CMakeLists.txt](../../CMakeLists.txt): registered `IupacSection4Namer.h` and `12` modular Section 4 / early-ion / organometallic `.cpp` files in `IUPAC_NAMING_SOURCES`.
+  - [IupacNamer.cpp](../../src/app/IupacNamer.cpp): shrank from **`33,284` lines to `29,276` lines** (`-4,008` lines, `< 30,000` target met) while adding thin `iupac*` Section 4 bridge helpers and clean 1-to-1 dispatch calls.
+  - [IupacSection4Namer.h](../../src/app/IupacSection4Namer.h) + `12` extracted `.cpp` modules (`191..439` NCLOC each, all functions `<= 6` parameters):
+    1. [IupacInorganicOrganometallicNamer.cpp](../../src/app/IupacInorganicOrganometallicNamer.cpp) (`292` NCLOC): bare inorganic/zero-carbon ions, Group 1–2 organometallics (`P-69.3`), dinuclear sulfur oxoacids (`P-67.2`), and `tryNameSection4FunctionalParent` orchestrator.
+    2. [IupacChargedIsotopeNamer.cpp](../../src/app/IupacChargedIsotopeNamer.cpp) (`314` NCLOC): charged single-element isotopes, quaternary `[N+]` methyl `[11C]`/`[13C]`, and uniform halogen sulfanyl probes.
+    3. [IupacCarboxylateAnionNamer.cpp](../../src/app/IupacCarboxylateAnionNamer.cpp) (`313` NCLOC): carboxylate/S/P oxy-acid anions, phosphonoformates, deprotonated prefix upgrades, and mixed oxyacid-alkoxide anions.
+    4. [IupacNitrogenAnionZwitterionNamer.cpp](../../src/app/IupacNitrogenAnionZwitterionNamer.cpp) (`229` NCLOC): stabilized `N(-1)` anions and quaternary ammonium oxyacid zwitterions.
+    5. [IupacSection4DiamineAmidoximeNamer.cpp](../../src/app/IupacSection4DiamineAmidoximeNamer.cpp) (`342` NCLOC): amidoximes (`P-66.4.4`) and N-substituted diamines (`P-62.2.4`).
+    6. [IupacSection4AcyclicAmineNamer.cpp](../../src/app/IupacSection4AcyclicAmineNamer.cpp) (`439` NCLOC): N-substituted acyclic/aniline amines (`P-62.2.4`) and shared amine grouping helpers.
+    7. [IupacSection4CyclicAmineCarbamateNamer.cpp](../../src/app/IupacSection4CyclicAmineCarbamateNamer.cpp) (`398` NCLOC): ring-parent amine resolution, exocyclic N-heterocycle amines, and carbamate esters (`P-65.2.1.1`).
+    8. [IupacSection4AmideSulfonamideNamer.cpp](../../src/app/IupacSection4AmideSulfonamideNamer.cpp) (`217` NCLOC): N-substituted amides (`P-66.1.1.3.1`), acyclic imide refusal, and N-substituted sulfonamides/sulfinamides.
+    9. [IupacSection4ImineAmidineGuanidineNamer.cpp](../../src/app/IupacSection4ImineAmidineGuanidineNamer.cpp) (`310` NCLOC): N-substituted imines (`P-62.3`), N'-substituted amidines (`P-66.4`), and substituted/cyanoguanidines (`P-66.4.1.2.1`).
+    10. [IupacSection4UreaNamer.cpp](../../src/app/IupacSection4UreaNamer.cpp) (`191` NCLOC): ureas and substituted ureas.
+    11. [IupacSection4ThioureaDisulfideNamer.cpp](../../src/app/IupacSection4ThioureaDisulfideNamer.cpp) (`322` NCLOC): acyclic/ring/halo thioureas and symmetric carbamothioyl disulfides.
+    12. [IupacSection4EsterThioamideHydrazideNamer.cpp](../../src/app/IupacSection4EsterThioamideHydrazideNamer.cpp) (`375` NCLOC): alkyl dihydrogen phosphates/sulfates/phosphorohalidates, N-substituted thioamides, and N-substituted hydrazides (`P-66.3.3.1`).
+  - [iupac_namer_test.cpp](../../tests/iupac_namer_test.cpp): `+67` `WS3_P16` assertions (`33` exact + `32` 5-seed determinism + `2` negative guards).
 - **Build (`all`, `smiles_driver_v72`):** exit `0`.
 - **Golden Determinism (`IUPAC_GOLDEN_DETERMINISM=1` `iupac_golden_test.exe`):** **`809 passed, 0 failed, 0 pin mismatches`** (`3,121` seeds verified, `924` skipped, `0` pre-existing failures).
 - **Unit Tests (`iupac_namer_test.exe`):** **`3,387 passed, 0 failed`** (`3,320 -> 3,387`).

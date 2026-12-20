@@ -128,9 +128,9 @@ for (int n : ringUnionNodes) {
                                                bondCIP, &handledBranchBonds});
         }
         if (subName.isEmpty()) {
-            subName = nameBranchGraph(g, nei, n, allSSSRRings, ringUnionNodes, stereoByGraphId, &handledBranchStereo, mol, bondCIP, &handledBranchBonds);
+            subName = nameBranchGraph({g, nei, n, allSSSRRings, ringUnionNodes, stereoByGraphId, &handledBranchStereo, mol, bondCIP, &handledBranchBonds});
             if (!subName.isEmpty() && iupacBranchHasStereoOrCIP(BranchStereoCheckQuery{g, nei, n, ringUnionNodes, stereoByGraphId, bondCIP, &handledBranchStereo, &handledBranchBonds})) {
-                subName = spliceAcyclicBranchStereo(subName, g, nei, n, allSSSRRings, stereoByGraphId, &handledBranchStereo, bondCIP, &handledBranchBonds);
+                subName = spliceAcyclicBranchStereo({subName, g, nei, n, allSSSRRings, stereoByGraphId, &handledBranchStereo, bondCIP, &handledBranchBonds});
             }
         }
         if (subName.isEmpty()) return false;
@@ -314,9 +314,9 @@ for (int n : ringUnionNodes) {
                                                    bondCIP, &handledBranchBonds});
             }
             if (subName.isEmpty()) {
-                subName = nameBranchGraph(g, nei, n, allSSSRRings, ringUnionNodes, stereoByGraphId, &handledBranchStereo, mol, bondCIP, &handledBranchBonds);
+                subName = nameBranchGraph({g, nei, n, allSSSRRings, ringUnionNodes, stereoByGraphId, &handledBranchStereo, mol, bondCIP, &handledBranchBonds});
                 if (!subName.isEmpty() && iupacBranchHasStereoOrCIP(BranchStereoCheckQuery{g, nei, n, ringUnionNodes, stereoByGraphId, bondCIP, &handledBranchStereo, &handledBranchBonds})) {
-                    subName = spliceAcyclicBranchStereo(subName, g, nei, n, allSSSRRings, stereoByGraphId, &handledBranchStereo, bondCIP, &handledBranchBonds);
+                    subName = spliceAcyclicBranchStereo({subName, g, nei, n, allSSSRRings, stereoByGraphId, &handledBranchStereo, bondCIP, &handledBranchBonds});
                 }
             }
         }

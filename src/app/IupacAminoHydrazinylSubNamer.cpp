@@ -107,13 +107,15 @@ QString iupacTryNameHydrazinylSubstituentImpl(const HydrazinylSubQuery &q) {
     switch (chain.size()) {
         case 2: stem = "hydrazin"; break;
         case 3: stem = "triazan"; break;
-        case 4: stem = "tetrazan"; break;
-        case 5: stem = "pentazan"; break;
-        case 6: stem = "hexazan"; break;
+        case 4: stem = "tetraazan"; break;
+        case 5: stem = "pentaazan"; break;
+        case 6: stem = "hexaazan"; break;
         default: return "";
     }
 
-    if (n1Subs.empty() && nTermSubs.empty()) return stem + "yl";
+    if (n1Subs.empty() && nTermSubs.empty()) {
+        return (chain.size() == 2) ? QStringLiteral("hydrazinyl") : ("(" + stem + "-1-yl)");
+    }
 
     std::set<int> branchForbidden = forbiddenNodes;
     for (int cNode : chain) branchForbidden.insert(cNode);
@@ -167,7 +169,8 @@ QString iupacTryNameHydrazinylSubstituentImpl(const HydrazinylSubQuery &q) {
         QString multPrefix = locs.size() == 2 ? "di" : (locs.size() == 3 ? "tri" : "");
         QString term;
         if (needsWrap) {
-            const QString mPfx = (locs.size() > 1) ? QStringLiteral("bis") : QString();
+            const QString mPfx = (locs.size() == 2) ? QStringLiteral("bis")
+                               : ((locs.size() == 3) ? QStringLiteral("tris") : QString());
             if (name.contains('[')) term = mPfx + "{" + name + "}";
             else if (name.contains('(')) term = mPfx + "[" + name + "]";
             else term = mPfx + "(" + name + ")";

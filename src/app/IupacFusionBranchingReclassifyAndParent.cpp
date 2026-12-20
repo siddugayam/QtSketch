@@ -169,11 +169,11 @@ bool prepareBranchingParentAndTree(const FusionChainQuery &q, BranchingFusionSta
                 if (!st.allSystemNodesUnion.count(nei) && g.nodes[nei].atomicNumber != 1) {
                     if (node == q.freeValenceAtom) continue;
                     if (q.parentCtx && q.parentCtx->handledExocyclicNeighbors.count(nei)) continue;
-                    QString subName = iupacNameFusedRingSubstituent(
+                    QString subName = iupacNameFusedRingSubstituent({
                         g, node, nei, st.allSystemNodesUnion, st.allMoleculeRings, q.mol,
                         (q.parentCtx != nullptr || q.freeValenceAtom != -1),
                         branchingStereo, &st.branchingHandledStereo,
-                        branchingBondStereo, &st.branchingHandledBonds);
+                        branchingBondStereo, &st.branchingHandledBonds});
                     if (subName.isEmpty()) hasUnsupportedSubstituent = true;
                     else st.collectedSubstituents.push_back({node, subName});
                 }

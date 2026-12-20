@@ -186,7 +186,7 @@ QString tryNameSulfonamidoSubstituent(
     else return QString();
 
     QString alk = isTerminalSulfonylAlkylCarbon(g, cRoot, sNode)
-        ? nameAcyclicChainParentWithSubstituents(g, {cRoot}, {cRoot}, {sNode}, {}, GroupType::NONE, -1, ctx.mol)
+        ? nameAcyclicChainParentWithSubstituents({g, {cRoot}, {cRoot}, {sNode}, {}, GroupType::NONE, -1, ctx.mol})
         : QString();
     if (!alk.isEmpty()) return alk + suffix;
 

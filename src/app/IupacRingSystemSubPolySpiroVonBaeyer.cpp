@@ -298,6 +298,15 @@ void iupacPopulateSpiroAndVonBaeyerSubCands(const RingSystemAsSubQuery &q, RingS
                     if (a.heteroatomSeniorityLocants != b.heteroatomSeniorityLocants) {
                         return a.heteroatomSeniorityLocants < b.heteroatomSeniorityLocants;
                     }
+                    auto aMult = a.doubleBondLocants;
+                    aMult.insert(aMult.end(), a.tripleBondLocants.begin(), a.tripleBondLocants.end());
+                    std::sort(aMult.begin(), aMult.end());
+                    auto bMult = b.doubleBondLocants;
+                    bMult.insert(bMult.end(), b.tripleBondLocants.begin(), b.tripleBondLocants.end());
+                    std::sort(bMult.begin(), bMult.end());
+                    if (aMult != bMult) {
+                        return lessDoubleBondLocants(aMult, bMult);
+                    }
                     if (a.doubleBondLocants != b.doubleBondLocants) {
                         return lessDoubleBondLocants(a.doubleBondLocants, b.doubleBondLocants);
                     }

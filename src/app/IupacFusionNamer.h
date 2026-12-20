@@ -10,6 +10,13 @@
 
 // Fused ring system naming helpers extracted verbatim from IupacNamer.cpp (Phase 14 WS3).
 
+namespace iupac_fusion_detail {
+inline const std::set<int> &emptyIntSet() { static const std::set<int> s; return s; }
+inline const std::map<int, QChar> &emptyStereoMap() { static const std::map<int, QChar> m; return m; }
+inline const std::map<std::pair<int, int>, QChar> &emptyBondStereoMap() { static const std::map<std::pair<int, int>, QChar> m; return m; }
+inline const std::vector<std::pair<int, QString>> &emptySubPairVec() { static const std::vector<std::pair<int, QString>> v; return v; }
+} // namespace iupac_fusion_detail
+
 RingSystemNameResult namePhase31BenzoFusion(
     const Graph &g,
     int mol,
@@ -65,58 +72,54 @@ struct FusedParentContext {
     std::vector<std::pair<QString, QString>> nSubFragments;
 };
 
-// `freeValenceAtom`, `extraSubstituents`, `outHandledStereo`, `outHandledBonds`
-// take graph node indices; `ringSubsetOverride` takes Indigo atom indices.
-std::vector<RingSystemNameResult> nameLinearChainFusion(
-    const Graph &g,
-    int mol,
-    const std::map<int, int> &indigoToGraphIdx,
-    int ringCount,
-    int freeValenceAtom = -1,
-    const std::vector<std::set<int>> *ringSubsetOverride = nullptr,
-    const std::vector<std::pair<int, QString>> &extraSubstituents = {},
-    const FusedParentContext *parentCtx = nullptr,
-    bool omitPrefixInBaseName = false,
-    std::set<int> *outHandledStereo = nullptr,
-    std::set<std::pair<int, int>> *outHandledBonds = nullptr);
+struct FusionChainQuery {
+    const Graph &g;
+    int mol = -1;
+    const std::map<int, int> &indigoToGraphIdx;
+    int ringCount = 0;
+    int freeValenceAtom = -1;
+    const std::vector<std::set<int>> *ringSubsetOverride = nullptr;
+    const std::vector<std::pair<int, QString>> &extraSubstituents = iupac_fusion_detail::emptySubPairVec();
+    const FusedParentContext *parentCtx = nullptr;
+    bool omitPrefixInBaseName = false;
+    std::set<int> *outHandledStereo = nullptr;
+    std::set<std::pair<int, int>> *outHandledBonds = nullptr;
+};
+
+struct FusionDoubleBondStereoQuery {
+    int mol;
+    const Graph &g;
+    const std::set<int> &ringNodeSet;
+    const std::map<int, int> &graphIdToLocant;
+    std::map<int, QChar> &stereoByGraphId;
+    std::map<std::pair<int, int>, QChar> &branchBondStereo;
+    bool diagnosticOnly = false;
+    const std::set<int> &allSSSRNodes = iupac_fusion_detail::emptyIntSet();
+};
+
+struct FusedRingSubArgs {
+    const Graph &g;
+    int ringAtom;
+    int exoNei;
+    const std::set<int> &ringUnionNodes;
+    const std::vector<std::set<int>> &allIndependentRings;
+    int mol = -1;
+    bool allowPrincipalGroups = true;
+    const std::map<int, QChar> &stereoByGraphId = iupac_fusion_detail::emptyStereoMap();
+    std::set<int> *handledBranchStereoIds = nullptr;
+    const std::map<std::pair<int, int>, QChar> &branchBondStereo = iupac_fusion_detail::emptyBondStereoMap();
+    std::set<std::pair<int, int>> *handledBranchBonds = nullptr;
+};
 
 // `freeValenceAtom`, `extraSubstituents`, `outHandledStereo`, `outHandledBonds`
 // take graph node indices; `ringSubsetOverride` takes Indigo atom indices.
-std::vector<RingSystemNameResult> nameBranchingFusion(
-    const Graph &g,
-    int mol,
-    const std::map<int, int> &indigoToGraphIdx,
-    int ringCount,
-    int freeValenceAtom = -1,
-    const std::vector<std::set<int>> *ringSubsetOverride = nullptr,
-    const std::vector<std::pair<int, QString>> &extraSubstituents = {},
-    const FusedParentContext *parentCtx = nullptr,
-    bool omitPrefixInBaseName = false,
-    std::set<int> *outHandledStereo = nullptr,
-    std::set<std::pair<int, int>> *outHandledBonds = nullptr);
+std::vector<RingSystemNameResult> nameLinearChainFusion(const FusionChainQuery &q);
+
+// `freeValenceAtom`, `extraSubstituents`, `outHandledStereo`, `outHandledBonds`
+// take graph node indices; `ringSubsetOverride` takes Indigo atom indices.
+std::vector<RingSystemNameResult> nameBranchingFusion(const FusionChainQuery &q);
 
 // Cross-TU forwarding bridges implemented in IupacNamer.cpp for fusion substituent & stereo perception.
 bool iupacMolHasStereoOrCisTrans(int mol);
-
-StereoResult iupacProcessDoubleBondStereo(
-    int mol,
-    const Graph &g,
-    const std::set<int> &ringNodeSet,
-    const std::map<int, int> &graphIdToLocant,
-    std::map<int, QChar> &stereoByGraphId,
-    std::map<std::pair<int, int>, QChar> &branchBondStereo,
-    bool diagnosticOnly = false,
-    const std::set<int> &allSSSRNodes = {});
-
-QString iupacNameFusedRingSubstituent(
-    const Graph &g,
-    int ringAtom,
-    int exoNei,
-    const std::set<int> &ringUnionNodes,
-    const std::vector<std::set<int>> &allIndependentRings,
-    int mol = -1,
-    bool allowPrincipalGroups = true,
-    const std::map<int, QChar> &stereoByGraphId = {},
-    std::set<int> *handledBranchStereoIds = nullptr,
-    const std::map<std::pair<int, int>, QChar> &branchBondStereo = {},
-    std::set<std::pair<int, int>> *handledBranchBonds = nullptr);
+StereoResult iupacProcessDoubleBondStereo(const FusionDoubleBondStereoQuery &q);
+QString iupacNameFusedRingSubstituent(const FusedRingSubArgs &q);

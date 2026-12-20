@@ -23,46 +23,28 @@ PolycyclicEvalResult evaluatePolycyclicVonBaeyerSystem(
 {
     PolycyclicEvalResult res;
     int V_ring = static_cast<int>(ringUnionNodes.size());
-    if (V_ring < 3 || V_ring > 56) {
-        res.error = "Ring size out of bounds.";
-        return res;
-    }
+    if (V_ring < 3 || V_ring > 56) { res.error = "Ring size out of bounds."; return res; }
 
     for (int n : ringUnionNodes) {
         if (g.nodes[n].atomicNumber != 6 && hwSeniorityRank(g.nodes[n].atomicNumber) == 99) {
-            res.error = "Heteroatoms in polycyclic systems are not supported.";
-            return res;
+            res.error = "Heteroatoms in polycyclic systems are not supported."; return res;
         }
         int ringDeg = 0;
-        for (int nei : g.nodes[n].neighbors) {
-            if (ringUnionNodes.count(nei)) ringDeg++;
-        }
-        if (ringDeg < 2) {
-            res.error = "Every ring atom must have ring-degree >= 2.";
-            return res;
-        }
+        for (int nei : g.nodes[n].neighbors) if (ringUnionNodes.count(nei)) ringDeg++;
+        if (ringDeg < 2) { res.error = "Every ring atom must have ring-degree >= 2."; return res; }
     }
 
     int ringBondCount = 0;
     for (const auto &gb : g.bonds) {
         if (ringUnionNodes.count(gb.u) && ringUnionNodes.count(gb.v)) {
-            if (gb.order == 4) {
-                res.error = "Aromatic bonds are not supported in von Baeyer systems.";
-                return res;
-            }
+            if (gb.order == 4) { res.error = "Aromatic bonds are not supported in von Baeyer systems."; return res; }
             ringBondCount++;
         }
     }
 
     int R = ringBondCount - V_ring + 1;
-    if (R < 3) {
-        res.error = "Cyclomatic number R < 3.";
-        return res;
-    }
-    if (R > 9) {
-        res.error = "Polycyclic von Baeyer systems above nonacyclic (R > 9) are not supported.";
-        return res;
-    }
+    if (R < 3) { res.error = "Cyclomatic number R < 3."; return res; }
+    if (R > 9) { res.error = "Polycyclic von Baeyer systems above nonacyclic (R > 9) are not supported."; return res; }
     res.ringCount = R;
     res.totalCarbons = V_ring;
 
@@ -368,7 +350,9 @@ PolycyclicEvalResult evaluatePolycyclicVonBaeyerSystem(
                             allDescs.push_back(desc);
                         }
                         std::sort(allDescs.begin(), allDescs.end(), [](const SecondaryBridgeDesc &a, const SecondaryBridgeDesc &b) {
-                            if (a.dependencyTier != b.dependencyTier) return a.dependencyTier < b.dependencyTier;
+                            const bool aDep = (a.dependencyTier > 0);
+                            const bool bDep = (b.dependencyTier > 0);
+                            if (aDep != bDep) return !aDep;
                             if (a.length != b.length) return a.length > b.length;
                             if (a.locant1 != b.locant1) return a.locant1 < b.locant1;
                             return a.locant2 < b.locant2;

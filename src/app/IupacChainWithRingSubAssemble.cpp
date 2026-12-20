@@ -296,6 +296,40 @@ QString iupacNameChainParentWithRingSubImpl(const ChainWithRingSubQuery &q) {
             }
             if (acylHalideHalogenZ != -1) break;
         }
+    } else if (winningType == GroupType::PHOSPHONIC_DIHALIDE || winningType == GroupType::ARSONIC_DIHALIDE) {
+        const int targetCenterZ = (winningType == GroupType::PHOSPHONIC_DIHALIDE) ? 15 : 33;
+        for (int pc : principalCarbons) {
+            int pcHalZ = -1;
+            for (size_t i = 0; i < g.nodes[pc].neighbors.size(); ++i) {
+                int nei = g.nodes[pc].neighbors[i];
+                if (g.nodes[nei].atomicNumber != targetCenterZ || g.nodes[pc].bondOrders[i] != 1) continue;
+                int dblO = 0, halCnt = 0, hZ = -1;
+                bool centerOk = true;
+                for (size_t j = 0; j < g.nodes[nei].neighbors.size(); ++j) {
+                    int cNei = g.nodes[nei].neighbors[j];
+                    if (cNei == pc) continue;
+                    int cZ = g.nodes[cNei].atomicNumber;
+                    int cBo = g.nodes[nei].bondOrders[j];
+                    if (cZ == 8 && cBo == 2 && g.nodes[cNei].neighbors.size() == 1) {
+                        ++dblO;
+                    } else if ((cZ == 9 || cZ == 17 || cZ == 35 || cZ == 53) &&
+                               cBo == 1 && g.nodes[cNei].neighbors.size() == 1 &&
+                               (hZ == -1 || hZ == cZ)) {
+                        hZ = cZ;
+                        ++halCnt;
+                    } else {
+                        centerOk = false;
+                        break;
+                    }
+                }
+                if (centerOk && dblO == 1 && halCnt == 2 && hZ != -1) {
+                    if (pcHalZ != -1 && pcHalZ != hZ) return "";
+                    pcHalZ = hZ;
+                }
+            }
+            if (pcHalZ == -1 || (acylHalideHalogenZ != -1 && acylHalideHalogenZ != pcHalZ)) return "";
+            acylHalideHalogenZ = pcHalZ;
+        }
     } else if (winningType == GroupType::ESTER) {
         int esterAlkylRoot = -1;
         int esterOxygen = -1;

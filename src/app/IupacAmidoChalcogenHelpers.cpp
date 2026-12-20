@@ -56,7 +56,7 @@ QString iupacTryNameAmidoSubstituentImpl(const AmidoSubQuery &q) {
     std::set<int> amidoForbidden = callerForbidden;
     amidoForbidden.insert(nNode);
     amidoForbidden.insert(cAcyl);
-    QString rName = nameBranchGraph(g, rGroup, cAcyl, allIndependentRings, amidoForbidden, stereoByGraphId, handledBranchStereoIds, mol, branchBondStereo, handledBranchBonds);
+    QString rName = nameBranchGraph({g, rGroup, cAcyl, allIndependentRings, amidoForbidden, stereoByGraphId, handledBranchStereoIds, mol, branchBondStereo, handledBranchBonds});
     if (rName.isEmpty()) return "";
     bool rInRing = false;
     for (const auto &r : allIndependentRings) {
@@ -65,7 +65,7 @@ QString iupacTryNameAmidoSubstituentImpl(const AmidoSubQuery &q) {
     if (!rInRing && (!stereoByGraphId.empty() || !branchBondStereo.empty())) {
         std::set<int> dummyHandledStereo;
         std::set<int> &handledStereoRef = handledBranchStereoIds ? *handledBranchStereoIds : dummyHandledStereo;
-        QString bStereo = formatBranchStereoPrefix(g, rGroup, cAcyl, stereoByGraphId, handledStereoRef, allIndependentRings, branchBondStereo, handledBranchBonds);
+        QString bStereo = formatBranchStereoPrefix({g, rGroup, cAcyl, stereoByGraphId, handledStereoRef, allIndependentRings, branchBondStereo, handledBranchBonds});
         if (!bStereo.isEmpty()) {
             if (rName.startsWith("(") && rName.endsWith(")")) {
                 rName = QString("[%1%2]").arg(bStereo, rName.mid(1, rName.length() - 2));

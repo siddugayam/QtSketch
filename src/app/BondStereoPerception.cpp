@@ -122,21 +122,25 @@ bool extractCipMolGraph(int mol, CipMolGraph &out) {
 
 using namespace bond_stereo_internal;
 
-static bool hasMarkedStereoBonds(int mol) {
+static bool scanMarkedStereoBonds(int mol, bool &outHasMarked) {
+    outHasMarked = false;
     if (mol < 0) return false;
     const int bIter = indigoIterateBonds(mol);
     if (bIter < 0) return false;
-    bool found = false;
-    for (int b = indigoNext(bIter); b > 0; b = indigoNext(bIter)) {
+    int b = 0;
+    while ((b = indigoNext(bIter)) > 0) {
         const int st = indigoBondStereo(b);
         indigoFree(b);
+        if (st < 0) {
+            indigoFree(bIter);
+            return false;
+        }
         if (st == INDIGO_CIS || st == INDIGO_TRANS) {
-            found = true;
-            break;
+            outHasMarked = true;
         }
     }
     indigoFree(bIter);
-    return found;
+    return b == 0;
 }
 
 static bool extractNativeComponentBondCIP(
@@ -201,7 +205,9 @@ static bool extractNativeComponentBondCIP(
 
 bool computeNativeIndigoBondCIP(int mol, std::map<std::pair<int, int>, QChar> &outBonds) {
     outBonds.clear();
-    if (!hasMarkedStereoBonds(mol)) return true;
+    bool hasMarked = false;
+    if (!scanMarkedStereoBonds(mol, hasMarked)) return false;
+    if (!hasMarked) return true;
 
     const int nComp = indigoCountComponents(mol);
     if (nComp <= 0) return false;
@@ -244,7 +250,8 @@ bool computeNativeIndigoBondCIP(int mol, std::map<std::pair<int, int>, QChar> &o
 // a single KET "molecule" node) never drop or shift bond atom indices.
 std::map<std::pair<int,int>, QChar> computeIndigoBondCIP(int mol) {
     std::map<std::pair<int,int>, QChar> result;
-    if (!hasMarkedStereoBonds(mol)) return result;
+    bool hasMarked = false;
+    if (!scanMarkedStereoBonds(mol, hasMarked) || !hasMarked) return result;
 
     const int nComp = indigoCountComponents(mol);
     if (nComp <= 0) return result;

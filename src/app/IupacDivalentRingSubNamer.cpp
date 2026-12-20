@@ -229,6 +229,8 @@ QString iupacNameMonocyclicRingAsDivalentSubstituentImpl(const DivalentRingSubQu
     if (localSulf.empty() && localSulfin.empty()) populateCarbonSulfonamides(g, localSulf, localSulfin, allIndependentRings);
 
     struct DivScore {
+        std::vector<int> heteroLocs;
+        std::vector<std::vector<int>> heteroLocsByRank;
         std::pair<int, int> attachLocs;
         int indicatedH = 0;
         std::vector<int> hydroLocants;
@@ -252,6 +254,15 @@ QString iupacNameMonocyclicRingAsDivalentSubstituentImpl(const DivalentRingSubQu
         std::map<int, int> locMap;
         for (int i = 0; i < ringSize; ++i) locMap[cand[i]] = i + 1;
         DivScore ds;
+        std::map<int, std::vector<int>> byRank;
+        for (int i = 0; i < ringSize; ++i) {
+            int z = g.nodes[cand[i]].atomicNumber;
+            if (z != 6) {
+                ds.heteroLocs.push_back(i + 1);
+                byRank[hwSeniorityRank(z)].push_back(i + 1);
+            }
+        }
+        for (auto &rk : byRank) ds.heteroLocsByRank.push_back(std::move(rk.second));
         int l1 = locMap[attach1], l2 = locMap[attach2];
         ds.attachLocs = {std::min(l1, l2), std::max(l1, l2)};
         for (int hn : subHydroNodes) {
@@ -314,7 +325,9 @@ QString iupacNameMonocyclicRingAsDivalentSubstituentImpl(const DivalentRingSubQu
     if (validScores.empty()) return "";
 
     auto bestIt = std::min_element(validScores.begin(), validScores.end(),
-        [](const DivScore &a, const DivScore &b) {
+        [&stereoByGraphId](const DivScore &a, const DivScore &b) {
+            if (a.heteroLocs != b.heteroLocs) return a.heteroLocs < b.heteroLocs;
+            if (a.heteroLocsByRank != b.heteroLocsByRank) return a.heteroLocsByRank < b.heteroLocsByRank;
             if (a.attachLocs != b.attachLocs) return a.attachLocs < b.attachLocs;
             if (a.indicatedH != b.indicatedH) return a.indicatedH < b.indicatedH;
             if (a.hydroLocants != b.hydroLocants) return a.hydroLocants < b.hydroLocants;
@@ -334,6 +347,11 @@ QString iupacNameMonocyclicRingAsDivalentSubstituentImpl(const DivalentRingSubQu
                 int al = minFor(a.namedSubstituents), bl = minFor(b.namedSubstituents);
                 if (al != bl) return al < bl;
             }
+            if (!stereoByGraphId.empty()) {
+                const auto aSt = buildAtomListStereoKey(a.ringChain, stereoByGraphId);
+                const auto bSt = buildAtomListStereoKey(b.ringChain, stereoByGraphId);
+                if (aSt != bSt) return aSt < bSt;
+            }
             return false;
         });
     const DivScore &best = *bestIt;
@@ -348,20 +366,43 @@ QString iupacNameMonocyclicRingAsDivalentSubstituentImpl(const DivalentRingSubQu
         std::sort(kv.second.begin(), kv.second.end());
         QStringList ls;
         for (int l : kv.second) ls.append(QString::number(l));
-        QString wrapped = kv.first;
-        bool skipWrap = wrapped.startsWith("bis(") || wrapped.startsWith("di") ||
-                        wrapped.startsWith("tri") || wrapped.startsWith("tetra") ||
-                        wrapped.startsWith("penta") || wrapped.startsWith("hexa") ||
-                        wrapped.startsWith("hepta") || wrapped.startsWith("octa") ||
-                        wrapped.startsWith("nona") || wrapped.startsWith("deca");
-        if (!skipWrap && !((wrapped.startsWith("(") && wrapped.endsWith(")")) ||
-                           (wrapped.startsWith("[") && wrapped.endsWith("]")) ||
-                           (wrapped.startsWith("{") && wrapped.endsWith("}")))) {
-            if (wrapped.contains('{')) wrapped = "{" + wrapped + "}";
-            else if (wrapped.contains('[') || wrapped.contains('(')) wrapped = "[" + wrapped + "]";
+        const QString &raw = kv.first;
+        const bool startsMulti = raw.startsWith("bis(") || raw.startsWith("tris(") ||
+                                 raw.startsWith("di") || raw.startsWith("tri") ||
+                                 raw.startsWith("tetra") || raw.startsWith("penta") ||
+                                 raw.startsWith("hexa") || raw.startsWith("hepta") ||
+                                 raw.startsWith("octa") || raw.startsWith("nona") ||
+                                 raw.startsWith("deca");
+        QString pStr;
+        if (kv.second.size() > 1) {
+            const int cnt = static_cast<int>(kv.second.size());
+            const bool hasComplexSyntax = raw.contains('-') || raw.contains('(') ||
+                                          raw.contains('[') || raw.contains('{') ||
+                                          std::any_of(raw.begin(), raw.end(), [](QChar c) { return c.isDigit(); });
+            if (startsMulti || hasComplexSyntax) {
+                QString mult = multiPrefix(cnt);
+                if (cnt == 2) mult = "bis";
+                else if (cnt == 3) mult = "tris";
+                else if (!mult.isEmpty()) mult += "kis";
+                QString enc = raw;
+                if (!isEntirelyBracketEnclosed(raw)) {
+                    if (raw.contains('[')) enc = "{" + raw + "}";
+                    else if (raw.contains('(')) enc = "[" + raw + "]";
+                    else enc = "(" + raw + ")";
+                }
+                pStr = ls.join(",") + "-" + mult + enc;
+            } else {
+                pStr = ls.join(",") + "-" + multiPrefix(cnt) + raw;
+            }
+        } else {
+            QString wrapped = raw;
+            if (!startsMulti && !isEntirelyBracketEnclosed(wrapped)) {
+                if (wrapped.contains('{')) wrapped = "{" + wrapped + "}";
+                else if (wrapped.contains('[') || wrapped.contains('(')) wrapped = "[" + wrapped + "]";
+            }
+            pStr = ls.join(",") + "-" + wrapped;
         }
-        QString pStr = ls.join(",") + "-" + (kv.second.size() > 1 ? multiPrefix(static_cast<int>(kv.second.size())) : QString()) + wrapped;
-        pGroups.push_back({alphabetizationKey(kv.first).toLower(), pStr});
+        pGroups.push_back({alphabetizationKey(raw).toLower(), pStr});
     }
     std::sort(pGroups.begin(), pGroups.end(), [](const PG &a, const PG &b) { return a.key < b.key; });
     QStringList pList;

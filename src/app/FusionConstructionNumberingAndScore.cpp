@@ -325,24 +325,35 @@ EdgePair fcSelectHostAndAtt(const ComponentTree &tree, int c1, int c2, bool useT
 }
 
 EdgePair fcFindJunctionEndpoints(const FusionJunction &j) {
-    int u = -1, v = -1;
-    if (j.sharedBonds.size() >= 2) {
-        std::map<int, int> degInShared;
-        for (const auto &b : j.sharedBonds) {
-            degInShared[b.first]++;
-            degInShared[b.second]++;
-        }
-        IntVec endpoints;
-        for (const auto &kv : degInShared) {
-            if (kv.second == 1) endpoints.push_back(kv.first);
-        }
-        if (endpoints.size() == 2) { u = endpoints[0]; v = endpoints[1]; }
+    if (j.sharedBonds.empty() || j.sharedAtoms.size() != j.sharedBonds.size() + 1) {
+        return {-1, -1};
     }
-    if (u == -1 || v == -1) {
-        if (!j.sharedBonds.empty()) { u = j.sharedBonds[0].first; v = j.sharedBonds[0].second; }
-        else if (j.sharedAtoms.size() >= 2) { u = j.sharedAtoms[0]; v = j.sharedAtoms[1]; }
+    if (j.sharedBonds.size() == 1) {
+        return {j.sharedBonds[0].first, j.sharedBonds[0].second};
     }
-    return {u, v};
+    std::map<int, IntVec> sAdj;
+    for (const auto &b : j.sharedBonds) {
+        sAdj[b.first].push_back(b.second);
+        sAdj[b.second].push_back(b.first);
+    }
+    IntVec endpoints;
+    for (const auto &kv : sAdj) {
+        if (kv.second.size() > 2) return {-1, -1};
+        if (kv.second.size() == 1) endpoints.push_back(kv.first);
+    }
+    if (endpoints.size() != 2) return {-1, -1};
+    std::set<int> vis;
+    int curr = endpoints[0], prev = -1;
+    while (curr != -1 && vis.insert(curr).second) {
+        int nxt = -1;
+        for (int nei : sAdj[curr]) {
+            if (nei != prev) { nxt = nei; break; }
+        }
+        prev = curr;
+        curr = nxt;
+    }
+    if (vis.size() != j.sharedBonds.size() + 1) return {-1, -1};
+    return {endpoints[0], endpoints[1]};
 }
 
 IntVec fcBuildOrientedPeriPath(
@@ -350,6 +361,7 @@ IntVec fcBuildOrientedPeriPath(
     const ComponentNumbering &hostN,
     const ComponentNumbering &attN)
 {
+    if (fj.sharedBonds.empty() || fj.sharedAtoms.size() != fj.sharedBonds.size() + 1) return {};
     std::map<int, IntVec> sAdj;
     for (const auto &b : fj.sharedBonds) {
         sAdj[b.first].push_back(b.second);
@@ -357,12 +369,14 @@ IntVec fcBuildOrientedPeriPath(
     }
     int startNode = -1;
     for (const auto &kv : sAdj) {
-        if (kv.second.size() == 1) { startNode = kv.first; break; }
+        if (kv.second.size() > 2) return {};
+        if (kv.second.size() == 1 && startNode == -1) startNode = kv.first;
     }
     if (startNode == -1) return {};
     IntVec path;
+    std::set<int> vis;
     int currNode = startNode, prevNode = -1;
-    while (currNode != -1) {
+    while (currNode != -1 && vis.insert(currNode).second) {
         path.push_back(currNode);
         int nextNode = -1;
         for (int nei : sAdj[currNode]) {
@@ -371,6 +385,7 @@ IntVec fcBuildOrientedPeriPath(
         prevNode = currNode;
         currNode = nextNode;
     }
+    if (path.size() != fj.sharedBonds.size() + 1) return {};
     if (path.size() >= 2) {
         int fwdCount = 0, bwdCount = 0;
         for (size_t pi = 0; pi + 1 < path.size(); ++pi) {

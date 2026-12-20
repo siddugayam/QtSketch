@@ -87,7 +87,7 @@ bool iupacTrySubtreeChalcogenEarly(SubtreeStepEnv &env, QString &outSubName) {
             }
             QString alkylName;
             if (!armHasStereo && isTerminalSulfonylAlkylCarbon(g, alkylNei, rootIdx)) {
-                alkylName = nameAcyclicChainParentWithSubstituents(g, {alkylNei}, {alkylNei}, {rootIdx}, {}, GroupType::NONE, -1, ctx.mol);
+                alkylName = nameAcyclicChainParentWithSubstituents({g, {alkylNei}, {alkylNei}, {rootIdx}, {}, GroupType::NONE, -1, ctx.mol});
             }
             if (alkylName.isEmpty()) alkylName = nameSubstituentSubtree(alkylNei, rootIdx, nextForbidden, ctx);
             if (!alkylName.isEmpty()) {
@@ -110,7 +110,7 @@ bool iupacTrySubtreeChalcogenEarly(SubtreeStepEnv &env, QString &outSubName) {
         }
         if (alkylNei != -1) {
             QString alkylName = isTerminalSulfonylAlkylCarbon(g, alkylNei, rootIdx)
-                ? nameAcyclicChainParentWithSubstituents(g, {alkylNei}, {alkylNei}, {rootIdx}, {}, GroupType::NONE, -1, ctx.mol)
+                ? nameAcyclicChainParentWithSubstituents({g, {alkylNei}, {alkylNei}, {rootIdx}, {}, GroupType::NONE, -1, ctx.mol})
                 : QString();
             if (alkylName.isEmpty()) alkylName = nameSubstituentSubtree(alkylNei, rootIdx, nextForbidden, ctx);
             if (!alkylName.isEmpty()) {
@@ -181,7 +181,7 @@ bool iupacTrySubtreeChalcogenEarly(SubtreeStepEnv &env, QString &outSubName) {
         }
         if (alkylNei != -1) {
             QString alkylName = isTerminalSulfonylAlkylCarbon(g, alkylNei, rootIdx)
-                ? nameAcyclicChainParentWithSubstituents(g, {alkylNei}, {alkylNei}, {rootIdx}, {}, GroupType::NONE, -1, ctx.mol)
+                ? nameAcyclicChainParentWithSubstituents({g, {alkylNei}, {alkylNei}, {rootIdx}, {}, GroupType::NONE, -1, ctx.mol})
                 : QString();
             if (alkylName.isEmpty()) alkylName = nameSubstituentSubtree(alkylNei, rootIdx, nextForbidden, ctx);
             if (!alkylName.isEmpty()) {
@@ -200,7 +200,7 @@ bool iupacTrySubtreeChalcogenEarly(SubtreeStepEnv &env, QString &outSubName) {
         }
         if (alkylNei != -1) {
             QString alkylName = isTerminalSulfonylAlkylCarbon(g, alkylNei, rootIdx)
-                ? nameAcyclicChainParentWithSubstituents(g, {alkylNei}, {alkylNei}, {rootIdx}, {}, GroupType::NONE, -1, ctx.mol)
+                ? nameAcyclicChainParentWithSubstituents({g, {alkylNei}, {alkylNei}, {rootIdx}, {}, GroupType::NONE, -1, ctx.mol})
                 : QString();
             if (alkylName.isEmpty()) alkylName = nameSubstituentSubtree(alkylNei, rootIdx, nextForbidden, ctx);
             if (!alkylName.isEmpty()) subName = wrapCompoundSuffix(alkylName, "selenonyl");
@@ -223,7 +223,7 @@ bool iupacTrySubtreeChalcogenEarly(SubtreeStepEnv &env, QString &outSubName) {
         }
         if (alkylNei != -1) {
             QString alkylName = isTerminalSulfonylAlkylCarbon(g, alkylNei, rootIdx)
-                ? nameAcyclicChainParentWithSubstituents(g, {alkylNei}, {alkylNei}, {rootIdx}, {}, GroupType::NONE, -1, ctx.mol)
+                ? nameAcyclicChainParentWithSubstituents({g, {alkylNei}, {alkylNei}, {rootIdx}, {}, GroupType::NONE, -1, ctx.mol})
                 : QString();
             if (alkylName.isEmpty()) alkylName = nameSubstituentSubtree(alkylNei, rootIdx, nextForbidden, ctx);
             if (!alkylName.isEmpty()) {
@@ -242,7 +242,7 @@ bool iupacTrySubtreeChalcogenEarly(SubtreeStepEnv &env, QString &outSubName) {
         }
         if (alkylNei != -1) {
             QString alkylName = isTerminalSulfonylAlkylCarbon(g, alkylNei, rootIdx)
-                ? nameAcyclicChainParentWithSubstituents(g, {alkylNei}, {alkylNei}, {rootIdx}, {}, GroupType::NONE, -1, ctx.mol)
+                ? nameAcyclicChainParentWithSubstituents({g, {alkylNei}, {alkylNei}, {rootIdx}, {}, GroupType::NONE, -1, ctx.mol})
                 : QString();
             if (alkylName.isEmpty()) alkylName = nameSubstituentSubtree(alkylNei, rootIdx, nextForbidden, ctx);
             if (!alkylName.isEmpty()) subName = wrapCompoundSuffix(alkylName, "telluronyl");
@@ -303,8 +303,8 @@ bool iupacTrySubtreeSulfurOxoFallback(SubtreeStepEnv &env, QString &outSubName) 
             outSubName = "sulfinamoyl";
         } else {
             env.usedBranchGraphFallback = true;
-            outSubName = nameBranchGraph(g, rootIdx, parentIdx, ctx.allIndependentRings, forbiddenNodes,
-                                         ctx.stereoByGraphId, ctx.handledBranchStereoIds, ctx.mol, bondStereo);
+            outSubName = nameBranchGraph({g, rootIdx, parentIdx, ctx.allIndependentRings, forbiddenNodes,
+                                         ctx.stereoByGraphId, ctx.handledBranchStereoIds, ctx.mol, bondStereo});
         }
     }
     return true;

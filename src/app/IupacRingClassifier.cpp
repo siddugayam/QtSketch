@@ -333,7 +333,7 @@ QString hwGeneralRingStem(int ringSize, const std::vector<int> &heteroAtomicNumb
                 }
                 // Blue Book Table 2.5: O/S/Se/Te saturated 6-rings take '-ane' (oxane, thiane);
                 // N/P/As/Sb/B/Si/Ge/Sn/Pb take '-inane' (1,3-oxazinane, phosphinane).
-                if (leastSeniorZ == 8 || leastSeniorZ == 16 || leastSeniorZ == 34 || leastSeniorZ == 52) {
+                if (leastSeniorZ == 8 || leastSeniorZ == 16 || leastSeniorZ == 34 || leastSeniorZ == 52 || leastSeniorZ == 83) {
                     return "ane";
                 }
                 return "inane";

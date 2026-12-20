@@ -252,7 +252,8 @@ bool tryNameDinuclearGroup14Chalcogenoxane(const SpecialtyNamerContext &ctx, Iup
             if (w.isEmpty()) return false;
             outArr[side]->push_back(w);
         }
-        if (outArr[side]->size() != 3 || std::set<QString>(outArr[side]->begin(), outArr[side]->end()).size() > 2) return false;
+        const auto &sa = *outArr[side];
+        if (sa.size() != 3 || (sa[0] != sa[1] && sa[0] != sa[2] && sa[1] != sa[2])) return false;
     }
     if (3 + visited.size() != g.nodes.size()) return false;
     const int brZ = g.nodes[brNode].atomicNumber, mZ = g.nodes[m0].atomicNumber;

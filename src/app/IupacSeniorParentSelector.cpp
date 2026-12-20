@@ -193,42 +193,32 @@ bool shouldDemoteRingToSubstituent(
 }
 
 bool detectPeriFusion(const Graph &g, const std::vector<std::set<int>> &allSSSRRings, std::set<int> *outPeriCenters) {
-    int N_rings = static_cast<int>(allSSSRRings.size());
-    bool hasPeri = false;
-    for (int i = 0; i < N_rings; ++i) {
-        bool riDouble = false;
-        for (int n : allSSSRRings[i]) {
+    const int nRings = static_cast<int>(allSSSRRings.size());
+    std::vector<bool> ringHasDouble(nRings, false);
+    for (int r = 0; r < nRings; ++r) {
+        for (int n : allSSSRRings[r]) {
             for (int order : g.nodes[n].bondOrders) {
-                if (order == 2 || order == 4) riDouble = true;
+                if (order == 2 || order == 4) {
+                    ringHasDouble[r] = true;
+                    break;
+                }
             }
+            if (ringHasDouble[r]) break;
         }
-        for (int j = i + 1; j < N_rings; ++j) {
-            bool rjDouble = false;
-            for (int n : allSSSRRings[j]) {
-                for (int order : g.nodes[n].bondOrders) {
-                    if (order == 2 || order == 4) rjDouble = true;
-                }
-            }
-            for (int k = j + 1; k < N_rings; ++k) {
-                bool rkDouble = false;
-                for (int n : allSSSRRings[k]) {
-                    for (int order : g.nodes[n].bondOrders) {
-                        if (order == 2 || order == 4) rkDouble = true;
-                    }
-                }
+    }
 
-                if (riDouble && rjDouble && rkDouble) {
-                    std::vector<int> common;
-                    for (int n : allSSSRRings[i]) {
-                        if (allSSSRRings[j].count(n) && allSSSRRings[k].count(n)) {
-                            common.push_back(n);
-                        }
-                    }
-                    if (!common.empty()) {
+    bool hasPeri = false;
+    for (int i = 0; i < nRings; ++i) {
+        if (!ringHasDouble[i]) continue;
+        for (int j = i + 1; j < nRings; ++j) {
+            if (!ringHasDouble[j]) continue;
+            for (int k = j + 1; k < nRings; ++k) {
+                if (!ringHasDouble[k]) continue;
+                for (int n : allSSSRRings[i]) {
+                    if (allSSSRRings[j].count(n) && allSSSRRings[k].count(n)) {
+                        if (!outPeriCenters) return true;
                         hasPeri = true;
-                        if (outPeriCenters) {
-                            for (int c : common) outPeriCenters->insert(c);
-                        }
+                        outPeriCenters->insert(n);
                     }
                 }
             }

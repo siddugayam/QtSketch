@@ -42,7 +42,7 @@ void registerTricyclicNFamily(std::vector<RetainedRingSystem> &registry) {
     // SMILES: c1ccc2nc3ccccc3nc2c1
     //   - Same atom count as anthracene: 14
     //   - Same atom-parse order as anthracene (verified via Indigo)
-    //   - atom[4]=N (locant "10"), atom[11]=N (locant "9")
+    //   - atom[4]=N (locant "5"), atom[11]=N (locant "10") per Blue Book P-25.2.1
     //   - All other atoms remain C in the same positions
     //
     // Full Indigo verification output (from scratch program):
@@ -61,10 +61,11 @@ void registerTricyclicNFamily(std::vector<RetainedRingSystem> &registry) {
     //   atom[12]: C deg=3 neighbors=[11,3,13] BRIDGEHEAD
     //   atom[13]: C deg=2 neighbors=[12,0]
     //
-    // Reuse anthracene's verified locant mapping and bond-letter assignment.
-    // Bond letters follow Blue Book FR-4 convention: 'a' is always the 1,2-bond,
-    // 'b' the 2,3-bond, etc., based on the peripheral locant sequence.
-    // Peripheral sequence: 1-2-3-4-4a-10-10a-5-6-7-8-8a-9-9a-1 (cyclic)
+    // Unlike anthracene/acridine (which retain the traditional 9,10 meso exception),
+    // phenazine follows systematic P-25.2.1 peripheral numbering (nitrogens at 5,10;
+    // bridgeheads at 4a,5a,9a,10a). Bond letters follow Blue Book FR-4 / P-25.3.3.1:
+    // 'a' is the 1,2-bond, 'b' the 2,3-bond, etc.
+    // Peripheral sequence: 1-2-3-4-4a-5-5a-6-7-8-9-9a-10-10a-1 (cyclic)
     registry.push_back(RetainedRingSystem{
         "phenazine",
         "c1ccc2nc3ccccc3nc2c1",

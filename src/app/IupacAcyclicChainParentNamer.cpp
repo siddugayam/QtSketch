@@ -100,38 +100,66 @@ QString iupacNameAcyclicChainParentImpl(const AcyclicChainParentQuery &q)
     // carbon sits between two chain extensions.  Each DFS path goes
     // out-and-back from the seed; we merge pairs that diverge at step 1.
     // Group by seed carbon
+    auto countPathPrincipals = [&](const std::vector<int> &p) -> int {
+        int pCount = 0;
+        std::set<int> skipSet(p.begin(), p.end());
+        skipSet.insert(excludeNodes.begin(), excludeNodes.end());
+        for (int c : p) {
+            if (principalCarbons.count(c)) {
+                pCount += countPrincipalGroupsOnCarbon(winningType, g, c, skipSet);
+            }
+        }
+        return pCount;
+    };
+
     std::map<int, std::vector<std::vector<int>>> pathsBySeed;
     for (const auto &p : candidatePaths) pathsBySeed[p[0]].push_back(p);
     for (auto &kv : pathsBySeed) {
-        auto &ps = kv.second;
-        // Sort descending by length
-        std::sort(ps.begin(), ps.end(),
-            [](const std::vector<int> &a, const std::vector<int> &b) {
-                return a.size() > b.size();
-            });
-        // Try combining the longest two that diverge at step 1
-        for (size_t i = 0; i < ps.size(); ++i) {
-            for (size_t j = i + 1; j < ps.size(); ++j) {
-                if (ps[i].size() >= 2 && ps[j].size() >= 2 && ps[i][1] != ps[j][1]) {
-                    std::vector<int> combined;
-                    // Prepend reversed j (without seed) so the combined chain
-                    // reads from one terminus through the seed to the other.
-                    combined.insert(combined.end(), ps[j].rbegin(), ps[j].rend() - 1);
-                    combined.insert(combined.end(), ps[i].begin(), ps[i].end());
-                    candidatePaths.push_back(combined);
-                    goto nextSeed;            // best pair found; move on
+        const int seedP = countPathPrincipals({kv.first});
+        struct ArmBucket {
+            std::pair<int, size_t> bestKey{-1, 0};
+            std::vector<std::vector<int>> arms;
+        };
+        std::map<int, ArmBucket> byFirstStep;
+        for (const auto &arm : kv.second) {
+            if (arm.size() < 2) continue;
+            const std::pair<int, size_t> key{countPathPrincipals(arm) - seedP, arm.size()};
+            auto &b = byFirstStep[arm[1]];
+            if (key > b.bestKey) { b.bestKey = key; b.arms = {arm}; }
+            else if (key == b.bestKey) { b.arms.push_back(arm); }
+        }
+        std::vector<const ArmBucket *> buckets;
+        for (const auto &bkv : byFirstStep) buckets.push_back(&bkv.second);
+        std::pair<int, size_t> bestPairKey{-1, 0};
+        for (size_t i = 0; i < buckets.size(); ++i) {
+            for (size_t j = i + 1; j < buckets.size(); ++j) {
+                std::pair<int, size_t> pk{buckets[i]->bestKey.first + buckets[j]->bestKey.first,
+                                          buckets[i]->bestKey.second + buckets[j]->bestKey.second};
+                if (pk > bestPairKey) bestPairKey = pk;
+            }
+        }
+        for (size_t i = 0; i < buckets.size() && candidatePaths.size() < 4096; ++i) {
+            for (size_t j = i + 1; j < buckets.size() && candidatePaths.size() < 4096; ++j) {
+                std::pair<int, size_t> pk{buckets[i]->bestKey.first + buckets[j]->bestKey.first,
+                                          buckets[i]->bestKey.second + buckets[j]->bestKey.second};
+                if (pk != bestPairKey) continue;
+                for (const auto &a1 : buckets[i]->arms) {
+                    for (const auto &a2 : buckets[j]->arms) {
+                        if (candidatePaths.size() >= 4096) break;
+                        std::vector<int> combined(a2.rbegin(), a2.rend() - 1);
+                        combined.insert(combined.end(), a1.begin(), a1.end());
+                        candidatePaths.push_back(std::move(combined));
+                    }
                 }
             }
         }
-        nextSeed:;
     }
 
-    int maxLength = -1, maxUnsat = -1;
-    for (const auto &p : candidatePaths) {
-        int len = static_cast<int>(p.size());
+    int maxPrincipal = -1, maxLength = -1, maxUnsat = -1;
+    auto countPathUnsat = [&](const std::vector<int> &p) -> int {
         int uCount = 0;
         for (size_t i = 0; i + 1 < p.size(); ++i) {
-            int u = p[i], v = p[i+1];
+            int u = p[i], v = p[i + 1];
             for (size_t k = 0; k < g.nodes[u].neighbors.size(); ++k) {
                 if (g.nodes[u].neighbors[k] == v) {
                     if (g.nodes[u].bondOrders[k] > 1) uCount++;
@@ -139,10 +167,14 @@ QString iupacNameAcyclicChainParentImpl(const AcyclicChainParentQuery &q)
                 }
             }
         }
-        if (len > maxLength) {
-            maxLength = len; maxUnsat = uCount;
-        } else if (len == maxLength) {
-            if (uCount > maxUnsat) maxUnsat = uCount;
+        return uCount;
+    };
+    for (const auto &p : candidatePaths) {
+        const int pCount = countPathPrincipals(p);
+        const int len = static_cast<int>(p.size());
+        const int uCount = countPathUnsat(p);
+        if (std::tie(pCount, len, uCount) > std::tie(maxPrincipal, maxLength, maxUnsat)) {
+            maxPrincipal = pCount; maxLength = len; maxUnsat = uCount;
         }
     }
 
@@ -150,18 +182,9 @@ QString iupacNameAcyclicChainParentImpl(const AcyclicChainParentQuery &q)
 
     std::vector<std::vector<int>> topPaths;
     for (const auto &p : candidatePaths) {
-        int len = static_cast<int>(p.size());
-        int uCount = 0;
-        for (size_t i = 0; i + 1 < p.size(); ++i) {
-            int u = p[i], v = p[i+1];
-            for (size_t k = 0; k < g.nodes[u].neighbors.size(); ++k) {
-                if (g.nodes[u].neighbors[k] == v) {
-                    if (g.nodes[u].bondOrders[k] > 1) uCount++;
-                    break;
-                }
-            }
-        }
-        if (len == maxLength && uCount == maxUnsat) {
+        if (countPathPrincipals(p) == maxPrincipal &&
+            static_cast<int>(p.size()) == maxLength &&
+            countPathUnsat(p) == maxUnsat) {
             topPaths.push_back(p);
         }
     }
@@ -299,6 +322,13 @@ QString iupacNameAcyclicChainParentImpl(const AcyclicChainParentQuery &q)
     auto bestIt = std::min_element(directedSignatures.begin(), directedSignatures.end(),
         [&](const PathSignature &a, const PathSignature &b) {
             if (a.principalLocants != b.principalLocants) return a.principalLocants < b.principalLocants;
+            std::vector<int> aMultiple = a.doubleBondLocants;
+            aMultiple.insert(aMultiple.end(), a.tripleBondLocants.begin(), a.tripleBondLocants.end());
+            std::sort(aMultiple.begin(), aMultiple.end());
+            std::vector<int> bMultiple = b.doubleBondLocants;
+            bMultiple.insert(bMultiple.end(), b.tripleBondLocants.begin(), b.tripleBondLocants.end());
+            std::sort(bMultiple.begin(), bMultiple.end());
+            if (aMultiple != bMultiple) return aMultiple < bMultiple;
             if (a.doubleBondLocants != b.doubleBondLocants) return a.doubleBondLocants < b.doubleBondLocants;
             if (a.tripleBondLocants != b.tripleBondLocants) return a.tripleBondLocants < b.tripleBondLocants;
             if (a.substituentLocants != b.substituentLocants) return a.substituentLocants < b.substituentLocants;

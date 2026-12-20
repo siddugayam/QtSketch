@@ -417,9 +417,10 @@ std::vector<Graph> buildVonBaeyerCandidateGraphs(
             indigoDearomatize(kekMol);
             std::map<std::pair<int, int>, int> kekBondOrders;
             int bIter = indigoIterateBonds(kekMol);
+            bool scanOk = (bIter >= 0);
             if (bIter >= 0) {
                 int bHandle = 0;
-                while ((bHandle = indigoNext(bIter)) != 0) {
+                while ((bHandle = indigoNext(bIter)) > 0) {
                     int bs = indigoSource(bHandle), be = indigoDestination(bHandle);
                     int is = indigoIndex(bs), ie = indigoIndex(be);
                     int ord = indigoBondOrder(bHandle);
@@ -433,11 +434,12 @@ std::vector<Graph> buildVonBaeyerCandidateGraphs(
                         }
                     }
                 }
+                if (bHandle < 0) { scanOk = false; kekBondOrders.clear(); }
                 indigoFree(bIter);
             }
             indigoFree(kekMol);
             Graph gk = g;
-            bool allResolved = !kekBondOrders.empty();
+            bool allResolved = scanOk && !kekBondOrders.empty();
             for (auto &gb : gk.bonds) {
                 if (ringUnionNodes.count(gb.u) && ringUnionNodes.count(gb.v) && gb.order == 4) {
                     auto key = std::make_pair(std::min(gb.u, gb.v), std::max(gb.u, gb.v));

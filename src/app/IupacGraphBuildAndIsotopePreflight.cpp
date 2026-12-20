@@ -177,6 +177,9 @@ IupacResult handleSingleIsotope(int mol, const IsotopeEntry &entry) {
 
     QString baseName = strippedResult.name;
     QString elementSymbol = isotopeElementSymbol(atomicNumber);
+    if (elementSymbol.isEmpty()) {
+        return {false, "", QString("Unsupported element (Z=%1) for isotopic labeling.").arg(atomicNumber)};
+    }
     QString isotopeDescriptor = QString("[%1%2]").arg(isotopeValue).arg(elementSymbol);
 
     if (countElementOccurrences(mol, atomicNumber) > 1) {

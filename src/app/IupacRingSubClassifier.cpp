@@ -249,10 +249,12 @@ bool iupacClassifyRingAsSub(const RingAsSubQuery &q, RingSubWorkState &state) {
             if (fwd[sep] == otherNode) ringCandidates.push_back(fwd);
             if (bwd[sep] == otherNode) ringCandidates.push_back(bwd);
         }
-    } else if (rType == RingType::OXAZOLE || rType == RingType::ISOXAZOLE || rType == RingType::THIAZOLE || rType == RingType::ISOTHIAZOLE) {
+    } else if (rType == RingType::OXAZOLE || rType == RingType::ISOXAZOLE ||
+               rType == RingType::THIAZOLE || rType == RingType::ISOTHIAZOLE ||
+               rType == RingType::SELENAZOLE || rType == RingType::ISOSELENAZOLE) {
         int hOS = -1, hN = -1;
         int z0 = g.nodes[ringHeteroNodes[0]].atomicNumber;
-        if (z0 == 8 || z0 == 16) {
+        if (z0 == 8 || z0 == 16 || z0 == 34) {
             hOS = ringHeteroNodes[0]; hN = ringHeteroNodes[1];
         } else {
             hOS = ringHeteroNodes[1]; hN = ringHeteroNodes[0];
@@ -266,7 +268,7 @@ bool iupacClassifyRingAsSub(const RingAsSubQuery &q, RingSubWorkState &state) {
             fwd[i] = ringCycle[(hIdx + i) % ringSize];
             bwd[i] = ringCycle[(hIdx - i + ringSize) % ringSize];
         }
-        int reqNIdx = (rType == RingType::ISOXAZOLE || rType == RingType::ISOTHIAZOLE) ? 1 : 2;
+        int reqNIdx = (rType == RingType::ISOXAZOLE || rType == RingType::ISOTHIAZOLE || rType == RingType::ISOSELENAZOLE) ? 1 : 2;
         if (fwd[reqNIdx] == hN) ringCandidates.push_back(fwd);
         if (bwd[reqNIdx] == hN) ringCandidates.push_back(bwd);
     } else if (rType == RingType::GENERAL_HETEROCYCLE || rType == RingType::LARGE_HETEROCYCLE) {

@@ -175,7 +175,8 @@ IupacResult iupacAssembleMonocyclicName(const FusedRuntimeEnv &env, MonocyclicWo
             rType == RingType::CYCLOPENTADIENE || rType == RingType::CYCLOHEPTATRIENE ||
             rType == RingType::AZEPINE || rType == RingType::OXEPINE ||
             rType == RingType::THIEPINE || rType == RingType::SELENEPINE ||
-            rType == RingType::TELLUREPINE) {
+            rType == RingType::TELLUREPINE || rType == RingType::PYRAN ||
+            rType == RingType::THIOPYRAN) {
             fullName = prefixPart + rootStr;
         } else {
             fullName = prefixPart + rootStr + "e";

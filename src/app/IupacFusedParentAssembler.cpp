@@ -117,16 +117,16 @@ for (int n : allSystemNodes) {
             subName = iupacNameFusedRingSubstituentImpl(FusedRingSubQuery{g, n, nei, allSystemNodes, allSSSRRings, mol, false,
                                                stereoByGraphId, track.handledStereo, *track.subBondCIP, track.handledBonds});
             if (subName.isEmpty()) {
-                subName = nameBranchGraph(g, nei, n, allSSSRRings, allSystemNodes, stereoByGraphId, track.handledStereo, mol, *track.subBondCIP, track.handledBonds);
+                subName = nameBranchGraph({g, nei, n, allSSSRRings, allSystemNodes, stereoByGraphId, track.handledStereo, mol, *track.subBondCIP, track.handledBonds});
                 if (!subName.isEmpty() &&
                     iupacBranchHasStereoOrCIP(BranchStereoCheckQuery{g, nei, n, allSystemNodes, stereoByGraphId, *track.subBondCIP, track.handledStereo, track.handledBonds})) {
-                    subName = spliceAcyclicBranchStereo(subName, g, nei, n, allSSSRRings, stereoByGraphId, track.handledStereo, *track.subBondCIP, track.handledBonds);
+                    subName = spliceAcyclicBranchStereo({subName, g, nei, n, allSSSRRings, stereoByGraphId, track.handledStereo, *track.subBondCIP, track.handledBonds});
                 }
             }
         } else {
             subName = iupacNameFusedRingSubstituentImpl(FusedRingSubQuery{g, n, nei, allSystemNodes, allSSSRRings, mol, false});
             if (subName.isEmpty()) {
-                subName = nameBranchGraph(g, nei, n, allSSSRRings, allSystemNodes, {}, nullptr, mol);
+                subName = nameBranchGraph({g, nei, n, allSSSRRings, allSystemNodes, {}, nullptr, mol});
             }
         }
         if (subName.isEmpty()) {

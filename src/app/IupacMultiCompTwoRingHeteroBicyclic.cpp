@@ -170,7 +170,7 @@ void iupacTryMultiCompTwoRingHeteroBicyclic(const FusedRuntimeEnv &env, MultiCom
                                                                 else if (ord == 2 && g.nodes[nei].atomicNumber == 16 && g.nodes[nei].neighbors.size() == 1) sName = "sulfanylidene";
                                                                 else {
                                                                     sName = simpleRingSubstituentName(g, n, nei, realComponentGraphUnion, mol);
-                                                                    if (sName.isEmpty()) sName = nameBranchGraph(g, nei, n, allSSSRRings, realComponentGraphUnion, {}, nullptr, mol);
+                                                                    if (sName.isEmpty()) sName = nameBranchGraph({g, nei, n, allSSSRRings, realComponentGraphUnion, {}, nullptr, mol});
                                                                 }
                                                                 if (!sName.isEmpty()) bicycloSubs.push_back({n, stripOuterSimpleParen(sName)});
                                                             }
@@ -245,13 +245,13 @@ void iupacTryMultiCompTwoRingHeteroBicyclic(const FusedRuntimeEnv &env, MultiCom
                                                                                                                bondCIPBicyclo, &handledBranchBondsBicyclo});
                                                                         }
                                                                         if (subName.isEmpty()) {
-                                                                            subName = nameBranchGraph(g, nei, n, allSSSRRings, realComponentGraphUnion,
+                                                                            subName = nameBranchGraph({g, nei, n, allSSSRRings, realComponentGraphUnion,
                                                                                                       stereoByGraphId, &handledBranchStereoBicyclo,
-                                                                                                      mol, bondCIPBicyclo, &handledBranchBondsBicyclo);
+                                                                                                      mol, bondCIPBicyclo, &handledBranchBondsBicyclo});
                                                                             if (!subName.isEmpty() && iupacBranchHasStereoOrCIP(BranchStereoCheckQuery{g, nei, n, realComponentGraphUnion, stereoByGraphId, bondCIPBicyclo,
                                                                                                                             &handledBranchStereoBicyclo, &handledBranchBondsBicyclo})) {
-                                                                                subName = spliceAcyclicBranchStereo(subName, g, nei, n, allSSSRRings, stereoByGraphId,
-                                                                                                                    &handledBranchStereoBicyclo, bondCIPBicyclo, &handledBranchBondsBicyclo);
+                                                                                subName = spliceAcyclicBranchStereo({subName, g, nei, n, allSSSRRings, stereoByGraphId,
+                                                                                                                    &handledBranchStereoBicyclo, bondCIPBicyclo, &handledBranchBondsBicyclo});
                                                                             }
                                                                         }
                                                                     }

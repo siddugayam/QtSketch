@@ -105,21 +105,32 @@ bool tryNameSulfonimidamide(const SpecialtyNamerContext &ctx, IupacResult &outRe
     if (coreVisited.size() + nVisited.size() + 4 != g.nodes.size()) return false;
 
     // Build an unsubstituted -S(=O)2-NH2 proxy so existing parent naming handles rings and branched chains.
+    std::vector<int> remIndigo = {g.nodes[nImino].indigoIdx, g.nodes[nAmino].indigoIdx};
+    for (int ni : nVisited) remIndigo.push_back(g.nodes[ni].indigoIdx);
+    for (int ri : remIndigo) { if (ri < 0) return false; }
+    std::sort(remIndigo.begin(), remIndigo.end());
     const int probe = indigoClone(ctx.mol);
     if (probe < 0) return false;
     const int sHandle = indigoGetAtom(probe, g.nodes[sNode].indigoIdx);
-    std::vector<int> remIndigo = {g.nodes[nImino].indigoIdx, g.nodes[nAmino].indigoIdx};
-    for (int ni : nVisited) remIndigo.push_back(g.nodes[ni].indigoIdx);
-    for (int ri : remIndigo) { if (ri < 0) { indigoFree(sHandle); indigoFree(probe); return false; } }
-    std::sort(remIndigo.begin(), remIndigo.end());
-    indigoRemoveAtoms(probe, static_cast<int>(remIndigo.size()), remIndigo.data());
+    if (sHandle < 0 ||
+        indigoRemoveAtoms(probe, static_cast<int>(remIndigo.size()), remIndigo.data()) < 0) {
+        if (sHandle >= 0) indigoFree(sHandle);
+        indigoFree(probe);
+        return false;
+    }
     const int newO = indigoAddAtom(probe, "O");
     const int newN = indigoAddAtom(probe, "N");
-    indigoAddBond(sHandle, newO, 2);
-    indigoAddBond(sHandle, newN, 1);
-    indigoFree(newO);
-    indigoFree(newN);
+    const int bO = (newO >= 0 && newN >= 0) ? indigoAddBond(sHandle, newO, 2) : -1;
+    const int bN = (bO >= 0) ? indigoAddBond(sHandle, newN, 1) : -1;
+    if (bO >= 0) indigoFree(bO);
+    if (bN >= 0) indigoFree(bN);
+    if (newO >= 0) indigoFree(newO);
+    if (newN >= 0) indigoFree(newN);
     indigoFree(sHandle);
+    if (bO < 0 || bN < 0) {
+        indigoFree(probe);
+        return false;
+    }
     const IupacResult baseRes = IupacNamer::generateName(probe);
     indigoFree(probe);
     if (!baseRes.success || !baseRes.name.endsWith(QStringLiteral("sulfonamide")) ||
@@ -146,9 +157,9 @@ bool tryNameSulfonimidamide(const SpecialtyNamerContext &ctx, IupacResult &outRe
     }
 
     static const QRegularExpression reParentTail(QStringLiteral(
-        "((?:bicyclo\\[[^\\]]+\\]|spiro\\[[^\\]]+\\]|"
-        "cyclo(?:prop|but|pent|hex|hept|oct|non|dec|undec|dodec)(?:an|a-\\d[\\d,]*-(?:di|tri|tetra)?(?:en|yn)|-\\d+-(?:en|yn)|en|yn)e?|"
-        "benzene|naphthalene|anthracene|phenanthrene|indene|fluorene|pyrene|azulene|"
+        "((?:cyclo(?:prop|but|pent|hex|hept|oct|non|dec|undec|dodec)(?:an|a-\\d[\\d,]*-(?:di|tri|tetra)?(?:en|yn)|-\\d+-(?:en|yn)|en|yn)e?|"
+        "benzene|naphthalene|anthracene|phenanthrene|indene|fluorene|pyrene|azulene|adamantane|"
+        "(?:(?:bi|tri|tetra)?cyclo\\[[^\\]]+\\]|(?:di|tri)?spiro\\[[^\\]]+\\])?"
         "(?:meth|eth|prop|but|pent|hex|hept|oct|non|dec|undec|dodec|tridec|tetradec|pentadec|hexadec|heptadec|octadec|nonadec|icos)"
         "(?:an|a-\\d[\\d,]*-(?:di|tri|tetra)?(?:en|yn)|-\\d+-(?:en|yn)|en|yn)e?)"
         "(?:-\\d+-)?sulfonimidamide)$"));
@@ -158,7 +169,7 @@ bool tryNameSulfonimidamide(const SpecialtyNamerContext &ctx, IupacResult &outRe
     QStringList allTokens = tokenizeLeadPrefixes(baseStem.left(splitPos));
     const QString parentTail = baseStem.mid(splitPos);
 
-    for (auto &kv : subToNLocs) {
+    for (const auto &kv : subToNLocs) {
         QStringList locs;
         for (const QString &l : kv.second) locs.append(l);
         const QString subTok = formatMultipliedSub(static_cast<int>(locs.size()), kv.first);

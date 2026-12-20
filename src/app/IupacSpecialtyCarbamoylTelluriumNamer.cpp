@@ -155,10 +155,11 @@ QString buildSulfurAcidProxyFromSe(int mol,
     if (!remIndigo.empty()) indigoRemoveAtoms(probe, static_cast<int>(remIndigo.size()), remIndigo.data());
     indigoResetAtom(seHandle, "S");
     const int newO = indigoAddAtom(probe, "O");
-    if (newO < 0) { indigoFree(seHandle); indigoFree(probe); return QString(); }
-    indigoAddBond(seHandle, newO, 1);
-    indigoFree(newO);
+    const int bO = (newO >= 0) ? indigoAddBond(seHandle, newO, 1) : -1;
+    if (bO >= 0) indigoFree(bO);
+    if (newO >= 0) indigoFree(newO);
     indigoFree(seHandle);
+    if (bO < 0) { indigoFree(probe); return QString(); }
     indigoAromatize(probe);
     const IupacResult res = IupacNamer::generateName(probe);
     indigoFree(probe);
@@ -230,16 +231,13 @@ bool buildPhosphonicOrientation(const std::vector<QString> &n0Subs,
     const std::vector<QString> &secondSubs = swapN ? n0Subs : n1Subs;
     std::map<QString, QStringList> subToLocs;
     std::map<QString, std::vector<int>> subToRank;
-    for (const QString &s : firstSubs) {
-        subToLocs[s].append(QStringLiteral("N"));
-        subToRank[s].push_back(0);
-    }
-    for (const QString &s : secondSubs) {
-        subToLocs[s].append(QStringLiteral("N'"));
-        subToRank[s].push_back(1);
-    }
+    std::vector<int> combinedLocs;
+    for (const QString &s : firstSubs) { subToLocs[s].append(QStringLiteral("N")); subToRank[s].push_back(0); combinedLocs.push_back(0); }
+    for (const QString &s : secondSubs) { subToLocs[s].append(QStringLiteral("N'")); subToRank[s].push_back(1); combinedLocs.push_back(1); }
     subToLocs[pSub].append(QStringLiteral("P"));
     subToRank[pSub].push_back(2);
+    combinedLocs.push_back(2);
+    outRanks.push_back(std::move(combinedLocs));
 
     const QString prefix = formatLocantSubPrefix(subToLocs);
     if (prefix.isEmpty()) return false;

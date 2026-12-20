@@ -53,17 +53,28 @@ bool tryNameSpiroQuaternaryCation(int mol,
         }
         if (keptNbrG == -1) continue;
 
-        std::vector<int> rmSmallOrig;
+        std::set<int> rmSmallSrc;
         for (int rn : smallNonN) {
-            if (rn != keptNbrG) rmSmallOrig.push_back(locG.nodes[rn].indigoIdx);
+            if (rn != keptNbrG) rmSmallSrc.insert(locG.nodes[rn].indigoIdx);
         }
         int clSp = indigoClone(mol);
         if (clSp < 0) continue;
-        const int nCl = indigoGetAtom(clSp, nIdxSR);
+        std::map<int, int> srcToCl;
+        std::vector<int> rmSmallClone;
+        if (!iupacBuildCloneRemovalList(mol, clSp, rmSmallSrc, srcToCl, rmSmallClone) ||
+            !srcToCl.count(nIdxSR)) {
+            indigoFree(clSp);
+            continue;
+        }
+        const int nCl = indigoGetAtom(clSp, srcToCl.at(nIdxSR));
         if (nCl < 0) { indigoFree(clSp); continue; }
         indigoSetCharge(nCl, 0);
         indigoFree(nCl);
-        indigoRemoveAtoms(clSp, static_cast<int>(rmSmallOrig.size()), rmSmallOrig.data());
+        if (!rmSmallClone.empty() &&
+            indigoRemoveAtoms(clSp, static_cast<int>(rmSmallClone.size()), rmSmallClone.data()) < 0) {
+            indigoFree(clSp);
+            continue;
+        }
         compactIndigoMol(clSp);
         IupacResult neutSp;
         if (indigoCountComponents(clSp) == 1) {
