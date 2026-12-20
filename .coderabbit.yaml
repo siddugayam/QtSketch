@@ -1,0 +1,24 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+
+language: "en-US"
+reviews:
+  auto_review:
+    enabled: false
+  path_filters:
+    - "!.coderabbit.yaml"
+    - "CMakeLists.txt"
+    - "docs/**"
+    - "src/app/BondStereo*"
+    - "src/app/FusedRing*"
+    - "src/app/FusionConstruction*"
+    - "src/app/IndigoService*"
+    - "src/app/IupacA*"
+    - "src/app/IupacB*"
+    - "src/app/IupacC*"
+    - "src/app/IupacD*"
+    - "src/app/IupacE*"
+    - "src/app/IupacF*"
+    - "src/app/IupacG*"
+    - "src/app/IupacH*"
+    - "src/app/IupacI*"
+    - "src/app/IupacL*"
