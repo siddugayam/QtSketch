@@ -327,12 +327,12 @@ bool iupacRunAcyclicFunctionalScan(const FusedRuntimeEnv &env, AcyclicWorkState 
                 { st.earlyResult = IupacResult{false, "", "N-substituted imines, oximes, hydrazones, and amidines are not supported in this phase; only the unsubstituted C=NH imine and unsubstituted -C(=NH)NH2 amidine are supported."}; return false; }
             }
 
-        } else if (carbonPhosphonicAcid.count(i)) {
-            carbonGroup[i] = GroupType::PHOSPHONIC_ACID;
         } else if (carbonSulfonicAcid.count(i)) {
             carbonGroup[i] = GroupType::SULFONIC_ACID;
         } else if (carbonSulfinicAcid.count(i)) {
             carbonGroup[i] = GroupType::SULFINIC_ACID;
+        } else if (carbonPhosphonicAcid.count(i)) {
+            carbonGroup[i] = GroupType::PHOSPHONIC_ACID;
         } else if (carbonPhosphinicAcid.count(i)) {
             carbonGroup[i] = GroupType::PHOSPHINIC_ACID;
         } else if (carbonArsonicAcid.count(i)) {

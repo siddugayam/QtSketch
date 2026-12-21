@@ -278,6 +278,8 @@ IupacResult handleMultipleIsotopes(int mol, const std::vector<IsotopeEntry> &ent
                                     }
                                     if (nb < 0) scanOk = false;
                                     indigoFree(nIt);
+                                } else {
+                                    scanOk = false;
                                 }
                                 if (totH > 0 && z == 6) {
                                     ++hBearingCarbons;

@@ -207,8 +207,6 @@ FunctionalGroupClassification iupacClassifyFunctionalGroupsImpl(const ClassifyFG
                           return result;
                       }
                   }
-            } else if (carbonPhosphonicAcid.count(i)) {
-                carbonGroup[i] = GroupType::PHOSPHONIC_ACID;
             } else if (carbonSulfonicAcid.count(i) && [&]() {
                 // Keep oxo-heterocycle ring-N-CH2-SO3H on the ring parent; nameRingAsSubstituent
                 // cannot format oxo-dihydropyrazole substituent stems without regressing FDA pins.
@@ -224,6 +222,10 @@ FunctionalGroupClassification iupacClassifyFunctionalGroupsImpl(const ClassifyFG
                 return true;
             }()) {
                 carbonGroup[i] = GroupType::SULFONIC_ACID;
+            } else if (carbonSulfinicAcid.count(i)) {
+                carbonGroup[i] = GroupType::SULFINIC_ACID;
+            } else if (carbonPhosphonicAcid.count(i)) {
+                carbonGroup[i] = GroupType::PHOSPHONIC_ACID;
             } else if (!singleO.empty()) {
                 bool foundGroup = false;
                 for (int sO : singleO) {
@@ -313,8 +315,6 @@ FunctionalGroupClassification iupacClassifyFunctionalGroupsImpl(const ClassifyFG
                 carbonGroup[i] = GroupType::SULFONYL_HALIDE;
             } else if (carbonSulfinylHalide.count(i) ) {
                 carbonGroup[i] = GroupType::SULFINYL_HALIDE;
-            } else if (carbonSulfinicAcid.count(i) ) {
-                carbonGroup[i] = GroupType::SULFINIC_ACID;
             } else if (carbonSulfinamide.count(i) ) {
                 carbonGroup[i] = GroupType::SULFINAMIDE;
             } else if (carbonThiol.count(i)) {

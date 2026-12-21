@@ -20477,6 +20477,10 @@ int main() {
             {"F9_02 GEM_OH_ARSONIC", "OC(C)[As](=O)(O)O", "1-hydroxyethanarsonic acid"},
             {"F9_03 NLOC_EZ_FWD", "C/C=C/CNCC(NCc1ccc2ccccc2c1)CNC/C=C\\C", "N^{1}-[(2E)-but-2-en-1-yl]-N^{3}-[(2Z)-but-2-en-1-yl]-N^{2}-(naphthalen-2-ylmethyl)propane-1,2,3-triamine"},
             {"F9_03 NLOC_EZ_REV", "C/C=C\\CNCC(NCc1ccc2ccccc2c1)CNC/C=C/C", "N^{1}-[(2E)-but-2-en-1-yl]-N^{3}-[(2Z)-but-2-en-1-yl]-N^{2}-(naphthalen-2-ylmethyl)propane-1,2,3-triamine"},
+            {"F10_02 PHOSPHONO_SULFONIC", "O=P(O)(O)CS(=O)(=O)O", "phosphonomethanesulfonic acid"},
+            {"F10_02 PHOSPHONO_SULFINIC", "O=P(O)(O)CS(=O)O", "phosphonomethanesulfinic acid"},
+            {"F10_02 PH_PHOSPHONO_SULFONIC", "O=P(O)(O)C(c1ccccc1)S(=O)(=O)O", "phenylphosphonomethanesulfonic acid"},
+            {"F10_02 PH_PHOSPHONO_SULFINIC", "O=P(O)(O)C(c1ccccc1)S(=O)O", "phenylphosphonomethanesulfinic acid"},
         };
         for (const auto &c : posCases) {
             int m = indigoLoadMoleculeFromString(c.smiles);
@@ -20511,6 +20515,7 @@ int main() {
             {"F8_01 DEUT_ETHANE_12_REJ", "[2H]CC[2H]"},
             {"F9_01 CHARGED_ISO_DEP_STEREO_REJ", "C[N+](C)(C)C[C@H](O)C[C@H](Cl)[37Cl]"},
             {"F9_01 DEUT_TBUT_ISO_DEP_STEREO_REJ", "O[C@H](C)C[C@H](C(C)(C)C)C(C([2H])([2H])[2H])(C([2H])([2H])[2H])C([2H])([2H])[2H]"},
+            {"F10_03 DEUT_ETHANE_1112_REJ", "[2H]C([2H])([2H])C[2H]"},
         };
         for (const auto &c : rejCases) {
             int m = indigoLoadMoleculeFromString(c.smiles);
@@ -20685,6 +20690,44 @@ int main() {
                           << " ok=" << (orisU.empty() ? false : orisU[0].success)
                           << " row=" << (orisU.empty() ? -1 : orisU[0].ringsInHorizontalRow)
                           << " ur=" << (orisU.empty() ? -1.0 : orisU[0].ringsInUpperRightQuadrant) << "\n";
+                oriOk = false;
+            }
+            const FusedRingSystemInput finEvenUnequal{{10, 4, 6, 3, 6}, {{0, 1, 0}, {1, 2, 2}, {2, 3, 3}, {2, 4, 5}}};
+            const auto orisE = computeAllPreferredOrientations(finEvenUnequal);
+            bool hasEvenFwd = false, hasEvenRev = false;
+            for (const auto &oe : orisE) {
+                if (oe.ringOrder == std::vector<int>{0, 1, 2, 3, 4}) hasEvenFwd = true;
+                if (oe.ringOrder == std::vector<int>{3, 2, 1, 0, 4}) hasEvenRev = true;
+            }
+            if (orisE.empty() || !orisE[0].success || orisE[0].ringsInHorizontalRow != 4 ||
+                std::abs(orisE[0].ringsInUpperRightQuadrant - 1.5) >= 1e-6 ||
+                std::abs(orisE[0].ringsAboveHorizontalRow - 3.0) >= 1e-6 ||
+                !hasEvenFwd || !hasEvenRev) {
+                std::cout << "[FAIL] PR25_2PASS F10_01 FUSED_ORIENT_EVEN_UNEQUAL"
+                          << " empty=" << orisE.empty()
+                          << " ok=" << (orisE.empty() ? false : orisE[0].success)
+                          << " row=" << (orisE.empty() ? -1 : orisE[0].ringsInHorizontalRow)
+                          << " ur=" << (orisE.empty() ? -1.0 : orisE[0].ringsInUpperRightQuadrant)
+                          << " fwd=" << hasEvenFwd << " rev=" << hasEvenRev << "\n";
+                oriOk = false;
+            }
+            FusedRingSystemInput finPeri567;
+            finPeri567.ringSizes = {6, 5, 7};
+            finPeri567.fusions = {{0, 1, 0}, {0, 2, 1}};
+            finPeri567.closingFusions = {{1, 2, 4}};
+            const auto orisP = computeAllPreferredOrientations(finPeri567);
+            std::set<int> topRings567;
+            for (const auto &op : orisP) {
+                if (!op.ringOrder.empty()) topRings567.insert(op.ringOrder.back());
+            }
+            if (orisP.empty() || !orisP[0].success || orisP[0].ringsInHorizontalRow != 2 ||
+                std::abs(orisP[0].ringsInUpperRightQuadrant - 1.0) >= 1e-6 ||
+                topRings567.size() != 3) {
+                std::cout << "[FAIL] PR25_2PASS F10_01 FUSED_ORIENT_PERI_567"
+                          << " empty=" << orisP.empty()
+                          << " row=" << (orisP.empty() ? -1 : orisP[0].ringsInHorizontalRow)
+                          << " ur=" << (orisP.empty() ? -1.0 : orisP[0].ringsInUpperRightQuadrant)
+                          << " tops=" << topRings567.size() << "\n";
                 oriOk = false;
             }
             if (!oriOk) {

@@ -325,20 +325,35 @@ std::vector<FusedRingOrientationResult> computeAllPreferredOrientations(const Fu
             }
 
             double y_sum = 0.0;
-            std::vector<double> rowXs;
-            rowXs.reserve(static_cast<size_t>(std::max(0, max_block_size)));
+            std::vector<std::pair<double, int>> rowRings;
+            rowRings.reserve(static_cast<size_t>(std::max(0, max_block_size)));
             for (int ri = 0; ri < num_rings; ++ri) {
                 if (!in_main_row[ri]) continue;
                 y_sum += cur_pos[ri].second;
-                rowXs.push_back(cur_pos[ri].first);
+                rowRings.push_back({cur_pos[ri].first, ri});
             }
             const double y_main = (max_block_size > 0) ? (y_sum / max_block_size) : 0.0;
             double x_mid = 0.0;
-            if (!rowXs.empty()) {
-                std::sort(rowXs.begin(), rowXs.end());
-                const size_t mid = rowXs.size() / 2;
-                x_mid = (rowXs.size() % 2 == 1) ? rowXs[mid] : 0.5 * (rowXs[mid - 1] + rowXs[mid]);
+            int midL = -1, midR = -1;
+            auto ringsAdj = [&](int rA, int rB) {
+                return std::any_of(adj[rA].begin(), adj[rA].end(),
+                                   [rB](const AdjEntry &e) { return e.neighbor == rB; });
+            };
+            if (!rowRings.empty()) {
+                std::sort(rowRings.begin(), rowRings.end());
+                const size_t mid = rowRings.size() / 2;
+                if (rowRings.size() % 2 == 1) {
+                    x_mid = rowRings[mid].first;
+                } else {
+                    midL = rowRings[mid - 1].second;
+                    midR = rowRings[mid].second;
+                    const double xL = rowRings[mid - 1].first, xR = rowRings[mid].first;
+                    const double aL = apothem(input.ringSizes[midL]);
+                    const double aR = apothem(input.ringSizes[midR]);
+                    x_mid = (aL + aR > 0.0) ? (xL + aL * (xR - xL) / (aL + aR)) : (0.5 * (xL + xR));
+                }
             }
+            const bool midPairBonded = (midL >= 0 && midR >= 0 && ringsAdj(midL, midR));
 
             double ur = 0, ll = 0, above = 0;
             for (int i = 0; i < num_rings; i++) {
@@ -347,7 +362,12 @@ std::vector<FusedRingOrientationResult> computeAllPreferredOrientations(const Fu
                 bool bisect_h = (std::abs(y_rel) <= rowTol);
                 bool above_axis = !bisect_h && (y_rel > 0.0);
                 bool below_axis = !bisect_h && (y_rel < 0.0);
-                bool right_axis = (x_rel > 0.1), left_axis = (x_rel < -0.1), bisect_v = (std::abs(x_rel) <= 0.1);
+                // Per IUPAC P-25.3.2.3.1 / P-25.3.2.3.3(b), a ring peri-fused to both
+                // middle rings across their central vertical bond is bisected by the vertical axis.
+                const bool periBisected = !bisect_h && midPairBonded && ringsAdj(i, midL) && ringsAdj(i, midR);
+                bool bisect_v = periBisected || (std::abs(x_rel) <= 0.1);
+                bool right_axis = !bisect_v && (x_rel > 0.1);
+                bool left_axis = !bisect_v && (x_rel < -0.1);
 
                 if (above_axis && right_axis) ur += 1.0;
                 else if (bisect_h && right_axis) ur += 0.5;
