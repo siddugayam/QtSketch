@@ -171,6 +171,11 @@ IupacResult handleSingleIsotope(int mol, const IsotopeEntry &entry) {
     }
     indigoFree(labeledAtomHandle);
 
+    if (!iupacIsotopeStrippingPreservesStereo(mol, clonedMol)) {
+        indigoFree(clonedMol);
+        return {false, "", "Isotope-dependent stereochemistry is not supported in this phase."};
+    }
+
     IupacResult strippedResult = IupacNamer::generateName(clonedMol);
     indigoFree(clonedMol);
     if (!strippedResult.success) return strippedResult;
@@ -228,6 +233,10 @@ IupacResult handleMultipleIsotopes(int mol, const std::vector<IsotopeEntry> &ent
                 indigoFree(labeledAtomHandle);
             }
             if (resetOk) {
+                if (!iupacIsotopeStrippingPreservesStereo(mol, clonedMol)) {
+                    indigoFree(clonedMol);
+                    return {false, "", "Isotope-dependent stereochemistry is not supported in this phase."};
+                }
                 indigoFoldHydrogens(clonedMol);
                 compactIndigoMol(clonedMol);
                 IupacResult strippedResult = IupacNamer::generateName(clonedMol);

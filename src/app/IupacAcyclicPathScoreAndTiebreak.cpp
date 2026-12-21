@@ -224,11 +224,12 @@ bool iupacScoreAndSelectAcyclicPath(const FusedRuntimeEnv &env, const AcyclicDis
                 std::set<std::pair<int, int>> dummyBonds;
                 bool dummyErr = false;
                 std::map<std::pair<int, int>, QChar> emptyBondStereo;
+                const auto &tieBondStereo = molHasStereoOrCisTrans(mol) ? env.computeGraphBondCIP() : emptyBondStereo;
                 SubstituentContext tieCtx{
                     g, mol, allSSSRRings, tieChalc,
                     carbonSulfonamide, carbonSulfinamide,
                     stereoByGraphId, ensureStereo, &dummyStereo,
-                    &emptyBondStereo, &dummyBonds,
+                    &tieBondStereo, &dummyBonds,
                     &cSet, &dummyErr, false
                 };
                 int hasChargedNei = 0;

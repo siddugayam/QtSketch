@@ -16,3 +16,4 @@ QString tryFormatDeuteratedSubstituentName(
     int mol,
     const std::vector<std::tuple<int, int, int>> &dAtoms,
     const QString &baseName);
+bool iupacIsotopeStrippingPreservesStereo(int origMol, int strippedSameIdxMol);

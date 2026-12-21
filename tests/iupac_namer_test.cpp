@@ -20468,6 +20468,15 @@ int main() {
             {"F8_05 ADAMANTANE_D9_TBUT", "CC(C)(C)C12CC3CC(C1)CC(C2)(C3)C(C([2H])([2H])[2H])(C([2H])([2H])[2H])C([2H])([2H])[2H]", "1-(1,1-dimethylethyl)-3-(1,1-bis([2H3]methyl)[2,2,2-2H3]ethyl)adamantane"},
             {"F8_06 DIESTER_NAPH1", "O=C(Oc1cccc2ccccc12)CC(=O)Oc1cccc2ccccc12", "di(naphthalen-1-yl) propanedioate"},
             {"F8_06 DIESTER_BIS_IPR", "O=C(OC(C)C)CC(=O)OC(C)C", "bis(1-methylethyl) propanedioate"},
+            {"F9_02 GEM_OH_SULFONAMIDE", "OC(C)S(N)(=O)=O", "1-hydroxyethanesulfonamide"},
+            {"F9_02 GEM_NH2_SULFONAMIDE", "NC(C)S(N)(=O)=O", "1-aminoethanesulfonamide"},
+            {"F9_02 GEM_OH_BORONIC", "OC(C)B(O)O", "(1-hydroxyethyl)boronic acid"},
+            {"F9_02 GEM_NH2_BORONIC", "NC(C)B(O)O", "(1-aminoethyl)boronic acid"},
+            {"F9_02 GEM_OH_SULFINIC", "OC(C)S(=O)O", "1-hydroxyethanesulfinic acid"},
+            {"F9_02 GEM_OH_SULFONYL_CL", "OC(C)S(=O)(=O)Cl", "1-hydroxyethanesulfonyl chloride"},
+            {"F9_02 GEM_OH_ARSONIC", "OC(C)[As](=O)(O)O", "1-hydroxyethanarsonic acid"},
+            {"F9_03 NLOC_EZ_FWD", "C/C=C/CNCC(NCc1ccc2ccccc2c1)CNC/C=C\\C", "N^{1}-[(2E)-but-2-en-1-yl]-N^{3}-[(2Z)-but-2-en-1-yl]-N^{2}-(naphthalen-2-ylmethyl)propane-1,2,3-triamine"},
+            {"F9_03 NLOC_EZ_REV", "C/C=C\\CNCC(NCc1ccc2ccccc2c1)CNC/C=C/C", "N^{1}-[(2E)-but-2-en-1-yl]-N^{3}-[(2Z)-but-2-en-1-yl]-N^{2}-(naphthalen-2-ylmethyl)propane-1,2,3-triamine"},
         };
         for (const auto &c : posCases) {
             int m = indigoLoadMoleculeFromString(c.smiles);
@@ -20500,6 +20509,8 @@ int main() {
             {"F5_01 ACID_PENT_BOUNDED_REJ", "O=C(O)C[C@H](C[C@H](C)c1ccc2cc3cc4cc5ccccc5cc4cc3cc2c1)C[C@@H](C)c1ccc2cc3cc4cc5ccccc5cc4cc3cc2c1"},
             {"F5_01 ISOCYANO_PENT_BOUNDED_REJ", "[C-]#[N+]CC[C@H](C[C@H](C)c1ccc2cc3cc4cc5ccccc5cc4cc3cc2c1)C[C@@H](C)c1ccc2cc3cc4cc5ccccc5cc4cc3cc2c1"},
             {"F8_01 DEUT_ETHANE_12_REJ", "[2H]CC[2H]"},
+            {"F9_01 CHARGED_ISO_DEP_STEREO_REJ", "C[N+](C)(C)C[C@H](O)C[C@H](Cl)[37Cl]"},
+            {"F9_01 DEUT_TBUT_ISO_DEP_STEREO_REJ", "O[C@H](C)C[C@H](C(C)(C)C)C(C([2H])([2H])[2H])(C([2H])([2H])[2H])C([2H])([2H])[2H]"},
         };
         for (const auto &c : rejCases) {
             int m = indigoLoadMoleculeFromString(c.smiles);
@@ -20543,6 +20554,56 @@ int main() {
                 failed++;
             }
         }
+        // F9_03: 1-ring N-phenyl trisulfonamide pair exercising IupacChainParentSeniorDispatch directly
+        {
+            const char *sFwd = "C/C=C/CNS(=O)(=O)CC(S(=O)(=O)Nc1ccccc1)CS(=O)(=O)NC/C=C\\C";
+            const char *sRev = "C/C=C\\CNS(=O)(=O)CC(S(=O)(=O)Nc1ccccc1)CS(=O)(=O)NC/C=C/C";
+            const char *exp = "N-[(2E)-but-2-en-1-yl]-N'-[(2Z)-but-2-en-1-yl]-N''-phenylpropane-1,2,3-trisulfonamide";
+            int mF = indigoLoadMoleculeFromString(sFwd);
+            int mR = indigoLoadMoleculeFromString(sRev);
+            std::map<int, QString> lF, lR;
+            IupacResult rF = (mF >= 0) ? IupacNamer::generateNameWithAtomLocants(mF, lF) : IupacResult{};
+            IupacResult rR = (mR >= 0) ? IupacNamer::generateNameWithAtomLocants(mR, lR) : IupacResult{};
+            if (mF >= 0) indigoFree(mF);
+            if (mR >= 0) indigoFree(mR);
+            const bool okPair = rF.success && rR.success && rF.name == rR.name &&
+                                rF.name == QString::fromUtf8(exp) &&
+                                lR[20] == "1" && lR[9] == "2" && lR[8] == "3";
+            if (okPair) {
+                std::cout << "[PASS] PR25_2PASS F9_03 TRISULFONAMIDE_EZ_LOC\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] PR25_2PASS F9_03 TRISULFONAMIDE_EZ_LOC: fwd='" << rF.name.toStdString()
+                          << "' rev='" << rR.name.toStdString() << "' lR={8:" << lR[8].toStdString()
+                          << ",9:" << lR[9].toStdString() << ",20:" << lR[20].toStdString() << "}\n";
+                failed++;
+            }
+        }
+        // F9_04: computeAtomCIP distinguishes symmetric non-stereogenic @ from genuinely unresolved INDIGO_ABS
+        {
+            int mSym = indigoLoadMoleculeFromString("C[C@H](C)O");
+            int mUnlaid = indigoLoadMoleculeFromString("N[C@]1(C[C@H](F)C1)C(O)=O");
+            int mLaid = indigoLoadMoleculeFromString("N[C@]1(C[C@H](F)C1)C(O)=O");
+            if (mLaid >= 0) indigoLayout(mLaid);
+            bool refSym = false, refUnlaid = false, refLaid = false;
+            const auto cipSym = computeAtomCIP(mSym, &refSym);
+            const auto cipUnlaid = computeAtomCIP(mUnlaid, &refUnlaid);
+            const auto cipLaid = computeAtomCIP(mLaid, &refLaid);
+            if (mSym >= 0) indigoFree(mSym);
+            if (mUnlaid >= 0) indigoFree(mUnlaid);
+            if (mLaid >= 0) indigoFree(mLaid);
+            if (cipSym.empty() && !refSym && cipUnlaid.empty() && refUnlaid &&
+                cipLaid.size() == 2 && !refLaid) {
+                std::cout << "[PASS] PR25_2PASS F9_04 COMPUTE_ATOM_CIP_UNRESOLVED_ABS\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] PR25_2PASS F9_04 COMPUTE_ATOM_CIP_UNRESOLVED_ABS:"
+                          << " sym=" << cipSym.size() << "/" << refSym
+                          << " unlaid=" << cipUnlaid.size() << "/" << refUnlaid
+                          << " laid=" << cipLaid.size() << "/" << refLaid << "\n";
+                failed++;
+            }
+        }
         // P2_M06 + P2_A07 atom locants
         {
             const struct { const char *label; const char *smiles; const char *exp; size_t minSize; } locCases[] = {
@@ -20553,6 +20614,7 @@ int main() {
                 {"F6_08 VB_BICYC_LOC", "O=C1CC2CCC1C2", "bicyclo[2.2.1]heptan-2-one", 7},
                 {"F6_08 VB_POLY_LOC", "N#CC12C(Cl)CC3CCC1(Br)CCC3CC2F", "7-bromo-2-chloro-12-fluorotricyclo[5.5.0.0^{4,10}]dodecane-1-carbonitrile", 12},
                 {"F8_05 ADAMANTANE_LOC", "C12CC3CC(C1)CC(C2)C3", "adamantane", 10},
+                {"F9_03 NLOC_EZ_REV_LOC", "C/C=C\\CNCC(NCc1ccc2ccccc2c1)CNC/C=C/C", "N^{1}-[(2E)-but-2-en-1-yl]-N^{3}-[(2Z)-but-2-en-1-yl]-N^{2}-(naphthalen-2-ylmethyl)propane-1,2,3-triamine", 3},
             };
             for (const auto &c : locCases) {
                 int m = indigoLoadMoleculeFromString(c.smiles);
@@ -20586,6 +20648,8 @@ int main() {
                     std::set<QString> vals;
                     for (int ai = 0; ai < 10; ++ai) if (locs.count(ai)) vals.insert(locs[ai]);
                     idsOk = (locs.size() == 10 && vals == std::set<QString>{"1", "2", "3", "4", "5", "6", "7", "8", "9", "10"});
+                } else if (lbl == "F9_03 NLOC_EZ_REV_LOC") {
+                    idsOk = locs[19] == "1" && locs[6] == "2" && locs[5] == "3";
                 }
                 if (r.success && r.name == QString::fromUtf8(c.exp) && locs.size() >= c.minSize && idsOk) {
                     std::cout << "[PASS] PR25_2PASS " << c.label << " size=" << locs.size() << "\n";

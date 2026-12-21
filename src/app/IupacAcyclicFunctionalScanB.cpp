@@ -331,6 +331,45 @@ bool iupacRunAcyclicFunctionalScan(const FusedRuntimeEnv &env, AcyclicWorkState 
             carbonGroup[i] = GroupType::PHOSPHONIC_ACID;
         } else if (carbonSulfonicAcid.count(i)) {
             carbonGroup[i] = GroupType::SULFONIC_ACID;
+        } else if (carbonSulfinicAcid.count(i)) {
+            carbonGroup[i] = GroupType::SULFINIC_ACID;
+        } else if (carbonPhosphinicAcid.count(i)) {
+            carbonGroup[i] = GroupType::PHOSPHINIC_ACID;
+        } else if (carbonArsonicAcid.count(i)) {
+            carbonGroup[i] = GroupType::ARSONIC_ACID;
+        } else if (carbonArsinicAcid.count(i)) {
+            carbonGroup[i] = GroupType::ARSINIC_ACID;
+        } else if (carbonStibonicAcid.count(i)) {
+            carbonGroup[i] = GroupType::STIBONIC_ACID;
+        } else if (carbonStibinicAcid.count(i)) {
+            carbonGroup[i] = GroupType::STIBINIC_ACID;
+        } else if (carbonBoronicAcid.count(i) && !std::any_of(singleN.begin(), singleN.end(), [&](int nNode) {
+            for (size_t nk = 0; nk < g.nodes[nNode].neighbors.size(); ++nk) {
+                int nNei = g.nodes[nNode].neighbors[nk];
+                if (nNei != static_cast<int>(i) && g.nodes[nNode].bondOrders[nk] == 1 && g.nodes[nNei].atomicNumber == 6) {
+                    for (size_t mk = 0; mk < g.nodes[nNei].neighbors.size(); ++mk) {
+                        int aZ = g.nodes[g.nodes[nNei].neighbors[mk]].atomicNumber;
+                        if ((aZ == 8 || aZ == 16) && g.nodes[nNei].bondOrders[mk] == 2) return true;
+                    }
+                }
+            }
+            return false;
+        })) {
+            carbonGroup[i] = GroupType::BORONIC_ACID;
+        } else if (carbonBorinicAcid.count(i)) {
+            carbonGroup[i] = GroupType::BORINIC_ACID;
+        } else if (carbonSulfonylHalide.count(i)) {
+            carbonGroup[i] = GroupType::SULFONYL_HALIDE;
+        } else if (carbonSulfinylHalide.count(i)) {
+            carbonGroup[i] = GroupType::SULFINYL_HALIDE;
+        } else if (carbonPhosphonicDihalide.count(i)) {
+            carbonGroup[i] = GroupType::PHOSPHONIC_DIHALIDE;
+        } else if (carbonArsonicDihalide.count(i)) {
+            carbonGroup[i] = GroupType::ARSONIC_DIHALIDE;
+        } else if (carbonSulfonamide.count(i)) {
+            carbonGroup[i] = GroupType::SULFONAMIDE;
+        } else if (carbonSulfinamide.count(i)) {
+            carbonGroup[i] = GroupType::SULFINAMIDE;
         } else if (!singleO.empty()) {
             bool foundGroup = false;
             for (int sO : singleO) {
@@ -401,34 +440,6 @@ bool iupacRunAcyclicFunctionalScan(const FusedRuntimeEnv &env, AcyclicWorkState 
                 }
             }
             if (hasNonRingN) carbonGroup[i] = GroupType::AMINE;
-        } else if (carbonSulfonamide.count(i)) {
-            carbonGroup[i] = GroupType::SULFONAMIDE;
-        } else if (carbonSulfonylHalide.count(i)) {
-            carbonGroup[i] = GroupType::SULFONYL_HALIDE;
-        } else if (carbonSulfinylHalide.count(i)) {
-            carbonGroup[i] = GroupType::SULFINYL_HALIDE;
-        } else if (carbonSulfinicAcid.count(i)) {
-            carbonGroup[i] = GroupType::SULFINIC_ACID;
-        } else if (carbonSulfinamide.count(i)) {
-            carbonGroup[i] = GroupType::SULFINAMIDE;
-        } else if (carbonBoronicAcid.count(i)) {
-            carbonGroup[i] = GroupType::BORONIC_ACID;
-        } else if (carbonBorinicAcid.count(i)) {
-            carbonGroup[i] = GroupType::BORINIC_ACID;
-        } else if (carbonPhosphinicAcid.count(i)) {
-            carbonGroup[i] = GroupType::PHOSPHINIC_ACID;
-        } else if (carbonPhosphonicDihalide.count(i)) {
-            carbonGroup[i] = GroupType::PHOSPHONIC_DIHALIDE;
-        } else if (carbonArsonicAcid.count(i)) {
-            carbonGroup[i] = GroupType::ARSONIC_ACID;
-        } else if (carbonArsinicAcid.count(i)) {
-            carbonGroup[i] = GroupType::ARSINIC_ACID;
-        } else if (carbonStibonicAcid.count(i)) {
-            carbonGroup[i] = GroupType::STIBONIC_ACID;
-        } else if (carbonStibinicAcid.count(i)) {
-            carbonGroup[i] = GroupType::STIBINIC_ACID;
-        } else if (carbonArsonicDihalide.count(i)) {
-            carbonGroup[i] = GroupType::ARSONIC_DIHALIDE;
         } else if (carbonThiol.count(i)) {
             carbonGroup[i] = GroupType::THIOL;
         } else if (carbonSelenol.count(i)) {

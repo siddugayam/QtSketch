@@ -1,4 +1,5 @@
 #include "IupacSection4Namer.h"
+#include "BondStereoPerception.h"
 #include "IupacChargedNamer.h"
 #include "IupacIsotopeNamer.h"
 #include "NameAssembly.h"
@@ -35,6 +36,10 @@ bool tryNameUniqueElementChargedIsotope(int mol,
     indigoSetIsotope(aH, 0);
     indigoFree(aH);
     indigoAromatize(clIso);
+    if (!iupacIsotopeStrippingPreservesStereo(mol, clIso)) {
+        indigoFree(clIso);
+        return false;
+    }
     const IupacResult baseIso = IupacNamer::generateName(clIso);
     indigoFree(clIso);
     if (!baseIso.success) return false;
@@ -116,6 +121,10 @@ bool tryNameQuatMethylCarbonIsotope(int mol, const IsoEntry &entry, IupacResult 
     indigoSetIsotope(aH, 0);
     indigoFree(aH);
     indigoAromatize(clIso);
+    if (!iupacIsotopeStrippingPreservesStereo(mol, clIso)) {
+        indigoFree(clIso);
+        return false;
+    }
     const IupacResult baseIso = IupacNamer::generateName(clIso);
     indigoFree(clIso);
     if (!baseIso.success) return false;
@@ -197,6 +206,10 @@ bool tryNameUniformHalogenProbeIsotope(int mol,
         }
     }
     indigoAromatize(clBase);
+    if (!iupacIsotopeStrippingPreservesStereo(mol, clBase)) {
+        indigoFree(clBase);
+        return false;
+    }
     const IupacResult baseIso = IupacNamer::generateName(clBase);
     if (!baseIso.success || baseIso.name.contains(' ')) {
         indigoFree(clBase);
@@ -306,6 +319,49 @@ bool tryNameUniformHalogenProbeIsotope(int mol,
 }
 
 } // namespace
+
+bool iupacIsotopeStrippingPreservesStereo(int origMol, int strippedSameIdxMol) {
+    if (origMol < 0 || strippedSameIdxMol < 0) return false;
+    const int scCnt = indigoCountStereocenters(origMol);
+    if (scCnt < 0) return false;
+    bool hasStereo = (scCnt > 0);
+    if (!hasStereo) {
+        const int bIt = indigoIterateBonds(origMol);
+        if (bIt < 0) return false;
+        int bh = 0;
+        while ((bh = indigoNext(bIt)) > 0) {
+            const int bs = indigoBondStereo(bh);
+            indigoFree(bh);
+            if (bs == INDIGO_CIS || bs == INDIGO_TRANS) {
+                hasStereo = true;
+                break;
+            }
+        }
+        indigoFree(bIt);
+        if (bh < 0) return false;
+    }
+    if (!hasStereo) return true;
+
+    const int origCl = indigoClone(origMol);
+    const int stripCl = indigoClone(strippedSameIdxMol);
+    if (origCl < 0 || stripCl < 0) {
+        if (origCl >= 0) indigoFree(origCl);
+        if (stripCl >= 0) indigoFree(stripCl);
+        return false;
+    }
+    indigoLayout(origCl);
+    indigoLayout(stripCl);
+    indigoAromatize(origCl);
+    indigoAromatize(stripCl);
+    bool origRef = false, stripRef = false;
+    const auto origAtoms = computeAtomCIP(origCl, &origRef);
+    const auto stripAtoms = computeAtomCIP(stripCl, &stripRef);
+    const bool ok = !origRef && !stripRef && (origAtoms == stripAtoms) &&
+                    (computeIndigoBondCIP(origCl) == computeIndigoBondCIP(stripCl));
+    indigoFree(origCl);
+    indigoFree(stripCl);
+    return ok;
+}
 
 bool tryNameChargedSingleElementIsotope(int mol, IupacResult &outRes) {
     int chgCountIso = 0;

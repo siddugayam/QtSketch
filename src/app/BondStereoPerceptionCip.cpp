@@ -289,14 +289,21 @@ std::map<int, QChar> computeAtomCIP(int mol, bool *outBoundedRefused) {
     std::set<int> absIndices;
     {
         int stIter = indigoIterateStereocenters(mol);
-        if (stIter >= 0) {
-            for (int a = indigoNext(stIter); a > 0; a = indigoNext(stIter)) {
-                if (indigoStereocenterType(a) == INDIGO_ABS) {
-                    absIndices.insert(indigoIndex(a));
-                }
-                indigoFree(a);
+        if (stIter < 0) {
+            if (outBoundedRefused) *outBoundedRefused = true;
+            return result;
+        }
+        int a = 0;
+        while ((a = indigoNext(stIter)) > 0) {
+            if (indigoStereocenterType(a) == INDIGO_ABS) {
+                absIndices.insert(indigoIndex(a));
             }
-            indigoFree(stIter);
+            indigoFree(a);
+        }
+        indigoFree(stIter);
+        if (a < 0) {
+            if (outBoundedRefused) *outBoundedRefused = true;
+            return result;
         }
     }
     if (absIndices.empty()) return result;
@@ -325,7 +332,8 @@ std::map<int, QChar> computeAtomCIP(int mol, bool *outBoundedRefused) {
         std::vector<int> indigoFilled;
         int stIter = indigoIterateStereocenters(mol);
         if (stIter >= 0) {
-            for (int a = indigoNext(stIter); a > 0; a = indigoNext(stIter)) {
+            int a = 0;
+            while ((a = indigoNext(stIter)) > 0) {
                 int idx = indigoIndex(a);
                 if (!result.count(idx)) {
                     int cip = indigoStereocenterCIPDescriptor(a);
@@ -337,12 +345,44 @@ std::map<int, QChar> computeAtomCIP(int mol, bool *outBoundedRefused) {
                 indigoFree(a);
             }
             indigoFree(stIter);
+            if (a < 0 && outBoundedRefused) *outBoundedRefused = true;
+        } else if (outBoundedRefused) {
+            *outBoundedRefused = true;
         }
         // Normalize order-dependent uppercase R/S on symmetric 1,4-disubstituted
         // cyclohexanes to pseudoasymmetric r/s (IUPAC P-93.5.1.1.2).
         resolveSymmetric14CyclohexaneAtomCIP(mol, absIndices, result, true, indigoFilled);
     } else if (outBoundedRefused) {
         *outBoundedRefused = true;
+    }
+    if (outBoundedRefused && !*outBoundedRefused) {
+        bool anyMissing = false;
+        for (int idx : absIndices) {
+            if (!result.count(idx)) { anyMissing = true; break; }
+        }
+        if (anyMissing) {
+            const int symCl = indigoClone(mol);
+            if (symCl < 0 || indigoResetSymmetricStereocenters(symCl) < 0) {
+                if (symCl >= 0) indigoFree(symCl);
+                *outBoundedRefused = true;
+            } else {
+                const int vIt = indigoIterateStereocenters(symCl);
+                if (vIt < 0) {
+                    *outBoundedRefused = true;
+                } else {
+                    int a = 0;
+                    while ((a = indigoNext(vIt)) > 0) {
+                        if (indigoStereocenterType(a) == INDIGO_ABS && !result.count(indigoIndex(a))) {
+                            *outBoundedRefused = true;
+                        }
+                        indigoFree(a);
+                    }
+                    if (a < 0) *outBoundedRefused = true;
+                    indigoFree(vIt);
+                }
+                indigoFree(symCl);
+            }
+        }
     }
     return result;
 }
