@@ -274,7 +274,14 @@ void selectWinningChainComponentForRingSub(const ChainWithRingSubQuery &q, Chain
                             std::map<int, int> nodeLocs;
                             std::set<int> hS;
                             std::set<std::pair<int, int>> hB;
-                            halfNames[k] = iupacNameAcyclicChainParentImpl(AcyclicChainParentQuery{g, comps[k].principals, comps[k].principals, excl, {}, winningType, -1, mol, allSSSRRings, halfStereo, &hS, halfBonds, &hB, &nodeLocs});
+                            int multHalZ = -1;
+                            if (winningType == GroupType::ACYL_HALIDE && q.acylHalideHalogen != nullptr) {
+                                for (int pc : comps[k].principals) {
+                                    const auto hIt = q.acylHalideHalogen->find(pc);
+                                    if (hIt != q.acylHalideHalogen->end()) { multHalZ = hIt->second; break; }
+                                }
+                            }
+                            halfNames[k] = iupacNameAcyclicChainParentImpl(AcyclicChainParentQuery{g, comps[k].principals, comps[k].principals, excl, {}, winningType, multHalZ, mol, allSSSRRings, halfStereo, &hS, halfBonds, &hB, &nodeLocs});
                             if (halfNames[k].isEmpty()) return "";
                             localHandledStereo.insert(hS.begin(), hS.end());
                             localHandledBonds.insert(hB.begin(), hB.end());

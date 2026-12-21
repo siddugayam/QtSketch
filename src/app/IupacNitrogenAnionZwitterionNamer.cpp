@@ -1,6 +1,7 @@
 #include "IupacSection4Namer.h"
 #include "IupacChargedNamer.h"
 #include "indigo.h"
+#include <QRegularExpression>
 
 namespace {
 
@@ -162,12 +163,13 @@ bool tryNameQuaternaryOxyacidZwitterion(int mol, IupacResult &outRes) {
 
     const int nIdxZ = indigoIndex(nPosZ);
     const int oIdxZ = indigoIndex(oNegZ);
-    int cNeiCount = 0, methylIdxZ = -1;
+    int cNeiCount = 0;
+    std::vector<int> methylIndicesZ;
     int nValZ = indigoCountImplicitHydrogens(nPosZ);
     const int nIt = indigoIterateNeighbors(nPosZ);
     if (nIt >= 0) {
         int nei = 0;
-        while ((nei = indigoNext(nIt)) != 0) {
+        while ((nei = indigoNext(nIt)) > 0) {
             const int bH = indigoBond(nei);
             const int ord = bH >= 0 ? indigoBondOrder(bH) : 0;
             if (bH >= 0) indigoFree(bH);
@@ -178,14 +180,14 @@ bool tryNameQuaternaryOxyacidZwitterion(int mol, IupacResult &outRes) {
                 const int dIt = indigoIterateNeighbors(nei);
                 if (dIt >= 0) {
                     int dn = 0;
-                    while ((dn = indigoNext(dIt)) != 0) {
+                    while ((dn = indigoNext(dIt)) > 0) {
                         deg++;
                         indigoFree(dn);
                     }
                     indigoFree(dIt);
                 }
-                if (deg == 1 && indigoCountImplicitHydrogens(nei) == 3 && methylIdxZ == -1) {
-                    methylIdxZ = indigoIndex(nei);
+                if (deg == 1 && indigoCountImplicitHydrogens(nei) == 3) {
+                    methylIndicesZ.push_back(indigoIndex(nei));
                 }
             }
             indigoFree(nei);
@@ -195,7 +197,9 @@ bool tryNameQuaternaryOxyacidZwitterion(int mol, IupacResult &outRes) {
     indigoFree(nPosZ);
     indigoFree(oNegZ);
 
-    if (cNeiCount != 4 || nValZ != 4 || methylIdxZ == -1) return false;
+    if (cNeiCount != 4 || nValZ != 4 || methylIndicesZ.size() < 3) return false;
+    const int methylIdxZ = methylIndicesZ[0];
+    const int probeExtendIdxZ = methylIndicesZ[1];
 
     int clonedZ = indigoClone(mol);
     if (clonedZ < 0) return false;
@@ -229,17 +233,60 @@ bool tryNameQuaternaryOxyacidZwitterion(int mol, IupacResult &outRes) {
 
     QString anBase = neutralAcidOrAlcoholToAnionName(zRes.name, 1);
     if (anBase.isEmpty()) return false;
-    if (anBase.count(QStringLiteral("dimethylamino")) == 1) {
-        anBase.replace(QStringLiteral("dimethylamino"), QStringLiteral("(trimethylazaniumyl)"));
+    static const QRegularExpression reStandaloneDma(
+        QStringLiteral("(?<!bis\\()(?<!tris\\()(?<!tetrakis\\()(?<![a-z])dimethylamino"));
+    int dmaCount = 0;
+    auto dmaIt = reStandaloneDma.globalMatch(anBase);
+    while (dmaIt.hasNext()) { dmaIt.next(); dmaCount++; }
+    const bool isMonoAmine = anBase.startsWith(QStringLiteral("N,N-dimethyl")) && anBase.endsWith(QStringLiteral("amine"));
+    if (dmaCount != 1 && !isMonoAmine) return false;
+
+    int probeZ = indigoClone(mol);
+    if (probeZ < 0) return false;
+    const int pmH = indigoGetAtom(probeZ, methylIdxZ);
+    const int pnH = indigoGetAtom(probeZ, nIdxZ);
+    const int poH = indigoGetAtom(probeZ, oIdxZ);
+    const int pExtAt = indigoGetAtom(probeZ, probeExtendIdxZ);
+    if (pmH < 0 || pnH < 0 || poH < 0 || pExtAt < 0) {
+        if (pmH >= 0) indigoFree(pmH);
+        if (pnH >= 0) indigoFree(pnH);
+        if (poH >= 0) indigoFree(poH);
+        if (pExtAt >= 0) indigoFree(pExtAt);
+        indigoFree(probeZ);
+        return false;
+    }
+    int pmRm = indigoIndex(pmH);
+    indigoFree(pmH);
+    indigoSetCharge(pnH, 0);
+    indigoFree(pnH);
+    indigoSetCharge(poH, 0);
+    indigoFree(poH);
+    const int cNew = indigoAddAtom(probeZ, "C");
+    const int bNew = (cNew >= 0) ? indigoAddBond(pExtAt, cNew, 1) : -1;
+    if (bNew >= 0) indigoFree(bNew);
+    if (cNew >= 0) indigoFree(cNew);
+    indigoFree(pExtAt);
+    if (bNew < 0 || indigoRemoveAtoms(probeZ, 1, &pmRm) < 0 || indigoCountComponents(probeZ) != 1) {
+        indigoFree(probeZ);
+        return false;
+    }
+    compactIndigoMol(probeZ);
+    indigoAromatize(probeZ);
+    const IupacResult pRes = IupacNamer::generateName(probeZ);
+    indigoFree(probeZ);
+    if (!pRes.success) return false;
+
+    if (dmaCount == 1) {
+        if (reStandaloneDma.match(pRes.name).hasMatch()) return false;
+        const auto m = reStandaloneDma.match(anBase);
+        anBase.replace(m.capturedStart(), m.capturedLength(), QStringLiteral("(trimethylazaniumyl)"));
         outRes = {true, anBase, QString()};
         return true;
     }
-    if (anBase.startsWith(QStringLiteral("N,N-dimethyl")) && anBase.endsWith(QStringLiteral("amine"))) {
-        anBase.replace(0, 12, QStringLiteral("N,N,N-trimethyl"));
-        anBase.chop(1);
-        anBase += QStringLiteral("ium");
-        outRes = {true, anBase, QString()};
-        return true;
-    }
-    return false;
+    if (pRes.name.startsWith(QStringLiteral("N,N-dimethyl"))) return false;
+    anBase.replace(0, 12, QStringLiteral("N,N,N-trimethyl"));
+    anBase.chop(1);
+    anBase += QStringLiteral("ium");
+    outRes = {true, anBase, QString()};
+    return true;
 }

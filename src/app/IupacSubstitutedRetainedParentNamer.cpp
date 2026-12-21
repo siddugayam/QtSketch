@@ -40,6 +40,7 @@ if (!hasExocyclicSubstituent && !molHasStereoOrCisTrans(mol)) {
     if (iupacComputeRingCompStats(env) > 1) return std::nullopt;
     if (!hasHeteroatom && !hasHydroPrefix) {
         if (retainedResult->baseName == "indene") {
+            iupacCommitCapturedAtomLocants(mol, retainedResult->locantMap);
             return IupacResult{true, "1H-indene", "", NamingStatus::PreferredIupacName};
         }
         return std::nullopt;
@@ -58,6 +59,7 @@ if (!hasExocyclicSubstituent && !molHasStereoOrCisTrans(mol)) {
             finalStatus = NamingStatus::PreferredIupacName;
         }
     }
+    iupacCommitCapturedAtomLocants(mol, retainedResult->locantMap);
     return IupacResult{true, retainedResult->baseName, "", finalStatus};
 }
 
@@ -219,6 +221,13 @@ if (!retStereoPairs.empty()) {
     }
     stereoPrefix = "(" + parts.join(",") + ")-";
 }
+AtomLocantStrMap indLocMap;
+for (const auto &kv : bestScore->locMap) {
+    if (kv.first >= 0 && kv.first < static_cast<int>(g.nodes.size()) && g.nodes[kv.first].indigoIdx >= 0) {
+        indLocMap[g.nodes[kv.first].indigoIdx] = kv.second;
+    }
+}
+iupacCommitCapturedAtomLocants(mol, indLocMap);
 iupacRecordFusedMultAttachLocant(env, bestScore->locMap);
 return IupacResult{true, iupacPrependFusedRingStereo(stereoPrefix, prep.ctx.esterPrefix, bestScore->fullName), "", NamingStatus::SystematicIupacName};
     

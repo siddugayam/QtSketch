@@ -282,6 +282,8 @@ struct ChainWithRingSubQuery {
     const std::map<std::pair<int, int>, QChar> &branchBondStereo;
     std::set<std::pair<int, int>> *handledBranchBonds;
     std::set<int> *outSelectedPrincipalCarbons;
+    const std::map<int, int> *acylHalideHalogen = nullptr;
+    std::map<int, int> *outNodeLocants = nullptr;
 };
 
 struct ChainWithRingSubSelection {

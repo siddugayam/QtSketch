@@ -171,14 +171,18 @@ IupacResult iupacTryNameSymmetricMultiplicativePair(const FusedRuntimeEnv &env, 
                              linkerName == "sulfanediyl" || linkerName == "azanediyl" ||
                              linkerName == "disulfanediyl");
         QString linkerPart = linkerName;
-        if (!simpleLinker && !linkerName.startsWith('{')) {
-            if (linkerName.contains('[') && !linkerName.contains('{')) {
-                linkerPart = "{" + linkerName + "}";
-            } else if (linkerName.contains('(') || linkerName.contains('[')) {
-                linkerPart = "[" + linkerName + "]";
-            } else {
-                linkerPart = "(" + linkerName + ")";
+        if (!simpleLinker && !isEntirelyBracketEnclosed(linkerName)) {
+            bool hasGroupBrace = false;
+            for (int i = 0; i < linkerName.size(); ++i) {
+                if (linkerName[i] == QLatin1Char('{') && (i == 0 || linkerName[i - 1] != QLatin1Char('^'))) {
+                    hasGroupBrace = true;
+                    break;
+                }
             }
+            if (hasGroupBrace) linkerPart = "(" + linkerName + ")";
+            else if (linkerName.contains(QLatin1Char('['))) linkerPart = "{" + linkerName + "}";
+            else if (linkerName.contains(QLatin1Char('('))) linkerPart = "[" + linkerName + "]";
+            else linkerPart = "(" + linkerName + ")";
         }
         QString fullName = QString("%1,%2'-%3%4").arg(loc0).arg(loc0).arg(linkerPart, parentPart);
         return {true, fullName, ""};

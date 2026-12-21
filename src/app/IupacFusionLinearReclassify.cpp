@@ -132,6 +132,7 @@ bool reclassifyLinearHeterocycles(const FusionChainQuery &q, LinearFusionState &
         };
 
         std::vector<int> reclassifiedRings;
+        const std::vector<RingType> origTypesN = st.typesN;
         for (int i = 0; i < N; ++i) {
             if (st.rHeteroN[i].empty()) continue;
             bool aromDibenzoCenter = isAromaticDibenzoCenter(i);
@@ -139,8 +140,8 @@ bool reclassifyLinearHeterocycles(const FusionChainQuery &q, LinearFusionState &
             bool hasPyrrolidinePartner = false;
             for (int j = 0; j < N; ++j) {
                 if (j != i && st.shared[i][j] == 2) {
-                    if (st.typesN[j] == RingType::PYRROLE) hasPyrrolePartner = true;
-                    if (st.typesN[j] == RingType::PYRROLIDINE) hasPyrrolidinePartner = true;
+                    if (origTypesN[j] == RingType::PYRROLE) hasPyrrolePartner = true;
+                    if (origTypesN[j] == RingType::PYRROLIDINE) hasPyrrolidinePartner = true;
                 }
             }
             bool reclassifyRetainedN = (N == 3) ? (

@@ -213,6 +213,8 @@ bool iupacScoreAndSelectAcyclicPath(const FusedRuntimeEnv &env, const AcyclicDis
                 int, // 0 if no principal-N neighbor has multiple bonds (e.g. =N-), 1 if any does
                 int, // -1 if principal-N is attached to an acyclic acyl/thioacyl carbon (C=O / C=S), 0 otherwise
                 int, // negative count of principal-N atoms with external heavy substituents
+                std::vector<int>, // sorted locants of external heavy substituents on principal-N atoms
+                std::vector<std::tuple<QString, int, QString>>, // alphabetical N-substituent tie key
                 std::vector<std::tuple<int, QString, QString>>, // expanded hetero/ether substituent names
                 std::vector<std::tuple<int, int, std::vector<TopoEntry>>> // isomorphic graph signature fallback
             >;
@@ -233,6 +235,8 @@ bool iupacScoreAndSelectAcyclicPath(const FusedRuntimeEnv &env, const AcyclicDis
                 int hasUnsatPrincN = 0;
                 int hasAcylOnPrincN = 0;
                 int princSubNCount = 0;
+                std::vector<int> princNSubLocs;
+                std::vector<std::tuple<QString, int, QString>> princNAlpha;
                 std::vector<std::tuple<int, QString, QString>> namedHetero;
                 std::vector<std::tuple<int, int, std::vector<TopoEntry>>> topoList;
                 for (size_t i = 0; i < sig.parentChain.size(); ++i) {
@@ -257,6 +261,11 @@ bool iupacScoreAndSelectAcyclicPath(const FusedRuntimeEnv &env, const AcyclicDis
                                 if (g.nodes[nei].bondOrders[nk] > 1) hasUnsatPrincN = 1;
                                 if (n2 != c && g.nodes[n2].atomicNumber > 1) {
                                     hasExt = true;
+                                    princNSubLocs.push_back(loc);
+                                    std::set<int> ef = cSet;
+                                    ef.insert(nei);
+                                    const QString nSub = nameSubstituentSubtree(n2, nei, ef, tieCtx);
+                                    princNAlpha.push_back({alphabetizationKey(nSub).toLower(), loc, nSub});
                                     if (g.nodes[n2].atomicNumber == 6 && !sssrNodeSet.count(n2)) {
                                         for (size_t nk2 = 0; nk2 < g.nodes[n2].neighbors.size(); ++nk2) {
                                             int n3 = g.nodes[n2].neighbors[nk2];
@@ -293,9 +302,11 @@ bool iupacScoreAndSelectAcyclicPath(const FusedRuntimeEnv &env, const AcyclicDis
                         }
                     }
                 }
+                std::sort(princNSubLocs.begin(), princNSubLocs.end());
+                std::sort(princNAlpha.begin(), princNAlpha.end());
                 std::sort(namedHetero.begin(), namedHetero.end());
                 std::sort(topoList.begin(), topoList.end());
-                return {hasChargedNei, hasUnsatPrincN, hasAcylOnPrincN, -princSubNCount, std::move(namedHetero), std::move(topoList)};
+                return {hasChargedNei, hasUnsatPrincN, hasAcylOnPrincN, -princSubNCount, std::move(princNSubLocs), std::move(princNAlpha), std::move(namedHetero), std::move(topoList)};
             };
             bool haveBestKey = false;
             ChainTieKey bestTieKey;

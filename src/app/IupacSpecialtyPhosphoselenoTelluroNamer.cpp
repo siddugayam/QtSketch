@@ -16,12 +16,7 @@ namespace {
 
 using ArmPair = std::pair<int, int>;
 
-struct ArmScanSpec {
-    const Graph &g;
-    int mol = -1;
-    const std::vector<std::set<int>> &rings;
-    bool allowCoreHetero = false;
-};
+struct ArmScanSpec { const Graph &g; int mol = -1; const std::vector<std::set<int>> &rings; bool allowCoreHetero = false; };
 
 bool collectArmNodes(const ArmScanSpec &spec, int startC, int attachParent,
                      const std::set<int> &forbiddenTargets, std::set<int> &outVisited) {
@@ -139,10 +134,11 @@ QString buildSulfurOxoacidProxy(int mol, const Graph &g, int centerNode,
     indigoRemoveAtoms(probe, static_cast<int>(rmIdx.size()), rmIdx.data());
     if (g.nodes[centerNode].atomicNumber != 16) indigoResetAtom(aHandle, "S");
     const int ohHandle = indigoAddAtom(probe, "O");
-    if (ohHandle < 0) { indigoFree(aHandle); indigoFree(probe); return QString(); }
-    indigoAddBond(aHandle, ohHandle, 1);
-    indigoFree(ohHandle);
+    const int bh = (ohHandle >= 0) ? indigoAddBond(aHandle, ohHandle, 1) : -1;
+    if (bh >= 0) indigoFree(bh);
+    if (ohHandle >= 0) indigoFree(ohHandle);
     indigoFree(aHandle);
+    if (bh < 0) { indigoFree(probe); return QString(); }
     compactIndigoMol(probe);
     indigoAromatize(probe);
     const IupacResult baseRes = IupacNamer::generateName(probe);

@@ -195,6 +195,7 @@ QString iupacNameAcyclicChainParentImpl(const AcyclicChainParentQuery &q)
         std::vector<int> doubleBondLocants;
         std::vector<int> tripleBondLocants;
         std::vector<int> substituentLocants;
+        std::vector<int> nSubLocants;
         std::vector<std::pair<QString,int>> namedSubstituents;
         std::set<int> handledStereoIds;
         std::set<std::pair<int, int>> handledBondIds;
@@ -265,6 +266,11 @@ QString iupacNameAcyclicChainParentImpl(const AcyclicChainParentQuery &q)
                     // isPrincipalGroupHeteroNeighbor helper.
                     if (principalCarbons.count(c) &&
                         isPrincipalGroupHeteroNeighbor(winningType, g, c, nei, order)) {
+                        if (nz == 7) {
+                            for (int n2 : g.nodes[nei].neighbors) {
+                                if (n2 != c && g.nodes[n2].atomicNumber > 1) sig.nSubLocants.push_back(locant);
+                            }
+                        }
                         continue;
                     }
 
@@ -313,6 +319,7 @@ QString iupacNameAcyclicChainParentImpl(const AcyclicChainParentQuery &q)
             std::sort(sig.doubleBondLocants.begin(), sig.doubleBondLocants.end());
             std::sort(sig.tripleBondLocants.begin(), sig.tripleBondLocants.end());
             std::sort(sig.substituentLocants.begin(), sig.substituentLocants.end());
+            std::sort(sig.nSubLocants.begin(), sig.nSubLocants.end());
             directedSignatures.push_back(sig);
         }
     }
@@ -332,6 +339,7 @@ QString iupacNameAcyclicChainParentImpl(const AcyclicChainParentQuery &q)
             if (a.doubleBondLocants != b.doubleBondLocants) return a.doubleBondLocants < b.doubleBondLocants;
             if (a.tripleBondLocants != b.tripleBondLocants) return a.tripleBondLocants < b.tripleBondLocants;
             if (a.substituentLocants != b.substituentLocants) return a.substituentLocants < b.substituentLocants;
+            if (a.nSubLocants != b.nSubLocants) return a.nSubLocants < b.nSubLocants;
 
             if (!a.namedSubstituents.empty() || !b.namedSubstituents.empty()) {
                 auto aConst = buildConstitutionalAlphabeticalLocantKey(a.namedSubstituents);
@@ -385,11 +393,8 @@ QString iupacNameAcyclicChainParentImpl(const AcyclicChainParentQuery &q)
             QStringList locStrs;
             for (int l : locs) locStrs.append(QString::number(l));
             pStr = locStrs.join(",");
-            if (locs.size() > 1) {
-                pStr += "-" + multiPrefix(static_cast<int>(locs.size())) + pName;
-            } else {
-                pStr += "-" + pName;
-            }
+            if (locs.size() > 1) pStr += "-" + multiPrefix(static_cast<int>(locs.size())) + pName;
+            else pStr += "-" + pName;
         }
 
         PrefixGroup pg;
@@ -419,20 +424,16 @@ QString iupacNameAcyclicChainParentImpl(const AcyclicChainParentQuery &q)
     if (dbLocs.empty() && tbLocs.empty()) {
         infix = "an";
     } else if (!dbLocs.empty() && tbLocs.empty()) {
-        if (dbLocs.size() == 1) {
-            if (k <= 2) infix = "en";
-            else infix = QString("-%1-en").arg(dbLocs[0]);
-        } else {
+        if (dbLocs.size() == 1) infix = (k <= 2) ? "en" : QString("-%1-en").arg(dbLocs[0]);
+        else {
             rootStr += "a";
             QStringList lStrs;
             for (int l : dbLocs) lStrs.append(QString::number(l));
             infix = QString("-%1-%2en").arg(lStrs.join(","), multiPrefix(static_cast<int>(dbLocs.size())));
         }
     } else if (dbLocs.empty() && !tbLocs.empty()) {
-        if (tbLocs.size() == 1) {
-            if (k <= 2) infix = "yn";
-            else infix = QString("-%1-yn").arg(tbLocs[0]);
-        } else {
+        if (tbLocs.size() == 1) infix = (k <= 2) ? "yn" : QString("-%1-yn").arg(tbLocs[0]);
+        else {
             rootStr += "a";
             QStringList lStrs;
             for (int l : tbLocs) lStrs.append(QString::number(l));

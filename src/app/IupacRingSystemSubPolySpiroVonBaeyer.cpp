@@ -292,11 +292,16 @@ void iupacPopulateSpiroAndVonBaeyerSubCands(const RingSystemAsSubQuery &q, RingS
                 }
             }
             if (!spCands.empty()) {
-                auto candLess = [](const SubMonoSpiroCand &a, const SubMonoSpiroCand &b) {
+                auto candLess = [rootAtom](const SubMonoSpiroCand &a, const SubMonoSpiroCand &b) {
                     if (a.descriptor != b.descriptor) return a.descriptor < b.descriptor;
                     if (a.heteroatomLocants != b.heteroatomLocants) return a.heteroatomLocants < b.heteroatomLocants;
                     if (a.heteroatomSeniorityLocants != b.heteroatomSeniorityLocants) {
                         return a.heteroatomSeniorityLocants < b.heteroatomSeniorityLocants;
+                    }
+                    const auto itRa = a.locantOf.find(rootAtom);
+                    const auto itRb = b.locantOf.find(rootAtom);
+                    if (itRa != a.locantOf.end() && itRb != b.locantOf.end() && itRa->second != itRb->second) {
+                        return itRa->second < itRb->second;
                     }
                     auto aMult = a.doubleBondLocants;
                     aMult.insert(aMult.end(), a.tripleBondLocants.begin(), a.tripleBondLocants.end());
@@ -354,6 +359,7 @@ void iupacPopulateSpiroAndVonBaeyerSubCands(const RingSystemAsSubQuery &q, RingS
                             infix = QString("-%1-%2yne").arg(ls.join(","), multiPrefix(static_cast<int>(tbs.size())));
                         }
                     } else {
+                        if (dbs.size() > 1) rUse += QLatin1Char('a');
                         QStringList ds, ts;
                         for (const auto &p : dbs) ds.append(fmtBond(p));
                         for (const auto &p : tbs) ts.append(fmtBond(p));

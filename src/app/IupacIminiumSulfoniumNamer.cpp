@@ -164,11 +164,12 @@ bool tryEndocyclicIminium(int mol,
     }
     const int nG = locI2G.at(nIdx), cG = locI2G.at(dblC);
     bool same56Ring = false;
-    bool ring5SatUnsub = true;
+    bool ring5SatUnsub = false;
     for (const auto &r : locRings) {
         if ((r.size() == 5 || r.size() == 6) && r.count(nG) && r.count(cG)) {
             same56Ring = true;
             if (r.size() == 5) {
+                ring5SatUnsub = true;
                 for (int rn : r) {
                     if (rn != nG && rn != cG &&
                         (locG.nodes[rn].atomicNumber != 6 || locG.nodes[rn].neighbors.size() != 2)) {

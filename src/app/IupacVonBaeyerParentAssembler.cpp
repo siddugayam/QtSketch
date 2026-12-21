@@ -145,8 +145,10 @@ for (const auto &kv : bondCIP) {
 auto macroEndoBonds = iupacCollectMacroEndoBonds(env, ringUnionNodes, bondCIP);
 
 std::set<int> pNodesSet(prep.ctx.principalRingAtoms.begin(), prep.ctx.principalRingAtoms.end());
+using PolyAlphaKey = std::vector<std::pair<std::pair<QString, QString>, std::vector<int>>>;
 struct PolyKekCand {
     std::vector<std::pair<int, int>> dbLocs;
+    PolyAlphaKey alphaKey;
     QString fullName;
     std::map<int, int> locantOf;
 };
@@ -203,9 +205,10 @@ for (const Graph &candG : polyCandidateGraphs) {
         if (!prep.ctx.esterPrefix.isEmpty()) {
             fullName = prep.ctx.esterPrefix + " " + fullName;
         }
-        PolyKekCand pk{best.doubleBondLocants, fullName, best.locantOf};
+        PolyKekCand pk{best.doubleBondLocants, buildAlphabeticalLocantKey(best.namedSubs), fullName, best.locantOf};
         auto betterPoly = [](const PolyKekCand &a, const PolyKekCand &b) {
             if (a.dbLocs != b.dbLocs) return lessDoubleBondLocants(a.dbLocs, b.dbLocs);
+            if (a.alphaKey != b.alphaKey) return a.alphaKey < b.alphaKey;
             return a.fullName < b.fullName;
         };
         if (!bestPolyCand || betterPoly(pk, *bestPolyCand)) {
@@ -332,8 +335,10 @@ for (const auto &kv : bondCIP) {
 auto macroEndoBonds = iupacCollectMacroEndoBonds(env, ringUnionNodes, bondCIP);
 
 std::set<int> pNodesSet(prep.ctx.principalRingAtoms.begin(), prep.ctx.principalRingAtoms.end());
+using BicycAlphaKey = std::vector<std::pair<std::pair<QString, QString>, std::vector<int>>>;
 struct BicycKekCand {
     std::vector<std::pair<int, int>> dbLocs;
+    BicycAlphaKey alphaKey;
     QString fullName;
     std::map<int, int> locantOf;
 };
@@ -390,9 +395,10 @@ for (const Graph &candG : bicycCandidateGraphs) {
         if (!prep.ctx.esterPrefix.isEmpty()) {
             fullName = prep.ctx.esterPrefix + " " + fullName;
         }
-        BicycKekCand bk{best.doubleBondLocants, fullName, best.locantOf};
+        BicycKekCand bk{best.doubleBondLocants, buildAlphabeticalLocantKey(best.namedSubs), fullName, best.locantOf};
         auto betterBicyc = [](const BicycKekCand &a, const BicycKekCand &b) {
             if (a.dbLocs != b.dbLocs) return lessDoubleBondLocants(a.dbLocs, b.dbLocs);
+            if (a.alphaKey != b.alphaKey) return a.alphaKey < b.alphaKey;
             return a.fullName < b.fullName;
         };
         if (!bestBicycCand || betterBicyc(bk, *bestBicycCand)) {

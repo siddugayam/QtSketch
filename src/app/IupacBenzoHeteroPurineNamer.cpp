@@ -103,21 +103,24 @@ std::optional<IupacResult> iupacTryFinishPhase31AndPhase32Purine(const FusedRunt
         if (sssrIter >= 0) {
             std::vector<std::set<int>> sssrRings;
             int subMol = 0;
-            while ((subMol = indigoNext(sssrIter)) != 0) {
+            while ((subMol = indigoNext(sssrIter)) > 0) {
                 std::set<int> rAtoms;
                 int ringAtomIter = indigoIterateAtoms(subMol);
+                bool ringOk = (ringAtomIter >= 0);
                 if (ringAtomIter >= 0) {
                     int ringAtomHandle = 0;
-                    while ((ringAtomHandle = indigoNext(ringAtomIter)) != 0) {
-                        int idx = indigoIndex(ringAtomHandle);
-                        rAtoms.insert(idx);
+                    while ((ringAtomHandle = indigoNext(ringAtomIter)) > 0) {
+                        rAtoms.insert(indigoIndex(ringAtomHandle));
                         indigoFree(ringAtomHandle);
                     }
+                    if (ringAtomHandle < 0) ringOk = false;
                     indigoFree(ringAtomIter);
                 }
-                sssrRings.push_back(rAtoms);
                 indigoFree(subMol);
+                if (!ringOk) { sssrRings.clear(); break; }
+                sssrRings.push_back(std::move(rAtoms));
             }
+            if (subMol < 0) sssrRings.clear();
             indigoFree(sssrIter);
 
             if (sssrRings.size() == 2) {

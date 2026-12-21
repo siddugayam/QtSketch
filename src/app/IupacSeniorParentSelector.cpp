@@ -34,9 +34,15 @@ QString iupacFormatMultiEsterAlkylPrefixImpl(const MultiEsterPrefixQuery &q)
         int cnt = kv.second;
         QString piece = base;
         if (cnt > 1) {
-            piece = ((base.contains('(') || base.contains('['))
-                     ? QStringLiteral("bis")
-                     : multiPrefix(cnt)) + base;
+            const bool isComplex = base.contains(QLatin1Char('(')) ||
+                                   base.contains(QLatin1Char('[')) ||
+                                   base.contains(QLatin1Char('{'));
+            const QString mp = multiPrefix(cnt);
+            const QString mult = !isComplex ? mp
+                               : (cnt == 2) ? QStringLiteral("bis")
+                               : (cnt == 3) ? QStringLiteral("tris")
+                                            : (mp.isEmpty() ? QString() : (mp + QStringLiteral("kis")));
+            piece = mult + base;
         }
         parts.push_back({alphabetizationKey(base).toLower(), piece});
     }

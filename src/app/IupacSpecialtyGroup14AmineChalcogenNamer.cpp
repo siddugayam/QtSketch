@@ -353,14 +353,11 @@ bool tryNameSOrganylSelenonothioate(const SpecialtyNamerContext &ctx, IupacResul
     indigoRemoveAtoms(probe, static_cast<int>(rmIdx.size()), rmIdx.data());
     indigoResetAtom(aHandle, "S");
     const int ohHandle = indigoAddAtom(probe, "O");
-    if (ohHandle < 0) {
-        indigoFree(aHandle);
-        indigoFree(probe);
-        return false;
-    }
-    indigoAddBond(aHandle, ohHandle, 1);
-    indigoFree(ohHandle);
+    const int bh = (ohHandle >= 0) ? indigoAddBond(aHandle, ohHandle, 1) : -1;
+    if (bh >= 0) indigoFree(bh);
+    if (ohHandle >= 0) indigoFree(ohHandle);
     indigoFree(aHandle);
+    if (bh < 0) { indigoFree(probe); return false; }
     compactIndigoMol(probe);
     indigoAromatize(probe);
     const IupacResult baseRes = IupacNamer::generateName(probe);

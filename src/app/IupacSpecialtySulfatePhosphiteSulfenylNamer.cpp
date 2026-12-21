@@ -188,15 +188,14 @@ QString buildProxyOxoParent(int mol, const Graph &g, int anchorNode, const std::
     if (probe < 0) return QString();
     const int aHandle = indigoGetAtom(probe, g.nodes[anchorNode].indigoIdx);
     if (aHandle < 0) { indigoFree(probe); return QString(); }
-    std::sort(remIndigo.begin(), remIndigo.end());
-    if (!remIndigo.empty()) indigoRemoveAtoms(probe, static_cast<int>(remIndigo.size()), remIndigo.data());
+    if (!specRemoveAtomsWithExplicitH(probe, remIndigo)) { indigoFree(aHandle); indigoFree(probe); return QString(); }
     if (mode == 1) { indigoResetAtom(aHandle, "S"); indigoSetCharge(aHandle, 0); }
     auto addBonded = [&](const char *sym, int ord) {
         const int h = indigoAddAtom(probe, sym);
-        if (h < 0) return false;
-        indigoAddBond(aHandle, h, ord);
-        indigoFree(h);
-        return true;
+        const int bh = (h >= 0) ? indigoAddBond(aHandle, h, ord) : -1;
+        if (bh >= 0) indigoFree(bh);
+        if (h >= 0) indigoFree(h);
+        return bh >= 0;
     };
     const bool ok = (mode == 0) ? addBonded("O", 1)
                   : (mode == 1) ? (addBonded("O", 2) && addBonded("O", 2) && addBonded("O", 1))

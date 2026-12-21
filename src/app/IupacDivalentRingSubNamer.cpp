@@ -332,25 +332,20 @@ QString iupacNameMonocyclicRingAsDivalentSubstituentImpl(const DivalentRingSubQu
             if (a.indicatedH != b.indicatedH) return a.indicatedH < b.indicatedH;
             if (a.hydroLocants != b.hydroLocants) return a.hydroLocants < b.hydroLocants;
             if (a.sortedSubLocants != b.sortedSubLocants) return a.sortedSubLocants < b.sortedSubLocants;
-            if (!a.namedSubstituents.empty() && !b.namedSubstituents.empty()) {
-                auto firstAlpha = [](const std::vector<std::pair<QString, int>> &ns) {
-                    return std::min_element(ns.begin(), ns.end(), [](const auto &x, const auto &y) {
-                        return alphabetizationKey(x.first).toLower() < alphabetizationKey(y.first).toLower();
-                    })->first;
-                };
-                QString ak = firstAlpha(a.namedSubstituents);
-                auto minFor = [&](const std::vector<std::pair<QString, int>> &ns) {
-                    int m = INT_MAX;
-                    for (const auto &p : ns) if (p.first == ak) m = std::min(m, p.second);
-                    return m;
-                };
-                int al = minFor(a.namedSubstituents), bl = minFor(b.namedSubstituents);
-                if (al != bl) return al < bl;
+            if (!a.namedSubstituents.empty() || !b.namedSubstituents.empty()) {
+                const auto aConst = buildConstitutionalAlphabeticalLocantKey(a.namedSubstituents);
+                const auto bConst = buildConstitutionalAlphabeticalLocantKey(b.namedSubstituents);
+                if (aConst != bConst) return aConst < bConst;
             }
             if (!stereoByGraphId.empty()) {
                 const auto aSt = buildAtomListStereoKey(a.ringChain, stereoByGraphId);
                 const auto bSt = buildAtomListStereoKey(b.ringChain, stereoByGraphId);
                 if (aSt != bSt) return aSt < bSt;
+            }
+            if (!a.namedSubstituents.empty() || !b.namedSubstituents.empty()) {
+                const auto aKey = buildAlphabeticalLocantKey(a.namedSubstituents);
+                const auto bKey = buildAlphabeticalLocantKey(b.namedSubstituents);
+                if (aKey != bKey) return aKey < bKey;
             }
             return false;
         });

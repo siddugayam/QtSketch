@@ -10466,7 +10466,7 @@ int main() {
             {"WS4_DOXYCYCLINE", "C[C@@H]1[C@@H]2C(=C([C@]3([C@@H]([C@H]2O)[C@H](N(C)C)C(O)=C(C(=O)N)C3=O)O)O)C(=O)c2c1cccc2O",
              "(4S,4aR,5S,5aR,6R,12aS)-4-dimethylamino-3,5,10,12,12a-pentahydroxy-6-methyl-1,11-dioxo-1,4,4a,5,5a,6,11,12a-octahydrotetracene-2-carboxamide"},
             {"WS4_IRBESARTAN", "CCCCC1=NC2(CCCC2)C(=O)N1Cc1ccc(-c2ccccc2-c2nnnn2)cc1",
-             "2-butyl-3-({4-[2-(1,2,3,4-tetrazol-5-yl)phenyl]phenyl}methyl)-1,3-diazaspiro[4.4]non-1-ene-4-one"},
+             "2-butyl-3-({4-[2-(1,2,3,4-tetrazol-5-yl)phenyl]phenyl}methyl)-1,3-diazaspiro[4.4]non-1-en-4-one"},
             {"WS4_TESTOLACTONE", "C[C@]12CC[C@H]3[C@@H](CCC4=CC(=O)C=C[C@]34C)[C@@H]1CCC(=O)O2",
              "(1R,2S,7S,10S,11R)-7,11-dimethyl-6-oxatetracyclo[8.8.0.0^{2,7}.0^{11,16}]octadeca-12,15-diene-5,14-dione"},
             {"WS4_CARBENOXOLONE", "CC1([C@H]2[C@]([C@@H]3[C@](CC2)(C)[C@@]2(C)C([C@H]4[C@](CC2)(C)CC[C@@](C(O)=O)(C)C4)=CC3=O)(C)CC[C@@H]1OC(CCC(O)=O)=O)C",
@@ -12223,10 +12223,10 @@ int main() {
              "3-(2-hydroxy-3-{2-[(Z)-1-(3,4-dimethylphenyl)-3-methyl-5-oxo-4,5-dihydropyrazol-4-ylidene]hydrazin-1-yl}phenyl)benzenecarboxylic acid"},
             {"WS7_P8 EVANS BLUE",
              R"(Cc1c(/N=N/c2c(O)c3c(c(cc(c3N)S([O-])(=O)=O)S([O-])(=O)=O)cc2)ccc(-c2cc(C)c(/N=N/c3c(O)c4c(c(cc(c4N)S([O-])(=O)=O)S([O-])(=O)=O)cc3)cc2)c1)",
-             "6,6'-{3,3'-dimethyl-[1,1'-biphenyl]-4,4'-diyl}bis[(E)-diazene-2,1-diyl]bis(4-amino-5-hydroxynaphthalene-1,3-disulfonate)(4-)"},
+             "6,6'-({3,3'-dimethyl-[1,1'-biphenyl]-4,4'-diyl}bis[(E)-diazene-2,1-diyl])bis(4-amino-5-hydroxynaphthalene-1,3-disulfonate)(4-)"},
             {"WS7_P8 TRYPAN BLUE",
              R"(Cc1c(/N=N/c2c(O)c3c(cc(cc3N)S([O-])(=O)=O)cc2S([O-])(=O)=O)ccc(-c2cc(C)c(/N=N/c3c(O)c4c(cc(cc4N)S([O-])(=O)=O)cc3S([O-])(=O)=O)cc2)c1)",
-             "6,6'-{3,3'-dimethyl-[1,1'-biphenyl]-4,4'-diyl}bis[(E)-diazene-2,1-diyl]bis(4-amino-5-hydroxynaphthalene-2,7-disulfonate)(4-)"},
+             "6,6'-({3,3'-dimethyl-[1,1'-biphenyl]-4,4'-diyl}bis[(E)-diazene-2,1-diyl])bis(4-amino-5-hydroxynaphthalene-2,7-disulfonate)(4-)"},
             {"WS7_P8 IXAZOMIB CITRATE",
              R"(CC(C[C@@H](B1OC(CC(O)=O)(CC(O)=O)C(=O)O1)NC(CNC(c1c(Cl)ccc(Cl)c1)=O)=O)C)",
              "2,2'-{2-[(1R)-1-[((2,5-dichlorobenzamido)methyl)carbonylamino]-3-methylbutyl]-5-oxo-1,3,2-dioxaborolane-4,4-diyl}bis(ethanoic acid)"},
@@ -12679,10 +12679,10 @@ int main() {
         static const Ws3P9Case ws3Phase9Cases[] = {
             {"WS3_P9 VANCOMYCIN",
              R"(CN[C@@H](C(N[C@@H]1[C@H](O)c2cc(Cl)c(cc2)Oc2c(O[C@H]3[C@H](O[C@@H]4O[C@@H](C)[C@@H](O)[C@](N)(C)C4)[C@@H](O)[C@H](O)[C@@H](CO)O3)c3cc(c2)[C@H](C(N[C@@H]2c4ccc(O)c(c4)-c4c(cc(cc4O)O)[C@@H](C(O)=O)NC(=O)[C@H]([C@@H](c4cc(Cl)c(O3)cc4)O)NC2=O)=O)NC(=O)[C@H](CC(=O)N)NC1=O)=O)CC(C)C)",
-             "(1S,2R,18R,19R,22S,25R,28R,40S)-22-(2-amino-2-oxoethyl)-15,49-dichloro-2,18,32,35,37-pentahydroxy-19-[((1R)-3-methyl-1-methylaminobutyl)carbonylamino]-20,23,26,42,44-pentaoxo-48-((2S,3R,4S,5S,6R)-3-{[(2S,4S,5S,6S)-4-amino-5-hydroxy-4,6-dimethyloxan-2-yl]oxy}-4,5-dihydroxy-6-(hydroxymethyl)oxan-2-yl)oxy-7,13-dioxa-21,24,27,41,43-pentaazaoctacyclo[26.14.2.2^{3,6}.2^{14,17}.1^{8,12}.1^{29,33}.0^{10,25}.0^{34,39}]pentaconta-3,5,8(48),9,11,14,16,29(45),30,32,34,36,38,46,49-pentadecaene-40-carboxylic acid"},
+             "(1S,2R,18R,19R,22S,25R,28R,40S)-22-(2-amino-2-oxoethyl)-5,15-dichloro-2,18,32,35,37-pentahydroxy-19-[((1R)-3-methyl-1-methylaminobutyl)carbonylamino]-20,23,26,42,44-pentaoxo-48-((2S,3R,4S,5S,6R)-3-{[(2S,4S,5S,6S)-4-amino-5-hydroxy-4,6-dimethyloxan-2-yl]oxy}-4,5-dihydroxy-6-(hydroxymethyl)oxan-2-yl)oxy-7,13-dioxa-21,24,27,41,43-pentaazaoctacyclo[26.14.2.2^{3,6}.2^{14,17}.1^{8,12}.1^{29,33}.0^{10,25}.0^{34,39}]pentaconta-3,5,8(48),9,11,14,16,29(45),30,32,34,36,38,46,49-pentadecaene-40-carboxylic acid"},
             {"WS3_P9 ORITAVANCIN",
              R"(CN[C@@H](C(N[C@@H]1[C@H](O)c2cc(Cl)c(cc2)Oc2c(O[C@H]3[C@H](O[C@@H]4O[C@@H](C)[C@H](O)[C@](NCc5ccc(-c6ccc(Cl)cc6)cc5)(C)C4)[C@@H](O)[C@H](O)[C@@H](CO)O3)c3cc(c2)[C@H](C(N[C@@H]2c4ccc(O)c(c4)-c4c(cc(cc4O)O)[C@@H](C(O)=O)NC(=O)[C@H]([C@@H](c4cc(Cl)c(O3)cc4)O[C@@H]3O[C@@H](C)[C@H](O)[C@](N)(C)C3)NC2=O)=O)NC(=O)[C@H](CC(=O)N)NC1=O)=O)CC(C)C)",
-             "(1S,2R,18R,19R,22S,25R,28R,40S)-22-(2-amino-2-oxoethyl)-2-{[(2R,4S,5R,6S)-4-amino-5-hydroxy-4,6-dimethyloxan-2-yl]oxy}-15,49-dichloro-48-((2S,3R,4S,5S,6R)-4,5-dihydroxy-6-(hydroxymethyl)-3-[((2S,4S,5R,6S)-4-{{[4-(4-chlorophenyl)phenyl]methyl}amino}-5-hydroxy-4,6-dimethyloxan-2-yl)oxy]oxan-2-yl)oxy-18,32,35,37-tetrahydroxy-19-[((1R)-3-methyl-1-methylaminobutyl)carbonylamino]-20,23,26,42,44-pentaoxo-7,13-dioxa-21,24,27,41,43-pentaazaoctacyclo[26.14.2.2^{3,6}.2^{14,17}.1^{8,12}.1^{29,33}.0^{10,25}.0^{34,39}]pentaconta-3,5,8(48),9,11,14,16,29(45),30,32,34,36,38,46,49-pentadecaene-40-carboxylic acid"},
+             "(1S,2R,18R,19R,22S,25R,28R,40S)-22-(2-amino-2-oxoethyl)-2-{[(2R,4S,5R,6S)-4-amino-5-hydroxy-4,6-dimethyloxan-2-yl]oxy}-5,15-dichloro-48-((2S,3R,4S,5S,6R)-4,5-dihydroxy-6-(hydroxymethyl)-3-[((2S,4S,5R,6S)-4-{{[4-(4-chlorophenyl)phenyl]methyl}amino}-5-hydroxy-4,6-dimethyloxan-2-yl)oxy]oxan-2-yl)oxy-18,32,35,37-tetrahydroxy-19-[((1R)-3-methyl-1-methylaminobutyl)carbonylamino]-20,23,26,42,44-pentaoxo-7,13-dioxa-21,24,27,41,43-pentaazaoctacyclo[26.14.2.2^{3,6}.2^{14,17}.1^{8,12}.1^{29,33}.0^{10,25}.0^{34,39}]pentaconta-3,5,8(48),9,11,14,16,29(45),30,32,34,36,38,46,49-pentadecaene-40-carboxylic acid"},
         };
         for (const auto &c : ws3Phase9Cases) {
             int m = indigoLoadMoleculeFromString(c.smiles);
@@ -20377,6 +20377,197 @@ int main() {
             } else {
                 std::cout << "[FAIL] PR25_SWEEP D44_LOCANT_ISOLATION: ok=" << res.success
                           << " size=" << locants.size() << " name=" << res.name.toStdString() << "\n";
+                failed++;
+            }
+        }
+    }
+
+    // PR25_2PASS: regression tests for CodeRabbit 2-pass review findings (40 fixes)
+    {
+        struct Case { const char *label; const char *smiles; const char *expected; };
+        const Case posCases[] = {
+            {"P1_M03 SULFONYL_INT", "C[C@H](S(=O)(=O)Cl)CC", "(2S)-butane-2-sulfonyl chloride"},
+            {"P1_M04 AZO_E", "C/N=N/C", "(E)-dimethyldiazene"},
+            {"P1_M04 NITROSAMINE_S", "O=NN(C)[C@H](C)CC", "methyl(1R)-1-methylpropylnitrous amide"},
+            {"P1_M05 BIGUANIDE_CHIRAL", "CCCCCNC(=N)NC(=N)N[C@H](C)CC", "N-(N-{[(1R)-1-methylpropyl]carbamimidoyl}carbamimidoyl)pentan-1-amine"},
+            {"P1_M06 ACYL_ISOCYANATE", "O=C=NC(=O)CCC1CCC2CC12", "3-(bicyclo[3.1.0]hexan-2-yl)propanoyl isocyanate"},
+            {"P1_M07 GEM_HAL_ISO", "C[N+](C)(C)CC(=O)CC(Cl)(Cl)[35Cl]", "4-[35Cl]chloro-4,4-dichloro-1-(trimethylazaniumyl)butan-2-one"},
+            {"P2_M02 ONIUM_4ME_PIP", "C[N+]1(CCc2ccccc2)CCC(C)CC1", "[2-(1,4-dimethylpiperidin-1-ium-1-yl)ethyl]benzene"},
+            {"P2_M03 TRIAMINE_12", "CNCC(NC)CN", "N^{1},N^{2}-dimethylpropane-1,2,3-triamine"},
+            {"P2_M03 TRIAMINE_13", "CNCC(N)CNC", "N^{1},N^{3}-dimethylpropane-1,2,3-triamine"},
+            {"P2_M04 SALT_37CL", "[NH4+].[37Cl-]", "ammonium [37Cl]chloride"},
+            {"P2_M04 SALT_15N", "[15NH4+].[Cl-]", "[15N]ammonium chloride"},
+            {"P2_M04 SALT_23NA_AC", "[23Na+].CC(=O)[O-]", "[23Na]sodium ethanoate"},
+            {"P2_A02 SALT_HCL_ORDER", "[H]Cl.CN", "methanamine hydrochloride"},
+            {"P1_m02 BIPHENYL_TIE", "OC(=O)c1ccc(Oc2cc(CCF)c(-c3c(Cl)cc(Oc4ccc(C(=O)O)cc4)cc3CCF)c(Cl)c2)cc1",
+             "4,4'-({2,2'-dichloro-6,6'-bis(2-fluoroethyl)-[1,1'-biphenyl]-4,4'-diyl}bis(oxy))bis(benzenecarboxylic acid)"},
+            {"P1_m03 CYCLODEC_TIE", "OC(=O)CC1C(Br)C(C)CCC(CC(=O)O)CCC(Cl)C1Br",
+             "2,2'-(2,10-dibromo-3-chloro-9-methylcyclodecane-1,6-diyl)bis(ethanoic acid)"},
+            {"P1_m04 SULFONIC_OVER_OH", "OCS(=O)(=O)O", "hydroxymethanesulfonic acid"},
+            {"P1_m04 SULFONIC_OVER_NH2", "NCS(=O)(=O)O", "aminomethanesulfonic acid"},
+            {"P1_m05 TETRAKIS_PYR", "CC(F)c1c(C(C)F)c[n+](CCc2ccc(N)cc2)c(C(C)F)c1C(C)F",
+             "4-[2-(2,3,4,5-tetrakis(1-fluoroethyl)pyridin-1-ium-1-yl)ethyl]aniline"},
+            {"P1_m06 OXEPINE_TRIFURO", "O1C2=C(C=CO2)C2=C(C=CO2)C2=C1C=CO2", "trifuro[b,d,f]oxepine"},
+            {"P1_m08 BRANCH_ORDER", "C1=COC2=C1C1=C(C=CS1)C1=C(C=CS1)N2", "7H-furo[2,3-b]dithieno[2,3-d,2,3-f]azepine"},
+            {"P1_m09 LINEAR_N4_EXTRA", "Oc1cccc2nc3nc4cc(C(=O)O)c(C(=O)O)cc4nc3nc12",
+             "1-hydroxybenzo[b]benzo[2',3':5,6]pyrazino[2,3-e]pyrazine-5,6-dicarboxylic acid"},
+            {"P1_m11 IMINIUM_6RING", "OCC1=[N+](C)CC(C2CCCN2)CC1",
+             "[1-methyl-5-(pyrrolidin-2-yl)3,4,5,6-tetrahydropyridin-1-ium-2-yl]methanol"},
+            {"P2_A01 TRIS_ESTER", "CC(C)OC(=O)c1cc(C(=O)OC(C)C)cc(C(=O)OC(C)C)c1",
+             "tris(1-methylethyl) benzene-1,3,5-tricarboxylate"},
+            {"P2_A03 LARGE_HETER_EZ_A", "O=C(O)c1ccc(C2CC/C=C/CNC/C=C\\CC2)cc1",
+             "4-[(3Z,10E)-1-azacyclododeca-3,10-dien-7-yl]benzenecarboxylic acid"},
+            {"P2_A03 LARGE_HETER_EZ_B", "O=C(O)c1ccc(C2CC/C=C\\CNC/C=C/CC2)cc1",
+             "4-[(3Z,10E)-1-azacyclododeca-3,10-dien-7-yl]benzenecarboxylic acid"},
+            {"P2_A04 DISPIRO_ATTACH", "O=C(O)c1ccc(C2CC=CC23CC4(CCCCC4)CC3)cc1",
+             "4-(dispiro[4.1.5.2]tetradec-3-en-1-yl)benzenecarboxylic acid"},
+            {"P2_A05 DISPIRO_DIEN_YNE", "O=C(O)c1ccc(C2C=CC=CC23CC4(CC#CCC4)C3)cc1",
+             "4-(dispiro[5.1.5.1]tetradeca-2,4-dien-10-yn-1-yl)benzenecarboxylic acid"},
+            {"P2_A06 SPIRO_OL", "OC1(c2ccccc2)CCC2(CCCCC2)C1", "2-phenylspiro[4.5]decan-2-ol"},
+            {"P2_A08 ADAMANT_ORDER_A", "ClC12CC3CC(CC(C1)(Br)C3)C2", "1-bromo-3-chloroadamantane"},
+            {"P2_A08 ADAMANT_ORDER_B", "BrC12CC3CC(CC(C1)(Cl)C3)C2", "1-bromo-3-chloroadamantane"},
+            {"P2_A09 VB_NUM_KEY", "N#CC12C(Cl)CC3CCC1(Br)CCC3CC2F",
+             "7-bromo-2-chloro-12-fluorotricyclo[5.5.0.0^{4,10}]dodecane-1-carbonitrile"},
+            {"P2_A10 PHOSPHO_ORDER_A", "O=P(F)(Oc1ccccc1Cl)Oc1cccc(Cl)c1", "2-chlorophenyl 3-chlorophenyl phosphorofluoridate"},
+            {"P2_A10 PHOSPHO_ORDER_B", "O=P(F)(Oc1cccc(Cl)c1)Oc1ccccc1Cl", "2-chlorophenyl 3-chlorophenyl phosphorofluoridate"},
+            {"P2_A13 EXPLICIT_H_SULFIN", "CS(=O)SC([H])([H])[H]", "S-methyl methanesulfinothioate"},
+            {"P2_A13 EXPLICIT_H_OXIME", "CC(=NOC([H])([H])[H])C", "N-methoxypropan-2-imine"},
+            {"P2_A15 LINKER_WRAP", "O=C(O)c1ccc(Oc2ccc(-c3ccc(Oc4ccc(C(=O)O)cc4)cc3)cc2)cc1",
+             "4,4'-({[1,1'-biphenyl]-4,4'-diyl}bis(oxy))bis(benzenecarboxylic acid)"},
+        };
+        for (const auto &c : posCases) {
+            int m = indigoLoadMoleculeFromString(c.smiles);
+            IupacResult r = (m >= 0) ? IupacNamer::generateName(m) : IupacResult{};
+            if (m >= 0) indigoFree(m);
+            if (r.success && r.name == QString::fromUtf8(c.expected)) {
+                std::cout << "[PASS] PR25_2PASS " << c.label << "\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] PR25_2PASS " << c.label << ": got '" << r.name.toStdString()
+                          << "' ok=" << r.success << " err='" << r.error.toStdString()
+                          << "' expected '" << c.expected << "'\n";
+                failed++;
+            }
+        }
+        const struct { const char *label; const char *smiles; } rejCases[] = {
+            {"P1_M01 DODECA_BOUNDED", "C[C@H](Cl)CC[C@]12[C@@H]3[C@@H]4[C@@H]5[C@H]1[C@@H]6[C@@H]7[C@H]2[C@@H]8[C@@H]3[C@@H]9[C@@H]4[C@@H]%10[C@H]5[C@@H]6[C@@H]%11[C@@H]7[C@@H]8[C@@H]9[C@H]%10%11"},
+            {"P1_M08 DEUT_AMBIG_ACID", "[2H]C([2H])(C)C(=O)O"},
+            {"P1_m11 IMINIUM_6RING_REJ", "C[N+]1=CCC(CC(O)C2CCCN2)CC1"},
+            {"P2_M01 ZWITTER_MISBIND", "[O-]C(=O)CC(N(C)C)CC[N+](C)(CC)CCC"},
+            {"P2_M05 ISOCYANO_CIP_INV", "F[C@H](C[N+]#[C-])CCl"},
+        };
+        for (const auto &c : rejCases) {
+            int m = indigoLoadMoleculeFromString(c.smiles);
+            IupacResult r = (m >= 0) ? IupacNamer::generateName(m) : IupacResult{};
+            if (m >= 0) indigoFree(m);
+            if (!r.success) {
+                std::cout << "[PASS] PR25_2PASS " << c.label << " (rejected)\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] PR25_2PASS " << c.label << ": expected reject, got '" << r.name.toStdString() << "'\n";
+                failed++;
+            }
+        }
+        // P2_M06 + P2_A07 atom locants
+        {
+            const struct { const char *label; const char *smiles; const char *exp; size_t minSize; } locCases[] = {
+                {"P2_M06 PHENAZINE_LOC", "c1ccc2nc3ccccc3nc2c1", "phenazine", 14},
+                {"P2_M06 ME_PHENAZINE_LOC", "Cc1ccc2nc3ccccc3nc2c1", "2-methylphenazine", 14},
+                {"P2_M06 EPOXY_NAPH_LOC", "O1C2C=CC1c3ccccc23", "1,4-dihydro-1,4-epoxynaphthalene", 11},
+                {"P2_A07 DIRECT_PAIR_RETRY_LOC", "O=C(O)Cc1ccc(-c2ccncc2)cc1", "2-[4-(pyridin-4-yl)phenyl]ethanoic acid", 6},
+            };
+            for (const auto &c : locCases) {
+                int m = indigoLoadMoleculeFromString(c.smiles);
+                std::map<int, QString> locs;
+                IupacResult r = (m >= 0) ? IupacNamer::generateNameWithAtomLocants(m, locs) : IupacResult{};
+                if (m >= 0) indigoFree(m);
+                if (r.success && r.name == QString::fromUtf8(c.exp) && locs.size() >= c.minSize) {
+                    std::cout << "[PASS] PR25_2PASS " << c.label << " size=" << locs.size() << "\n";
+                    passed++;
+                } else {
+                    std::cout << "[FAIL] PR25_2PASS " << c.label << " ok=" << r.success
+                              << " size=" << locs.size() << " name='" << r.name.toStdString() << "'\n";
+                    failed++;
+                }
+            }
+        }
+        // P1_M02: 6-ring fused orientation (separate axis bisection from main-row membership)
+        {
+            FusedRingSystemInput fin6;
+            fin6.ringSizes = {6, 6, 6, 6, 6, 6};
+            fin6.fusions = {{0, 1, 0}, {1, 2, 3}, {2, 3, 4}, {3, 4, 2}, {4, 5, 2}};
+            const auto oris6 = computeAllPreferredOrientations(fin6);
+            const char *oriSmiles[] = {
+                "c1ccc2c(c1)ccc1c2ccc2c3ccccc3ccc12",
+                "c1ccc2c(c1)c1ccc3c4ccccc4ccc3c1cc2",
+            };
+            bool oriOk = !oris6.empty() && oris6[0].success &&
+                         oris6[0].ringsInHorizontalRow == 3 &&
+                         std::abs(oris6[0].ringsInUpperRightQuadrant - 3.25) < 1e-6 &&
+                         std::abs(oris6[0].ringsAboveHorizontalRow - 4.0) < 1e-6;
+            if (!oriOk) {
+                std::cout << "[FAIL] PR25_2PASS FUSED_ORIENT_6RING synthetic"
+                          << " empty=" << oris6.empty()
+                          << " ok=" << (oris6.empty() ? false : oris6[0].success)
+                          << " row=" << (oris6.empty() ? -1 : oris6[0].ringsInHorizontalRow)
+                          << " ur=" << (oris6.empty() ? -1.0 : oris6[0].ringsInUpperRightQuadrant)
+                          << " above=" << (oris6.empty() ? -1.0 : oris6[0].ringsAboveHorizontalRow) << "\n";
+            }
+            for (const char *s : oriSmiles) {
+                int m = indigoLoadMoleculeFromString(s);
+                if (m < 0) { oriOk = false; break; }
+                indigoAromatize(m);
+                const FusedRingSystemInput fin = detectFusedRingDirections(m);
+                const auto oris = computeAllPreferredOrientations(fin);
+                indigoFree(m);
+                if (oris.empty() || !oris[0].success || oris[0].ringsInHorizontalRow != 2) {
+                    std::cout << "[FAIL] PR25_2PASS FUSED_ORIENT_5RING " << s
+                              << " empty=" << oris.empty()
+                              << " ok=" << (oris.empty() ? false : oris[0].success)
+                              << " row=" << (oris.empty() ? -1 : oris[0].ringsInHorizontalRow) << "\n";
+                    oriOk = false;
+                }
+            }
+            if (oriOk) {
+                std::cout << "[PASS] PR25_2PASS FUSED_ORIENT_5RING\n";
+                passed++;
+            } else {
+                failed++;
+            }
+        }
+        // P1_m12 / P2_A11 / P2_A12 / P2_A14 zero Indigo bond handle leak check
+        {
+            const char *leakSmiles[] = {
+                "C([2H])([2H])([2H])NC(=O)c1ccccc1",
+                "C([2H])([2H])([2H])Oc1ccc(C(=O)O)cc1",
+                "CS[Se](=O)(=O)C",
+                "C[Se]S(=O)(=O)C",
+                "CC(=O)OOC",
+                "C[Te]Cl",
+                "CC(=O)SC(=O)C",
+                "C[Te]S(=O)(=O)C",
+                "C[Se](=O)(=O)Cl",
+                "CSCl",
+                "C[Te](=O)(=O)O[Te](=O)(=O)C",
+            };
+            // Warm up once, then measure delta
+            for (const char *s : leakSmiles) {
+                int m = indigoLoadMoleculeFromString(s);
+                if (m >= 0) { (void)IupacNamer::generateName(m); indigoFree(m); }
+            }
+            const int refsBefore = indigoCountReferences();
+            for (int rep = 0; rep < 3; ++rep) {
+                for (const char *s : leakSmiles) {
+                    int m = indigoLoadMoleculeFromString(s);
+                    if (m >= 0) { (void)IupacNamer::generateName(m); indigoFree(m); }
+                }
+            }
+            const int refsAfter = indigoCountReferences();
+            if (refsAfter == refsBefore) {
+                std::cout << "[PASS] PR25_2PASS INDIGO_ZERO_LEAK: delta=0\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] PR25_2PASS INDIGO_ZERO_LEAK: before=" << refsBefore << " after=" << refsAfter << "\n";
                 failed++;
             }
         }

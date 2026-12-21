@@ -276,23 +276,31 @@ NSubstituentPrefixResult iupacTryBuildPrincipalNSubPrefixImpl(
         }
     }
 
-    const bool isAcyclicPolyAmine = (winningType == GroupType::AMINE);
+    const bool isPolyAmine = (winningType == GroupType::AMINE);
     const bool isRingPolyAmide = (!ringNodeSet.empty() &&
         (winningType == GroupType::AMIDE || winningType == GroupType::THIOAMIDE ||
          winningType == GroupType::SULFONAMIDE || winningType == GroupType::SULFINAMIDE));
+    if (isPolyAmine && ringNodeSet.empty() && principalCarbons.size() >= 2 && !substitutedGroups.empty() &&
+        parentLocantMap == nullptr) {
+        return out;
+    }
     bool useLocantSuperscript = false;
-    if (parentLocantMap && (isAcyclicPolyAmine || isRingPolyAmide) &&
+    if (parentLocantMap && (isPolyAmine || isRingPolyAmide) &&
         principalCarbons.size() >= 2 && !substitutedGroups.empty()) {
         bool allHaveLoc = true;
         int minPrincipalLocant = INT_MAX;
         for (int pc : principalCarbons) {
-            int pl = resolvePrincipalLocant(pc);
+            const int pl = resolvePrincipalLocant(pc);
             if (pl > 0) minPrincipalLocant = std::min(minPrincipalLocant, pl);
+            else allHaveLoc = false;
         }
         std::set<int> distinctLocs;
         for (const auto &grp : substitutedGroups) {
             if (grp.parentLocant <= 0) { allHaveLoc = false; break; }
             distinctLocs.insert(grp.parentLocant);
+        }
+        if (isPolyAmine && ringNodeSet.empty() && (!allHaveLoc || minPrincipalLocant == INT_MAX)) {
+            return out;
         }
         if (allHaveLoc && minPrincipalLocant < INT_MAX) {
             bool allSameSubs = true;
@@ -302,23 +310,30 @@ NSubstituentPrefixResult iupacTryBuildPrincipalNSubPrefixImpl(
                     break;
                 }
             }
-            if (isAcyclicPolyAmine) {
-                if (substitutedGroups.size() >= 2) {
-                    if (distinctLocs.size() >= 2 && !allSameSubs) {
-                        useLocantSuperscript = true;
-                    }
-                } else if (substitutedGroups[0].parentLocant != minPrincipalLocant) {
-                    useLocantSuperscript = true;
-                }
+            const bool everySiteIdenticallySubstituted =
+                (substitutedGroups.size() == principalCarbons.size() &&
+                 distinctLocs.size() == principalCarbons.size() &&
+                 allSameSubs);
+            if (isPolyAmine && ringNodeSet.empty()) {
+                useLocantSuperscript = (principalCarbons.size() > 2) ||
+                    (substitutedGroups.size() >= 2 ? !everySiteIdenticallySubstituted
+                                                   : (substitutedGroups[0].parentLocant != minPrincipalLocant));
             } else if (isRingPolyAmide) {
-                const bool everySiteIdenticallySubstituted =
-                    (substitutedGroups.size() == principalCarbons.size() &&
-                     distinctLocs.size() == principalCarbons.size() &&
-                     allSameSubs);
                 for (auto &skv : siteSubsByPc) std::sort(skv.second.begin(), skv.second.end());
                 if (!everySiteIdenticallySubstituted &&
                     !parentPrincipalSitesAreEquivalent(PrincipalSiteEquivQuery{
                         g, mol, principalCarbons, ringNodeSet, winningType, allSSSRRings, siteSubsByPc})) {
+                    useLocantSuperscript = true;
+                }
+            } else {
+                for (auto &skv : siteSubsByPc) std::sort(skv.second.begin(), skv.second.end());
+                if (substitutedGroups.size() >= 2) {
+                    if (!everySiteIdenticallySubstituted &&
+                        !parentPrincipalSitesAreEquivalent(PrincipalSiteEquivQuery{
+                            g, mol, principalCarbons, ringNodeSet, winningType, allSSSRRings, siteSubsByPc})) {
+                        useLocantSuperscript = true;
+                    }
+                } else if (substitutedGroups[0].parentLocant != minPrincipalLocant) {
                     useLocantSuperscript = true;
                 }
             }

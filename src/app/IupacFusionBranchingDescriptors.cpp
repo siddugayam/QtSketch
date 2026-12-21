@@ -8,18 +8,18 @@
 
 namespace iupac_fusion {
 
-static char sideLetterForPair(int loc1, int loc2) {
+static char sideLetterForPair(int loc1, int loc2, int ringSize = 6) {
     if (loc1 > loc2) std::swap(loc1, loc2);
-    if (loc1 == 1 && loc2 == 2) return 'a';
-    if (loc1 == 2 && loc2 == 3) return 'b';
-    if (loc1 == 3 && loc2 == 4) return 'c';
-    if (loc1 == 4 && loc2 == 5) return 'd';
-    if (loc1 == 5 && loc2 == 6) return 'e';
-    if (loc1 == 6 && loc2 == 1) return 'f';
+    if (ringSize >= 3 && ringSize <= 7) {
+        if (loc1 >= 1 && loc2 <= ringSize && loc2 - loc1 == 1) return static_cast<char>('a' + loc1 - 1);
+        if (loc1 == 1 && loc2 == ringSize) return static_cast<char>('a' + ringSize - 1);
+        return '?';
+    }
+    if (loc1 >= 1 && loc2 <= 6 && loc2 - loc1 == 1) return static_cast<char>('a' + loc1 - 1);
     return '?';
 }
 
-static char sideLetterFromLocants(const QString &loc1, const QString &loc2) {
+static char sideLetterFromLocants(const QString &loc1, const QString &loc2, int ringSize = 6) {
     QString num1, num2;
     for (QChar c : loc1) { if (c.isDigit()) num1 += c; else break; }
     for (QChar c : loc2) { if (c.isDigit()) num2 += c; else break; }
@@ -27,7 +27,7 @@ static char sideLetterFromLocants(const QString &loc1, const QString &loc2) {
     bool ok1 = false, ok2 = false;
     int n1 = num1.toInt(&ok1), n2 = num2.toInt(&ok2);
     if (!ok1 || !ok2) return '?';
-    return sideLetterForPair(n1, n2);
+    return sideLetterForPair(n1, n2, ringSize);
 }
 
 static IntVecVec buildBranchingRingNumberingCands(const Graph &g, const BranchingFusionState &st, int rIdx, bool includeGeneralHeterocycle = true) {
@@ -271,15 +271,16 @@ bool buildBranchingAttachedDescriptors(const FusionChainQuery &q, BranchingFusio
     }
 
     auto letterForAtoms = [](const std::vector<int> &cyc, int a0, int a1) -> char {
+        const int rSz = static_cast<int>(cyc.size());
         int pos0 = -1, pos1 = -1;
-        for (int i = 0; i < static_cast<int>(cyc.size()); ++i) {
+        for (int i = 0; i < rSz; ++i) {
             if (cyc[i] == a0) pos0 = i;
             if (cyc[i] == a1) pos1 = i;
         }
         if (pos0 == -1 || pos1 == -1) return '?';
-        int p0 = std::min(pos0, pos1), p1 = std::max(pos0, pos1);
-        if (p1 - p0 == 1) return sideLetterForPair(p0 + 1, p1 + 1);
-        if (p1 - p0 == static_cast<int>(cyc.size()) - 1) return sideLetterForPair(static_cast<int>(cyc.size()), 1);
+        const int p0 = std::min(pos0, pos1), p1 = std::max(pos0, pos1);
+        if (p1 - p0 == 1) return sideLetterForPair(p0 + 1, p1 + 1, rSz);
+        if (p1 - p0 == rSz - 1) return sideLetterForPair(1, rSz, rSz);
         return '?';
     };
 
@@ -380,7 +381,7 @@ bool buildBranchingAttachedDescriptors(const FusionChainQuery &q, BranchingFusio
                         char letter = letterForAtoms(cand, fusionAtoms[0], fusionAtoms[1]);
                         if (letter != '?' && (sideLetter == '?' || letter < sideLetter)) sideLetter = letter;
                     }
-                    if (sideLetter == '?') sideLetter = sideLetterFromLocants(loc1, loc2);
+                    if (sideLetter == '?') sideLetter = sideLetterFromLocants(loc1, loc2, static_cast<int>(st.cyclesN_d[treeParent].size()));
                 }
             }
 

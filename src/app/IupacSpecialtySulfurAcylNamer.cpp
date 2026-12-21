@@ -101,13 +101,7 @@ QString buildProxyParentName(int mol,
     if (probe < 0) return QString();
     const int aHandle = indigoGetAtom(probe, g.nodes[anchorNode].indigoIdx);
     if (aHandle < 0) { indigoFree(probe); return QString(); }
-    std::sort(remIndigo.begin(), remIndigo.end());
-    if (!remIndigo.empty() &&
-        indigoRemoveAtoms(probe, static_cast<int>(remIndigo.size()), remIndigo.data()) < 0) {
-        indigoFree(aHandle);
-        indigoFree(probe);
-        return QString();
-    }
+    if (!specRemoveAtomsWithExplicitH(probe, remIndigo)) { indigoFree(aHandle); indigoFree(probe); return QString(); }
     const int newO = indigoAddAtom(probe, "O");
     const int newN = asAmide ? indigoAddAtom(probe, "N") : -1;
     const int bO = (newO >= 0) ? indigoAddBond(aHandle, newO, asAmide ? 2 : 1) : -1;

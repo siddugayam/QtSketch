@@ -130,15 +130,31 @@ void iupacTryMultiCompTwoRingFusedAndSpiro(const FusedRuntimeEnv &env, MultiComp
 
                                                 if (suffixTypeSupported) {
                                                     std::set<int> principalCarbons;
+                                                    std::set<int> principalExocyclicAtomsSpiro;
                                                     if (winningType != GroupType::NONE) {
+                                                        const int targetZ = (winningType == GroupType::ALCOHOL || winningType == GroupType::KETONE) ? 8
+                                                                          : (winningType == GroupType::THIONE) ? 16 : 7;
+                                                        const int targetOrd = (winningType == GroupType::KETONE || winningType == GroupType::THIONE) ? 2 : 1;
                                                         for (const auto &pair : fgcSpiro.carbonGroup) {
-                                                            if (pair.second == winningType && spiroSystemNodes.count(pair.first)) principalCarbons.insert(pair.first);
+                                                            if (pair.second != winningType || !spiroSystemNodes.count(pair.first)) continue;
+                                                            principalCarbons.insert(pair.first);
+                                                            for (size_t k = 0; k < g.nodes[pair.first].neighbors.size(); ++k) {
+                                                                const int nei = g.nodes[pair.first].neighbors[k];
+                                                                const int ord = g.nodes[pair.first].bondOrders[k];
+                                                                if (spiroSystemNodes.count(nei) || g.nodes[nei].atomicNumber != targetZ || ord != targetOrd) continue;
+                                                                const bool hasOtherHeavy = std::any_of(
+                                                                    g.nodes[nei].neighbors.begin(), g.nodes[nei].neighbors.end(),
+                                                                    [&](int nn) { return nn != pair.first && g.nodes[nn].atomicNumber > 1; });
+                                                                if (!hasOtherHeavy) principalExocyclicAtomsSpiro.insert(nei);
+                                                            }
                                                         }
                                                     }
 
                                                     std::vector<int> pLocants;
-                                                    bool suffixOk = true;
+                                                    bool suffixOk = (winningType == GroupType::NONE) ||
+                                                                    !checkPrincipalHeteroatomsUnsubstituted(g, principalCarbons, winningType, spiroSystemNodes).hasError;
                                                     for (int pc : principalCarbons) {
+                                                        if (!suffixOk) break;
                                                         auto it = spiroResult.locantMap.find(pc);
                                                         if (it == spiroResult.locantMap.end()) { suffixOk = false; break; }
                                                         bool okIntP = false;
@@ -149,6 +165,7 @@ void iupacTryMultiCompTwoRingFusedAndSpiro(const FusedRuntimeEnv &env, MultiComp
                                                     std::sort(pLocants.begin(), pLocants.end());
 
                                                     QString suffixSpiro;
+                                                    bool elideSpiroE = false;
                                                     if (suffixOk && winningType != GroupType::NONE && !pLocants.empty()) {
                                                         int pCount = static_cast<int>(pLocants.size());
                                                         QString bareSuffix;
@@ -156,6 +173,7 @@ void iupacTryMultiCompTwoRingFusedAndSpiro(const FusedRuntimeEnv &env, MultiComp
                                                         else if (winningType == GroupType::THIONE) bareSuffix = ((pCount == 1) ? "" : multiPrefix(pCount)) + "thione";
                                                         else if (winningType == GroupType::ALCOHOL) bareSuffix = ((pCount == 1) ? "" : multiPrefix(pCount)) + "ol";
                                                         else if (winningType == GroupType::AMINE) bareSuffix = ((pCount == 1) ? "" : multiPrefix(pCount)) + "amine";
+                                                        elideSpiroE = !bareSuffix.isEmpty() && isVowel(bareSuffix[0]);
                                                         QStringList locStrs;
                                                         for (int l : pLocants) locStrs.append(QString::number(l));
                                                         suffixSpiro = "-" + locStrs.join(",") + "-" + bareSuffix;
@@ -198,7 +216,7 @@ void iupacTryMultiCompTwoRingFusedAndSpiro(const FusedRuntimeEnv &env, MultiComp
                                                                 int order = g.nodes[n].bondOrders[j];
                                                                 if (spiroSystemNodes.count(nei)) continue;
                                                                 if (g.nodes[nei].atomicNumber == 1) continue;
-                                                                if (extraIsoNodes.count(nei)) continue;
+                                                                if (extraIsoNodes.count(nei) || principalExocyclicAtomsSpiro.count(nei)) continue;
                                                                 if (principalCarbons.count(n) && order >= 2) continue;
 
                                                                 QString subName = nameBranchGraph({g, nei, n, allSSSRRings, spiroSystemNodes, {}, nullptr, mol});
@@ -263,9 +281,11 @@ void iupacTryMultiCompTwoRingFusedAndSpiro(const FusedRuntimeEnv &env, MultiComp
                                                                 prefixPartSpiro = pStrs.join("-");
                                                             }
 
+                                                            QString baseStemSpiro = spiroResult.baseStemName;
+                                                            if (elideSpiroE && baseStemSpiro.endsWith(QLatin1Char('e'))) baseStemSpiro.chop(1);
                                                             mcSuccess = true;
-                                                            QString sepSpiro = (!prefixPartSpiro.isEmpty() && !spiroResult.baseStemName.isEmpty() && spiroResult.baseStemName[0].isDigit()) ? "-" : "";
-                                                            mcName = prefixPartSpiro + sepSpiro + spiroResult.baseStemName + suffixSpiro;
+                                                            QString sepSpiro = (!prefixPartSpiro.isEmpty() && !baseStemSpiro.isEmpty() && baseStemSpiro[0].isDigit()) ? "-" : "";
+                                                            mcName = prefixPartSpiro + sepSpiro + baseStemSpiro + suffixSpiro;
                                                         }
                                                     }
                                                 }

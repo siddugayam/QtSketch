@@ -146,15 +146,15 @@ QString buildHalfSulfonicProxy(int mol, const Graph &g, int centerNode, const st
     if (aHandle < 0) { indigoFree(probe); return QString(); }
     std::vector<int> rmIdx;
     std::transform(rmSet.begin(), rmSet.end(), std::back_inserter(rmIdx), [&g](int u) { return g.nodes[u].indigoIdx; });
-    std::sort(rmIdx.begin(), rmIdx.end());
-    indigoRemoveAtoms(probe, static_cast<int>(rmIdx.size()), rmIdx.data());
+    if (!specRemoveAtomsWithExplicitH(probe, rmIdx)) { indigoFree(aHandle); indigoFree(probe); return QString(); }
     indigoResetAtom(aHandle, "S");
     indigoSetCharge(aHandle, 0);
     const int oh = indigoAddAtom(probe, "O");
-    if (oh < 0) { indigoFree(aHandle); indigoFree(probe); return QString(); }
-    indigoAddBond(aHandle, oh, 1);
-    indigoFree(oh);
+    const int bh = (oh >= 0) ? indigoAddBond(aHandle, oh, 1) : -1;
+    if (bh >= 0) indigoFree(bh);
+    if (oh >= 0) indigoFree(oh);
     indigoFree(aHandle);
+    if (bh < 0) { indigoFree(probe); return QString(); }
     compactIndigoMol(probe);
     indigoAromatize(probe);
     const IupacResult res = IupacNamer::generateName(probe);

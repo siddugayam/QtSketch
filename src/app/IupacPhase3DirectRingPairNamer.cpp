@@ -124,17 +124,19 @@ std::optional<IupacResult> iupacTryNamePhase3DirectEligiblePair(const FusedRunti
                 const auto &sr2 = ws.sr2;
                 if (ring1Eligible && !ring2Eligible) {
                     ensureStereo();
-                    AtomLocantTrialGuard locTrial(mol);
-                    p2.phase2ForcedHandledStereoIds.clear();
-                    p2.phase2ForcedHandledBranchBonds.clear();
-                    QString subName = nameRingAsSubstituent({g, ring2Nodes, attach2, attach1, allSSSRRings, ring1Nodes, stereoByGraphId, &p2.phase2ForcedHandledStereoIds, carbonSulfonamide, carbonSulfinamide, nullptr, mol, directPairBondCIP, &p2.phase2ForcedHandledBranchBonds});
-                    if (wrapDirectPairAttachment(subName, interOrder, attach1, attach2, p2.phase2ForcedHandledBranchBonds)) {
-                        p2.phase2ForcedRingNodeSet = ring1Nodes;
-                        p2.phase2ForcedRingSubstituentNames[{attach1, attach2}] = subName;
-                        p2.phase2ForcedRingSubstituentNames[{attach2, attach1}] = subName;
-                        IupacResult r = namePhase2Monocyclic();
-                        p2.phase2ForcedRingNodeSet.clear();
-                        if (r.success) { locTrial.commit(); return r; }
+                    {
+                        AtomLocantTrialGuard locTrial(mol);
+                        p2.phase2ForcedHandledStereoIds.clear();
+                        p2.phase2ForcedHandledBranchBonds.clear();
+                        QString subName = nameRingAsSubstituent({g, ring2Nodes, attach2, attach1, allSSSRRings, ring1Nodes, stereoByGraphId, &p2.phase2ForcedHandledStereoIds, carbonSulfonamide, carbonSulfinamide, nullptr, mol, directPairBondCIP, &p2.phase2ForcedHandledBranchBonds});
+                        if (wrapDirectPairAttachment(subName, interOrder, attach1, attach2, p2.phase2ForcedHandledBranchBonds)) {
+                            p2.phase2ForcedRingNodeSet = ring1Nodes;
+                            p2.phase2ForcedRingSubstituentNames[{attach1, attach2}] = subName;
+                            p2.phase2ForcedRingSubstituentNames[{attach2, attach1}] = subName;
+                            IupacResult r = namePhase2Monocyclic();
+                            p2.phase2ForcedRingNodeSet.clear();
+                            if (r.success) { locTrial.commit(); return r; }
+                        }
                     }
                     IupacResult chainRes;
                     if (tryDelegateChainSeniorOnDirectPair(chainRes)) return chainRes;
@@ -145,17 +147,19 @@ std::optional<IupacResult> iupacTryNamePhase3DirectEligiblePair(const FusedRunti
         return {false, "", deferredSection5Error.isEmpty() ? "Fused, bridged, spiro, or multiple ring systems are not supported in Phase 2." : deferredSection5Error};
                 } else if (ring2Eligible && !ring1Eligible) {
                     ensureStereo();
-                    AtomLocantTrialGuard locTrial(mol);
-                    p2.phase2ForcedHandledStereoIds.clear();
-                    p2.phase2ForcedHandledBranchBonds.clear();
-                    QString subName = nameRingAsSubstituent({g, ring1Nodes, attach1, attach2, allSSSRRings, ring2Nodes, stereoByGraphId, &p2.phase2ForcedHandledStereoIds, carbonSulfonamide, carbonSulfinamide, nullptr, mol, directPairBondCIP, &p2.phase2ForcedHandledBranchBonds});
-                    if (wrapDirectPairAttachment(subName, interOrder, attach2, attach1, p2.phase2ForcedHandledBranchBonds)) {
-                        p2.phase2ForcedRingNodeSet = ring2Nodes;
-                        p2.phase2ForcedRingSubstituentNames[{attach1, attach2}] = subName;
-                        p2.phase2ForcedRingSubstituentNames[{attach2, attach1}] = subName;
-                        IupacResult r = namePhase2Monocyclic();
-                        p2.phase2ForcedRingNodeSet.clear();
-                        if (r.success) { locTrial.commit(); return r; }
+                    {
+                        AtomLocantTrialGuard locTrial(mol);
+                        p2.phase2ForcedHandledStereoIds.clear();
+                        p2.phase2ForcedHandledBranchBonds.clear();
+                        QString subName = nameRingAsSubstituent({g, ring1Nodes, attach1, attach2, allSSSRRings, ring2Nodes, stereoByGraphId, &p2.phase2ForcedHandledStereoIds, carbonSulfonamide, carbonSulfinamide, nullptr, mol, directPairBondCIP, &p2.phase2ForcedHandledBranchBonds});
+                        if (wrapDirectPairAttachment(subName, interOrder, attach2, attach1, p2.phase2ForcedHandledBranchBonds)) {
+                            p2.phase2ForcedRingNodeSet = ring2Nodes;
+                            p2.phase2ForcedRingSubstituentNames[{attach1, attach2}] = subName;
+                            p2.phase2ForcedRingSubstituentNames[{attach2, attach1}] = subName;
+                            IupacResult r = namePhase2Monocyclic();
+                            p2.phase2ForcedRingNodeSet.clear();
+                            if (r.success) { locTrial.commit(); return r; }
+                        }
                     }
                     IupacResult chainRes;
                     if (tryDelegateChainSeniorOnDirectPair(chainRes)) return chainRes;
@@ -176,17 +180,19 @@ std::optional<IupacResult> iupacTryNamePhase3DirectEligiblePair(const FusedRunti
                     }
                     if (cmp == 1) {
                         ensureStereo();
-                        AtomLocantTrialGuard locTrial(mol);
-                        p2.phase2ForcedHandledStereoIds.clear();
-                        p2.phase2ForcedHandledBranchBonds.clear();
-                        QString subName = nameRingAsSubstituent({g, ring2Nodes, attach2, attach1, allSSSRRings, ring1Nodes, stereoByGraphId, &p2.phase2ForcedHandledStereoIds, carbonSulfonamide, carbonSulfinamide, nullptr, mol, directPairBondCIP, &p2.phase2ForcedHandledBranchBonds});
-                        if (wrapDirectPairAttachment(subName, interOrder, attach1, attach2, p2.phase2ForcedHandledBranchBonds)) {
-                            p2.phase2ForcedRingNodeSet = ring1Nodes;
-                            p2.phase2ForcedRingSubstituentNames[{attach1, attach2}] = subName;
-                            p2.phase2ForcedRingSubstituentNames[{attach2, attach1}] = subName;
-                            IupacResult r = namePhase2Monocyclic();
-                            p2.phase2ForcedRingNodeSet.clear();
-                            if (r.success) { locTrial.commit(); return r; }
+                        {
+                            AtomLocantTrialGuard locTrial(mol);
+                            p2.phase2ForcedHandledStereoIds.clear();
+                            p2.phase2ForcedHandledBranchBonds.clear();
+                            QString subName = nameRingAsSubstituent({g, ring2Nodes, attach2, attach1, allSSSRRings, ring1Nodes, stereoByGraphId, &p2.phase2ForcedHandledStereoIds, carbonSulfonamide, carbonSulfinamide, nullptr, mol, directPairBondCIP, &p2.phase2ForcedHandledBranchBonds});
+                            if (wrapDirectPairAttachment(subName, interOrder, attach1, attach2, p2.phase2ForcedHandledBranchBonds)) {
+                                p2.phase2ForcedRingNodeSet = ring1Nodes;
+                                p2.phase2ForcedRingSubstituentNames[{attach1, attach2}] = subName;
+                                p2.phase2ForcedRingSubstituentNames[{attach2, attach1}] = subName;
+                                IupacResult r = namePhase2Monocyclic();
+                                p2.phase2ForcedRingNodeSet.clear();
+                                if (r.success) { locTrial.commit(); return r; }
+                            }
                         }
                         IupacResult chainRes;
                         if (tryDelegateChainSeniorOnDirectPair(chainRes)) return chainRes;
@@ -197,17 +203,19 @@ std::optional<IupacResult> iupacTryNamePhase3DirectEligiblePair(const FusedRunti
             return {false, "", "Fused, bridged, spiro, or multiple ring systems are not supported in Phase 2."};
                     } else if (cmp == -1) {
                         ensureStereo();
-                        AtomLocantTrialGuard locTrial(mol);
-                        p2.phase2ForcedHandledStereoIds.clear();
-                        p2.phase2ForcedHandledBranchBonds.clear();
-                        QString subName = nameRingAsSubstituent({g, ring1Nodes, attach1, attach2, allSSSRRings, ring2Nodes, stereoByGraphId, &p2.phase2ForcedHandledStereoIds, carbonSulfonamide, carbonSulfinamide, nullptr, mol, directPairBondCIP, &p2.phase2ForcedHandledBranchBonds});
-                        if (wrapDirectPairAttachment(subName, interOrder, attach2, attach1, p2.phase2ForcedHandledBranchBonds)) {
-                            p2.phase2ForcedRingNodeSet = ring2Nodes;
-                            p2.phase2ForcedRingSubstituentNames[{attach1, attach2}] = subName;
-                            p2.phase2ForcedRingSubstituentNames[{attach2, attach1}] = subName;
-                            IupacResult r = namePhase2Monocyclic();
-                            p2.phase2ForcedRingNodeSet.clear();
-                            if (r.success) { locTrial.commit(); return r; }
+                        {
+                            AtomLocantTrialGuard locTrial(mol);
+                            p2.phase2ForcedHandledStereoIds.clear();
+                            p2.phase2ForcedHandledBranchBonds.clear();
+                            QString subName = nameRingAsSubstituent({g, ring1Nodes, attach1, attach2, allSSSRRings, ring2Nodes, stereoByGraphId, &p2.phase2ForcedHandledStereoIds, carbonSulfonamide, carbonSulfinamide, nullptr, mol, directPairBondCIP, &p2.phase2ForcedHandledBranchBonds});
+                            if (wrapDirectPairAttachment(subName, interOrder, attach2, attach1, p2.phase2ForcedHandledBranchBonds)) {
+                                p2.phase2ForcedRingNodeSet = ring2Nodes;
+                                p2.phase2ForcedRingSubstituentNames[{attach1, attach2}] = subName;
+                                p2.phase2ForcedRingSubstituentNames[{attach2, attach1}] = subName;
+                                IupacResult r = namePhase2Monocyclic();
+                                p2.phase2ForcedRingNodeSet.clear();
+                                if (r.success) { locTrial.commit(); return r; }
+                            }
                         }
                         IupacResult chainRes;
                         if (tryDelegateChainSeniorOnDirectPair(chainRes)) return chainRes;

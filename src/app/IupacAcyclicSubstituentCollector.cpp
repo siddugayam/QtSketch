@@ -450,7 +450,7 @@ bool iupacCollectAcyclicChainSubstituents(const FusedRuntimeEnv &env, const Acyc
             }
             preNSubSection5 = iupacTryBuildPrincipalNSubPrefixImpl(PrincipalNSubQuery{
                 g, effectivePrincipalCarbons, winningType, allSSSRRings, {}, mol,
-                stereoByGraphId, &handledBranchStereoIds, branchBondStereo, &handledBranchBonds, ensureStereo});
+                stereoByGraphId, &handledBranchStereoIds, branchBondStereo, &handledBranchBonds, ensureStereo, &graphIdToLocant});
             int subNCount = countSubstitutedPrincipalNitrogens(g, effectivePrincipalCarbons, allSSSRNodes, winningType);
             if (preNSubSection5.handled && !preNSubSection5.fragments.empty() &&
                 preNSubSection5.coveredSubstitutedNitrogens == subNCount) {

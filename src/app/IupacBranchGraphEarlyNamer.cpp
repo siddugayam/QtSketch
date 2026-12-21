@@ -385,8 +385,15 @@ QString iupacNameBranchGraph(const BranchGraphQuery &q) {
                         bigForb.insert(sglN2);
                         QString rSub = nameBranchGraph({g, n2Subs[0], sglN2, allIndependentRings, bigForb,
                                                        stereoByGraphId, handledBranchStereoIds, mol, branchBondStereo, handledBranchBonds});
+                        if (!rSub.isEmpty() && (!stereoByGraphId.empty() || !branchBondStereo.empty())) {
+                            rSub = spliceAcyclicBranchStereo({rSub, g, n2Subs[0], sglN2, allIndependentRings,
+                                stereoByGraphId, handledBranchStereoIds, branchBondStereo, handledBranchBonds});
+                        }
                         if (!rSub.isEmpty()) {
-                            QString rWrap = isSingleEnclosed(rSub) ? rSub : ("(" + rSub + ")");
+                            const QString rWrap = isSingleEnclosed(rSub) ? rSub : ("(" + rSub + ")");
+                            if (rWrap.contains('[')) {
+                                return "(N-{" + rWrap + "carbamimidoyl}carbamimidoyl)";
+                            }
                             return "{N-[" + rWrap + "carbamimidoyl]carbamimidoyl}";
                         }
                     }

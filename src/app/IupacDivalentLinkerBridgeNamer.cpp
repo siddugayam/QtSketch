@@ -305,9 +305,16 @@ QString iupacNameDivalentLinkerImpl(const DivalentLinkerQuery &q)
                                 cands.push_back(std::move(rc));
                             }
                             if (cands.empty()) return false;
-                            auto bestC = std::min_element(cands.begin(), cands.end(), [](const RCand &a, const RCand &b) {
+                            auto citKey = [](const std::vector<std::pair<int, QString>> &subs) {
+                                std::map<QString, std::vector<int>> byKey;
+                                for (const auto &p : subs) byKey[alphabetizationKey(p.second).toLower()].push_back(p.first);
+                                return byKey;
+                            };
+                            auto bestC = std::min_element(cands.begin(), cands.end(), [&](const RCand &a, const RCand &b) {
                                 if (a.exitLoc != b.exitLoc) return a.exitLoc < b.exitLoc;
                                 if (a.subLocs != b.subLocs) return a.subLocs < b.subLocs;
+                                const auto ka = citKey(a.subs), kb = citKey(b.subs);
+                                if (ka != kb) return ka < kb;
                                 return a.subs < b.subs;
                             });
                             outExitLoc = bestC->exitLoc;

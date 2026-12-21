@@ -107,13 +107,10 @@ bool tryNameSulfonimidamide(const SpecialtyNamerContext &ctx, IupacResult &outRe
     // Build an unsubstituted -S(=O)2-NH2 proxy so existing parent naming handles rings and branched chains.
     std::vector<int> remIndigo = {g.nodes[nImino].indigoIdx, g.nodes[nAmino].indigoIdx};
     for (int ni : nVisited) remIndigo.push_back(g.nodes[ni].indigoIdx);
-    for (int ri : remIndigo) { if (ri < 0) return false; }
-    std::sort(remIndigo.begin(), remIndigo.end());
     const int probe = indigoClone(ctx.mol);
     if (probe < 0) return false;
     const int sHandle = indigoGetAtom(probe, g.nodes[sNode].indigoIdx);
-    if (sHandle < 0 ||
-        indigoRemoveAtoms(probe, static_cast<int>(remIndigo.size()), remIndigo.data()) < 0) {
+    if (sHandle < 0 || !specRemoveAtomsWithExplicitH(probe, remIndigo)) {
         if (sHandle >= 0) indigoFree(sHandle);
         indigoFree(probe);
         return false;

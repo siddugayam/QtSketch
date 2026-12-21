@@ -114,7 +114,7 @@ QString iupacNameChainParentWithRingSubImpl(const ChainWithRingSubQuery &q) {
                 if (ringPrefix.isEmpty()) return "";
                 if (nRingOrder == 2 && !convertAttachPrefixByBondOrder(ringPrefix, 2)) return "";
                 // Build base name without ring substituent (empty extraSubstituents)
-                QString baseName = iupacNameAcyclicChainParentImpl(AcyclicChainParentQuery{g, principalCarbons, principalCarbons, ringNodeSet, {}, winningType, -1, mol, allSSSRRings, stereoByGraphId, handledBranchStereoIds, branchBondStereo, handledBranchBonds, nullptr});
+                QString baseName = iupacNameAcyclicChainParentImpl(AcyclicChainParentQuery{g, principalCarbons, principalCarbons, ringNodeSet, {}, winningType, -1, mol, allSSSRRings, stereoByGraphId, handledBranchStereoIds, branchBondStereo, handledBranchBonds, q.outNodeLocants});
                 if (baseName.isEmpty()) return "";
                 // For 2-carbon AMIDE (acetamide), use "acetamide" instead of "ethanamide"
                 // to match Blue Book P-66.1.1.4.2 convention for anilides
@@ -188,7 +188,7 @@ QString iupacNameChainParentWithRingSubImpl(const ChainWithRingSubQuery &q) {
                     // Pass empty excludeNodes so substituent traversal inside nameAcyclicChainParentWithSubstituents
                     // can cross the heteroatom linker into ringNodeSet (chain DFS is already ring-isolated by
                     // attachCount == 0).
-                    QString linkedBase = iupacNameAcyclicChainParentImpl(AcyclicChainParentQuery{g, principalCarbons, principalCarbons, {}, {}, winningType, -1, mol, allSSSRRings, stereoByGraphId, &localHandledStereo, branchBondStereo, &localHandledBonds, nullptr});
+                    QString linkedBase = iupacNameAcyclicChainParentImpl(AcyclicChainParentQuery{g, principalCarbons, principalCarbons, {}, {}, winningType, -1, mol, allSSSRRings, stereoByGraphId, &localHandledStereo, branchBondStereo, &localHandledBonds, q.outNodeLocants});
                     if (!linkedBase.isEmpty()) {
                         if (handledBranchStereoIds) {
                             handledBranchStereoIds->insert(localHandledStereo.begin(), localHandledStereo.end());
@@ -267,17 +267,29 @@ QString iupacNameChainParentWithRingSubImpl(const ChainWithRingSubQuery &q) {
     QString esterAlkylPrefix = "";
 
     if (winningType == GroupType::ACYL_HALIDE) {
-        for (int pc : principalCarbons) {
-            for (size_t i = 0; i < g.nodes[pc].neighbors.size(); ++i) {
-                int nei = g.nodes[pc].neighbors[i];
-                int nz = g.nodes[nei].atomicNumber;
-                if ((nz == 9 || nz == 17 || nz == 35 || nz == 53) && g.nodes[pc].bondOrders[i] == 1) {
-                    acylHalideHalogenZ = nz;
+        if (q.acylHalideHalogen != nullptr) {
+            for (int pc : principalCarbons) {
+                const auto hIt = q.acylHalideHalogen->find(pc);
+                if (hIt != q.acylHalideHalogen->end()) {
+                    acylHalideHalogenZ = hIt->second;
                     break;
                 }
             }
-            if (acylHalideHalogenZ != -1) break;
         }
+        if (acylHalideHalogenZ == -1) {
+            for (int pc : principalCarbons) {
+                for (size_t i = 0; i < g.nodes[pc].neighbors.size(); ++i) {
+                    const int nei = g.nodes[pc].neighbors[i];
+                    const int nz = g.nodes[nei].atomicNumber;
+                    if ((nz == 9 || nz == 17 || nz == 35 || nz == 53) && g.nodes[pc].bondOrders[i] == 1) {
+                        acylHalideHalogenZ = nz;
+                        break;
+                    }
+                }
+                if (acylHalideHalogenZ != -1) break;
+            }
+        }
+        if (acylHalideHalogenZ == -1) return "";
     } else if (winningType == GroupType::SULFONYL_HALIDE || winningType == GroupType::SULFINYL_HALIDE) {
         for (int pc : principalCarbons) {
             for (size_t i = 0; i < g.nodes[pc].neighbors.size(); ++i) {
@@ -371,7 +383,7 @@ QString iupacNameChainParentWithRingSubImpl(const ChainWithRingSubQuery &q) {
     std::set<int> chainExcludeNodes = ringNodeSet;
     if (bridgeAtom != -1) chainExcludeNodes.insert(bridgeAtom);
 
-    QString baseName = iupacNameAcyclicChainParentImpl(AcyclicChainParentQuery{g, principalCarbons, principalCarbons, chainExcludeNodes, extraSubstituents, winningType, acylHalideHalogenZ, mol, allSSSRRings, stereoByGraphId, &localChainHandledStereo, branchBondStereo, &localChainHandledBonds, nullptr});
+    QString baseName = iupacNameAcyclicChainParentImpl(AcyclicChainParentQuery{g, principalCarbons, principalCarbons, chainExcludeNodes, extraSubstituents, winningType, acylHalideHalogenZ, mol, allSSSRRings, stereoByGraphId, &localChainHandledStereo, branchBondStereo, &localChainHandledBonds, q.outNodeLocants});
     if (!baseName.isEmpty() && attachBondOrder == 2) {
         auto ylidKey = std::make_pair(std::min(ipsoRingNode, chainAttachCarbon), std::max(ipsoRingNode, chainAttachCarbon));
         auto bit = branchBondStereo.find(ylidKey);

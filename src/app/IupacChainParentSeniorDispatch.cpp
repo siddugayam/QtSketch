@@ -144,8 +144,9 @@ if (combinedWinner == GroupType::BORONIC_ACID || combinedWinner == GroupType::PH
     std::set<int> handledBranchStereoIds;
     std::set<std::pair<int, int>> handledChainBonds;
     std::set<int> selectedPC;
+    std::map<int, int> chainNodeLocants;
     QString chainName = isChainParentWithRingSubstituentSupported(combinedWinner)
-        ? iupacNameChainParentWithRingSubImpl(ChainWithRingSubQuery{mol, indigoToGraphIdx, g, ringNodeSet, allSSSRRings, carbonGroup, combinedWinner, stereoByGraphId, &handledBranchStereoIds, carbonSulfonamide, carbonSulfinamide, ensureChainStereo, chainBondStereo, &handledChainBonds, &selectedPC})
+        ? iupacNameChainParentWithRingSubImpl(ChainWithRingSubQuery{mol, indigoToGraphIdx, g, ringNodeSet, allSSSRRings, carbonGroup, combinedWinner, stereoByGraphId, &handledBranchStereoIds, carbonSulfonamide, carbonSulfinamide, ensureChainStereo, chainBondStereo, &handledChainBonds, &selectedPC, &fgc.acylHalideHalogen, &chainNodeLocants})
         : QString();
     if (!chainEzRes.ok) chainName.clear();
     std::set<int> pCarbons;
@@ -159,7 +160,7 @@ if (combinedWinner == GroupType::BORONIC_ACID || combinedWinner == GroupType::PH
             ensureChainStereo();
             int subNCount = countSubstitutedPrincipalNitrogens(g, activePCarbons, ringNodeSet, combinedWinner);
             auto nsub = iupacTryBuildPrincipalNSubPrefixImpl(PrincipalNSubQuery{g, activePCarbons, combinedWinner, allSSSRRings, {}, mol,
-                                                             stereoByGraphId, &handledBranchStereoIds, chainBondStereo, &handledChainBonds, ensureStereo});
+                                                             stereoByGraphId, &handledBranchStereoIds, chainBondStereo, &handledChainBonds, ensureStereo, &chainNodeLocants});
             if (nsub.handled && !nsub.fragments.empty() && nsub.coveredSubstitutedNitrogens == subNCount) {
                 chainName = joinNPrefixWithChainName(formatSortedNFragments(nsub.fragments), chainName);
                 handledN = true;
@@ -340,10 +341,12 @@ const std::map<std::pair<int, int>, QChar> bondCIP = computeGraphBondCIP();
 std::set<int> handledStereoIds;
 std::set<std::pair<int, int>> handledBonds;
 std::set<int> selectedPC;
+std::map<int, int> chainNodeLocants;
 QString chainName = iupacNameChainParentWithRingSubImpl(ChainWithRingSubQuery{
     mol, indigoToGraphIdx, g, sysNodes, allSSSRRings,
     fgcIn.carbonGroup, fgcIn.combinedWinner, stereoByGraphId, &handledStereoIds,
-    carbonSulfonamide, carbonSulfinamide, ensureStereo, bondCIP, &handledBonds, &selectedPC});
+    carbonSulfonamide, carbonSulfinamide, ensureStereo, bondCIP, &handledBonds, &selectedPC,
+    &fgcIn.acylHalideHalogen, &chainNodeLocants});
 if (chainName.isEmpty()) {
     return "";
 }
@@ -355,7 +358,7 @@ if (fgcIn.combinedWinner == GroupType::AMINE || fgcIn.combinedWinner == GroupTyp
     int subNCount = countSubstitutedPrincipalNitrogens(g, selectedPC, sysNodes, fgcIn.combinedWinner);
     auto nsub = iupacTryBuildPrincipalNSubPrefixImpl(PrincipalNSubQuery{
         g, selectedPC, fgcIn.combinedWinner, allSSSRRings, {}, mol,
-        stereoByGraphId, &handledStereoIds, bondCIP, &handledBonds, ensureStereo});
+        stereoByGraphId, &handledStereoIds, bondCIP, &handledBonds, ensureStereo, &chainNodeLocants});
     if (!nsub.handled || nsub.coveredSubstitutedNitrogens != subNCount) return "";
     if (!nsub.fragments.empty()) {
         usedNSub = true;

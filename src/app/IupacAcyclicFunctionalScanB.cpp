@@ -329,6 +329,8 @@ bool iupacRunAcyclicFunctionalScan(const FusedRuntimeEnv &env, AcyclicWorkState 
 
         } else if (carbonPhosphonicAcid.count(i)) {
             carbonGroup[i] = GroupType::PHOSPHONIC_ACID;
+        } else if (carbonSulfonicAcid.count(i)) {
+            carbonGroup[i] = GroupType::SULFONIC_ACID;
         } else if (!singleO.empty()) {
             bool foundGroup = false;
             for (int sO : singleO) {
@@ -399,8 +401,6 @@ bool iupacRunAcyclicFunctionalScan(const FusedRuntimeEnv &env, AcyclicWorkState 
                 }
             }
             if (hasNonRingN) carbonGroup[i] = GroupType::AMINE;
-        } else if (carbonSulfonicAcid.count(i)) {
-            carbonGroup[i] = GroupType::SULFONIC_ACID;
         } else if (carbonSulfonamide.count(i)) {
             carbonGroup[i] = GroupType::SULFONAMIDE;
         } else if (carbonSulfonylHalide.count(i)) {

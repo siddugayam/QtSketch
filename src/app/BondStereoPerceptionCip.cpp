@@ -320,7 +320,7 @@ std::map<int, QChar> computeAtomCIP(int mol) {
     }
     if (allResolved) return result;
 
-    if (indigoAddCIPStereoDescriptors(mol) >= 0) {
+    if (addCipDescriptorsBounded(mol) >= 0) {
         std::vector<int> indigoFilled;
         int stIter = indigoIterateStereocenters(mol);
         if (stIter >= 0) {

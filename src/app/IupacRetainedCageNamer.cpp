@@ -302,7 +302,9 @@ std::optional<IupacResult> iupacTryNamePhase26RetainedCage(const FusedRuntimeEnv
             if (subsOk) {
                 const auto &allMappings = cageRes.allMappings;
                 if (!allMappings.empty()) {
+                    using AlphaKey = std::vector<std::pair<std::pair<QString, QString>, std::vector<int>>>;
                     std::vector<int> bestLocants;
+                    AlphaKey bestAlphaKey;
                     std::vector<std::pair<QString, int>> bestNamedSubs;
                     std::vector<int> bestPrincipalLocants;
                     std::map<int, int> bestLocantOf;
@@ -331,19 +333,15 @@ std::optional<IupacResult> iupacTryNamePhase26RetainedCage(const FusedRuntimeEnv
                         std::vector<int> combinedScore = candPrincipalLocants;
                         combinedScore.insert(combinedScore.end(), candLocants.begin(), candLocants.end());
 
-                        if (first) {
-                            bestLocants = combinedScore;
-                            bestNamedSubs = candNamedSubs;
-                            bestPrincipalLocants = candPrincipalLocants;
-                            bestLocantOf = candLocantOf;
+                        AlphaKey candAlphaKey = buildAlphabeticalLocantKey(candNamedSubs);
+                        if (first || combinedScore < bestLocants ||
+                            (combinedScore == bestLocants && candAlphaKey < bestAlphaKey)) {
+                            bestLocants = std::move(combinedScore);
+                            bestAlphaKey = std::move(candAlphaKey);
+                            bestNamedSubs = std::move(candNamedSubs);
+                            bestPrincipalLocants = std::move(candPrincipalLocants);
+                            bestLocantOf = std::move(candLocantOf);
                             first = false;
-                        } else {
-                            if (combinedScore < bestLocants) {
-                                bestLocants = combinedScore;
-                                bestNamedSubs = candNamedSubs;
-                                bestPrincipalLocants = candPrincipalLocants;
-                                bestLocantOf = candLocantOf;
-                            }
                         }
                     }
 

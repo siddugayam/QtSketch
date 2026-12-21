@@ -47,7 +47,6 @@ std::vector<RingSystemNameResult> nameBranchingFusionImpl(const FusionChainQuery
                 levelParts.append(multiPrefix(static_cast<int>(comps.size())) + prefix + combinedLocant);
             }
         }
-        std::sort(levelParts.begin(), levelParts.end());
         for (const QString &part : levelParts) nameParts.append(part);
     }
 

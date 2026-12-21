@@ -338,7 +338,7 @@ std::vector<FusedRingOrientationResult> computeAllPreferredOrientations(const Fu
             for (int i = 0; i < num_rings; i++) {
                 double y_rel = cur_pos[i].second - y_main;
                 double x_rel = cur_pos[i].first - x_mid;
-                bool bisect_h = in_main_row[i];
+                bool bisect_h = (std::abs(y_rel) <= rowTol);
                 bool above_axis = !bisect_h && (y_rel > 0.0);
                 bool below_axis = !bisect_h && (y_rel < 0.0);
                 bool right_axis = (x_rel > 0.1), left_axis = (x_rel < -0.1), bisect_v = (std::abs(x_rel) <= 0.1);

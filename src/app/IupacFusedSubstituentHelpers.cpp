@@ -334,10 +334,10 @@ QString iupacNameSubstitutedPyridiniumCut(const PyridiniumCutQuery &q) {
             for (int l : kv.second) ls.append(QString::number(l));
             QString mult = (kv.second.size() > 1) ? multiPrefix(static_cast<int>(kv.second.size())) : QString();
             QString tok = kv.first;
-            if (kv.second.size() > 1 && (tok.contains('(') || tok.contains('['))) {
+            if (kv.second.size() > 1 && (tok.contains('(') || tok.contains('[') || tok.contains('-') || tok.contains(','))) {
                 mult = (kv.second.size() == 2) ? QStringLiteral("bis")
-                                               : (kv.second.size() == 3 ? QStringLiteral("tris") : mult);
-                if (!tok.startsWith('(') && !tok.startsWith('[')) tok = QLatin1Char('(') + tok + QLatin1Char(')');
+                                               : (kv.second.size() == 3 ? QStringLiteral("tris") : (mult + QStringLiteral("kis")));
+                tok = wrapComplexTokenForInsertion(tok);
             } else if (kv.second.size() == 1 && !tok.startsWith('(') && !tok.startsWith('[') &&
                        (tok.contains('-') || tok.contains(','))) {
                 tok = wrapComplexTokenForInsertion(tok);

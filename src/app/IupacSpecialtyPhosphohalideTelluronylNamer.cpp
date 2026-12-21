@@ -142,8 +142,10 @@ QString buildSulfurProxyName(int mol, const Graph &g, int centerNode,
     indigoSetCharge(aHandle, 0);
     auto addBondedO = [&](int ord) {
         const int oh = indigoAddAtom(probe, "O");
-        if (oh < 0) return false;
-        indigoAddBond(aHandle, oh, ord); indigoFree(oh); return true;
+        const int bh = (oh >= 0) ? indigoAddBond(aHandle, oh, ord) : -1;
+        if (bh >= 0) indigoFree(bh);
+        if (oh >= 0) indigoFree(oh);
+        return bh >= 0;
     };
     const bool ok = (extraOxoMode == 0) || (extraOxoMode == 1 ? addBondedO(1) : (addBondedO(2) && addBondedO(2) && addBondedO(1)));
     indigoFree(aHandle);

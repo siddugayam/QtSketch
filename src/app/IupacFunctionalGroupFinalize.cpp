@@ -209,6 +209,12 @@ FunctionalGroupClassification iupacClassifyFunctionalGroupsImpl(const ClassifyFG
                   }
             } else if (carbonPhosphonicAcid.count(i)) {
                 carbonGroup[i] = GroupType::PHOSPHONIC_ACID;
+            } else if (carbonSulfonicAcid.count(i) && [&]() {
+                for (int h : singleO) for (int nb : g.nodes[h].neighbors) if (nb != static_cast<int>(i) && allSSSRNodesScan.count(nb)) return false;
+                for (int h : singleN) for (int nb : g.nodes[h].neighbors) if (nb != static_cast<int>(i) && allSSSRNodesScan.count(nb)) return false;
+                return true;
+            }()) {
+                carbonGroup[i] = GroupType::SULFONIC_ACID;
             } else if (!singleO.empty()) {
                 bool foundGroup = false;
                 for (int sO : singleO) {
@@ -290,7 +296,7 @@ FunctionalGroupClassification iupacClassifyFunctionalGroupsImpl(const ClassifyFG
                     }
                 }
                 if (hasNonRingN) carbonGroup[i] = GroupType::AMINE;
-            } else if (carbonSulfonicAcid.count(i) ) {
+            } else if (carbonSulfonicAcid.count(i)) {
                 carbonGroup[i] = GroupType::SULFONIC_ACID;
             } else if (carbonSulfonamide.count(i) ) {
                 carbonGroup[i] = GroupType::SULFONAMIDE;

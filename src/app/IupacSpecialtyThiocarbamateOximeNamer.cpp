@@ -410,11 +410,9 @@ bool tryNameOximeEther(const SpecialtyNamerContext &ctx, IupacResult &outResult)
         }
         std::vector<int> remIndigo = {g.nodes[oEther].indigoIdx};
         for (int vi : oVisited) remIndigo.push_back(g.nodes[vi].indigoIdx);
-        for (int ri : remIndigo) if (ri < 0) return false;
-        std::sort(remIndigo.begin(), remIndigo.end());
         const int probe = indigoClone(ctx.mol);
         if (probe < 0) return false;
-        if (indigoRemoveAtoms(probe, static_cast<int>(remIndigo.size()), remIndigo.data()) < 0) {
+        if (!specRemoveAtomsWithExplicitH(probe, remIndigo)) {
             indigoFree(probe);
             return false;
         }

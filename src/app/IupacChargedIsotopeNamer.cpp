@@ -140,8 +140,8 @@ bool tryNameQuatMethylCarbonIsotope(int mol, const IsoEntry &entry, IupacResult 
     return false;
 }
 
-std::set<int> extractHalogenWordLocants(const QString &nm, const QString &word) {
-    std::set<int> locs;
+std::multiset<int> extractHalogenWordLocants(const QString &nm, const QString &word) {
+    std::multiset<int> locs;
     const QRegularExpression reW(QString("((?:\\d+,)*\\d+)-(?:di|tri|tetra|penta|hexa)?%1").arg(word));
     auto it = reW.globalMatch(nm);
     while (it.hasNext()) {
@@ -231,13 +231,12 @@ bool tryNameUniformHalogenProbeIsotope(int mol,
     }
     if (sulfLocs.size() != isoAtoms.size()) return false;
 
-    const std::set<int> baseHalLocs = extractHalogenWordLocants(baseIso.name, halWord);
-    const std::set<int> probeHalLocs = extractHalogenWordLocants(probeRes.name, halWord);
-    const std::set<int> sulfSet(sulfLocs.begin(), sulfLocs.end());
-    std::set<int> unionLocs = probeHalLocs;
-    unionLocs.insert(sulfSet.begin(), sulfSet.end());
-    if (sulfSet.size() != isoAtoms.size() || unionLocs != baseHalLocs ||
-        !std::includes(baseHalLocs.begin(), baseHalLocs.end(), sulfSet.begin(), sulfSet.end())) {
+    const std::multiset<int> baseHalLocs = extractHalogenWordLocants(baseIso.name, halWord);
+    const std::multiset<int> probeHalLocs = extractHalogenWordLocants(probeRes.name, halWord);
+    if (baseHalLocs.empty()) return false;
+    std::multiset<int> unionLocs = probeHalLocs;
+    unionLocs.insert(sulfLocs.begin(), sulfLocs.end());
+    if (unionLocs != baseHalLocs) {
         return false;
     }
 
@@ -278,7 +277,7 @@ bool tryNameUniformHalogenProbeIsotope(int mol,
         auto bIt = reW.globalMatch(baseIso.name);
         while (bIt.hasNext()) {
             const auto bm = bIt.next();
-            std::set<int> bmLocs;
+            std::multiset<int> bmLocs;
             for (const QString &ls : bm.captured(1).split(',')) bmLocs.insert(ls.toInt());
             if (bmLocs == baseHalLocs) {
                 hitStart = static_cast<int>(bm.capturedStart());

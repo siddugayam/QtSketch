@@ -102,13 +102,11 @@ QString buildSulfurOxoacidProxy(int mol, const Graph &g, int anchorNode, const s
     std::sort(remIndigo.begin(), remIndigo.end());
     if (!remIndigo.empty()) indigoRemoveAtoms(probe, static_cast<int>(remIndigo.size()), remIndigo.data());
     const int oHandle = indigoAddAtom(probe, "O");
-    bool ok = (oHandle >= 0);
-    if (ok) {
-        indigoAddBond(aHandle, oHandle, 1);
-        indigoFree(oHandle);
-    }
+    const int bh = (oHandle >= 0) ? indigoAddBond(aHandle, oHandle, 1) : -1;
+    if (bh >= 0) indigoFree(bh);
+    if (oHandle >= 0) indigoFree(oHandle);
     indigoFree(aHandle);
-    if (!ok) { indigoFree(probe); return QString(); }
+    if (bh < 0) { indigoFree(probe); return QString(); }
     indigoAromatize(probe);
     const IupacResult res = IupacNamer::generateName(probe);
     indigoFree(probe);

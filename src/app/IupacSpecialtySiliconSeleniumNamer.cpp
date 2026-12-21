@@ -1,4 +1,5 @@
 #include "IupacSpecialtyInternal.h"
+#include "BondStereoPerception.h"
 #include "IupacChargedNamer.h"
 #include "IupacIsotopeNamer.h"
 #include "IupacOniumSaltNamer.h"
@@ -322,10 +323,7 @@ bool tryNameOrganoseleniumOxoacid(const SpecialtyNamerContext &ctx, IupacResult 
             }
         }
     }
-    if (seCount != 1 || seNode < 0 || nodeInRings(seNode, ctx.localRings) ||
-        g.nodes[seNode].totalH != 0) {
-        return false;
-    }
+    if (seCount != 1 || seNode < 0 || nodeInRings(seNode, ctx.localRings) || g.nodes[seNode].totalH != 0) return false;
     const GraphNode &se = g.nodes[seNode];
     if (se.neighbors.size() != 3 && se.neighbors.size() != 4) return false;
 
@@ -434,23 +432,36 @@ bool tryNameIsocyanideViaProxy(int mol, IupacResult &outResult) {
 
     int work = indigoClone(mol);
     if (work < 0) return false;
+    std::map<int, int> srcToWorkPre;
+    std::vector<int> workRem;
+    if (!iupacBuildCloneRemovalList(mol, work, cNegSet, srcToWorkPre, workRem)) { indigoFree(work); return false; }
     std::vector<int> nHandles;
     for (int nOrig : nPosOrig) {
-        const int pAt = indigoGetAtom(work, nOrig);
-        if (pAt < 0) {
-            for (int h : nHandles) indigoFree(h);
-            indigoFree(work);
-            return false;
-        }
+        const int pAt = indigoGetAtom(work, srcToWorkPre.at(nOrig));
+        if (pAt < 0) { for (int h : nHandles) indigoFree(h); indigoFree(work); return false; }
         nHandles.push_back(pAt);
     }
-    std::vector<int> rmIdx = cNegOrig;
-    std::sort(rmIdx.begin(), rmIdx.end());
-    indigoRemoveAtoms(work, static_cast<int>(rmIdx.size()), rmIdx.data());
-    for (int pAt : nHandles) {
-        indigoResetAtom(pAt, "I");
-        indigoSetCharge(pAt, 0);
-        indigoFree(pAt);
+    indigoRemoveAtoms(work, static_cast<int>(workRem.size()), workRem.data());
+    for (int pAt : nHandles) { indigoResetAtom(pAt, "I"); indigoSetCharge(pAt, 0); indigoFree(pAt); }
+    if (iupacMolHasStereoOrCisTrans(mol)) {
+        const auto origAtomCip = computeAtomCIP(mol);
+        const auto workAtomCip = computeAtomCIP(work);
+        std::map<int, QChar> mappedWorkAtom;
+        for (const auto &kv : srcToWorkPre) {
+            if (cNegSet.count(kv.first)) continue;
+            const auto wit = workAtomCip.find(kv.second);
+            if (wit != workAtomCip.end()) mappedWorkAtom[kv.first] = wit->second;
+        }
+        if (origAtomCip != mappedWorkAtom) { indigoFree(work); return false; }
+        const auto origBondCip = computeIndigoBondCIP(mol);
+        const auto workBondCip = computeIndigoBondCIP(work);
+        std::map<std::pair<int, int>, QChar> mappedWorkBond;
+        for (const auto &kv : origBondCip) {
+            const int w1 = srcToWorkPre.at(kv.first.first), w2 = srcToWorkPre.at(kv.first.second);
+            const auto wit = workBondCip.find({std::min(w1, w2), std::max(w1, w2)});
+            if (wit != workBondCip.end()) mappedWorkBond[kv.first] = wit->second;
+        }
+        if (origBondCip != mappedWorkBond || workBondCip.size() != origBondCip.size()) { indigoFree(work); return false; }
     }
     compactIndigoMol(work);
     indigoAromatize(work);
@@ -460,23 +471,15 @@ bool tryNameIsocyanideViaProxy(int mol, IupacResult &outResult) {
 
     const QString low = res.name.toLower();
     static constexpr QLatin1String banned[] = {
-        QLatin1String("imin"), QLatin1String("ind"),
-        QLatin1String("isoc"), QLatin1String("isot"), QLatin1String("isoq")
+        QLatin1String("imin"), QLatin1String("ind"), QLatin1String("isoc"), QLatin1String("isot"), QLatin1String("isoq")
     };
-    if (std::any_of(std::begin(banned), std::end(banned), [&](const QLatin1String &ban) {
-            return low.contains(ban);
-        })) return false;
+    if (std::any_of(std::begin(banned), std::end(banned), [&](const QLatin1String &ban) { return low.contains(ban); })) return false;
     static const QRegularExpression reIodo(QStringLiteral("(?<![a-z])(di|tri|tetra|penta|hexa)?iodo"));
     int matchedIodoCount = 0;
     auto it = reIodo.globalMatch(res.name);
     while (it.hasNext()) {
         const QString p = it.next().captured(1);
-        if (p == QLatin1String("di")) matchedIodoCount += 2;
-        else if (p == QLatin1String("tri")) matchedIodoCount += 3;
-        else if (p == QLatin1String("tetra")) matchedIodoCount += 4;
-        else if (p == QLatin1String("penta")) matchedIodoCount += 5;
-        else if (p == QLatin1String("hexa")) matchedIodoCount += 6;
-        else matchedIodoCount += 1;
+        matchedIodoCount += (p == "di") ? 2 : (p == "tri") ? 3 : (p == "tetra") ? 4 : (p == "penta") ? 5 : (p == "hexa") ? 6 : 1;
     }
     if (matchedIodoCount != static_cast<int>(nPosOrig.size())) return false;
     QString outName = res.name;

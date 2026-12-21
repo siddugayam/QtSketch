@@ -131,7 +131,7 @@ QString tryFormatDeuteratedSubstituentName(
                 int cH = indigoGetAtom(probe, cIdx);
                 int cNew = (cH >= 0) ? indigoAddAtom(probe, "C") : -1;
                 if (cH >= 0 && cNew >= 0) {
-                    indigoAddBond(cH, cNew, 1);
+                    if (const int bH = indigoAddBond(cH, cNew, 1); bH >= 0) indigoFree(bH);
                     indigoFree(cNew);
                     indigoFree(cH);
                     indigoFoldHydrogens(probe);
@@ -177,7 +177,7 @@ QString tryFormatDeuteratedSubstituentName(
                     int cH = indigoGetAtom(probe, kv.first);
                     int cNew = (cH >= 0) ? indigoAddAtom(probe, "C") : -1;
                     if (cH >= 0 && cNew >= 0) {
-                        indigoAddBond(cH, cNew, 1);
+                        if (const int bH = indigoAddBond(cH, cNew, 1); bH >= 0) indigoFree(bH);
                         indigoFree(cNew);
                         indigoFree(cH);
                     } else {

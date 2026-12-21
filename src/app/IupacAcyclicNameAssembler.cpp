@@ -152,30 +152,22 @@ IupacResult iupacAssembleAcyclicChainName(const FusedRuntimeEnv &env, AcyclicWor
             // halogen lookup is reproduced verbatim from the pre-refactor block
             // (including the acylHalideHalogen[parentChain[0]] default).
             int acylHalideZForSfx = -1;
-            if (winningType == GroupType::ACYL_HALIDE) {
-                acylHalideZForSfx = acylHalideHalogen[bestSig.parentChain[0]];
+            const std::map<int, int> *halMap = nullptr;
+            if (winningType == GroupType::ACYL_HALIDE) halMap = &acylHalideHalogen;
+            else if (winningType == GroupType::SULFONYL_HALIDE) halMap = &sulfonylHalideZ;
+            else if (winningType == GroupType::SULFINYL_HALIDE) halMap = &sulfinylHalideZ;
+            else if (winningType == GroupType::PHOSPHONIC_DIHALIDE) halMap = &phosphonicDihalideZ;
+            else if (winningType == GroupType::ARSONIC_DIHALIDE) halMap = &arsonicDihalideZ;
+            if (halMap != nullptr) {
                 for (int pc : bestSig.parentChain) {
-                    if (acylHalideHalogen.count(pc)) { acylHalideZForSfx = acylHalideHalogen[pc]; break; }
+                    const auto it = halMap->find(pc);
+                    if (it != halMap->end()) {
+                        acylHalideZForSfx = it->second;
+                        break;
+                    }
                 }
-            } else if (winningType == GroupType::SULFONYL_HALIDE) {
-                acylHalideZForSfx = sulfonylHalideZ.at(bestSig.parentChain[0]);
-                for (int pc : bestSig.parentChain) {
-                    if (sulfonylHalideZ.count(pc)) { acylHalideZForSfx = sulfonylHalideZ.at(pc); break; }
-                }
-            } else if (winningType == GroupType::SULFINYL_HALIDE) {
-                acylHalideZForSfx = sulfinylHalideZ.at(bestSig.parentChain[0]);
-                for (int pc : bestSig.parentChain) {
-                    if (sulfinylHalideZ.count(pc)) { acylHalideZForSfx = sulfinylHalideZ.at(pc); break; }
-                }
-            } else if (winningType == GroupType::PHOSPHONIC_DIHALIDE) {
-                acylHalideZForSfx = phosphonicDihalideZ.at(bestSig.parentChain[0]);
-                for (int pc : bestSig.parentChain) {
-                    if (phosphonicDihalideZ.count(pc)) { acylHalideZForSfx = phosphonicDihalideZ.at(pc); break; }
-                }
-            } else if (winningType == GroupType::ARSONIC_DIHALIDE) {
-                acylHalideZForSfx = arsonicDihalideZ.at(bestSig.parentChain[0]);
-                for (int pc : bestSig.parentChain) {
-                    if (arsonicDihalideZ.count(pc)) { acylHalideZForSfx = arsonicDihalideZ.at(pc); break; }
+                if (acylHalideZForSfx == -1) {
+                    return {false, "", "Principal halide group could not be resolved on the parent chain."};
                 }
             }
             QString sfx = principalGroupSuffix(winningType, k, pCount, bestSig.principalLocants, acylHalideZForSfx);

@@ -110,7 +110,10 @@ QString buildProxyParent(int mol, const Graph &g, int anchorNode, const std::set
     bool ok = true;
     if (mode == 1) {
         const int h = indigoAddAtom(probe, "O");
-        if (h < 0) ok = false; else { indigoAddBond(aHandle, h, 1); indigoFree(h); }
+        const int bh = (h >= 0) ? indigoAddBond(aHandle, h, 1) : -1;
+        if (bh >= 0) indigoFree(bh);
+        if (h >= 0) indigoFree(h);
+        ok = (bh >= 0);
     } else if (mode == 2) {
         indigoResetAtom(aHandle, "O"); indigoSetCharge(aHandle, 0);
     }

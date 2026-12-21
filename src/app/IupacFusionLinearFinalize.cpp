@@ -17,6 +17,7 @@ std::vector<RingSystemNameResult> nameLinearChainFusionImpl(const FusionChainQue
     if (!setupLinearChainAndCarbocycles(q, st, earlyOut)) return earlyOut;
     if (!reclassifyLinearHeterocycles(q, st, earlyOut)) return earlyOut;
     selectLinearFusionRoots(q, st);
+    for (const auto &es : q.extraSubstituents) st.substituentBearingNodes.insert(es.first);
     if (!precompLinearAndCheckRetained(q, st, earlyOut)) return earlyOut;
     if (!runLinearFusionBlockSearch(q, st)) {
         return {RingSystemNameResult{false, "Linear chain: no match", "", {}}};

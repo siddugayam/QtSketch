@@ -237,11 +237,50 @@ IupacResult handleMultipleIsotopes(int mol, const std::vector<IsotopeEntry> &ent
                 QString baseName = strippedResult.name;
                 QString dFmt = tryFormatDeuteratedSubstituentName(mol, entries, baseName);
                 if (!dFmt.isEmpty()) return {true, dFmt, ""};
-                QString desc = QString("[2H%1]").arg(entries.size());
-                if (!baseName.contains(' ')) return {true, desc + baseName, ""};
-                QStringList words = baseName.split(' ');
-                if (words.size() == 2 && words[1] == QLatin1String("acid")) {
-                    return {true, desc + baseName, ""};
+                const QStringList words = baseName.split(' ');
+                const bool oneWord = (words.size() == 1);
+                const bool twoWordAcid = (words.size() == 2 && words[1] == QLatin1String("acid"));
+                if ((oneWord || twoWordAcid) && !baseName.isEmpty() && baseName[0].isLetter()) {
+                    int hBearingHeavy = 0, hBearingCarbons = 0, carbonTotalH = 0, nonCarbonTotalH = 0;
+                    bool hasNonCarbonD = false, scanOk = true;
+                    const int it = indigoIterateAtoms(mol);
+                    if (it < 0) { scanOk = false; }
+                    else {
+                        int ah = 0;
+                        while ((ah = indigoNext(it)) > 0) {
+                            const int z = indigoAtomicNumber(ah);
+                            if (z != 1) {
+                                int totH = std::max(0, indigoCountImplicitHydrogens(ah));
+                                const int nIt = indigoIterateNeighbors(ah);
+                                if (nIt >= 0) {
+                                    int nb = 0;
+                                    while ((nb = indigoNext(nIt)) > 0) {
+                                        if (indigoAtomicNumber(nb) == 1) {
+                                            ++totH;
+                                            if (z != 6 && indigoIsotope(nb) == 2) hasNonCarbonD = true;
+                                        }
+                                        indigoFree(nb);
+                                    }
+                                    if (nb < 0) scanOk = false;
+                                    indigoFree(nIt);
+                                }
+                                if (totH > 0) {
+                                    ++hBearingHeavy;
+                                    if (z == 6) { ++hBearingCarbons; carbonTotalH += totH; }
+                                    else nonCarbonTotalH += totH;
+                                }
+                            }
+                            indigoFree(ah);
+                        }
+                        if (ah < 0) scanOk = false;
+                        indigoFree(it);
+                    }
+                    const int dInt = static_cast<int>(entries.size());
+                    const bool unambiguous = scanOk && !hasNonCarbonD &&
+                        (twoWordAcid ? (carbonTotalH > 0 && (hBearingCarbons == 1 || dInt == carbonTotalH))
+                         : (nonCarbonTotalH == 0 ? (carbonTotalH > 0 && (hBearingCarbons == 1 || dInt == carbonTotalH))
+                                                 : (hBearingHeavy == 1)));
+                    if (unambiguous) return {true, QString("[2H%1]").arg(entries.size()) + baseName, ""};
                 }
             } else {
                 indigoFree(clonedMol);

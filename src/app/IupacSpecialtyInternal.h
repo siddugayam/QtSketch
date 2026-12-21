@@ -40,6 +40,7 @@ bool specMatchDivalentArm(const Graph &g,
 bool specIsTermChalc(const GraphNode &nn, int ord, int zTarget);
 bool specIsGraphNitroTriad(const Graph &g, int mol, int nIdx, std::vector<int> &outOxos);
 bool specHasCleanNeutralOrNitroState(int mol, const Graph &g);
+bool specRemoveAtomsWithExplicitH(int probe, const std::vector<int> &heavyRemIndigo);
 
 bool tryNameSulfonimidamide(const SpecialtyNamerContext &ctx, IupacResult &outResult);
 bool tryNameThiocarbonateOrThiocarbamate(const SpecialtyNamerContext &ctx, IupacResult &outResult);

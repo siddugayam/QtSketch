@@ -10,9 +10,8 @@ namespace iupac_core {
 // Extracted verbatim from the suffix-assembly block of the acyclic path (the
 // `if (winningType != GroupType::NONE)` block) so the Phase 54 chain-as-parent
 // case reuses the EXACT same per-class strings instead of a divergent copy.
-// `acylHalideHalogenZ` is only consulted for ACYL_HALIDE (which the chain-as-
-// parent path deliberately leaves rejecting; it is passed through purely so
-// the acyclic path's own acyl-halide call site can share this helper).
+// `acylHalideHalogenZ` is only consulted for ACYL_HALIDE (atomic numbers
+// 9/17/35/53, plus pseudohalide codes -11 azide, -12 isocyanate, -13 isothiocyanate).
 // Returns "" for PHOSPHINE / BORONIC_ACID (named by separate early-return logic
 // in the acyclic path) and leaves ESTER's alkyl prefix to that caller.
 QString principalGroupSuffix(GroupType winningType, int k, int pCount,

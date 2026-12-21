@@ -196,7 +196,9 @@ bool tryNameSection4AlkylPhosphateOrSulfate(const Section4Env &env, IupacResult 
                               std::any_of(a1.begin(), a1.end(), [](QChar c) { return c.isDigit(); });
         prefixPart = needsBis ? QString("bis(%1)").arg(a1) : QString("di%1").arg(a1);
     } else {
-        const bool firstA = alphabetizationKey(a1).toLower() <= alphabetizationKey(a2).toLower();
+        const QString key1 = alphabetizationKey(a1).toLower();
+        const QString key2 = alphabetizationKey(a2).toLower();
+        const bool firstA = (key1 != key2) ? (key1 < key2) : !locantLess(a2.toLower(), a1.toLower());
         prefixPart = (firstA ? a1 : a2) + QLatin1Char(' ') + (firstA ? a2 : a1);
     }
     outRes = {true, prefixPart + QStringLiteral(" phosphoro") + halStem, QString()};

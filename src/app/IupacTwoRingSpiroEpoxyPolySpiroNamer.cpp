@@ -250,18 +250,45 @@ std::optional<IupacResult> iupacTryNamePhase28SpiroAndEpoxyNaphthalene(const Fus
                                             for (int i = 0; i < 4; ++i) candidateMaps[3][ring1Path[i]] = i + 5;
                                             
                                             std::pair<int, int> bestPair = {999, 999};
+                                            int bestCandIdx = -1;
                                             for (int i = 0; i < 4; ++i) {
                                                 if (candidateMaps[i].count(bridgeheads[0]) && candidateMaps[i].count(bridgeheads[1])) {
                                                     int l1 = candidateMaps[i][bridgeheads[0]];
                                                     int l2 = candidateMaps[i][bridgeheads[1]];
                                                     if (l1 > l2) std::swap(l1, l2);
-                                                    std::pair<int, int> p = {l1, l2};
+                                                    const std::pair<int, int> p = {l1, l2};
                                                     if (p < bestPair) {
                                                         bestPair = p;
+                                                        bestCandIdx = i;
                                                     }
                                                 }
                                             }
-                                            if (bestPair.first != 999) {
+                                            if (bestPair.first != 999 && bestCandIdx >= 0) {
+                                                const auto &winMap = candidateMaps[bestCandIdx];
+                                                AtomLocantStrMap indLocMap;
+                                                for (const auto &kv : winMap) {
+                                                    if (g.nodes[kv.first].indigoIdx >= 0) {
+                                                        indLocMap[g.nodes[kv.first].indigoIdx] = QString::number(kv.second);
+                                                    }
+                                                }
+                                                const int c4a = (bestCandIdx < 2) ? bhB : bhA;
+                                                const int c8a = (bestCandIdx < 2) ? bhA : bhB;
+                                                if (g.nodes[c4a].indigoIdx >= 0) indLocMap[g.nodes[c4a].indigoIdx] = QStringLiteral("4a");
+                                                if (g.nodes[c8a].indigoIdx >= 0) indLocMap[g.nodes[c8a].indigoIdx] = QStringLiteral("8a");
+                                                if (bridgeAtoms.size() == 1 && g.nodes[bridgeAtoms[0]].indigoIdx >= 0) {
+                                                    indLocMap[g.nodes[bridgeAtoms[0]].indigoIdx] = QStringLiteral("9");
+                                                } else if (bridgeAtoms.size() == 2) {
+                                                    for (int ba : bridgeAtoms) {
+                                                        for (int nb : g.nodes[ba].neighbors) {
+                                                            const auto bIt = winMap.find(nb);
+                                                            if (bIt != winMap.end() && g.nodes[ba].indigoIdx >= 0) {
+                                                                indLocMap[g.nodes[ba].indigoIdx] =
+                                                                    (bIt->second == bestPair.second) ? QStringLiteral("9") : QStringLiteral("10");
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                iupacCommitCapturedAtomLocants(env.mol, indLocMap);
                                                 QString fullName = QString("%1,%2-dihydro-%1,%2-%3naphthalene").arg(bestPair.first).arg(bestPair.second).arg(bridgePrefix);
                                                 return {true, fullName, ""};
                                             }

@@ -298,6 +298,46 @@ int countHeteroatoms(const Graph &g) {
     return count;
 }
 
+namespace {
+struct LocalGraphStereo {
+    std::map<int, QChar> atomCip;
+    std::map<std::pair<int, int>, QChar> bondCip;
+};
+
+LocalGraphStereo buildAzoNitrosamineStereo(const Graph &g,
+                                           const std::vector<std::set<int>> &allRings,
+                                           int mol) {
+    LocalGraphStereo st;
+    if (mol < 0 || !molHasStereoOrCisTrans(mol)) return st;
+    std::map<int, int> indToG;
+    for (size_t i = 0; i < g.nodes.size(); ++i) {
+        if (g.nodes[i].indigoIdx >= 0) indToG[g.nodes[i].indigoIdx] = static_cast<int>(i);
+    }
+    for (const auto &kv : computeAtomCIP(mol)) {
+        const auto it = indToG.find(kv.first);
+        if (it != indToG.end()) st.atomCip[it->second] = kv.second;
+    }
+    for (const auto &kv : computeIndigoBondCIP(mol)) {
+        const auto it1 = indToG.find(kv.first.first);
+        const auto it2 = indToG.find(kv.first.second);
+        if (it1 == indToG.end() || it2 == indToG.end()) continue;
+        const int u = std::min(it1->second, it2->second);
+        const int v = std::max(it1->second, it2->second);
+        bool inSmallRing = false;
+        for (const auto &r : allRings) {
+            if (r.size() < 8 && r.count(u) && r.count(v)) { inSmallRing = true; break; }
+        }
+        if (!inSmallRing) st.bondCip[{u, v}] = kv.second;
+    }
+    return st;
+}
+
+QString stripAzoOuterBrackets(const QString &s) {
+    if (isEntirelyBracketEnclosed(s)) return s.mid(1, s.length() - 2);
+    return s;
+}
+} // namespace
+
 std::optional<QString> tryNameAzoCompound(int cNode, int nNode, const Graph &g, const std::vector<std::set<int>> &allSSSRRings, int mol) {
     if (!isAzoNitrogen(nNode, cNode, g)) return std::nullopt;
     int farNNode = -1;
@@ -315,10 +355,8 @@ std::optional<QString> tryNameAzoCompound(int cNode, int nNode, const Graph &g, 
     }
     if (farCNode == -1) return std::nullopt;
     if (countHeteroatoms(g) != 2) {
-        // Azo core has exactly 2 N atoms. If there are more heteroatoms,
-        // check if there's a senior principal group elsewhere
         if (hasSeniorPrincipalGroup(g)) {
-            return std::nullopt; // Step aside for senior group to be named as parent
+            return std::nullopt;
         }
         bool hasRingAndPrimaryAmine = false;
         if (!allSSSRRings.empty()) {
@@ -334,30 +372,51 @@ std::optional<QString> tryNameAzoCompound(int cNode, int nNode, const Graph &g, 
             }
         }
         if (hasRingAndPrimaryAmine) {
-            return std::nullopt; // Step aside so ring amine parent names substituent via tryNameDiazenylSubstituent
+            return std::nullopt;
         }
-        return ""; // Extra heteroatoms exist but no senior group detected - genuine failure
+        return "";
     }
 
-    QString name1 = iupacNameBranchGraph(BranchGraphQuery{g, cNode, nNode, allSSSRRings, {}, {}, nullptr, mol, {}, nullptr});
-    QString name2 = iupacNameBranchGraph(BranchGraphQuery{g, farCNode, farNNode, allSSSRRings, {}, {}, nullptr, mol, {}, nullptr});
-    if (name1.isEmpty() || name2.isEmpty()) return ""; // Failed to build, but IS azo
-    
-    auto stripBrackets = [](QString s) {
-        if (s.startsWith("(") && s.endsWith(")")) return s.mid(1, s.length() - 2);
-        if (s.startsWith("[") && s.endsWith("]")) return s.mid(1, s.length() - 2);
-        return s;
-    };
-    QString clean1 = stripBrackets(name1);
-    QString clean2 = stripBrackets(name2);
-    
-    if (clean1 == clean2) {
-        return "di" + clean1 + "diazene";
-    } else {
-        QString a = alphabetizationKey(clean1).toLower() < alphabetizationKey(clean2).toLower() ? clean1 : clean2;
-        QString b = alphabetizationKey(clean1).toLower() < alphabetizationKey(clean2).toLower() ? clean2 : clean1;
-        return a + "(" + b + ")diazene";
+    const LocalGraphStereo st = buildAzoNitrosamineStereo(g, allSSSRRings, mol);
+    std::set<int> handledAtoms;
+    std::set<std::pair<int, int>> handledBonds;
+    const auto azoKey = std::make_pair(std::min(nNode, farNNode), std::max(nNode, farNNode));
+    QChar azoEz;
+    const auto ezIt = st.bondCip.find(azoKey);
+    if (ezIt != st.bondCip.end()) {
+        azoEz = ezIt->second;
+        handledBonds.insert(azoKey);
     }
+    auto nameAzoSub = [&](int subC, int subN, int otherN) -> QString {
+        QString sub = iupacNameBranchGraph(BranchGraphQuery{
+            g, subC, subN, allSSSRRings, {subN, otherN}, st.atomCip, &handledAtoms, mol, st.bondCip, &handledBonds});
+        if (!sub.isEmpty() && (!st.atomCip.empty() || !st.bondCip.empty())) {
+            sub = iupacSpliceAcyclicBranchStereoImpl(SpliceBranchStereoQuery{
+                sub, g, subC, subN, allSSSRRings, st.atomCip, &handledAtoms, st.bondCip, &handledBonds});
+        }
+        return sub;
+    };
+    const QString name1 = nameAzoSub(cNode, nNode, farNNode);
+    const QString name2 = nameAzoSub(farCNode, farNNode, nNode);
+    if (name1.isEmpty() || name2.isEmpty()) return "";
+    if (handledAtoms.size() < st.atomCip.size() || handledBonds.size() < st.bondCip.size()) return "";
+
+    const QString clean1 = stripAzoOuterBrackets(name1);
+    const QString clean2 = stripAzoOuterBrackets(name2);
+    const QString ezPfx = azoEz.isNull() ? QString() : QString("(%1)-").arg(azoEz);
+    if (clean1 == clean2) {
+        return ezPfx + formatMultipliedComplexOrSimpleSubstituent(2, clean1) + "diazene";
+    }
+    QString a = clean1;
+    QString b = clean2;
+    if (alphabetizationKey(b).toLower() < alphabetizationKey(a).toLower()) std::swap(a, b);
+    if (!b.isEmpty() && (b[0].isDigit() || b.startsWith('(') || b.startsWith('['))) {
+        if (!b.startsWith('(') && !b.startsWith('[')) {
+            b = b.contains('(') ? ("[" + b + "]") : ("(" + b + ")");
+        }
+        return ezPfx + a + "-" + b + "diazene";
+    }
+    return ezPfx + a + "(" + b + ")diazene";
 }
 
 std::optional<QString> tryNameNitrosamine(int cNode, int nNode, const Graph &g, const std::vector<std::set<int>> &allSSSRRings, int mol) {
@@ -378,49 +437,44 @@ std::optional<QString> tryNameNitrosamine(int cNode, int nNode, const Graph &g, 
     }
 
     if (cNeighbors.size() + 1 != g.nodes[nNode].neighbors.size()) {
-         return std::nullopt;
+        return std::nullopt;
     }
     if (countHeteroatoms(g) != 3) {
-        // Nitrosamine core has exactly 3 heteroatoms (2 N, 1 O). If there are more,
-        // check if there's a senior principal group elsewhere
         if (hasSeniorPrincipalGroup(g)) {
-            return std::nullopt; // Step aside for senior group to be named as parent
+            return std::nullopt;
         }
-        return ""; // Extra heteroatoms exist but no senior group detected - genuine failure
+        return "";
     }
+    if (cNeighbors.size() != 1 && cNeighbors.size() != 2) return std::nullopt;
+    if (cNeighbors.size() == 1 && cNeighbors[0] != cNode) return std::nullopt;
 
-    if (cNeighbors.size() == 1 && cNeighbors[0] == cNode) {
-        QString name = iupacNameBranchGraph(BranchGraphQuery{g, cNode, nNode, allSSSRRings, {}, {}, nullptr, mol, {}, nullptr});
-        if (name.isEmpty()) return "";
-        auto stripBrackets = [](QString s) {
-            if (s.startsWith("(") && s.endsWith(")")) return s.mid(1, s.length() - 2);
-            if (s.startsWith("[") && s.endsWith("]")) return s.mid(1, s.length() - 2);
-            return s;
-        };
-        return stripBrackets(name) + "nitrous amide";
-    } else if (cNeighbors.size() == 2) {
-        int farCNode = (cNeighbors[0] == cNode) ? cNeighbors[1] : cNeighbors[0];
-        QString name1 = iupacNameBranchGraph(BranchGraphQuery{g, cNode, nNode, allSSSRRings, {}, {}, nullptr, mol, {}, nullptr});
-        QString name2 = iupacNameBranchGraph(BranchGraphQuery{g, farCNode, nNode, allSSSRRings, {}, {}, nullptr, mol, {}, nullptr});
-        if (name1.isEmpty() || name2.isEmpty()) return "";
-        
-        auto stripBrackets = [](QString s) {
-            if (s.startsWith("(") && s.endsWith(")")) return s.mid(1, s.length() - 2);
-            if (s.startsWith("[") && s.endsWith("]")) return s.mid(1, s.length() - 2);
-            return s;
-        };
-        QString clean1 = stripBrackets(name1);
-        QString clean2 = stripBrackets(name2);
-        
-        if (clean1 == clean2) {
-            return "di" + clean1 + "nitrous amide";
-        } else {
-            QString a = alphabetizationKey(clean1).toLower() < alphabetizationKey(clean2).toLower() ? clean1 : clean2;
-            QString b = alphabetizationKey(clean1).toLower() < alphabetizationKey(clean2).toLower() ? clean2 : clean1;
-            return a + "(" + b + ")nitrous amide";
+    const LocalGraphStereo st = buildAzoNitrosamineStereo(g, allSSSRRings, mol);
+    std::set<int> handledAtoms;
+    std::set<std::pair<int, int>> handledBonds;
+    std::vector<QString> subs;
+    for (int cn : cNeighbors) {
+        QString s = iupacNameBranchGraph(BranchGraphQuery{
+            g, cn, nNode, allSSSRRings, {nNode, nitrosoNNode}, st.atomCip, &handledAtoms, mol, st.bondCip, &handledBonds});
+        if (!s.isEmpty() && (!st.atomCip.empty() || !st.bondCip.empty())) {
+            s = iupacSpliceAcyclicBranchStereoImpl(SpliceBranchStereoQuery{
+                s, g, cn, nNode, allSSSRRings, st.atomCip, &handledAtoms, st.bondCip, &handledBonds});
         }
+        if (s.isEmpty()) return "";
+        subs.push_back(stripAzoOuterBrackets(s));
     }
-    return std::nullopt;
+    if (handledAtoms.size() < st.atomCip.size() || handledBonds.size() < st.bondCip.size()) return "";
+    if (subs.size() == 1) return subs[0] + "nitrous amide";
+    if (subs[0] == subs[1]) {
+        return formatMultipliedComplexOrSimpleSubstituent(2, subs[0]) + "nitrous amide";
+    }
+    if (alphabetizationKey(subs[1]).toLower() < alphabetizationKey(subs[0]).toLower()) {
+        std::swap(subs[0], subs[1]);
+    }
+    QString second = subs[1];
+    if (!second.startsWith('(') && !second.startsWith('[')) {
+        second = second.contains('(') ? ("[" + second + "]") : ("(" + second + ")");
+    }
+    return subs[0] + second + "nitrous amide";
 }
 
 } // namespace iupac_core

@@ -142,9 +142,7 @@ QString mergeImidicNSubBeforeTail(const QString &baseStem,
 }
 
 bool nodeInRings(int idx, const std::vector<std::set<int>> &rings) {
-    for (const auto &r : rings) {
-        if (r.count(idx)) return true;
-    }
+    for (const auto &r : rings) if (r.count(idx)) return true;
     return false;
 }
 
@@ -269,6 +267,32 @@ bool specHasCleanNeutralOrNitroState(int mol, const Graph &g) {
     }
     indigoFree(aIt);
     return ok;
+}
+
+bool specRemoveAtomsWithExplicitH(int probe, const std::vector<int> &heavyRemIndigo) {
+    if (heavyRemIndigo.empty()) return true;
+    for (int ri : heavyRemIndigo) if (ri < 0) return false;
+    std::set<int> remSet(heavyRemIndigo.begin(), heavyRemIndigo.end());
+    const int aIt = indigoIterateAtoms(probe);
+    if (aIt < 0) return false;
+    int ah = 0;
+    while ((ah = indigoNext(aIt)) > 0) {
+        if (indigoAtomicNumber(ah) == 1) {
+            bool touchesRem = false, touchesKeep = false;
+            const int nIt = indigoIterateNeighbors(ah);
+            for (int nei = (nIt >= 0) ? indigoNext(nIt) : 0; nei > 0; nei = indigoNext(nIt)) {
+                if (remSet.count(indigoIndex(nei))) touchesRem = true; else touchesKeep = true;
+                indigoFree(nei);
+            }
+            if (nIt >= 0) indigoFree(nIt);
+            if (touchesRem && !touchesKeep) remSet.insert(indigoIndex(ah));
+        }
+        indigoFree(ah);
+    }
+    indigoFree(aIt);
+    if (ah < 0) return false;
+    std::vector<int> fullRem(remSet.begin(), remSet.end());
+    return indigoRemoveAtoms(probe, static_cast<int>(fullRem.size()), fullRem.data()) >= 0;
 }
 
 } // namespace specialty_internal
@@ -406,17 +430,11 @@ bool isChalcogenocyanateChalcogen(const Graph &g, int chalcIdx, int parentCarbon
 }
 
 QString chalcogenocyanatePrefixForZ(int chalcZ) {
-    if (chalcZ == 8) return QStringLiteral("cyanato");
-    if (chalcZ == 16) return QStringLiteral("thiocyanato");
-    if (chalcZ == 34) return QStringLiteral("selenocyanato");
-    if (chalcZ == 52) return QStringLiteral("tellurocyanato");
-    return QString();
+    return (chalcZ == 8) ? QStringLiteral("cyanato") : (chalcZ == 16) ? QStringLiteral("thiocyanato")
+         : (chalcZ == 34) ? QStringLiteral("selenocyanato") : (chalcZ == 52) ? QStringLiteral("tellurocyanato") : QString();
 }
 
-bool isDialkoxyboranylBoron(const Graph &g,
-                            int bIdx,
-                            int parentCarbonIdx,
-                            const std::vector<std::set<int>> &rings) {
+bool isDialkoxyboranylBoron(const Graph &g, int bIdx, int parentCarbonIdx, const std::vector<std::set<int>> &rings) {
     if (!isValidIdx(g, bIdx) || nodeInRings(bIdx, rings)) return false;
     const GraphNode &bn = g.nodes[bIdx];
     if (bn.atomicNumber != 5 || bn.totalH != 0 || bn.neighbors.size() != 3) return false;
@@ -426,16 +444,13 @@ bool isDialkoxyboranylBoron(const Graph &g,
         if (bn.bondOrders[k] != 1) return false;
         const int nb = bn.neighbors[k];
         const GraphNode &nn = g.nodes[nb];
-        if (nn.atomicNumber == 6 && pC < 0) {
-            pC = nb;
-        } else if (nn.atomicNumber == 8 && nn.totalH == 0 && nn.neighbors.size() == 2 &&
-                   nn.bondOrders[0] == 1 && nn.bondOrders[1] == 1) {
+        if (nn.atomicNumber == 6 && pC < 0) pC = nb;
+        else if (nn.atomicNumber == 8 && nn.totalH == 0 && nn.neighbors.size() == 2 &&
+                 nn.bondOrders[0] == 1 && nn.bondOrders[1] == 1) {
             const int cAlk = (nn.neighbors[0] == bIdx) ? nn.neighbors[1] : nn.neighbors[0];
             if (g.nodes[cAlk].atomicNumber != 6) return false;
             oxArms.push_back({nb, cAlk});
-        } else {
-            return false;
-        }
+        } else return false;
     }
     if (pC < 0 || oxArms.size() != 2 || (parentCarbonIdx >= 0 && pC != parentCarbonIdx)) return false;
     const std::set<int> forbidden = {bIdx, pC, oxArms[0].first, oxArms[1].first};
@@ -467,27 +482,26 @@ QString formatDialkoxyboranylPrefix(const SpecialtyNamerContext &ctx, int bIdx, 
 }
 
 bool tryNameSpecialtyFunctionalParent(const SpecialtyNamerContext &ctx, IupacResult &outResult) {
-    if (tryNameOrganoboronEster(ctx, outResult)) return true;
-    if (tryNameSulfonimidamide(ctx, outResult)) return true;
-    if (tryNameThiocarbonateOrThiocarbamate(ctx, outResult)) return true;
-    if (tryNameCarbodiimide(ctx, outResult)) return true;
-    if (tryNameSufexOrSulfamoylParent(ctx, outResult)) return true;
-    if (tryNameOrganoseleniumOxoacid(ctx, outResult)) return true;
-    if (tryNamePhosphorusOrImidateParent(ctx, outResult)) return true;
-    if (tryNameSulfurAzideAnhydrideEsterOrImidoyl(ctx, outResult)) return true;
-    if (tryNameThiocarbamateSulfoximinePhosphothioOxime(ctx, outResult)) return true;
-    if (tryNameCarbamoylPhosphamideTelluriumSeleninateSulfamide(ctx, outResult)) return true;
-    if (tryNameSulfatePhosphiteSulfenylThioimidate(ctx, outResult)) return true;
-    if (tryNameSelenoacylSelenonylSulfinylamineSulfondiimine(ctx, outResult)) return true;
-    if (tryNamePeroxySelenoamideBorateArsenicCarbonimidate(ctx, outResult)) return true;
-    if (tryNamePhosphorohalidateThioanhydrideSulfinimidamideGermane(ctx, outResult)) return true;
-    if (tryNameHaloboranePhosphaneTrisulfane(ctx, outResult)) return true;
-    if (tryNameBoranamineGroup14Antimony(ctx, outResult)) return true;
-    if (tryNamePnictogenAmineChalcogenoborane(ctx, outResult)) return true;
-    if (tryNameGroup14AmineChalcogen(ctx, outResult)) return true;
-    if (tryNameStibanamineGroup14Ester(ctx, outResult)) return true;
-    if (tryNamePhosphoselenoTelluro(ctx, outResult)) return true;
-    if (tryNamePhosphohalideTelluronyl(ctx, outResult)) return true;
-    if (tryNameTelluroPhosphorusPolynuclear(ctx, outResult)) return true;
-    return false;
+    return tryNameOrganoboronEster(ctx, outResult) ||
+           tryNameSulfonimidamide(ctx, outResult) ||
+           tryNameThiocarbonateOrThiocarbamate(ctx, outResult) ||
+           tryNameCarbodiimide(ctx, outResult) ||
+           tryNameSufexOrSulfamoylParent(ctx, outResult) ||
+           tryNameOrganoseleniumOxoacid(ctx, outResult) ||
+           tryNamePhosphorusOrImidateParent(ctx, outResult) ||
+           tryNameSulfurAzideAnhydrideEsterOrImidoyl(ctx, outResult) ||
+           tryNameThiocarbamateSulfoximinePhosphothioOxime(ctx, outResult) ||
+           tryNameCarbamoylPhosphamideTelluriumSeleninateSulfamide(ctx, outResult) ||
+           tryNameSulfatePhosphiteSulfenylThioimidate(ctx, outResult) ||
+           tryNameSelenoacylSelenonylSulfinylamineSulfondiimine(ctx, outResult) ||
+           tryNamePeroxySelenoamideBorateArsenicCarbonimidate(ctx, outResult) ||
+           tryNamePhosphorohalidateThioanhydrideSulfinimidamideGermane(ctx, outResult) ||
+           tryNameHaloboranePhosphaneTrisulfane(ctx, outResult) ||
+           tryNameBoranamineGroup14Antimony(ctx, outResult) ||
+           tryNamePnictogenAmineChalcogenoborane(ctx, outResult) ||
+           tryNameGroup14AmineChalcogen(ctx, outResult) ||
+           tryNameStibanamineGroup14Ester(ctx, outResult) ||
+           tryNamePhosphoselenoTelluro(ctx, outResult) ||
+           tryNamePhosphohalideTelluronyl(ctx, outResult) ||
+           tryNameTelluroPhosphorusPolynuclear(ctx, outResult);
 }

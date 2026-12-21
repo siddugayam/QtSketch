@@ -48,11 +48,28 @@ QString iupacNameRingAsSubstituent(const RingAsSubQuery &q) {
 
     auto buildRingStereoKey = [&](const RingSubCandidateScore &cs) {
         std::vector<std::pair<int, int>> out;
+        std::map<int, int> locMap;
         for (int i = 0; i < static_cast<int>(cs.ringChain.size()); ++i) {
+            locMap[cs.ringChain[i]] = i + 1;
             auto it = stereoByGraphId.find(cs.ringChain[i]);
             if (it != stereoByGraphId.end()) {
                 out.push_back({i + 1, stereoDescriptorRank(it->second)});
             }
+        }
+        if (rType == RingType::LARGE_HETEROCYCLE && !branchBondStereo.empty()) {
+            for (const auto &gb : g.bonds) {
+                if (gb.order != 2 || !ringNodes.count(gb.u) || !ringNodes.count(gb.v)) continue;
+                const auto bit = branchBondStereo.find({std::min(gb.u, gb.v), std::max(gb.u, gb.v)});
+                if (bit == branchBondStereo.end()) continue;
+                const auto it1 = locMap.find(gb.u);
+                const auto it2 = locMap.find(gb.v);
+                if (it1 == locMap.end() || it2 == locMap.end()) continue;
+                const int l1 = it1->second, l2 = it2->second;
+                const int bLoc = ((l1 == 1 && l2 == ringSize) || (l1 == ringSize && l2 == 1)) ? ringSize : std::min(l1, l2);
+                const int bRank = (bit->second == QLatin1Char('Z')) ? 4 : (bit->second == QLatin1Char('E')) ? 5 : 6;
+                out.push_back({bLoc, bRank});
+            }
+            std::sort(out.begin(), out.end());
         }
         return out;
     };
@@ -84,7 +101,7 @@ QString iupacNameRingAsSubstituent(const RingAsSubQuery &q) {
                     auto bKey = buildAlphabeticalLocantKey(b.namedSubstituents);
                     if (aKey != bKey) return aKey < bKey;
                 }
-                if (!stereoByGraphId.empty()) {
+                if (!stereoByGraphId.empty() || !branchBondStereo.empty()) {
                     auto aSt = buildRingStereoKey(a);
                     auto bSt = buildRingStereoKey(b);
                     if (aSt != bSt) return aSt < bSt;
