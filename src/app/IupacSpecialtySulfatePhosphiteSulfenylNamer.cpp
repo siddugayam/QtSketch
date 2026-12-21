@@ -190,16 +190,12 @@ QString buildProxyOxoParent(int mol, const Graph &g, int anchorNode, const std::
     if (aHandle < 0) { indigoFree(probe); return QString(); }
     if (!specRemoveAtomsWithExplicitH(probe, remIndigo)) { indigoFree(aHandle); indigoFree(probe); return QString(); }
     if (mode == 1) { indigoResetAtom(aHandle, "S"); indigoSetCharge(aHandle, 0); }
-    auto addBonded = [&](const char *sym, int ord) {
-        const int h = indigoAddAtom(probe, sym);
-        const int bh = (h >= 0) ? indigoAddBond(aHandle, h, ord) : -1;
-        if (bh >= 0) indigoFree(bh);
-        if (h >= 0) indigoFree(h);
-        return bh >= 0;
-    };
-    const bool ok = (mode == 0) ? addBonded("O", 1)
-                  : (mode == 1) ? (addBonded("O", 2) && addBonded("O", 2) && addBonded("O", 1))
-                                : (addBonded("O", 2) && addBonded("N", 1));
+    const bool ok = (mode == 0) ? specAddBondedAtom(probe, aHandle, "O", 1)
+                  : (mode == 1) ? (specAddBondedAtom(probe, aHandle, "O", 2) &&
+                                   specAddBondedAtom(probe, aHandle, "O", 2) &&
+                                   specAddBondedAtom(probe, aHandle, "O", 1))
+                                : (specAddBondedAtom(probe, aHandle, "O", 2) &&
+                                   specAddBondedAtom(probe, aHandle, "N", 1));
     indigoFree(aHandle);
     if (!ok) { indigoFree(probe); return QString(); }
     indigoAromatize(probe);

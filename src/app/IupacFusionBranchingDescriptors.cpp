@@ -19,17 +19,6 @@ static char sideLetterForPair(int loc1, int loc2, int ringSize = 6) {
     return '?';
 }
 
-static char sideLetterFromLocants(const QString &loc1, const QString &loc2, int ringSize = 6) {
-    QString num1, num2;
-    for (QChar c : loc1) { if (c.isDigit()) num1 += c; else break; }
-    for (QChar c : loc2) { if (c.isDigit()) num2 += c; else break; }
-    if (num1.isEmpty() || num2.isEmpty()) return '?';
-    bool ok1 = false, ok2 = false;
-    int n1 = num1.toInt(&ok1), n2 = num2.toInt(&ok2);
-    if (!ok1 || !ok2) return '?';
-    return sideLetterForPair(n1, n2, ringSize);
-}
-
 static IntVecVec buildBranchingRingNumberingCands(const Graph &g, const BranchingFusionState &st, int rIdx, bool includeGeneralHeterocycle = true) {
     IntVecVec cands;
     RingType rt = st.typesN_d[rIdx];
@@ -381,7 +370,10 @@ bool buildBranchingAttachedDescriptors(const FusionChainQuery &q, BranchingFusio
                         char letter = letterForAtoms(cand, fusionAtoms[0], fusionAtoms[1]);
                         if (letter != '?' && (sideLetter == '?' || letter < sideLetter)) sideLetter = letter;
                     }
-                    if (sideLetter == '?') sideLetter = sideLetterFromLocants(loc1, loc2, static_cast<int>(st.cyclesN_d[treeParent].size()));
+                    if (sideLetter == '?') {
+                        earlyOut = {RingSystemNameResult{false, "Failed to determine fusion side letter for attached component.", "", {}}};
+                        return false;
+                    }
                 }
             }
 

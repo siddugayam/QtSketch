@@ -250,7 +250,13 @@ IupacResult handleMultipleIsotopes(int mol, const std::vector<IsotopeEntry> &ent
                         while ((ah = indigoNext(it)) > 0) {
                             const int z = indigoAtomicNumber(ah);
                             if (z != 1) {
-                                int totH = std::max(0, indigoCountImplicitHydrogens(ah));
+                                int implicitH = indigoCountImplicitHydrogens(ah);
+                                if (implicitH < 0) {
+                                    indigoCanonicalSmiles(mol);
+                                    implicitH = indigoCountImplicitHydrogens(ah);
+                                }
+                                if (implicitH < 0) scanOk = false;
+                                int totH = std::max(0, implicitH);
                                 const int nIt = indigoIterateNeighbors(ah);
                                 if (nIt >= 0) {
                                     int nb = 0;

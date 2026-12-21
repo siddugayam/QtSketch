@@ -12,6 +12,15 @@
 
 namespace specialty_internal {
 
+bool specAddBondedAtom(int probe, int anchorHandle, const char *sym, int ord) {
+    if (probe < 0 || anchorHandle < 0 || !sym) return false;
+    const int h = indigoAddAtom(probe, sym);
+    const int bh = (h >= 0) ? indigoAddBond(anchorHandle, h, ord) : -1;
+    if (bh >= 0) indigoFree(bh);
+    if (h >= 0) indigoFree(h);
+    return bh >= 0;
+}
+
 namespace {
 
 bool collectArmNodes(const SpecialtyNamerContext &ctx, int startC, int attachParent,
@@ -353,12 +362,9 @@ bool tryNameSOrganylSelenonothioate(const SpecialtyNamerContext &ctx, IupacResul
         indigoFree(aHandle); indigoFree(probe); return false;
     }
     indigoResetAtom(aHandle, "S");
-    const int ohHandle = indigoAddAtom(probe, "O");
-    const int bh = (ohHandle >= 0) ? indigoAddBond(aHandle, ohHandle, 1) : -1;
-    if (bh >= 0) indigoFree(bh);
-    if (ohHandle >= 0) indigoFree(ohHandle);
+    const bool ok = specAddBondedAtom(probe, aHandle, "O", 1);
     indigoFree(aHandle);
-    if (bh < 0) { indigoFree(probe); return false; }
+    if (!ok) { indigoFree(probe); return false; }
     compactIndigoMol(probe);
     indigoAromatize(probe);
     const IupacResult baseRes = IupacNamer::generateName(probe);

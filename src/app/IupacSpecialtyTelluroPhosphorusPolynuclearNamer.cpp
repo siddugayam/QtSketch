@@ -149,12 +149,9 @@ QString buildHalfSulfonicProxy(int mol, const Graph &g, int centerNode, const st
     if (!specRemoveAtomsWithExplicitH(probe, rmIdx)) { indigoFree(aHandle); indigoFree(probe); return QString(); }
     indigoResetAtom(aHandle, "S");
     indigoSetCharge(aHandle, 0);
-    const int oh = indigoAddAtom(probe, "O");
-    const int bh = (oh >= 0) ? indigoAddBond(aHandle, oh, 1) : -1;
-    if (bh >= 0) indigoFree(bh);
-    if (oh >= 0) indigoFree(oh);
+    const bool ok = specAddBondedAtom(probe, aHandle, "O", 1);
     indigoFree(aHandle);
-    if (bh < 0) { indigoFree(probe); return QString(); }
+    if (!ok) { indigoFree(probe); return QString(); }
     compactIndigoMol(probe);
     indigoAromatize(probe);
     const IupacResult res = IupacNamer::generateName(probe);

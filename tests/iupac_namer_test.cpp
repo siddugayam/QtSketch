@@ -20453,12 +20453,21 @@ int main() {
              "2,2'-[(1S,2S,4R,6R)-2-(1-chloroethyl)-6-(2-chloroethyl)cyclohexane-1,4-diyl]bis(ethanoic acid)"},
             {"F6_04 DIESTER_SQBRACK", "O=C(OCc1ccc(C2(C)CCCC2)cc1)CC(=O)OCc1ccc(C2(C)CCCC2)cc1",
              "bis{[4-(1-methylcyclopentyl)phenyl]methyl} propanedioate"},
-            {"F6_04 DIESTER_UNENC", "O=C(OCC=C)CC(=O)OCC=C", "bis(prop-2-en-1-yl) propanedioate"},
+            {"F6_04 DIESTER_UNENC", "O=C(OCC=C)CC(=O)OCC=C", "di(prop-2-en-1-yl) propanedioate"},
             {"F6_06 SELENONOTHIOATE_EXPH", "C[Se](=O)(=O)SC([H])([H])[H]", "S-methyl methaneselenonothioate"},
             {"F7_01 DIAMINE_N1_LOWEST", "CNCCC(N)CC", "N^{1}-methylpentane-1,3-diamine"},
             {"F7_01 DIAMINE_N1_DIME", "CN(C)CCC(N)CC", "N^{1},N^{1}-dimethylpentane-1,3-diamine"},
             {"F7_01 DIAMINE_N1_N3_MIX", "CNCCC(NCC)CC", "N^{3}-ethyl-N^{1}-methylpentane-1,3-diamine"},
             {"F7_01 TRIAMINE_ALL_ME", "CNCC(NC)CNC", "N^{1},N^{2},N^{3}-trimethylpropane-1,2,3-triamine"},
+            {"F8_02 NLOC_TIE_RING_ON_N_A", "CNCC(N)CNCC1CC1", "N^{1}-(cyclopropylmethyl)-N^{3}-methylpropane-1,2,3-triamine"},
+            {"F8_02 NLOC_TIE_RING_ON_N_B", "C1CC1CNCC(N)CNC", "N^{1}-(cyclopropylmethyl)-N^{3}-methylpropane-1,2,3-triamine"},
+            {"F8_02 NLOC_TIE_FWD", "CCNCC(N)(C1CC2CCC1C2)CNC", "N^{1}-ethyl-N^{3}-methyl-2-(bicyclo[2.2.1]heptan-2-yl)propane-1,2,3-triamine"},
+            {"F8_02 NLOC_TIE_REV", "CNCC(N)(C1CC2CCC1C2)CNCC", "N^{1}-ethyl-N^{3}-methyl-2-(bicyclo[2.2.1]heptan-2-yl)propane-1,2,3-triamine"},
+            {"F8_03 PYR_BIS_NME2", "CN(C)c1cccc(N(C)C)[n+]1CCc1ccc(N)cc1", "4-[2-(2,6-bis(dimethylamino)pyridin-1-ium-1-yl)ethyl]aniline"},
+            {"F8_03 PYR_BIS_SME", "CSc1cccc(SC)[n+]1CCc1ccc(N)cc1", "4-[2-(2,6-bis(methylsulfanyl)pyridin-1-ium-1-yl)ethyl]aniline"},
+            {"F8_05 ADAMANTANE_D9_TBUT", "CC(C)(C)C12CC3CC(C1)CC(C2)(C3)C(C([2H])([2H])[2H])(C([2H])([2H])[2H])C([2H])([2H])[2H]", "1-(1,1-dimethylethyl)-3-(1,1-bis([2H3]methyl)[2,2,2-2H3]ethyl)adamantane"},
+            {"F8_06 DIESTER_NAPH1", "O=C(Oc1cccc2ccccc12)CC(=O)Oc1cccc2ccccc12", "di(naphthalen-1-yl) propanedioate"},
+            {"F8_06 DIESTER_BIS_IPR", "O=C(OC(C)C)CC(=O)OC(C)C", "bis(1-methylethyl) propanedioate"},
         };
         for (const auto &c : posCases) {
             int m = indigoLoadMoleculeFromString(c.smiles);
@@ -20490,6 +20499,7 @@ int main() {
             {"F3_06 IMINIUM_6RING_6SUB_REJ", "C[N+]1=CCC(CC(O)C2CCCCN2)CC1"},
             {"F5_01 ACID_PENT_BOUNDED_REJ", "O=C(O)C[C@H](C[C@H](C)c1ccc2cc3cc4cc5ccccc5cc4cc3cc2c1)C[C@@H](C)c1ccc2cc3cc4cc5ccccc5cc4cc3cc2c1"},
             {"F5_01 ISOCYANO_PENT_BOUNDED_REJ", "[C-]#[N+]CC[C@H](C[C@H](C)c1ccc2cc3cc4cc5ccccc5cc4cc3cc2c1)C[C@@H](C)c1ccc2cc3cc4cc5ccccc5cc4cc3cc2c1"},
+            {"F8_01 DEUT_ETHANE_12_REJ", "[2H]CC[2H]"},
         };
         for (const auto &c : rejCases) {
             int m = indigoLoadMoleculeFromString(c.smiles);
@@ -20508,6 +20518,31 @@ int main() {
                 failed++;
             }
         }
+        // F8_01: raw molecule [2H]CC[2H] without prior indigoCanonicalSmiles must not become [2H2]ethane
+        {
+            int m = indigoCreateMolecule();
+            int c1 = indigoAddAtom(m, "C");
+            int c2 = indigoAddAtom(m, "C");
+            int d1 = indigoAddAtom(m, "H");
+            int d2 = indigoAddAtom(m, "H");
+            indigoSetIsotope(d1, 2);
+            indigoSetIsotope(d2, 2);
+            int b1 = indigoAddBond(c1, c2, 1);
+            int b2 = indigoAddBond(c1, d1, 1);
+            int b3 = indigoAddBond(c2, d2, 1);
+            indigoFree(b1); indigoFree(b2); indigoFree(b3);
+            indigoFree(c1); indigoFree(c2); indigoFree(d1); indigoFree(d2);
+            IupacResult rRaw = IupacNamer::generateName(m);
+            indigoFree(m);
+            if (!rRaw.success && rRaw.name != QStringLiteral("[2H2]ethane")) {
+                std::cout << "[PASS] PR25_2PASS F8_01 RAW_DEUT_ETHANE_12_REJ (rejected)\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] PR25_2PASS F8_01 RAW_DEUT_ETHANE_12_REJ: ok=" << rRaw.success
+                          << " name='" << rRaw.name.toStdString() << "'\n";
+                failed++;
+            }
+        }
         // P2_M06 + P2_A07 atom locants
         {
             const struct { const char *label; const char *smiles; const char *exp; size_t minSize; } locCases[] = {
@@ -20517,6 +20552,7 @@ int main() {
                 {"P2_A07 DIRECT_PAIR_RETRY_LOC", "O=C(O)Cc1ccc(-c2ccncc2)cc1", "2-[4-(pyridin-4-yl)phenyl]ethanoic acid", 6},
                 {"F6_08 VB_BICYC_LOC", "O=C1CC2CCC1C2", "bicyclo[2.2.1]heptan-2-one", 7},
                 {"F6_08 VB_POLY_LOC", "N#CC12C(Cl)CC3CCC1(Br)CCC3CC2F", "7-bromo-2-chloro-12-fluorotricyclo[5.5.0.0^{4,10}]dodecane-1-carbonitrile", 12},
+                {"F8_05 ADAMANTANE_LOC", "C12CC3CC(C1)CC(C2)C3", "adamantane", 10},
             };
             for (const auto &c : locCases) {
                 int m = indigoLoadMoleculeFromString(c.smiles);
@@ -20546,6 +20582,10 @@ int main() {
                     idsOk = locs[6] == "1" && locs[1] == "2" && locs[2] == "3" && locs[3] == "4" && locs[7] == "7";
                 } else if (lbl == "F6_08 VB_POLY_LOC") {
                     idsOk = locs[2] == "1" && locs[3] == "2" && locs[9] == "7" && locs[15] == "12";
+                } else if (lbl == "F8_05 ADAMANTANE_LOC") {
+                    std::set<QString> vals;
+                    for (int ai = 0; ai < 10; ++ai) if (locs.count(ai)) vals.insert(locs[ai]);
+                    idsOk = (locs.size() == 10 && vals == std::set<QString>{"1", "2", "3", "4", "5", "6", "7", "8", "9", "10"});
                 }
                 if (r.success && r.name == QString::fromUtf8(c.exp) && locs.size() >= c.minSize && idsOk) {
                     std::cout << "[PASS] PR25_2PASS " << c.label << " size=" << locs.size() << "\n";

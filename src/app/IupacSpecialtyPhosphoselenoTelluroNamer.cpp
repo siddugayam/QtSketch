@@ -134,12 +134,9 @@ QString buildSulfurOxoacidProxy(int mol, const Graph &g, int centerNode,
         indigoFree(aHandle); indigoFree(probe); return QString();
     }
     if (g.nodes[centerNode].atomicNumber != 16) indigoResetAtom(aHandle, "S");
-    const int ohHandle = indigoAddAtom(probe, "O");
-    const int bh = (ohHandle >= 0) ? indigoAddBond(aHandle, ohHandle, 1) : -1;
-    if (bh >= 0) indigoFree(bh);
-    if (ohHandle >= 0) indigoFree(ohHandle);
+    const bool ok = specAddBondedAtom(probe, aHandle, "O", 1);
     indigoFree(aHandle);
-    if (bh < 0) { indigoFree(probe); return QString(); }
+    if (!ok) { indigoFree(probe); return QString(); }
     compactIndigoMol(probe);
     indigoAromatize(probe);
     const IupacResult baseRes = IupacNamer::generateName(probe);

@@ -180,6 +180,7 @@ std::optional<IupacResult> iupacTryNamePhase26RetainedCage(const FusedRuntimeEnv
     const std::map<int, std::vector<int>> &carbonAzide = env.fg.carbonAzide;
     auto tryChainParentWithRingAndNSub = [&](const std::set<int> &sysNodes, const FunctionalGroupClassification &fgcIn, QString *outHardError = nullptr) -> QString { return iupacTryChainParentWithRingAndNSub(env, sysNodes, fgcIn, outHardError); };
     bool matched = true;
+    AtomLocantTrialGuard locGuard(mol);
     IupacResult outRes = [&](bool &didMatch) -> IupacResult {
     if ((ringCount == 3 && allSSSRNodes.size() == 10) || (ringCount == 5 && allSSSRNodes.size() == 8)) {
         RetainedCageResult cageRes = evaluateRetainedCageSystem(g, allSSSRNodes, ringCount);
@@ -379,7 +380,9 @@ std::optional<IupacResult> iupacTryNamePhase26RetainedCage(const FusedRuntimeEnv
                             QStringList locStrs;
                             for (int loc : locs) locStrs.push_back(QString::number(loc));
                             if (!prefix.isEmpty()) prefix += "-";
-                            prefix += locStrs.join(",") + "-" + formatMultipliedComplexOrSimpleSubstituent(static_cast<int>(locs.size()), sName);
+                            const QString fmtSub = (locs.size() == 1) ? wrapComplexTokenForInsertion(sName)
+                                                                      : formatMultipliedComplexOrSimpleSubstituent(static_cast<int>(locs.size()), sName);
+                            prefix += locStrs.join(",") + "-" + fmtSub;
                         }
                         fullName = prefix + fullName;
                     }
@@ -389,6 +392,7 @@ std::optional<IupacResult> iupacTryNamePhase26RetainedCage(const FusedRuntimeEnv
                     if (!stereoRes.ok) return {false, "", stereoRes.error};
                     
                     fullName = stereoRes.prefix + fullName;
+                    iupacMergeCapturedParentLocants(mol, g, bestLocantOf);
                     return {true, fullName, ""};
                 }
             }
@@ -416,6 +420,7 @@ std::optional<IupacResult> iupacTryNamePhase26RetainedCage(const FusedRuntimeEnv
         didMatch = false;
         return {};
     }(matched);
+    if (matched && outRes.success) locGuard.commit();
     if (matched) return outRes;
     return std::nullopt;
 }

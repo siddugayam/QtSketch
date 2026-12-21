@@ -348,16 +348,42 @@ QString iupacNameSubstitutedPyridiniumCut(const PyridiniumCutQuery &q) {
         for (const auto &np : pd.named) grp[np.first].push_back(np.second);
         struct PItem { QString ak; QString text; };
         std::vector<PItem> items;
+        auto isSimplePyrSub = [](const QString &s) {
+            if (s.isEmpty()) return false;
+            for (QChar ch : s) {
+                if (ch == '(' || ch == ')' || ch == '[' || ch == ']' || ch == '{' || ch == '}' ||
+                    ch == '-' || ch == ',' || ch == ' ' || ch.isDigit()) return false;
+            }
+            static const std::set<QString> kSimpleFixed = {
+                "fluoro", "chloro", "bromo", "iodo", "hydroxy", "amino", "nitro", "nitroso", "azido",
+                "cyano", "isocyano", "carboxy", "sulfo", "sulfino", "phosphono", "arsono", "stibono",
+                "borono", "imino", "oxo", "selanyl", "tellanyl", "carbamoyl", "carbamothioyl",
+                "carbamimidoyl", "sulfamoyl", "sulfinamoyl", "hydrazinyl", "hydrazinylidene",
+                "sulfanylidene", "methylidene", "ethenyl", "ethynyl", "phenyl", "methoxy", "ethoxy",
+                "propoxy", "butoxy", "phenoxy", "cyanato", "thiocyanato", "selenocyanato",
+                "tellurocyanato", "isocyanato", "isothiocyanato", "isoselenocyanato", "isotellurocyanato"
+            };
+            if (kSimpleFixed.count(s)) return true;
+            for (int len = 1; len <= 100; ++len) {
+                const QString r = chainRoot(len);
+                if (s == r + QLatin1String("yl") || s == r + QLatin1String("ylidene") ||
+                    (len >= 3 && (s == QLatin1String("cyclo") + r + QLatin1String("yl") ||
+                                  s == QLatin1String("cyclo") + r + QLatin1String("ylidene")))) return true;
+            }
+            return false;
+        };
         for (auto &kv : grp) {
             std::sort(kv.second.begin(), kv.second.end());
             QStringList ls;
             for (int l : kv.second) ls.append(QString::number(l));
             QString mult = (kv.second.size() > 1) ? multiPrefix(static_cast<int>(kv.second.size())) : QString();
             QString tok = kv.first;
-            if (kv.second.size() > 1 && (tok.contains('(') || tok.contains('[') || tok.contains('-') || tok.contains(','))) {
+            const bool isCompound = !isSimplePyrSub(tok);
+            if (kv.second.size() > 1 && isCompound) {
                 mult = (kv.second.size() == 2) ? QStringLiteral("bis")
                                                : (kv.second.size() == 3 ? QStringLiteral("tris") : (mult + QStringLiteral("kis")));
                 tok = wrapComplexTokenForInsertion(tok);
+                if (!isEntirelyBracketEnclosed(tok)) tok = QLatin1Char('(') + tok + QLatin1Char(')');
             } else if (kv.second.size() == 1 && !tok.startsWith('(') && !tok.startsWith('[') &&
                        (tok.contains('-') || tok.contains(','))) {
                 tok = wrapComplexTokenForInsertion(tok);

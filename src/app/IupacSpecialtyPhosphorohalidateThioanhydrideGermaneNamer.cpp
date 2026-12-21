@@ -85,14 +85,11 @@ QString buildProxyAcidOrSulfonamide(int mol, const Graph &g, int anchorNode,
     if (!specRemoveAtomsWithExplicitH(probe, remIndigo)) {
         indigoFree(aHandle); indigoFree(probe); return QString();
     }
-    auto addB = [&](const char *sym, int ord) {
-        const int h = indigoAddAtom(probe, sym);
-        const int bh = (h >= 0) ? indigoAddBond(aHandle, h, ord) : -1;
-        if (bh >= 0) indigoFree(bh);
-        if (h >= 0) indigoFree(h);
-        return bh >= 0;
-    };
-    const bool ok = sulfonamideMode ? (addB("O", 2) && addB("O", 2) && addB("N", 1)) : addB("O", 1);
+    const bool ok = sulfonamideMode
+        ? (specAddBondedAtom(probe, aHandle, "O", 2) &&
+           specAddBondedAtom(probe, aHandle, "O", 2) &&
+           specAddBondedAtom(probe, aHandle, "N", 1))
+        : specAddBondedAtom(probe, aHandle, "O", 1);
     indigoFree(aHandle);
     if (!ok) { indigoFree(probe); return QString(); }
     indigoAromatize(probe);
