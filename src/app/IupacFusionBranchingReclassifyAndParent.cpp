@@ -151,8 +151,14 @@ bool prepareBranchingParentAndTree(const FusionChainQuery &q, BranchingFusionSta
     bool hasUnsupportedSubstituent = false;
     StereoByGraphMap branchingStereo;
     BondStereoMap branchingBondStereo;
-    FusionStereoQuery sq{q.mol, g, q.indigoToGraphIdx, st.allSystemNodesUnion};
+    const std::set<int> branchingTraversed = collectFusedTraversedNodes(g, st.allSystemNodesUnion, q.freeValenceAtom, q.parentCtx);
+    bool branchingStereoRefused = false;
+    FusionStereoQuery sq{q.mol, g, q.indigoToGraphIdx, st.allSystemNodesUnion, &branchingTraversed, &branchingStereoRefused};
     computeStereoMapsForFusedImpl(sq, branchingStereo, branchingBondStereo);
+    if (branchingStereoRefused) {
+        earlyOut = {RingSystemNameResult{false, "Stereochemistry in this structure is not supported for naming yet.", "", {}}};
+        return false;
+    }
 
     if (q.parentCtx) {
         st.principalRingAtomsSet.insert(q.parentCtx->principalRingAtoms.begin(),

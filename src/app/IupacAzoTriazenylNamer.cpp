@@ -310,6 +310,7 @@ namespace {
 struct LocalGraphStereo {
     std::map<int, QChar> atomCip;
     std::map<std::pair<int, int>, QChar> bondCip;
+    bool hasUnresolvedAbs = false;
 };
 
 LocalGraphStereo buildAzoNitrosamineStereo(const Graph &g,
@@ -321,9 +322,13 @@ LocalGraphStereo buildAzoNitrosamineStereo(const Graph &g,
     for (size_t i = 0; i < g.nodes.size(); ++i) {
         if (g.nodes[i].indigoIdx >= 0) indToG[g.nodes[i].indigoIdx] = static_cast<int>(i);
     }
-    for (const auto &kv : computeAtomCIP(mol)) {
+    bool boundedRefused = false;
+    for (const auto &kv : computeAtomCIP(mol, &boundedRefused)) {
         const auto it = indToG.find(kv.first);
         if (it != indToG.end()) st.atomCip[it->second] = kv.second;
+    }
+    if (boundedRefused && hasUnresolvedGraphAbsCenter(mol, indToG, st.atomCip)) {
+        st.hasUnresolvedAbs = true;
     }
     for (const auto &kv : computeIndigoBondCIP(mol)) {
         const auto it1 = indToG.find(kv.first.first);
@@ -392,6 +397,7 @@ std::optional<QString> tryNameAzoCompound(int cNode, int nNode, const Graph &g, 
     }
 
     const LocalGraphStereo st = buildAzoNitrosamineStereo(g, allSSSRRings, mol);
+    if (st.hasUnresolvedAbs) return "";
     std::set<int> handledAtoms;
     std::set<std::pair<int, int>> handledBonds;
     const auto azoKey = std::make_pair(std::min(nNode, farNNode), std::max(nNode, farNNode));
@@ -463,6 +469,7 @@ std::optional<QString> tryNameNitrosamine(int cNode, int nNode, const Graph &g, 
     if (cNeighbors.size() == 1 && cNeighbors[0] != cNode) return std::nullopt;
 
     const LocalGraphStereo st = buildAzoNitrosamineStereo(g, allSSSRRings, mol);
+    if (st.hasUnresolvedAbs) return "";
     std::set<int> handledAtoms;
     std::set<std::pair<int, int>> handledBonds;
     std::vector<QString> subs;

@@ -273,13 +273,45 @@ bool formatTwoRingHeteroBaseNameImpl(const TwoRingHeteroResult &t2, const Locant
     return true;
 }
 
+std::set<int> collectFusedTraversedNodes(const Graph &g,
+                                         const std::set<int> &systemNodes,
+                                         int freeValenceAtom,
+                                         const FusedParentContext *parentCtx) {
+    std::set<int> visited = systemNodes;
+    std::vector<int> q;
+    for (int node : systemNodes) {
+        if (node == freeValenceAtom || node < 0 || node >= static_cast<int>(g.nodes.size())) continue;
+        for (int nei : g.nodes[node].neighbors) {
+            if (nei < 0 || nei >= static_cast<int>(g.nodes.size())) continue;
+            if (systemNodes.count(nei) || g.nodes[nei].atomicNumber == 1) continue;
+            if (parentCtx && parentCtx->handledExocyclicNeighbors.count(nei)) continue;
+            if (visited.insert(nei).second) q.push_back(nei);
+        }
+    }
+    for (size_t i = 0; i < q.size(); ++i) {
+        const int u = q[i];
+        for (int nei : g.nodes[u].neighbors) {
+            if (nei < 0 || nei >= static_cast<int>(g.nodes.size())) continue;
+            if (g.nodes[nei].atomicNumber == 1) continue;
+            if (visited.insert(nei).second) q.push_back(nei);
+        }
+    }
+    return visited;
+}
+
 void computeStereoMapsForFusedImpl(const FusionStereoQuery &q, StereoByGraphMap &outStereoByGraphId, BondStereoMap &outBondStereo) {
+    if (q.outHasUnresolvedAbs) *q.outHasUnresolvedAbs = false;
     if (q.mol < 0 || !iupacMolHasStereoOrCisTrans(q.mol)) return;
-    for (const auto &kv : computeAtomCIP(q.mol)) {
+    bool boundedRefused = false;
+    for (const auto &kv : computeAtomCIP(q.mol, &boundedRefused)) {
         auto gIt = q.indigoToGraphIdx.find(kv.first);
         if (gIt != q.indigoToGraphIdx.end()) {
             outStereoByGraphId[gIt->second] = kv.second;
         }
+    }
+    if (boundedRefused && q.outHasUnresolvedAbs &&
+        hasUnresolvedGraphAbsCenter(q.mol, q.indigoToGraphIdx, outStereoByGraphId, q.traversedNodes)) {
+        *q.outHasUnresolvedAbs = true;
     }
     std::map<int, int> dummyLocs;
     for (int n : q.ringUnionNodes) dummyLocs[n] = 1;

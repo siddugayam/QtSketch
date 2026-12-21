@@ -320,8 +320,14 @@ bool selectLinearFusionRoots(const FusionChainQuery &q, LinearFusionState &st) {
 
     StereoByGraphMap fusedStereoPre;
     BondStereoMap fusedBondStereoPre;
-    FusionStereoQuery sq{q.mol, g, q.indigoToGraphIdx, st.allSystemNodesUnion};
+    const std::set<int> fusedTraversed = collectFusedTraversedNodes(g, st.allSystemNodesUnion, q.freeValenceAtom, q.parentCtx);
+    bool fusedStereoRefused = false;
+    FusionStereoQuery sq{q.mol, g, q.indigoToGraphIdx, st.allSystemNodesUnion, &fusedTraversed, &fusedStereoRefused};
     computeStereoMapsForFusedImpl(sq, fusedStereoPre, fusedBondStereoPre);
+    if (fusedStereoRefused) {
+        st.fusedStereoRefused = true;
+        return false;
+    }
 
     std::set<int> scannedNodesPre;
     for (int i = 0; i < N; ++i) {

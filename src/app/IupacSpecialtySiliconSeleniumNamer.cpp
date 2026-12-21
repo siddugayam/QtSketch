@@ -443,44 +443,42 @@ bool tryNameIsocyanideViaProxy(int mol, IupacResult &outResult) {
     }
     const bool hasStereo = iupacMolHasStereoOrCisTrans(mol);
     std::vector<std::pair<int, int>> survHandles;
+    auto failWork = [&]() { for (auto &sp : survHandles) indigoFree(sp.second); for (int nh : nHandles) indigoFree(nh); indigoFree(work); return false; };
     if (hasStereo) {
         std::set<int> workRemSet(workRem.begin(), workRem.end());
         for (const auto &kv : srcToWorkPre) {
             if (cNegSet.count(kv.first) || workRemSet.count(kv.second)) continue;
             const int h = indigoGetAtom(work, kv.second);
-            if (h < 0) {
-                for (auto &sp : survHandles) indigoFree(sp.second);
-                for (int nh : nHandles) indigoFree(nh);
-                indigoFree(work);
-                return false;
-            }
+            if (h < 0) return failWork();
             survHandles.emplace_back(kv.first, h);
         }
     }
-    indigoRemoveAtoms(work, static_cast<int>(workRem.size()), workRem.data());
+    if (indigoRemoveAtoms(work, static_cast<int>(workRem.size()), workRem.data()) < 0) return failWork();
     for (int pAt : nHandles) { indigoResetAtom(pAt, "I"); indigoSetCharge(pAt, 0); indigoFree(pAt); }
+    nHandles.clear();
     if (hasStereo) {
         std::map<int, int> srcToWorkPost;
         for (auto &sp : survHandles) { srcToWorkPost[sp.first] = indigoIndex(sp.second); indigoFree(sp.second); }
-        const auto origAtomCip = computeAtomCIP(mol);
-        const auto workAtomCip = computeAtomCIP(work);
+        survHandles.clear();
+        bool origRef = false, workRef = false;
+        const auto origAtomCip = computeAtomCIP(mol, &origRef), workAtomCip = computeAtomCIP(work, &workRef);
+        if ((origRef && hasUnresolvedAbsStereocenter(mol, origAtomCip)) ||
+            (workRef && hasUnresolvedAbsStereocenter(work, workAtomCip))) return failWork();
         std::map<int, QChar> mappedWorkAtom;
         for (const auto &kv : srcToWorkPost) {
             const auto wit = workAtomCip.find(kv.second);
             if (wit != workAtomCip.end()) mappedWorkAtom[kv.first] = wit->second;
         }
-        if (origAtomCip != mappedWorkAtom) { indigoFree(work); return false; }
-        const auto origBondCip = computeIndigoBondCIP(mol);
-        const auto workBondCip = computeIndigoBondCIP(work);
+        if (origAtomCip != mappedWorkAtom) return failWork();
+        const auto origBondCip = computeIndigoBondCIP(mol), workBondCip = computeIndigoBondCIP(work);
         std::map<std::pair<int, int>, QChar> mappedWorkBond;
         for (const auto &kv : origBondCip) {
-            const auto it1 = srcToWorkPost.find(kv.first.first);
-            const auto it2 = srcToWorkPost.find(kv.first.second);
-            if (it1 == srcToWorkPost.end() || it2 == srcToWorkPost.end()) { indigoFree(work); return false; }
+            const auto it1 = srcToWorkPost.find(kv.first.first), it2 = srcToWorkPost.find(kv.first.second);
+            if (it1 == srcToWorkPost.end() || it2 == srcToWorkPost.end()) return failWork();
             const auto wit = workBondCip.find({std::min(it1->second, it2->second), std::max(it1->second, it2->second)});
             if (wit != workBondCip.end()) mappedWorkBond[kv.first] = wit->second;
         }
-        if (origBondCip != mappedWorkBond || workBondCip.size() != origBondCip.size()) { indigoFree(work); return false; }
+        if (origBondCip != mappedWorkBond || workBondCip.size() != origBondCip.size()) return failWork();
     }
     compactIndigoMol(work);
     indigoAromatize(work);

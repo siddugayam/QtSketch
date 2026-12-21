@@ -100,7 +100,9 @@ QString buildSulfurOxoacidProxy(int mol, const Graph &g, int anchorNode, const s
     const int aHandle = indigoGetAtom(probe, g.nodes[anchorNode].indigoIdx);
     if (aHandle < 0) { indigoFree(probe); return QString(); }
     std::sort(remIndigo.begin(), remIndigo.end());
-    if (!remIndigo.empty()) indigoRemoveAtoms(probe, static_cast<int>(remIndigo.size()), remIndigo.data());
+    if (!remIndigo.empty() && indigoRemoveAtoms(probe, static_cast<int>(remIndigo.size()), remIndigo.data()) < 0) {
+        indigoFree(aHandle); indigoFree(probe); return QString();
+    }
     const int oHandle = indigoAddAtom(probe, "O");
     const int bh = (oHandle >= 0) ? indigoAddBond(aHandle, oHandle, 1) : -1;
     if (bh >= 0) indigoFree(bh);

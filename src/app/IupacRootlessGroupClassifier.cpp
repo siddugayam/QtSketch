@@ -207,10 +207,11 @@ RootlessOutcome iupacClassifyRootlessImpl(const RootlessClassifyQuery &q, IupacR
             std::set<int> handledCarbStereo;
             std::set<std::pair<int, int>> handledCarbBonds;
             const bool hasCarbStereo = (mol >= 0 && molHasStereoOrCisTrans(mol));
+            bool carbStereoRefused = false;
             if (hasCarbStereo) {
                 std::map<int, int> indToG;
                 for (const auto &gn : g.nodes) indToG[gn.indigoIdx] = gn.id;
-                computeStereoMapsForFused(mol, g, indToG, {}, carbStereo, carbBondCIP);
+                computeStereoMapsForFused(mol, g, indToG, {}, carbStereo, carbBondCIP, &carbStereoRefused);
             }
             ScopedSubordinateAmineTiebreak tiebreakGuard(true);
             auto nameCarbBranch = [&](int rootNode, int parentNode) -> QString {
@@ -226,6 +227,7 @@ RootlessOutcome iupacClassifyRootlessImpl(const RootlessClassifyQuery &q, IupacR
             };
             auto allCarbStereoHandled = [&]() -> bool {
                 if (!hasCarbStereo) return true;
+                if (carbStereoRefused) return false;
                 for (const auto &kv : carbStereo) {
                     if (!handledCarbStereo.count(kv.first)) return false;
                 }
@@ -286,10 +288,11 @@ RootlessOutcome iupacClassifyRootlessImpl(const RootlessClassifyQuery &q, IupacR
             std::set<int> handledCarbStereo;
             std::set<std::pair<int, int>> handledCarbBonds;
             const bool hasCarbStereo = (mol >= 0 && molHasStereoOrCisTrans(mol));
+            bool carbStereoRefused = false;
             if (hasCarbStereo) {
                 std::map<int, int> indToG;
                 for (const auto &gn : g.nodes) indToG[gn.indigoIdx] = gn.id;
-                computeStereoMapsForFused(mol, g, indToG, {}, carbStereo, carbBondCIP);
+                computeStereoMapsForFused(mol, g, indToG, {}, carbStereo, carbBondCIP, &carbStereoRefused);
             }
             auto nameDiCarbBranch = [&](int rootNode, int parentNode) -> QString {
                 QString bn = iupacNameBranchGraph(BranchGraphQuery{g, rootNode, parentNode, allSSSRRings, {}, carbStereo, hasCarbStereo ? &handledCarbStereo : nullptr, mol, carbBondCIP, hasCarbStereo ? &handledCarbBonds : nullptr});
@@ -304,7 +307,7 @@ RootlessOutcome iupacClassifyRootlessImpl(const RootlessClassifyQuery &q, IupacR
             };
             QString alkName1 = nameDiCarbBranch(esterO_alk[0].second, esterO_alk[0].first);
             QString alkName2 = nameDiCarbBranch(esterO_alk[1].second, esterO_alk[1].first);
-            bool allStereoOk = true;
+            bool allStereoOk = !carbStereoRefused;
             if (hasCarbStereo) {
                 for (const auto &kv : carbStereo) {
                     if (!handledCarbStereo.count(kv.first)) { allStereoOk = false; break; }

@@ -280,11 +280,13 @@ bool specRemoveAtomsWithExplicitH(int probe, const std::vector<int> &heavyRemInd
         if (indigoAtomicNumber(ah) == 1) {
             bool touchesRem = false, touchesKeep = false;
             const int nIt = indigoIterateNeighbors(ah);
-            for (int nei = (nIt >= 0) ? indigoNext(nIt) : 0; nei > 0; nei = indigoNext(nIt)) {
+            int nei = -1;
+            while (nIt >= 0 && (nei = indigoNext(nIt)) > 0) {
                 if (remSet.count(indigoIndex(nei))) touchesRem = true; else touchesKeep = true;
                 indigoFree(nei);
             }
             if (nIt >= 0) indigoFree(nIt);
+            if (nei < 0) { indigoFree(ah); indigoFree(aIt); return false; }
             if (touchesRem && !touchesKeep) remSet.insert(indigoIndex(ah));
         }
         indigoFree(ah);

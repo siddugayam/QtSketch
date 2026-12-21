@@ -20,11 +20,15 @@ StereoLazyCache::StereoLazyCache(int m, const IntIntMap &i2g)
     ensureStereoFn = [this]() {
         if (stereoComputed) return;
         stereoComputed = true;
-        for (const auto &kv : computeAtomCIP(mol)) {
+        bool boundedRefused = false;
+        for (const auto &kv : computeAtomCIP(mol, &boundedRefused)) {
             auto it = indigoToGraphIdx.find(kv.first);
             if (it != indigoToGraphIdx.end()) {
                 stereoByGraphId[it->second] = kv.second;
             }
+        }
+        if (boundedRefused && hasUnresolvedGraphAbsCenter(mol, indigoToGraphIdx, stereoByGraphId)) {
+            hasUnresolvedAbsStereo = true;
         }
     };
 
@@ -142,7 +146,12 @@ std::optional<IupacResult> iupacTryEarlyAndSection4Parents(int mol, int ringCoun
         stereoCache.ensureStereoFn, stereoCache.stereoByGraphId, stereoCache.computeGraphBondCIPFn
     };
     IupacResult s4Res;
-    if (tryNameSection4FunctionalParent(s4Env, s4Res)) return s4Res;
+    if (tryNameSection4FunctionalParent(s4Env, s4Res)) {
+        if (s4Res.success && stereoCache.hasUnresolvedAbsStereo) {
+            return IupacResult{false, "", "Stereochemistry in this structure is not supported for naming yet."};
+        }
+        return s4Res;
+    }
 
     return std::nullopt;
 }

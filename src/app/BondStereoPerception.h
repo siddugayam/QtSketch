@@ -3,6 +3,7 @@
 
 #include <QChar>
 #include <map>
+#include <set>
 #include <utility>
 
 // Maps each stereo-defined double bond (keyed by its two atom indices, min first)
@@ -31,6 +32,18 @@ std::map<std::pair<int,int>, QChar> computeFallbackBondCIP(int mol);
 // Primary IUPAC-2013 digraph CIP atom resolver (falls back to Indigo only for
 // any unresolved INDIGO_ABS stereocenter). Keys are Indigo atom indices.
 std::map<int, QChar> computeAtomCIP(int mol, bool *outBoundedRefused = nullptr);
+
+// Returns true if any INDIGO_ABS stereocenter in `mol` is missing from `resolvedIndigoCip`
+// (or if stereocenter iteration fails).
+bool hasUnresolvedAbsStereocenter(int mol,
+                                  const std::map<int, QChar> &resolvedIndigoCip);
+
+// Graph-indexed counterpart to hasUnresolvedAbsStereocenter; if `subsetGraphIds` is
+// non-null, only INDIGO_ABS centers whose graph id is in that set are checked.
+bool hasUnresolvedGraphAbsCenter(int mol,
+                                 const std::map<int, int> &indigoToGraphIdx,
+                                 const std::map<int, QChar> &stereoByGraphId,
+                                 const std::set<int> *subsetGraphIds = nullptr);
 
 // Estimated work for Indigo's CIP ranking, in comparison steps over all stereocenters and stereo
 // double bonds; counting stops at `cap`.

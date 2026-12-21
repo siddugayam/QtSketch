@@ -24,8 +24,9 @@ void computeStereoMapsForFused(
     const std::map<int, int> &indigoToGraphIdx,
     const std::set<int> &ringUnionNodes,
     std::map<int, QChar> &outStereoByGraphId,
-    std::map<std::pair<int, int>, QChar> &outBondStereo) {
-    iupac_fusion::FusionStereoQuery q{mol, g, indigoToGraphIdx, ringUnionNodes};
+    std::map<std::pair<int, int>, QChar> &outBondStereo,
+    bool *outHasUnresolvedAbs) {
+    iupac_fusion::FusionStereoQuery q{mol, g, indigoToGraphIdx, ringUnionNodes, nullptr, outHasUnresolvedAbs};
     iupac_fusion::computeStereoMapsForFusedImpl(q, outStereoByGraphId, outBondStereo);
 }
 

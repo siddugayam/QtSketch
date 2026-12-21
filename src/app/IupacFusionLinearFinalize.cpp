@@ -16,7 +16,9 @@ std::vector<RingSystemNameResult> nameLinearChainFusionImpl(const FusionChainQue
 
     if (!setupLinearChainAndCarbocycles(q, st, earlyOut)) return earlyOut;
     if (!reclassifyLinearHeterocycles(q, st, earlyOut)) return earlyOut;
-    selectLinearFusionRoots(q, st);
+    if (!selectLinearFusionRoots(q, st) && st.fusedStereoRefused) {
+        return {RingSystemNameResult{false, "Stereochemistry in this structure is not supported for naming yet.", "", {}}};
+    }
     for (const auto &es : q.extraSubstituents) st.substituentBearingNodes.insert(es.first);
     if (!precompLinearAndCheckRetained(q, st, earlyOut)) return earlyOut;
     if (!runLinearFusionBlockSearch(q, st)) {

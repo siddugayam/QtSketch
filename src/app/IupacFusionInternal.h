@@ -90,6 +90,8 @@ struct FusionStereoQuery {
     const Graph &g;
     const IndigoToGraphMap &indigoToGraphIdx;
     const std::set<int> &ringUnionNodes;
+    const std::set<int> *traversedNodes = nullptr;
+    bool *outHasUnresolvedAbs = nullptr;
 };
 
 using ::FusionChainQuery;
@@ -153,6 +155,7 @@ IntVecVec buildTwoRingCandidates(const Graph &g, RingType t, const std::vector<i
 IntPair computeTwoRingFusionLocants(const Graph &g, RingType t, const std::vector<int> &hNodes, const std::vector<int> &rCycle, IntPair bhPair);
 TwoRingHeteroResult detectTwoRingHeteroFusionImpl(const TwoRingHeteroQuery &q);
 bool formatTwoRingHeteroBaseNameImpl(const TwoRingHeteroResult &t2, const LocantMap &periphMap, QString &outBaseName);
+std::set<int> collectFusedTraversedNodes(const Graph &g, const std::set<int> &systemNodes, int freeValenceAtom, const FusedParentContext *parentCtx);
 void computeStereoMapsForFusedImpl(const FusionStereoQuery &q, StereoByGraphMap &outStereoByGraphId, BondStereoMap &outBondStereo);
 
 struct LinearFusionState {
@@ -188,6 +191,7 @@ struct LinearFusionState {
     std::set<int> substituentBearingNodes;
     std::set<int> principalRingAtomsSet;
     bool hasUnsupportedSubstituentPre = false;
+    bool fusedStereoRefused = false;
     std::set<int> fusedHandledStereoPre;
     BondPairSet fusedHandledBondsPre;
     LocantMap periphMapN4Precomp;

@@ -327,6 +327,7 @@ struct StereoLazyCache {
     const IntIntMap &indigoToGraphIdx;
     std::map<int, QChar> stereoByGraphId;
     bool stereoComputed = false;
+    bool hasUnresolvedAbsStereo = false;
     bool bondCipComputed = false;
     std::map<std::pair<int, int>, QChar> cachedBondCIP;
     std::function<void()> ensureStereoFn;

@@ -20448,6 +20448,7 @@ int main() {
             {"F4_01 AZO_RS_ORDER_B", "CC[C@@H](C)/N=N/[C@@H](C)CC", "(E)-(1R)-1-methylpropyl-[(1S)-1-methylpropyl]diazene"},
             {"F4_01 NITROSO_RS_ORDER_A", "O=NN([C@H](C)CC)[C@@H](C)CC", "(1R)-1-methylpropyl[(1S)-1-methylpropyl]nitrous amide"},
             {"F4_01 NITROSO_RS_ORDER_B", "O=NN([C@@H](C)CC)[C@H](C)CC", "(1R)-1-methylpropyl[(1S)-1-methylpropyl]nitrous amide"},
+            {"F5_02 EXPLICIT_H_KEPT_SULFIN", "C([H])([H])(C)S(=O)SC", "S-methyl ethanesulfinothioate"},
         };
         for (const auto &c : posCases) {
             int m = indigoLoadMoleculeFromString(c.smiles);
@@ -20477,6 +20478,8 @@ int main() {
             {"F3_01 PYR_BOUNDED_STEREO_REJ", "CC(F)c1c(C(C)F)c[n+](CC[C@H](Cl)C23C4C5C6C2C7C8C3C9C4C%10C5C6C%11C7C8C9C%10%11)c(C[C@H]2CC[C@@H](CC)CC2)c1C(C)F"},
             {"F3_03 MULT_ASYM_AMIDE_REJ", "CNC(=O)CC1CCC(CC(=O)NCC)CC1"},
             {"F3_06 IMINIUM_6RING_6SUB_REJ", "C[N+]1=CCC(CC(O)C2CCCCN2)CC1"},
+            {"F5_01 ACID_PENT_BOUNDED_REJ", "O=C(O)C[C@H](C[C@H](C)c1ccc2cc3cc4cc5ccccc5cc4cc3cc2c1)C[C@@H](C)c1ccc2cc3cc4cc5ccccc5cc4cc3cc2c1"},
+            {"F5_01 ISOCYANO_PENT_BOUNDED_REJ", "[C-]#[N+]CC[C@H](C[C@H](C)c1ccc2cc3cc4cc5ccccc5cc4cc3cc2c1)C[C@@H](C)c1ccc2cc3cc4cc5ccccc5cc4cc3cc2c1"},
         };
         for (const auto &c : rejCases) {
             int m = indigoLoadMoleculeFromString(c.smiles);

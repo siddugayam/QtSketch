@@ -48,7 +48,8 @@ void computeStereoMapsForFused(
     const std::map<int, int> &indigoToGraphIdx,
     const std::set<int> &ringUnionNodes,
     std::map<int, QChar> &outStereoByGraphId,
-    std::map<std::pair<int, int>, QChar> &outBondStereo);
+    std::map<std::pair<int, int>, QChar> &outBondStereo,
+    bool *outHasUnresolvedAbs = nullptr);
 
 TwoRingHeteroResult detectTwoRingHeteroFusion(
     const Graph &g,

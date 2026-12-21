@@ -347,3 +347,46 @@ std::map<int, QChar> computeAtomCIP(int mol, bool *outBoundedRefused) {
     return result;
 }
 
+bool hasUnresolvedAbsStereocenter(int mol,
+                                  const std::map<int, QChar> &resolvedIndigoCip) {
+    if (mol < 0) return false;
+    const int stIt = indigoIterateStereocenters(mol);
+    if (stIt < 0) return true;
+    bool missing = false;
+    int a = 0;
+    while ((a = indigoNext(stIt)) > 0) {
+        if (indigoStereocenterType(a) == INDIGO_ABS && !resolvedIndigoCip.count(indigoIndex(a))) {
+            missing = true;
+        }
+        indigoFree(a);
+    }
+    if (a < 0) missing = true;
+    indigoFree(stIt);
+    return missing;
+}
+
+bool hasUnresolvedGraphAbsCenter(int mol,
+                                 const std::map<int, int> &indigoToGraphIdx,
+                                 const std::map<int, QChar> &stereoByGraphId,
+                                 const std::set<int> *subsetGraphIds) {
+    if (mol < 0) return false;
+    const int stIt = indigoIterateStereocenters(mol);
+    if (stIt < 0) return true;
+    bool missing = false;
+    int a = 0;
+    while ((a = indigoNext(stIt)) > 0) {
+        if (indigoStereocenterType(a) == INDIGO_ABS) {
+            const auto git = indigoToGraphIdx.find(indigoIndex(a));
+            if (git != indigoToGraphIdx.end() &&
+                (!subsetGraphIds || subsetGraphIds->count(git->second)) &&
+                !stereoByGraphId.count(git->second)) {
+                missing = true;
+            }
+        }
+        indigoFree(a);
+    }
+    if (a < 0) missing = true;
+    indigoFree(stIt);
+    return missing;
+}
+

@@ -125,6 +125,7 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
     }
 
     StereoLazyCache stereoCache(mol, indigoToGraphIdx);
+    IupacResult finalRes = [&]() -> IupacResult {
     if (auto earlyRes = iupacTryEarlyAndSection4Parents(mol, ringCount, g, stereoCache)) {
         return *earlyRes;
     }
@@ -205,4 +206,9 @@ IupacResult IupacNamer::generateNameImpl(int mol) {
     if (auto p3Res = iupacTryNamePhase3TwoRingSystem(fusedEnv, ringCount, phase2Env)) return *p3Res;
 
     return namePhase2MonocyclicFn();
+    }();
+    if (finalRes.success && stereoCache.hasUnresolvedAbsStereo) {
+        return {false, "", "Stereochemistry in this structure is not supported for naming yet."};
+    }
+    return finalRes;
 }

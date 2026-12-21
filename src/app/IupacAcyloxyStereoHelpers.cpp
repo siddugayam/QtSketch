@@ -250,7 +250,9 @@ bool cloneHasEffectiveCipCenter(int clone) {
     if (clone <= 0 || indigoCountStereocenters(clone) <= 0) return false;
     int work = indigoClone(clone);
     if (work < 0) return true;
-    const bool has = !computeAtomCIP(work).empty();
+    bool refused = false;
+    const auto cip = computeAtomCIP(work, &refused);
+    const bool has = !cip.empty() || (refused && hasUnresolvedAbsStereocenter(work, cip));
     indigoFree(work);
     return has;
 }
