@@ -303,8 +303,14 @@ bool tryEndocyclicIminium(int mol,
                     }
                 }
             }
+            QString repStr = QString::fromLatin1(er.rep);
+            const int repPos = m.capturedStart();
+            if (repPos > 0 && !repStr.isEmpty() && repStr[0].isDigit()) {
+                const QChar prev = nm[repPos - 1];
+                if (prev.isLetter() || prev == ')' || prev == ']' || prev == '}') repStr.prepend('-');
+            }
             QString out = nm;
-            out.replace(m.capturedStart(), m.capturedLength(), QString::fromLatin1(er.rep));
+            out.replace(repPos, m.capturedLength(), repStr);
             const int netChg = 1 - static_cast<int>(oNegIdx.size());
             if (netChg < 0) out += QString("(%1-)").arg(-netChg);
             if (hasBalancedDelimiters(out)) {

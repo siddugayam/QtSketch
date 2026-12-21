@@ -5,6 +5,14 @@
 
 namespace iupac_core {
 
+namespace {
+bool substituentPrecedes(const QString &lhs, const QString &rhs) {
+    const QString kl = alphabetizationKey(lhs).toLower();
+    const QString kr = alphabetizationKey(rhs).toLower();
+    return (kl != kr) ? (kl < kr) : (lhs < rhs);
+}
+} // namespace
+
 // Names a diazenyl substituent (-N=N-R) reached as a substituent at `nNode`
 // (an azo nitrogen singly bonded to `fromNode`). Per IUPAC P-68.3.1.3.2,
 // the -N=N-R group is named as "<R>diazenyl" (e.g., methyldiazenyl, phenyldiazenyl).
@@ -194,9 +202,9 @@ QString iupacTryNameTriazenylSubstituentImpl(const DiazenylSubQuery &q) {
         bool complex = farSubNames[0].startsWith('(') || farSubNames[0].startsWith('[') || farSubNames[0].startsWith('{');
         prefixPart = "3,3-" + (complex ? ("bis" + farSubNames[0]) : ("di" + farSubNames[0]));
     } else {
-        QString a = alphabetizationKey(farSubNames[0]).toLower() <= alphabetizationKey(farSubNames[1]).toLower()
-            ? farSubNames[0] : farSubNames[1];
-        QString b = (a == farSubNames[0]) ? farSubNames[1] : farSubNames[0];
+        QString a = farSubNames[0];
+        QString b = farSubNames[1];
+        if (substituentPrecedes(b, a)) std::swap(a, b);
         prefixPart = "3-" + a + "-3-" + b;
     }
 
@@ -415,7 +423,7 @@ std::optional<QString> tryNameAzoCompound(int cNode, int nNode, const Graph &g, 
     }
     QString a = clean1;
     QString b = clean2;
-    if (alphabetizationKey(b).toLower() < alphabetizationKey(a).toLower()) std::swap(a, b);
+    if (substituentPrecedes(b, a)) std::swap(a, b);
     if (!b.isEmpty() && (b[0].isDigit() || b.startsWith('(') || b.startsWith('['))) {
         if (needsSecondSubstituentEnclosure(b)) {
             b = b.contains('(') ? ("[" + b + "]") : ("(" + b + ")");
@@ -473,7 +481,7 @@ std::optional<QString> tryNameNitrosamine(int cNode, int nNode, const Graph &g, 
     if (subs[0] == subs[1]) {
         return formatMultipliedComplexOrSimpleSubstituent(2, subs[0]) + "nitrous amide";
     }
-    if (alphabetizationKey(subs[1]).toLower() < alphabetizationKey(subs[0]).toLower()) {
+    if (substituentPrecedes(subs[1], subs[0])) {
         std::swap(subs[0], subs[1]);
     }
     QString second = subs[1];

@@ -20412,7 +20412,7 @@ int main() {
             {"P1_m09 LINEAR_N4_EXTRA", "Oc1cccc2nc3nc4cc(C(=O)O)c(C(=O)O)cc4nc3nc12",
              "1-hydroxybenzo[b]benzo[2',3':5,6]pyrazino[2,3-e]pyrazine-5,6-dicarboxylic acid"},
             {"P1_m11 IMINIUM_6RING", "OCC1=[N+](C)CC(C2CCCN2)CC1",
-             "[1-methyl-5-(pyrrolidin-2-yl)3,4,5,6-tetrahydropyridin-1-ium-2-yl]methanol"},
+             "[1-methyl-5-(pyrrolidin-2-yl)-3,4,5,6-tetrahydropyridin-1-ium-2-yl]methanol"},
             {"P2_A01 TRIS_ESTER", "CC(C)OC(=O)c1cc(C(=O)OC(C)C)cc(C(=O)OC(C)C)c1",
              "tris(1-methylethyl) benzene-1,3,5-tricarboxylate"},
             {"P2_A03 LARGE_HETER_EZ_A", "O=C(O)c1ccc(C2CC/C=C/CNC/C=C\\CC2)cc1",
@@ -20440,10 +20440,14 @@ int main() {
             {"F3_05 CD3OH", "[2H]C([2H])([2H])O", "[2H3]methanol"},
             {"F3_05 CD3NH2", "[2H]C([2H])([2H])N", "[2H3]methanamine"},
             {"F3_06 IMINIUM_6RING_PIP4_OK", "OCC1=[N+](C)CC(CCC2CCNCC2)CC1",
-             "[5-(2-(piperidin-4-yl)ethyl)-1-methyl3,4,5,6-tetrahydropyridin-1-ium-2-yl]methanol"},
+             "[5-(2-(piperidin-4-yl)ethyl)-1-methyl-3,4,5,6-tetrahydropyridin-1-ium-2-yl]methanol"},
             {"F3_07 DIESTER_4CLPH", "Clc1ccc(OC(=O)CC(=O)Oc2ccc(Cl)cc2)cc1", "bis(4-chlorophenyl) propanedioate"},
             {"F3_07 DIESTER_CHIRAL", "C[C@H](CC)OC(=O)CC(=O)O[C@H](C)CC", "bis[(1R)-1-methylpropyl] propanedioate"},
             {"F3_08 ISOCYANO_STEREO_OK", "[C-]#[N+]CC[C@H](F)Cl", "(1R)-1-chloro-1-fluoro-3-isocyanopropane"},
+            {"F4_01 AZO_RS_ORDER_A", "CC[C@H](C)/N=N/[C@H](C)CC", "(E)-(1R)-1-methylpropyl-[(1S)-1-methylpropyl]diazene"},
+            {"F4_01 AZO_RS_ORDER_B", "CC[C@@H](C)/N=N/[C@@H](C)CC", "(E)-(1R)-1-methylpropyl-[(1S)-1-methylpropyl]diazene"},
+            {"F4_01 NITROSO_RS_ORDER_A", "O=NN([C@H](C)CC)[C@@H](C)CC", "(1R)-1-methylpropyl[(1S)-1-methylpropyl]nitrous amide"},
+            {"F4_01 NITROSO_RS_ORDER_B", "O=NN([C@@H](C)CC)[C@H](C)CC", "(1R)-1-methylpropyl[(1S)-1-methylpropyl]nitrous amide"},
         };
         for (const auto &c : posCases) {
             int m = indigoLoadMoleculeFromString(c.smiles);
