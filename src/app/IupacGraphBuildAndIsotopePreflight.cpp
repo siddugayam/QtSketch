@@ -241,7 +241,7 @@ IupacResult handleMultipleIsotopes(int mol, const std::vector<IsotopeEntry> &ent
                 const bool oneWord = (words.size() == 1);
                 const bool twoWordAcid = (words.size() == 2 && words[1] == QLatin1String("acid"));
                 if ((oneWord || twoWordAcid) && !baseName.isEmpty() && baseName[0].isLetter()) {
-                    int hBearingHeavy = 0, hBearingCarbons = 0, carbonTotalH = 0, nonCarbonTotalH = 0;
+                    int hBearingCarbons = 0, carbonTotalH = 0;
                     bool hasNonCarbonD = false, scanOk = true;
                     const int it = indigoIterateAtoms(mol);
                     if (it < 0) { scanOk = false; }
@@ -264,10 +264,9 @@ IupacResult handleMultipleIsotopes(int mol, const std::vector<IsotopeEntry> &ent
                                     if (nb < 0) scanOk = false;
                                     indigoFree(nIt);
                                 }
-                                if (totH > 0) {
-                                    ++hBearingHeavy;
-                                    if (z == 6) { ++hBearingCarbons; carbonTotalH += totH; }
-                                    else nonCarbonTotalH += totH;
+                                if (totH > 0 && z == 6) {
+                                    ++hBearingCarbons;
+                                    carbonTotalH += totH;
                                 }
                             }
                             indigoFree(ah);
@@ -276,10 +275,8 @@ IupacResult handleMultipleIsotopes(int mol, const std::vector<IsotopeEntry> &ent
                         indigoFree(it);
                     }
                     const int dInt = static_cast<int>(entries.size());
-                    const bool unambiguous = scanOk && !hasNonCarbonD &&
-                        (twoWordAcid ? (carbonTotalH > 0 && (hBearingCarbons == 1 || dInt == carbonTotalH))
-                         : (nonCarbonTotalH == 0 ? (carbonTotalH > 0 && (hBearingCarbons == 1 || dInt == carbonTotalH))
-                                                 : (hBearingHeavy == 1)));
+                    const bool unambiguous = scanOk && !hasNonCarbonD && carbonTotalH > 0 &&
+                        (hBearingCarbons == 1 || dInt == carbonTotalH);
                     if (unambiguous) return {true, QString("[2H%1]").arg(entries.size()) + baseName, ""};
                 }
             } else {

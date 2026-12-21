@@ -30,7 +30,7 @@ std::map<std::pair<int,int>, QChar> computeFallbackBondCIP(int mol);
 
 // Primary IUPAC-2013 digraph CIP atom resolver (falls back to Indigo only for
 // any unresolved INDIGO_ABS stereocenter). Keys are Indigo atom indices.
-std::map<int, QChar> computeAtomCIP(int mol);
+std::map<int, QChar> computeAtomCIP(int mol, bool *outBoundedRefused = nullptr);
 
 // Estimated work for Indigo's CIP ranking, in comparison steps over all stereocenters and stereo
 // double bonds; counting stops at `cap`.

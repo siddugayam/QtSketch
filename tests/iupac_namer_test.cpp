@@ -20388,7 +20388,7 @@ int main() {
         const Case posCases[] = {
             {"P1_M03 SULFONYL_INT", "C[C@H](S(=O)(=O)Cl)CC", "(2S)-butane-2-sulfonyl chloride"},
             {"P1_M04 AZO_E", "C/N=N/C", "(E)-dimethyldiazene"},
-            {"P1_M04 NITROSAMINE_S", "O=NN(C)[C@H](C)CC", "methyl(1R)-1-methylpropylnitrous amide"},
+            {"P1_M04 NITROSAMINE_S", "O=NN(C)[C@H](C)CC", "methyl[(1R)-1-methylpropyl]nitrous amide"},
             {"P1_M05 BIGUANIDE_CHIRAL", "CCCCCNC(=N)NC(=N)N[C@H](C)CC", "N-(N-{[(1R)-1-methylpropyl]carbamimidoyl}carbamimidoyl)pentan-1-amine"},
             {"P1_M06 ACYL_ISOCYANATE", "O=C=NC(=O)CCC1CCC2CC12", "3-(bicyclo[3.1.0]hexan-2-yl)propanoyl isocyanate"},
             {"P1_M07 GEM_HAL_ISO", "C[N+](C)(C)CC(=O)CC(Cl)(Cl)[35Cl]", "4-[35Cl]chloro-4,4-dichloro-1-(trimethylazaniumyl)butan-2-one"},
@@ -20434,11 +20434,26 @@ int main() {
             {"P2_A13 EXPLICIT_H_OXIME", "CC(=NOC([H])([H])[H])C", "N-methoxypropan-2-imine"},
             {"P2_A15 LINKER_WRAP", "O=C(O)c1ccc(Oc2ccc(-c3ccc(Oc4ccc(C(=O)O)cc4)cc3)cc2)cc1",
              "4,4'-({[1,1'-biphenyl]-4,4'-diyl}bis(oxy))bis(benzenecarboxylic acid)"},
+            {"F3_02 AZO_STEREO_2ND", "C/N=N/[C@H](C)CC", "(E)-methyl-[(1R)-1-methylpropyl]diazene"},
+            {"F3_03 MULT_N_ME_AMIDE", "CNC(=O)CC1CCC(CC(=O)NC)CC1", "2,2'-(cyclohexane-1,4-diyl)bis(N-methylethanamide)"},
+            {"F3_04 PHENOXY_MESO3H", "c1ccccc1OCS(=O)(=O)O", "phenoxymethanesulfonic acid"},
+            {"F3_05 CD3OH", "[2H]C([2H])([2H])O", "[2H3]methanol"},
+            {"F3_05 CD3NH2", "[2H]C([2H])([2H])N", "[2H3]methanamine"},
+            {"F3_06 IMINIUM_6RING_PIP4_OK", "OCC1=[N+](C)CC(CCC2CCNCC2)CC1",
+             "[5-(2-(piperidin-4-yl)ethyl)-1-methyl3,4,5,6-tetrahydropyridin-1-ium-2-yl]methanol"},
+            {"F3_07 DIESTER_4CLPH", "Clc1ccc(OC(=O)CC(=O)Oc2ccc(Cl)cc2)cc1", "bis(4-chlorophenyl) propanedioate"},
+            {"F3_07 DIESTER_CHIRAL", "C[C@H](CC)OC(=O)CC(=O)O[C@H](C)CC", "bis[(1R)-1-methylpropyl] propanedioate"},
+            {"F3_08 ISOCYANO_STEREO_OK", "[C-]#[N+]CC[C@H](F)Cl", "(1R)-1-chloro-1-fluoro-3-isocyanopropane"},
         };
         for (const auto &c : posCases) {
             int m = indigoLoadMoleculeFromString(c.smiles);
-            IupacResult r = (m >= 0) ? IupacNamer::generateName(m) : IupacResult{};
-            if (m >= 0) indigoFree(m);
+            if (m < 0) {
+                std::cout << "[FAIL] PR25_2PASS " << c.label << ": failed to load SMILES\n";
+                failed++;
+                continue;
+            }
+            IupacResult r = IupacNamer::generateName(m);
+            indigoFree(m);
             if (r.success && r.name == QString::fromUtf8(c.expected)) {
                 std::cout << "[PASS] PR25_2PASS " << c.label << "\n";
                 passed++;
@@ -20455,11 +20470,19 @@ int main() {
             {"P1_m11 IMINIUM_6RING_REJ", "C[N+]1=CCC(CC(O)C2CCCN2)CC1"},
             {"P2_M01 ZWITTER_MISBIND", "[O-]C(=O)CC(N(C)C)CC[N+](C)(CC)CCC"},
             {"P2_M05 ISOCYANO_CIP_INV", "F[C@H](C[N+]#[C-])CCl"},
+            {"F3_01 PYR_BOUNDED_STEREO_REJ", "CC(F)c1c(C(C)F)c[n+](CC[C@H](Cl)C23C4C5C6C2C7C8C3C9C4C%10C5C6C%11C7C8C9C%10%11)c(C[C@H]2CC[C@@H](CC)CC2)c1C(C)F"},
+            {"F3_03 MULT_ASYM_AMIDE_REJ", "CNC(=O)CC1CCC(CC(=O)NCC)CC1"},
+            {"F3_06 IMINIUM_6RING_6SUB_REJ", "C[N+]1=CCC(CC(O)C2CCCCN2)CC1"},
         };
         for (const auto &c : rejCases) {
             int m = indigoLoadMoleculeFromString(c.smiles);
-            IupacResult r = (m >= 0) ? IupacNamer::generateName(m) : IupacResult{};
-            if (m >= 0) indigoFree(m);
+            if (m < 0) {
+                std::cout << "[FAIL] PR25_2PASS " << c.label << ": failed to load SMILES\n";
+                failed++;
+                continue;
+            }
+            IupacResult r = IupacNamer::generateName(m);
+            indigoFree(m);
             if (!r.success) {
                 std::cout << "[PASS] PR25_2PASS " << c.label << " (rejected)\n";
                 passed++;
@@ -20478,9 +20501,14 @@ int main() {
             };
             for (const auto &c : locCases) {
                 int m = indigoLoadMoleculeFromString(c.smiles);
+                if (m < 0) {
+                    std::cout << "[FAIL] PR25_2PASS " << c.label << ": failed to load SMILES\n";
+                    failed++;
+                    continue;
+                }
                 std::map<int, QString> locs;
-                IupacResult r = (m >= 0) ? IupacNamer::generateNameWithAtomLocants(m, locs) : IupacResult{};
-                if (m >= 0) indigoFree(m);
+                IupacResult r = IupacNamer::generateNameWithAtomLocants(m, locs);
+                indigoFree(m);
                 if (r.success && r.name == QString::fromUtf8(c.exp) && locs.size() >= c.minSize) {
                     std::cout << "[PASS] PR25_2PASS " << c.label << " size=" << locs.size() << "\n";
                     passed++;
@@ -20551,23 +20579,35 @@ int main() {
                 "C[Te](=O)(=O)O[Te](=O)(=O)C",
             };
             // Warm up once, then measure delta
+            const size_t leakCount = sizeof(leakSmiles) / sizeof(leakSmiles[0]);
+            bool leakLoadOk = true;
+            size_t warmCalls = 0, measuredCalls = 0;
             for (const char *s : leakSmiles) {
                 int m = indigoLoadMoleculeFromString(s);
-                if (m >= 0) { (void)IupacNamer::generateName(m); indigoFree(m); }
+                if (m < 0) { leakLoadOk = false; continue; }
+                (void)IupacNamer::generateName(m);
+                indigoFree(m);
+                ++warmCalls;
             }
             const int refsBefore = indigoCountReferences();
             for (int rep = 0; rep < 3; ++rep) {
                 for (const char *s : leakSmiles) {
                     int m = indigoLoadMoleculeFromString(s);
-                    if (m >= 0) { (void)IupacNamer::generateName(m); indigoFree(m); }
+                    if (m < 0) { leakLoadOk = false; continue; }
+                    (void)IupacNamer::generateName(m);
+                    indigoFree(m);
+                    ++measuredCalls;
                 }
             }
             const int refsAfter = indigoCountReferences();
-            if (refsAfter == refsBefore) {
+            if (leakLoadOk && warmCalls == leakCount && measuredCalls == 3 * leakCount && refsAfter == refsBefore) {
                 std::cout << "[PASS] PR25_2PASS INDIGO_ZERO_LEAK: delta=0\n";
                 passed++;
             } else {
-                std::cout << "[FAIL] PR25_2PASS INDIGO_ZERO_LEAK: before=" << refsBefore << " after=" << refsAfter << "\n";
+                std::cout << "[FAIL] PR25_2PASS INDIGO_ZERO_LEAK: loadOk=" << leakLoadOk
+                          << " warm=" << warmCalls << "/" << leakCount
+                          << " measured=" << measuredCalls << "/" << (3 * leakCount)
+                          << " before=" << refsBefore << " after=" << refsAfter << "\n";
                 failed++;
             }
         }

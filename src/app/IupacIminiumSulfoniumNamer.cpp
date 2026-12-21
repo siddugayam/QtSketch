@@ -165,9 +165,19 @@ bool tryEndocyclicIminium(int mol,
     const int nG = locI2G.at(nIdx), cG = locI2G.at(dblC);
     bool same56Ring = false;
     bool ring5SatUnsub = false;
+    std::set<int> chargedRing;
+    size_t chargedRingSize = 0;
     for (const auto &r : locRings) {
         if ((r.size() == 5 || r.size() == 6) && r.count(nG) && r.count(cG)) {
+            int nCnt = 0, cCnt = 0;
+            for (int rn : r) {
+                if (locG.nodes[rn].atomicNumber == 7) ++nCnt;
+                else if (locG.nodes[rn].atomicNumber == 6) ++cCnt;
+            }
+            if (nCnt != 1 || cCnt != static_cast<int>(r.size()) - 1) continue;
             same56Ring = true;
+            chargedRing = r;
+            chargedRingSize = r.size();
             if (r.size() == 5) {
                 ring5SatUnsub = true;
                 for (int rn : r) {
@@ -181,6 +191,42 @@ bool tryEndocyclicIminium(int mol,
         }
     }
     if (!same56Ring) return false;
+    std::set<int> compNodes = chargedRing;
+    int compRingCount = 1;
+    std::vector<bool> rVisited(locRings.size(), false);
+    for (size_t ri = 0; ri < locRings.size(); ++ri) {
+        if (locRings[ri] == chargedRing) rVisited[ri] = true;
+    }
+    bool addedRing = true;
+    while (addedRing) {
+        addedRing = false;
+        for (size_t ri = 0; ri < locRings.size(); ++ri) {
+            if (rVisited[ri]) continue;
+            bool touches = false;
+            for (int rn : locRings[ri]) if (compNodes.count(rn)) { touches = true; break; }
+            if (touches) {
+                rVisited[ri] = true;
+                ++compRingCount;
+                compNodes.insert(locRings[ri].begin(), locRings[ri].end());
+                addedRing = true;
+            }
+        }
+    }
+    bool hasSameSizeOtherAzaRing = false;
+    for (const auto &r : locRings) {
+        if (r == chargedRing || r.size() != chargedRingSize) continue;
+        int rnN = 0, rnC = 0;
+        bool hasDbl = false;
+        for (int rn : r) {
+            if (locG.nodes[rn].atomicNumber == 7) ++rnN;
+            else if (locG.nodes[rn].atomicNumber == 6) ++rnC;
+            for (int bo : locG.nodes[rn].bondOrders) if (bo == 2) { hasDbl = true; break; }
+        }
+        if (!hasDbl && rnN == 1 && rnC == static_cast<int>(chargedRingSize) - 1) {
+            hasSameSizeOtherAzaRing = true;
+            break;
+        }
+    }
 
     const int cl = indigoClone(mol);
     if (cl < 0) return false;
@@ -195,37 +241,81 @@ bool tryEndocyclicIminium(int mol,
     indigoAromatize(cl);
     const IupacResult nRes = iupacGenerateNameDemotingRingAtom(cl, nIdx);
     const QString nm = nRes.success ? applyOxyAcidAnionList(cl, nRes.name, oNegIdx) : QString();
-    indigoFree(cl);
-    if (!nRes.success || nm.isEmpty()) return false;
+    if (!nRes.success || nm.isEmpty()) { indigoFree(cl); return false; }
 
-    struct EndoImRule { const char *pat; const char *rep; };
+    struct EndoImRule { const char *pat; const char *rep; size_t ringSize; int compRings; };
     static const EndoImRule kEndoRules[] = {
-        {"2,3-dihydro-1H-benzo\\[e\\]indol-2-yl(?!idene)", "1H-benzo[e]indol-3-ium-2-yl"},
-        {"2,3-dihydro-1H-benzo\\[g\\]indol-2-yl(?!idene)", "1H-benzo[g]indol-1-ium-2-yl"},
-        {"2,3-dihydroindol-2-yl(?!idene)", "3H-indol-1-ium-2-yl"},
-        {"pyrrolidin-2-yl(?!idene)", "3,4-dihydro-2H-pyrrol-1-ium-5-yl"},
-        {"piperidin-2-yl(?!idene)", "3,4,5,6-tetrahydropyridin-1-ium-2-yl"},
+        {"2,3-dihydro-1H-benzo\\[e\\]indol-2-yl(?!idene)", "1H-benzo[e]indol-3-ium-2-yl", 5, 3},
+        {"2,3-dihydro-1H-benzo\\[g\\]indol-2-yl(?!idene)", "1H-benzo[g]indol-1-ium-2-yl", 5, 3},
+        {"2,3-dihydroindol-2-yl(?!idene)", "3H-indol-1-ium-2-yl", 5, 2},
+        {"pyrrolidin-2-yl(?!idene)", "3,4-dihydro-2H-pyrrol-1-ium-5-yl", 5, 1},
+        {"piperidin-2-yl(?!idene)", "3,4,5,6-tetrahydropyridin-1-ium-2-yl", 6, 1},
     };
     for (const auto &er : kEndoRules) {
-        if (!ring5SatUnsub && QLatin1String(er.rep) == QLatin1String("3,4-dihydro-2H-pyrrol-1-ium-5-yl")) {
-            continue;
-        }
+        if (er.ringSize != chargedRingSize || er.compRings != compRingCount) continue;
+        if (!ring5SatUnsub && er.compRings == 1 && er.ringSize == 5) continue;
         const QRegularExpression reRing(QString::fromLatin1(er.pat));
         auto it = reRing.globalMatch(nm);
         if (!it.hasNext()) continue;
         const auto m = it.next();
         if (!it.hasNext()) {
+            if (hasSameSizeOtherAzaRing) {
+                auto topLevelRingPrefix = [](const QString &s, int matchPos) -> QString {
+                    QString out;
+                    int depth = 0;
+                    for (int j = matchPos - 1; j >= 0; --j) {
+                        const QChar ch = s[j];
+                        if (ch == ')' || ch == ']' || ch == '}') { ++depth; continue; }
+                        if (ch == '(' || ch == '[' || ch == '{') {
+                            if (depth == 0) break;
+                            --depth;
+                            continue;
+                        }
+                        if (depth > 0) continue;
+                        if (ch == ' ' || (j >= 2 && s.mid(j - 2, 3) == QLatin1String("yl-"))) break;
+                        out.prepend(ch);
+                    }
+                    return out;
+                };
+                const int probe = indigoClone(cl);
+                if (probe < 0) { indigoFree(cl); return false; }
+                const int pa = indigoGetAtom(probe, dblC);
+                const int fa = (pa >= 0) ? indigoAddAtom(probe, "F") : -1;
+                const int bh = (fa >= 0) ? indigoAddBond(pa, fa, 1) : -1;
+                if (bh >= 0) indigoFree(bh);
+                if (fa >= 0) indigoFree(fa);
+                if (pa >= 0) indigoFree(pa);
+                if (bh < 0) { indigoFree(probe); indigoFree(cl); return false; }
+                IupacResult pRes = iupacGenerateNameDemotingRingAtom(probe, nIdx);
+                if (!pRes.success) {
+                    indigoClearCisTrans(probe);
+                    pRes = iupacGenerateNameDemotingRingAtom(probe, nIdx);
+                }
+                indigoFree(probe);
+                if (!pRes.success) { indigoFree(cl); return false; }
+                auto pIt = reRing.globalMatch(pRes.name);
+                if (pIt.hasNext()) {
+                    const auto pm = pIt.next();
+                    if (pIt.hasNext() ||
+                        topLevelRingPrefix(nm, m.capturedStart()) == topLevelRingPrefix(pRes.name, pm.capturedStart())) {
+                        indigoFree(cl);
+                        return false;
+                    }
+                }
+            }
             QString out = nm;
             out.replace(m.capturedStart(), m.capturedLength(), QString::fromLatin1(er.rep));
             const int netChg = 1 - static_cast<int>(oNegIdx.size());
             if (netChg < 0) out += QString("(%1-)").arg(-netChg);
             if (hasBalancedDelimiters(out)) {
+                indigoFree(cl);
                 outRes = {true, out, QString()};
                 return true;
             }
         }
         break;
     }
+    indigoFree(cl);
     return false;
 }
 

@@ -3,6 +3,7 @@
 #include "IupacRingClassifier.h"
 #include "IupacSpecialtyFunctionalNamer.h"
 #include "NameAssembly.h"
+#include "indigo.h"
 #include <algorithm>
 
 namespace iupac_core {
@@ -269,8 +270,27 @@ QString iupacNameSubstitutedPyridiniumCut(const PyridiniumCutQuery &q) {
     if (molHasStereoOrCisTrans(q.mol)) {
         std::map<int, int> indToG;
         for (const auto &nd : q.locG.nodes) indToG[nd.indigoIdx] = nd.id;
-        for (const auto &kv : computeAtomCIP(q.mol)) {
+        bool boundedRefused = false;
+        for (const auto &kv : computeAtomCIP(q.mol, &boundedRefused)) {
             if (indToG.count(kv.first)) qStereo[indToG[kv.first]] = kv.second;
+        }
+        if (boundedRefused) {
+            const int stIt = indigoIterateStereocenters(q.mol);
+            if (stIt < 0) return QString();
+            bool missingAbs = false;
+            int a = 0;
+            while ((a = indigoNext(stIt)) > 0) {
+                if (indigoStereocenterType(a) == INDIGO_ABS) {
+                    const auto git = indToG.find(indigoIndex(a));
+                    if (git != indToG.end() && q.qSubGSet.count(git->second) && !qStereo.count(git->second)) {
+                        missingAbs = true;
+                    }
+                }
+                indigoFree(a);
+            }
+            if (a < 0) missingAbs = true;
+            indigoFree(stIt);
+            if (missingAbs) return QString();
         }
         for (const auto &kv : computeIndigoBondCIP(q.mol)) {
             auto itU = indToG.find(kv.first.first), itV = indToG.find(kv.first.second);

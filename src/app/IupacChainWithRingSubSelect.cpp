@@ -283,6 +283,25 @@ void selectWinningChainComponentForRingSub(const ChainWithRingSubQuery &q, Chain
                             }
                             halfNames[k] = iupacNameAcyclicChainParentImpl(AcyclicChainParentQuery{g, comps[k].principals, comps[k].principals, excl, {}, winningType, multHalZ, mol, allSSSRRings, halfStereo, &hS, halfBonds, &hB, &nodeLocs});
                             if (halfNames[k].isEmpty()) return "";
+                            if (winningType == GroupType::AMINE || winningType == GroupType::AMIDE ||
+                                winningType == GroupType::THIOAMIDE || winningType == GroupType::SULFONAMIDE ||
+                                winningType == GroupType::SULFINAMIDE || winningType == GroupType::HYDRAZIDE) {
+                                if (bridgeNode[k] >= 0 && bridgeZ[k] == 7 && comps[k].principals.count(cAttach[k])) {
+                                    return "";
+                                }
+                                int subNCount = countSubstitutedPrincipalNitrogens(g, comps[k].principals, allRingNodes, winningType);
+                                if (subNCount > 0) {
+                                    auto nsub = iupacTryBuildPrincipalNSubPrefixImpl(PrincipalNSubQuery{
+                                        g, comps[k].principals, winningType, allSSSRRings, {}, mol,
+                                        halfStereo, &hS, halfBonds, &hB, ensureStereoFn, &nodeLocs});
+                                    if (!nsub.handled || nsub.fragments.empty() || nsub.coveredSubstitutedNitrogens != subNCount) {
+                                        return "";
+                                    }
+                                    halfNames[k] = joinNPrefixWithChainName(formatSortedNFragments(nsub.fragments), halfNames[k]);
+                                } else if (checkPrincipalHeteroatomsUnsubstituted(g, comps[k].principals, winningType).hasError) {
+                                    return "";
+                                }
+                            }
                             localHandledStereo.insert(hS.begin(), hS.end());
                             localHandledBonds.insert(hB.begin(), hB.end());
                             auto lit = nodeLocs.find(cAttach[k]);
@@ -295,8 +314,11 @@ void selectWinningChainComponentForRingSub(const ChainWithRingSubQuery &q, Chain
 
                         if (handledBranchStereoIds) *handledBranchStereoIds = std::move(localHandledStereo);
                         if (handledBranchBonds) *handledBranchBonds = std::move(localHandledBonds);
+                        const QString wrappedHalf = halfNames[0].contains('[') ? ("{" + halfNames[0] + "}")
+                                                  : (halfNames[0].contains('(') ? ("[" + halfNames[0] + "]")
+                                                                                : ("(" + halfNames[0] + ")"));
                         if (winningType == GroupType::ESTER) {
-                            return divRing + " bis(" + halfNames[0] + ")";
+                            return divRing + " bis" + wrappedHalf;
                         }
                         QString wrappedRing = divRing;
                         if (wrappedRing.contains('[')) wrappedRing = "{" + wrappedRing + "}";
@@ -307,12 +329,20 @@ void selectWinningChainComponentForRingSub(const ChainWithRingSubQuery &q, Chain
                                           : ((bridgeZ[0] == 8) ? QStringLiteral("oxy") : QStringLiteral("sulfanediyl"));
                             QString mid = wrappedRing + "bis(" + bWord + ")";
                             mid = mid.contains('[') ? ("{" + mid + "}") : ("[" + mid + "]");
-                            return QString("%1,%1'-%2bis(%3)").arg(cLocs[0]).arg(mid, halfNames[0]);
+                            return QString("%1,%1'-%2bis%3").arg(cLocs[0]).arg(mid, wrappedHalf);
                         }
-                        return QString("%1,%1'-%2bis(%3)").arg(cLocs[0]).arg(wrappedRing, halfNames[0]);
+                        return QString("%1,%1'-%2bis%3").arg(cLocs[0]).arg(wrappedRing, wrappedHalf);
                     };
                     QString multName = tryMultMode();
-                    if (!multName.isEmpty()) { outSel.earlyName = multName; return; }
+                    if (!multName.isEmpty()) {
+                        if (q.outIsMultiplicative) *q.outIsMultiplicative = true;
+                        if (outSelectedPrincipalCarbons) {
+                            outSelectedPrincipalCarbons->insert(comps[0].principals.begin(), comps[0].principals.end());
+                            outSelectedPrincipalCarbons->insert(comps[1].principals.begin(), comps[1].principals.end());
+                        }
+                        outSel.earlyName = multName;
+                        return;
+                    }
                 }
                 bool pickedUniqueTouching = false;
                 if (allSSSRRings.size() >= 2 && comps.size() >= 2) {

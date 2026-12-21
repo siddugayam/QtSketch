@@ -34,15 +34,27 @@ QString iupacFormatMultiEsterAlkylPrefixImpl(const MultiEsterPrefixQuery &q)
         int cnt = kv.second;
         QString piece = base;
         if (cnt > 1) {
-            const bool isComplex = base.contains(QLatin1Char('(')) ||
-                                   base.contains(QLatin1Char('[')) ||
-                                   base.contains(QLatin1Char('{'));
+            const bool isComplex = base.contains(QLatin1Char('(')) || base.contains(QLatin1Char('[')) ||
+                                   base.contains(QLatin1Char('{')) || base.contains(QLatin1Char('-')) ||
+                                   base.contains(QLatin1Char(',')) ||
+                                   std::any_of(base.begin(), base.end(), [](QChar ch) { return ch.isDigit(); });
             const QString mp = multiPrefix(cnt);
             const QString mult = !isComplex ? mp
                                : (cnt == 2) ? QStringLiteral("bis")
                                : (cnt == 3) ? QStringLiteral("tris")
                                             : (mp.isEmpty() ? QString() : (mp + QStringLiteral("kis")));
-            piece = mult + base;
+            if (mult.isEmpty()) return QString();
+            QString body = base;
+            if (isComplex && !isEntirelyBracketEnclosed(base)) {
+                if (base.contains(QLatin1Char('[')) && base.contains(QLatin1Char('('))) {
+                    body = QLatin1Char('{') + base + QLatin1Char('}');
+                } else if (base.contains(QLatin1Char('(')) || base.contains(QLatin1Char(')'))) {
+                    body = QLatin1Char('[') + base + QLatin1Char(']');
+                } else {
+                    body = QLatin1Char('(') + base + QLatin1Char(')');
+                }
+            }
+            piece = mult + body;
         }
         parts.push_back({alphabetizationKey(base).toLower(), piece});
     }

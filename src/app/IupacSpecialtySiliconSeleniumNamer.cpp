@@ -441,14 +441,31 @@ bool tryNameIsocyanideViaProxy(int mol, IupacResult &outResult) {
         if (pAt < 0) { for (int h : nHandles) indigoFree(h); indigoFree(work); return false; }
         nHandles.push_back(pAt);
     }
+    const bool hasStereo = iupacMolHasStereoOrCisTrans(mol);
+    std::vector<std::pair<int, int>> survHandles;
+    if (hasStereo) {
+        std::set<int> workRemSet(workRem.begin(), workRem.end());
+        for (const auto &kv : srcToWorkPre) {
+            if (cNegSet.count(kv.first) || workRemSet.count(kv.second)) continue;
+            const int h = indigoGetAtom(work, kv.second);
+            if (h < 0) {
+                for (auto &sp : survHandles) indigoFree(sp.second);
+                for (int nh : nHandles) indigoFree(nh);
+                indigoFree(work);
+                return false;
+            }
+            survHandles.emplace_back(kv.first, h);
+        }
+    }
     indigoRemoveAtoms(work, static_cast<int>(workRem.size()), workRem.data());
     for (int pAt : nHandles) { indigoResetAtom(pAt, "I"); indigoSetCharge(pAt, 0); indigoFree(pAt); }
-    if (iupacMolHasStereoOrCisTrans(mol)) {
+    if (hasStereo) {
+        std::map<int, int> srcToWorkPost;
+        for (auto &sp : survHandles) { srcToWorkPost[sp.first] = indigoIndex(sp.second); indigoFree(sp.second); }
         const auto origAtomCip = computeAtomCIP(mol);
         const auto workAtomCip = computeAtomCIP(work);
         std::map<int, QChar> mappedWorkAtom;
-        for (const auto &kv : srcToWorkPre) {
-            if (cNegSet.count(kv.first)) continue;
+        for (const auto &kv : srcToWorkPost) {
             const auto wit = workAtomCip.find(kv.second);
             if (wit != workAtomCip.end()) mappedWorkAtom[kv.first] = wit->second;
         }
@@ -457,8 +474,10 @@ bool tryNameIsocyanideViaProxy(int mol, IupacResult &outResult) {
         const auto workBondCip = computeIndigoBondCIP(work);
         std::map<std::pair<int, int>, QChar> mappedWorkBond;
         for (const auto &kv : origBondCip) {
-            const int w1 = srcToWorkPre.at(kv.first.first), w2 = srcToWorkPre.at(kv.first.second);
-            const auto wit = workBondCip.find({std::min(w1, w2), std::max(w1, w2)});
+            const auto it1 = srcToWorkPost.find(kv.first.first);
+            const auto it2 = srcToWorkPost.find(kv.first.second);
+            if (it1 == srcToWorkPost.end() || it2 == srcToWorkPost.end()) { indigoFree(work); return false; }
+            const auto wit = workBondCip.find({std::min(it1->second, it2->second), std::max(it1->second, it2->second)});
             if (wit != workBondCip.end()) mappedWorkBond[kv.first] = wit->second;
         }
         if (origBondCip != mappedWorkBond || workBondCip.size() != origBondCip.size()) { indigoFree(work); return false; }

@@ -281,7 +281,8 @@ std::map<std::pair<int,int>, QChar> computeFallbackBondCIP(int mol) {
     return bonds;
 }
 
-std::map<int, QChar> computeAtomCIP(int mol) {
+std::map<int, QChar> computeAtomCIP(int mol, bool *outBoundedRefused) {
+    if (outBoundedRefused) *outBoundedRefused = false;
     std::map<int, QChar> result;
     if (mol < 0) return result;
 
@@ -340,6 +341,8 @@ std::map<int, QChar> computeAtomCIP(int mol) {
         // Normalize order-dependent uppercase R/S on symmetric 1,4-disubstituted
         // cyclohexanes to pseudoasymmetric r/s (IUPAC P-93.5.1.1.2).
         resolveSymmetric14CyclohexaneAtomCIP(mol, absIndices, result, true, indigoFilled);
+    } else if (outBoundedRefused) {
+        *outBoundedRefused = true;
     }
     return result;
 }

@@ -336,6 +336,12 @@ QString stripAzoOuterBrackets(const QString &s) {
     if (isEntirelyBracketEnclosed(s)) return s.mid(1, s.length() - 2);
     return s;
 }
+
+bool needsSecondSubstituentEnclosure(const QString &s) {
+    if (s.startsWith('[')) return !isEntirelyBracketEnclosed(s);
+    if (s.startsWith('(')) return !isEntirelyBracketEnclosed(s);
+    return true;
+}
 } // namespace
 
 std::optional<QString> tryNameAzoCompound(int cNode, int nNode, const Graph &g, const std::vector<std::set<int>> &allSSSRRings, int mol) {
@@ -411,7 +417,7 @@ std::optional<QString> tryNameAzoCompound(int cNode, int nNode, const Graph &g, 
     QString b = clean2;
     if (alphabetizationKey(b).toLower() < alphabetizationKey(a).toLower()) std::swap(a, b);
     if (!b.isEmpty() && (b[0].isDigit() || b.startsWith('(') || b.startsWith('['))) {
-        if (!b.startsWith('(') && !b.startsWith('[')) {
+        if (needsSecondSubstituentEnclosure(b)) {
             b = b.contains('(') ? ("[" + b + "]") : ("(" + b + ")");
         }
         return ezPfx + a + "-" + b + "diazene";
@@ -471,7 +477,7 @@ std::optional<QString> tryNameNitrosamine(int cNode, int nNode, const Graph &g, 
         std::swap(subs[0], subs[1]);
     }
     QString second = subs[1];
-    if (!second.startsWith('(') && !second.startsWith('[')) {
+    if (needsSecondSubstituentEnclosure(second)) {
         second = second.contains('(') ? ("[" + second + "]") : ("(" + second + ")");
     }
     return subs[0] + second + "nitrous amide";

@@ -145,13 +145,18 @@ if (combinedWinner == GroupType::BORONIC_ACID || combinedWinner == GroupType::PH
     std::set<std::pair<int, int>> handledChainBonds;
     std::set<int> selectedPC;
     std::map<int, int> chainNodeLocants;
+    bool isMultChain = false;
     QString chainName = isChainParentWithRingSubstituentSupported(combinedWinner)
-        ? iupacNameChainParentWithRingSubImpl(ChainWithRingSubQuery{mol, indigoToGraphIdx, g, ringNodeSet, allSSSRRings, carbonGroup, combinedWinner, stereoByGraphId, &handledBranchStereoIds, carbonSulfonamide, carbonSulfinamide, ensureChainStereo, chainBondStereo, &handledChainBonds, &selectedPC, &fgc.acylHalideHalogen, &chainNodeLocants})
+        ? iupacNameChainParentWithRingSubImpl(ChainWithRingSubQuery{mol, indigoToGraphIdx, g, ringNodeSet, allSSSRRings, carbonGroup, combinedWinner, stereoByGraphId, &handledBranchStereoIds, carbonSulfonamide, carbonSulfinamide, ensureChainStereo, chainBondStereo, &handledChainBonds, &selectedPC, &fgc.acylHalideHalogen, &chainNodeLocants, &isMultChain})
         : QString();
     if (!chainEzRes.ok) chainName.clear();
     std::set<int> pCarbons;
     for (const auto &pair : carbonGroup) { if (pair.second == combinedWinner) pCarbons.insert(pair.first); }
     if (!chainName.isEmpty()) {
+        if (isMultChain) {
+            outRes = {true, chainName, ""};
+            return true;
+        }
         const std::set<int> &activePCarbons = !selectedPC.empty() ? selectedPC : pCarbons;
         bool handledN = chainName.startsWith("N-") || chainName.contains("-N-");
         if (!handledN && (combinedWinner == GroupType::AMINE || combinedWinner == GroupType::AMIDE ||
@@ -342,27 +347,31 @@ std::set<int> handledStereoIds;
 std::set<std::pair<int, int>> handledBonds;
 std::set<int> selectedPC;
 std::map<int, int> chainNodeLocants;
+bool isMultChain = false;
 QString chainName = iupacNameChainParentWithRingSubImpl(ChainWithRingSubQuery{
     mol, indigoToGraphIdx, g, sysNodes, allSSSRRings,
     fgcIn.carbonGroup, fgcIn.combinedWinner, stereoByGraphId, &handledStereoIds,
     carbonSulfonamide, carbonSulfinamide, ensureStereo, bondCIP, &handledBonds, &selectedPC,
-    &fgcIn.acylHalideHalogen, &chainNodeLocants});
+    &fgcIn.acylHalideHalogen, &chainNodeLocants, &isMultChain});
 if (chainName.isEmpty()) {
     return "";
 }
 
-bool usedNSub = false;
-if (fgcIn.combinedWinner == GroupType::AMINE || fgcIn.combinedWinner == GroupType::AMIDE ||
-    fgcIn.combinedWinner == GroupType::THIOAMIDE || fgcIn.combinedWinner == GroupType::SULFONAMIDE ||
-    fgcIn.combinedWinner == GroupType::SULFINAMIDE || fgcIn.combinedWinner == GroupType::HYDRAZIDE) {
-    int subNCount = countSubstitutedPrincipalNitrogens(g, selectedPC, sysNodes, fgcIn.combinedWinner);
-    auto nsub = iupacTryBuildPrincipalNSubPrefixImpl(PrincipalNSubQuery{
-        g, selectedPC, fgcIn.combinedWinner, allSSSRRings, {}, mol,
-        stereoByGraphId, &handledStereoIds, bondCIP, &handledBonds, ensureStereo, &chainNodeLocants});
-    if (!nsub.handled || nsub.coveredSubstitutedNitrogens != subNCount) return "";
-    if (!nsub.fragments.empty()) {
-        usedNSub = true;
-        chainName = joinNPrefixWithChainName(formatSortedNFragments(nsub.fragments), chainName);
+bool usedNSub = isMultChain;
+if (!isMultChain) {
+    if (selectedPC.empty()) return "";
+    if (fgcIn.combinedWinner == GroupType::AMINE || fgcIn.combinedWinner == GroupType::AMIDE ||
+        fgcIn.combinedWinner == GroupType::THIOAMIDE || fgcIn.combinedWinner == GroupType::SULFONAMIDE ||
+        fgcIn.combinedWinner == GroupType::SULFINAMIDE || fgcIn.combinedWinner == GroupType::HYDRAZIDE) {
+        int subNCount = countSubstitutedPrincipalNitrogens(g, selectedPC, sysNodes, fgcIn.combinedWinner);
+        auto nsub = iupacTryBuildPrincipalNSubPrefixImpl(PrincipalNSubQuery{
+            g, selectedPC, fgcIn.combinedWinner, allSSSRRings, {}, mol,
+            stereoByGraphId, &handledStereoIds, bondCIP, &handledBonds, ensureStereo, &chainNodeLocants});
+        if (!nsub.handled || nsub.coveredSubstitutedNitrogens != subNCount) return "";
+        if (!nsub.fragments.empty()) {
+            usedNSub = true;
+            chainName = joinNPrefixWithChainName(formatSortedNFragments(nsub.fragments), chainName);
+        }
     }
 }
 if (!usedNSub) {

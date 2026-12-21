@@ -284,6 +284,7 @@ struct ChainWithRingSubQuery {
     std::set<int> *outSelectedPrincipalCarbons;
     const std::map<int, int> *acylHalideHalogen = nullptr;
     std::map<int, int> *outNodeLocants = nullptr;
+    bool *outIsMultiplicative = nullptr;
 };
 
 struct ChainWithRingSubSelection {
