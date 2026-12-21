@@ -333,19 +333,14 @@ QString iupacNameMonocyclicRingAsDivalentSubstituentImpl(const DivalentRingSubQu
             if (a.hydroLocants != b.hydroLocants) return a.hydroLocants < b.hydroLocants;
             if (a.sortedSubLocants != b.sortedSubLocants) return a.sortedSubLocants < b.sortedSubLocants;
             if (!a.namedSubstituents.empty() || !b.namedSubstituents.empty()) {
-                const auto aConst = buildConstitutionalAlphabeticalLocantKey(a.namedSubstituents);
-                const auto bConst = buildConstitutionalAlphabeticalLocantKey(b.namedSubstituents);
-                if (aConst != bConst) return aConst < bConst;
+                const auto aKey = buildAlphabeticalLocantKey(a.namedSubstituents);
+                const auto bKey = buildAlphabeticalLocantKey(b.namedSubstituents);
+                if (aKey != bKey) return aKey < bKey;
             }
             if (!stereoByGraphId.empty()) {
                 const auto aSt = buildAtomListStereoKey(a.ringChain, stereoByGraphId);
                 const auto bSt = buildAtomListStereoKey(b.ringChain, stereoByGraphId);
                 if (aSt != bSt) return aSt < bSt;
-            }
-            if (!a.namedSubstituents.empty() || !b.namedSubstituents.empty()) {
-                const auto aKey = buildAlphabeticalLocantKey(a.namedSubstituents);
-                const auto bKey = buildAlphabeticalLocantKey(b.namedSubstituents);
-                if (aKey != bKey) return aKey < bKey;
             }
             return false;
         });

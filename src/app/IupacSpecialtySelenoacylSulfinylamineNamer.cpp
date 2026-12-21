@@ -180,8 +180,7 @@ QString buildProxyParent(int mol, const Graph &g, int anchorNode, const std::set
     if (probe < 0) return QString();
     const int aHandle = (anchorNode >= 0) ? indigoGetAtom(probe, g.nodes[anchorNode].indigoIdx) : -1;
     if (anchorNode >= 0 && aHandle < 0) { indigoFree(probe); return QString(); }
-    std::sort(remIndigo.begin(), remIndigo.end());
-    if (!remIndigo.empty() && indigoRemoveAtoms(probe, static_cast<int>(remIndigo.size()), remIndigo.data()) < 0) {
+    if (!specRemoveAtomsWithExplicitH(probe, remIndigo)) {
         if (aHandle >= 0) indigoFree(aHandle);
         indigoFree(probe);
         return QString();

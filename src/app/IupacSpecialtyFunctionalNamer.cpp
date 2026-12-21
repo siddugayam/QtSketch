@@ -327,6 +327,7 @@ QString formatMononuclearPrefix(const std::map<QString, int> &subCounts) {
 }
 
 bool tryNameOrganoboronEster(const SpecialtyNamerContext &ctx, IupacResult &outResult) {
+    if (ctx.mol < 0 || !specHasCleanNeutralOrNitroState(ctx.mol, ctx.g)) return false;
     const Graph &g = ctx.g;
     int bCount = 0, bNode = -1, cCount = 0;
     for (size_t i = 0; i < g.nodes.size(); ++i) {

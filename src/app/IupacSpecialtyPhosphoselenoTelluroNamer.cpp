@@ -130,8 +130,7 @@ QString buildSulfurOxoacidProxy(int mol, const Graph &g, int centerNode,
     std::vector<int> rmIdx = {g.nodes[bridgeNode].indigoIdx};
     std::transform(armVisited.begin(), armVisited.end(), std::back_inserter(rmIdx),
                    [&g](int u) { return g.nodes[u].indigoIdx; });
-    std::sort(rmIdx.begin(), rmIdx.end());
-    if (indigoRemoveAtoms(probe, static_cast<int>(rmIdx.size()), rmIdx.data()) < 0) {
+    if (!specRemoveAtomsWithExplicitH(probe, rmIdx)) {
         indigoFree(aHandle); indigoFree(probe); return QString();
     }
     if (g.nodes[centerNode].atomicNumber != 16) indigoResetAtom(aHandle, "S");

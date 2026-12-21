@@ -75,6 +75,7 @@ if (polyCandidateGraphs.empty()) return false;
 PolycyclicEvalResult evalCheck = evaluatePolycyclicVonBaeyerSystem(polyCandidateGraphs[0], ringUnionNodes, {});
 if (!evalCheck.valid) return false;
 
+AtomLocantTrialGuard locTrial(mol);
 FunctionalGroupClassification fgcP = iupacClassifyFunctionalGroupsImpl(ClassifyFGQuery{env.g, env.mol, ringUnionNodes, env.allSSSRRings, env.fg});
 if (fgcP.hasEarlyResult) return false;
 
@@ -83,6 +84,7 @@ if (iupacHasAcyclicChainSeniorGroup(env, ringUnionNodes, fgcP)) {
     if (pc.kind == SeniorParentKind::CHAIN_PARENT) {
         QString chainNm = iupacTryChainParentWithRingAndNSub(env, ringUnionNodes, fgcP);
         if (!chainNm.isEmpty()) {
+            locTrial.commit();
             outRes = {true, chainNm, ""};
             return true;
         }
@@ -224,6 +226,8 @@ if (localOutMultAttachLocant && localMultAttachIndigoIdx >= 0 && indigoToGraphId
         *localOutMultAttachLocant = itM->second;
     }
 }
+iupacMergeCapturedParentLocants(mol, g, bestPolyCand->locantOf);
+locTrial.commit();
 outRes = {true, bestPolyCand->fullName, ""};
 return true;
     
@@ -257,6 +261,7 @@ if (!evalCheck.valid) return false;
 QString rootCheck = chainRoot(evalCheck.totalCarbons);
 if (rootCheck.isEmpty()) return false;
 
+AtomLocantTrialGuard locTrial(mol);
 FunctionalGroupClassification fgcB = iupacClassifyFunctionalGroupsImpl(ClassifyFGQuery{env.g, env.mol, ringUnionNodes, env.allSSSRRings, env.fg});
 if (fgcB.hasEarlyResult) return false;
 
@@ -265,6 +270,7 @@ if (iupacHasAcyclicChainSeniorGroup(env, ringUnionNodes, fgcB)) {
     if (pc.kind == SeniorParentKind::CHAIN_PARENT) {
         QString chainNm = iupacTryChainParentWithRingAndNSub(env, ringUnionNodes, fgcB);
         if (!chainNm.isEmpty()) {
+            locTrial.commit();
             outRes = {true, chainNm, ""};
             return true;
         }
@@ -414,6 +420,8 @@ if (localOutMultAttachLocant && localMultAttachIndigoIdx >= 0 && indigoToGraphId
         *localOutMultAttachLocant = itM->second;
     }
 }
+iupacMergeCapturedParentLocants(mol, g, bestBicycCand->locantOf);
+locTrial.commit();
 outRes = {true, bestBicycCand->fullName, ""};
 return true;
     

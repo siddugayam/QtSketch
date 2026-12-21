@@ -11,10 +11,14 @@ std::optional<IupacResult> iupacTryNamePhase27BicyclicVonBaeyer(const FusedRunti
     const std::function<void()> &ensureStereo = env.ensureStereo;
     const std::vector<std::set<int>> &allSSSRRings = env.allSSSRRings;
     auto tryChainParentWithRingAndNSub = [&](const std::set<int> &sysNodes, const FunctionalGroupClassification &fgcIn, QString *outHardError = nullptr) -> QString { return iupacTryChainParentWithRingAndNSub(env, sysNodes, fgcIn, outHardError); };
+    AtomLocantTrialGuard locTrial(mol);
     BicyclicPhase27State st;
     iupacPrepareBicyclicPhase27(env, ringCount, st);
     if (!st.active) return std::nullopt;
-    if (st.earlyResult) return *st.earlyResult;
+    if (st.earlyResult) {
+        if (st.earlyResult->success) locTrial.commit();
+        return *st.earlyResult;
+    }
     const bool validPreconditions = st.validPreconditions;
     const bool bicyclicSkeletonValid = st.bicyclicSkeletonValid;
     const bool useBenzoSmallKekule = st.useBenzoSmallKekule;
@@ -230,6 +234,7 @@ std::optional<IupacResult> iupacTryNamePhase27BicyclicVonBaeyer(const FusedRunti
                                             QString fullName = stereoRes.prefix + prefixPart + QString("bicyclo[%1.%2.%3]%4%5%6")
                                                 .arg(lengths[0]).arg(lengths[1]).arg(lengths[2]).arg(root).arg(infix).arg(sfxWithLocants);
 
+                                            iupacMergeCapturedParentLocants(mol, g, best.locantOf);
                                             return {true, fullName, ""};
                                         }
                                     }
@@ -241,7 +246,10 @@ std::optional<IupacResult> iupacTryNamePhase27BicyclicVonBaeyer(const FusedRunti
         didMatch = false;
         return {};
     }(matched);
-    if (matched) return outRes;
+    if (matched) {
+        if (outRes.success) locTrial.commit();
+        return outRes;
+    }
     return std::nullopt;
 }
 

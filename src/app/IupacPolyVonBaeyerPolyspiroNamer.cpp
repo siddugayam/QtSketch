@@ -13,6 +13,7 @@ std::optional<IupacResult> iupacTryNamePhase27_5PolyVonBaeyer(const FusedRuntime
     const std::set<int> &allSSSRNodes = env.allSSSRNodes;
     const std::vector<std::set<int>> &allSSSRRings = env.allSSSRRings;
     auto tryChainParentWithRingAndNSub = [&](const std::set<int> &sysNodes, const FunctionalGroupClassification &fgcIn, QString *outHardError = nullptr) -> QString { return iupacTryChainParentWithRingAndNSub(env, sysNodes, fgcIn, outHardError); };
+    AtomLocantTrialGuard locTrial(mol);
     bool matched = true;
     IupacResult outRes = [&](bool &didMatch) -> IupacResult {
     if (ringCount >= 3 && !allSSSRNodes.empty()) {
@@ -164,6 +165,7 @@ std::optional<IupacResult> iupacTryNamePhase27_5PolyVonBaeyer(const FusedRuntime
 
                     QString sep = (!prefixPart.isEmpty() && !baseName.isEmpty() && baseName[0].isDigit()) ? "-" : "";
                     QString fullName = stereoRes.prefix + prefixPart + sep + baseName;
+                    iupacMergeCapturedParentLocants(mol, g, best.locantOf);
                     return {true, fullName, ""};
                 }
             }
@@ -172,7 +174,10 @@ std::optional<IupacResult> iupacTryNamePhase27_5PolyVonBaeyer(const FusedRuntime
         didMatch = false;
         return {};
     }(matched);
-    if (matched) return outRes;
+    if (matched) {
+        if (outRes.success) locTrial.commit();
+        return outRes;
+    }
     return std::nullopt;
 }
 

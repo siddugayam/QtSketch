@@ -94,6 +94,17 @@ void iupacCommitCapturedAtomLocants(int mol, const AtomLocantStrMap &locs) {
     }
 }
 
+void iupacMergeCapturedParentLocants(int mol, const Graph &g, const std::map<int, int> &locantOf) {
+    if (!t_atomLocantCapture || t_atomLocantCaptureMol != mol) return;
+    AtomLocantStrMap merged = *t_atomLocantCapture;
+    for (const auto &kv : locantOf) {
+        if (kv.second <= 0 || kv.first < 0 || kv.first >= static_cast<int>(g.nodes.size())) continue;
+        const int ind = g.nodes[kv.first].indigoIdx;
+        if (ind >= 0) merged[ind] = QString::number(kv.second);
+    }
+    iupacCommitCapturedAtomLocants(mol, merged);
+}
+
 ScopedNOxideMask::ScopedNOxideMask(int currentMol)
     : prevIdx(t_activeNOxideIndigoIdx), prevMol(t_activeNOxideMol) {
     if (prevIdx >= 0 && currentMol != prevMol) {

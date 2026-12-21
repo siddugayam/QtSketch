@@ -133,12 +133,8 @@ QString buildSulfurProxyName(int mol, const Graph &g, int centerNode,
     if (probe < 0) return QString();
     const int aHandle = indigoGetAtom(probe, g.nodes[centerNode].indigoIdx);
     if (aHandle < 0) { indigoFree(probe); return QString(); }
-    if (!rmIndigo.empty()) {
-        std::vector<int> sortedRm = rmIndigo;
-        std::sort(sortedRm.begin(), sortedRm.end());
-        if (indigoRemoveAtoms(probe, static_cast<int>(sortedRm.size()), sortedRm.data()) < 0) {
-            indigoFree(aHandle); indigoFree(probe); return QString();
-        }
+    if (!specRemoveAtomsWithExplicitH(probe, rmIndigo)) {
+        indigoFree(aHandle); indigoFree(probe); return QString();
     }
     indigoResetAtom(aHandle, "S");
     indigoSetCharge(aHandle, 0);

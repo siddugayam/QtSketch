@@ -349,8 +349,7 @@ bool tryNameSOrganylSelenonothioate(const SpecialtyNamerContext &ctx, IupacResul
     std::vector<int> rmIdx = {g.nodes[sNode].indigoIdx};
     std::transform(sVisited.begin(), sVisited.end(), std::back_inserter(rmIdx),
                    [&g](int u) { return g.nodes[u].indigoIdx; });
-    std::sort(rmIdx.begin(), rmIdx.end());
-    if (indigoRemoveAtoms(probe, static_cast<int>(rmIdx.size()), rmIdx.data()) < 0) {
+    if (!specRemoveAtomsWithExplicitH(probe, rmIdx)) {
         indigoFree(aHandle); indigoFree(probe); return false;
     }
     indigoResetAtom(aHandle, "S");

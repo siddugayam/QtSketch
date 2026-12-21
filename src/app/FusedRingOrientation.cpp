@@ -325,14 +325,20 @@ std::vector<FusedRingOrientationResult> computeAllPreferredOrientations(const Fu
             }
 
             double y_sum = 0.0;
-            double x_sum = 0.0;
+            std::vector<double> rowXs;
+            rowXs.reserve(static_cast<size_t>(std::max(0, max_block_size)));
             for (int ri = 0; ri < num_rings; ++ri) {
                 if (!in_main_row[ri]) continue;
                 y_sum += cur_pos[ri].second;
-                x_sum += cur_pos[ri].first;
+                rowXs.push_back(cur_pos[ri].first);
             }
             const double y_main = (max_block_size > 0) ? (y_sum / max_block_size) : 0.0;
-            const double x_mid = (max_block_size > 0) ? (x_sum / max_block_size) : 0.0;
+            double x_mid = 0.0;
+            if (!rowXs.empty()) {
+                std::sort(rowXs.begin(), rowXs.end());
+                const size_t mid = rowXs.size() / 2;
+                x_mid = (rowXs.size() % 2 == 1) ? rowXs[mid] : 0.5 * (rowXs[mid - 1] + rowXs[mid]);
+            }
 
             double ur = 0, ll = 0, above = 0;
             for (int i = 0; i < num_rings; i++) {

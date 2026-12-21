@@ -20449,6 +20449,12 @@ int main() {
             {"F4_01 NITROSO_RS_ORDER_A", "O=NN([C@H](C)CC)[C@@H](C)CC", "(1R)-1-methylpropyl[(1S)-1-methylpropyl]nitrous amide"},
             {"F4_01 NITROSO_RS_ORDER_B", "O=NN([C@@H](C)CC)[C@H](C)CC", "(1R)-1-methylpropyl[(1S)-1-methylpropyl]nitrous amide"},
             {"F5_02 EXPLICIT_H_KEPT_SULFIN", "C([H])([H])(C)S(=O)SC", "S-methyl ethanesulfinothioate"},
+            {"F6_02 DIV_RING_INT_LOC", "O=C(O)C[C@H]1[C@@H](CCCl)C[C@@H](CC(=O)O)C[C@@H]1C(C)Cl",
+             "2,2'-[(1S,2S,4R,6R)-2-(1-chloroethyl)-6-(2-chloroethyl)cyclohexane-1,4-diyl]bis(ethanoic acid)"},
+            {"F6_04 DIESTER_SQBRACK", "O=C(OCc1ccc(C2(C)CCCC2)cc1)CC(=O)OCc1ccc(C2(C)CCCC2)cc1",
+             "bis{[4-(1-methylcyclopentyl)phenyl]methyl} propanedioate"},
+            {"F6_04 DIESTER_UNENC", "O=C(OCC=C)CC(=O)OCC=C", "bis(prop-2-en-1-yl) propanedioate"},
+            {"F6_06 SELENONOTHIOATE_EXPH", "C[Se](=O)(=O)SC([H])([H])[H]", "S-methyl methaneselenonothioate"},
         };
         for (const auto &c : posCases) {
             int m = indigoLoadMoleculeFromString(c.smiles);
@@ -20505,6 +20511,8 @@ int main() {
                 {"P2_M06 ME_PHENAZINE_LOC", "Cc1ccc2nc3ccccc3nc2c1", "2-methylphenazine", 14},
                 {"P2_M06 EPOXY_NAPH_LOC", "O1C2C=CC1c3ccccc23", "1,4-dihydro-1,4-epoxynaphthalene", 11},
                 {"P2_A07 DIRECT_PAIR_RETRY_LOC", "O=C(O)Cc1ccc(-c2ccncc2)cc1", "2-[4-(pyridin-4-yl)phenyl]ethanoic acid", 6},
+                {"F6_08 VB_BICYC_LOC", "O=C1CC2CCC1C2", "bicyclo[2.2.1]heptan-2-one", 7},
+                {"F6_08 VB_POLY_LOC", "N#CC12C(Cl)CC3CCC1(Br)CCC3CC2F", "7-bromo-2-chloro-12-fluorotricyclo[5.5.0.0^{4,10}]dodecane-1-carbonitrile", 12},
             };
             for (const auto &c : locCases) {
                 int m = indigoLoadMoleculeFromString(c.smiles);
@@ -20516,12 +20524,32 @@ int main() {
                 std::map<int, QString> locs;
                 IupacResult r = IupacNamer::generateNameWithAtomLocants(m, locs);
                 indigoFree(m);
-                if (r.success && r.name == QString::fromUtf8(c.exp) && locs.size() >= c.minSize) {
+                bool idsOk = true;
+                const QString lbl = QString::fromLatin1(c.label);
+                if (lbl == "P2_M06 PHENAZINE_LOC") {
+                    idsOk = (std::set<QString>{locs[4], locs[11]} == std::set<QString>{"5", "10"}) &&
+                            (std::set<QString>{locs[3], locs[5], locs[10], locs[12]} == std::set<QString>{"4a", "5a", "9a", "10a"});
+                } else if (lbl == "P2_M06 ME_PHENAZINE_LOC") {
+                    idsOk = !locs.count(0) && locs[1] == "2" && locs[14] == "1" &&
+                            (std::set<QString>{locs[5], locs[12]} == std::set<QString>{"5", "10"});
+                } else if (lbl == "P2_M06 EPOXY_NAPH_LOC") {
+                    idsOk = locs[0] == "9" &&
+                            (std::set<QString>{locs[1], locs[4]} == std::set<QString>{"1", "4"}) &&
+                            (std::set<QString>{locs[5], locs[10]} == std::set<QString>{"4a", "8a"});
+                } else if (lbl == "P2_A07 DIRECT_PAIR_RETRY_LOC") {
+                    idsOk = locs[1] == "1" && locs[3] == "2" && locs[11] == "1" && locs[8] == "4";
+                } else if (lbl == "F6_08 VB_BICYC_LOC") {
+                    idsOk = locs[6] == "1" && locs[1] == "2" && locs[2] == "3" && locs[3] == "4" && locs[7] == "7";
+                } else if (lbl == "F6_08 VB_POLY_LOC") {
+                    idsOk = locs[2] == "1" && locs[3] == "2" && locs[9] == "7" && locs[15] == "12";
+                }
+                if (r.success && r.name == QString::fromUtf8(c.exp) && locs.size() >= c.minSize && idsOk) {
                     std::cout << "[PASS] PR25_2PASS " << c.label << " size=" << locs.size() << "\n";
                     passed++;
                 } else {
                     std::cout << "[FAIL] PR25_2PASS " << c.label << " ok=" << r.success
-                              << " size=" << locs.size() << " name='" << r.name.toStdString() << "'\n";
+                              << " size=" << locs.size() << " idsOk=" << idsOk
+                              << " name='" << r.name.toStdString() << "'\n";
                     failed++;
                 }
             }
@@ -20540,6 +20568,17 @@ int main() {
                          oris6[0].ringsInHorizontalRow == 3 &&
                          std::abs(oris6[0].ringsInUpperRightQuadrant - 3.25) < 1e-6 &&
                          std::abs(oris6[0].ringsAboveHorizontalRow - 4.0) < 1e-6;
+            const FusedRingSystemInput finOddUnequal{{4, 6, 12}, {{0, 1, 0}, {1, 2, 3}}};
+            const auto orisU = computeAllPreferredOrientations(finOddUnequal);
+            if (orisU.empty() || !orisU[0].success || orisU[0].ringsInHorizontalRow != 3 ||
+                std::abs(orisU[0].ringsInUpperRightQuadrant - 0.75) >= 1e-6) {
+                std::cout << "[FAIL] PR25_2PASS FUSED_ORIENT_ODD_UNEQUAL"
+                          << " empty=" << orisU.empty()
+                          << " ok=" << (orisU.empty() ? false : orisU[0].success)
+                          << " row=" << (orisU.empty() ? -1 : orisU[0].ringsInHorizontalRow)
+                          << " ur=" << (orisU.empty() ? -1.0 : orisU[0].ringsInUpperRightQuadrant) << "\n";
+                oriOk = false;
+            }
             if (!oriOk) {
                 std::cout << "[FAIL] PR25_2PASS FUSED_ORIENT_6RING synthetic"
                           << " empty=" << oris6.empty()

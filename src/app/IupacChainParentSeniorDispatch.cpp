@@ -203,14 +203,16 @@ if (combinedWinner == GroupType::BORONIC_ACID || combinedWinner == GroupType::PH
         for (int spc : seedPCs) {
             if (ringNodeSet.count(spc) || allSSSRNodes.count(spc)) { seedsOutsideRings = false; break; }
         }
-        if (seedsOutsideRings && seedPCs.size() == 1) {
-            int pc = *seedPCs.begin();
+        if (seedsOutsideRings) {
+            const int pc = (seedPCs.size() == 1) ? *seedPCs.begin() : -1;
             int pcSulfur = -1;
-            if (combinedWinner == GroupType::SULFONAMIDE && carbonSulfonamide.count(pc)) pcSulfur = carbonSulfonamide.at(pc);
-            else if (combinedWinner == GroupType::SULFINAMIDE && carbonSulfinamide.count(pc)) pcSulfur = carbonSulfinamide.at(pc);
-            std::set<int> cSideNodes{pc};
-            std::vector<int> cQueue{pc};
-            bool cSidePureLinear = onlyOnePrincipalCarbon;
+            if (pc >= 0) {
+                if (combinedWinner == GroupType::SULFONAMIDE && carbonSulfonamide.count(pc)) pcSulfur = carbonSulfonamide.at(pc);
+                else if (combinedWinner == GroupType::SULFINAMIDE && carbonSulfinamide.count(pc)) pcSulfur = carbonSulfinamide.at(pc);
+            }
+            std::set<int> cSideNodes(seedPCs.begin(), seedPCs.end());
+            std::vector<int> cQueue(seedPCs.begin(), seedPCs.end());
+            bool cSidePureLinear = onlyOnePrincipalCarbon && (pc >= 0);
             bool cSideTouchesRing = false;
             int pcPrincipalNSeen = 0;
             for (size_t qi = 0; qi < cQueue.size() && !cSideTouchesRing; ++qi) {
@@ -269,8 +271,11 @@ if (combinedWinner == GroupType::BORONIC_ACID || combinedWinner == GroupType::PH
                         std::set<int> linearNHandledStereo;
                         std::set<std::pair<int, int>> linearNHandledBonds;
                         int subNCount = countSubstitutedPrincipalNitrogens(g, pCarbons, allSSSRNodes, combinedWinner);
-                        auto nsub = iupacTryBuildPrincipalNSubPrefixImpl(PrincipalNSubQuery{g, pCarbons, combinedWinner, allSSSRRings, {}, mol,
-                                                                         stereoByGraphId, &linearNHandledStereo, chainBondStereo, &linearNHandledBonds, ensureChainStereo});
+                        const std::map<int, int> linearLocMap{{pc, 1}};
+                        auto nsub = iupacTryBuildPrincipalNSubPrefixImpl(PrincipalNSubQuery{
+                            g, pCarbons, combinedWinner, allSSSRRings, {}, mol,
+                            stereoByGraphId, &linearNHandledStereo, chainBondStereo, &linearNHandledBonds,
+                            ensureChainStereo, &linearLocMap});
                         if (nsub.handled && !nsub.fragments.empty() && nsub.coveredSubstitutedNitrogens == subNCount) {
                             if (linearNHandledBonds.size() < chainBondStereo.size()) {
                                 outRes = {false, "", "Stereogenic double bonds not on the primary substituent path are not supported in this phase."};
@@ -294,27 +299,50 @@ if (combinedWinner == GroupType::BORONIC_ACID || combinedWinner == GroupType::PH
                     outRes = {false, "", chainEzRes.error};
                     return true;
                 }
-                std::set<int> genNHandledStereo;
-                std::set<std::pair<int, int>> genNHandledBonds;
-                int subNCount = countSubstitutedPrincipalNitrogens(g, seedPCs, allSSSRNodes, combinedWinner);
-                auto nsub = iupacTryBuildPrincipalNSubPrefixImpl(PrincipalNSubQuery{g, seedPCs, combinedWinner, allSSSRRings, {}, mol,
-                                                                 stereoByGraphId, &genNHandledStereo, chainBondStereo, &genNHandledBonds, ensureChainStereo});
-                if (nsub.handled && !nsub.fragments.empty() &&
-                    nsub.coveredSubstitutedNitrogens == subNCount) {
-                    QString genChainName = nameAcyclicChainParentWithSubstituents({
-                        g, seedPCs, seedPCs, allSSSRNodes, {}, combinedWinner, -1, mol,
-                        allSSSRRings, stereoByGraphId, &genNHandledStereo, chainBondStereo, &genNHandledBonds});
-                    if (!genChainName.isEmpty()) {
-                        if (genNHandledBonds.size() < chainBondStereo.size()) {
-                            outRes = {false, "", "Stereogenic double bonds not on the primary substituent path are not supported in this phase."};
+                std::map<int, QChar> chainOnlyStereo;
+                for (const auto &kv : stereoByGraphId) {
+                    if (cSideNodes.count(kv.first)) chainOnlyStereo.insert(kv);
+                }
+                std::map<std::pair<int, int>, QChar> chainOnlyBonds;
+                for (const auto &kv : chainBondStereo) {
+                    if (cSideNodes.count(kv.first.first) && cSideNodes.count(kv.first.second)) chainOnlyBonds.insert(kv);
+                }
+                std::map<int, int> genChainLocants;
+                {
+                    AtomLocantTrialGuard probeLocGuard(mol);
+                    std::set<int> probeHS;
+                    std::set<std::pair<int, int>> probeHB;
+                    if (nameAcyclicChainParentWithSubstituents({
+                            g, seedPCs, seedPCs, allSSSRNodes, {}, combinedWinner, -1, mol,
+                            allSSSRRings, chainOnlyStereo, &probeHS, chainOnlyBonds, &probeHB, &genChainLocants}).isEmpty()) {
+                        genChainLocants.clear();
+                    }
+                }
+                if (!genChainLocants.empty()) {
+                    std::set<int> genNHandledStereo;
+                    std::set<std::pair<int, int>> genNHandledBonds;
+                    int subNCount = countSubstitutedPrincipalNitrogens(g, seedPCs, allSSSRNodes, combinedWinner);
+                    auto nsub = iupacTryBuildPrincipalNSubPrefixImpl(PrincipalNSubQuery{
+                        g, seedPCs, combinedWinner, allSSSRRings, {}, mol,
+                        stereoByGraphId, &genNHandledStereo, chainBondStereo, &genNHandledBonds,
+                        ensureChainStereo, &genChainLocants});
+                    if (nsub.handled && !nsub.fragments.empty() &&
+                        nsub.coveredSubstitutedNitrogens == subNCount) {
+                        QString genChainName = nameAcyclicChainParentWithSubstituents({
+                            g, seedPCs, seedPCs, allSSSRNodes, {}, combinedWinner, -1, mol,
+                            allSSSRRings, stereoByGraphId, &genNHandledStereo, chainBondStereo, &genNHandledBonds});
+                        if (!genChainName.isEmpty()) {
+                            if (genNHandledBonds.size() < chainBondStereo.size()) {
+                                outRes = {false, "", "Stereogenic double bonds not on the primary substituent path are not supported in this phase."};
+                                return true;
+                            }
+                            if (genNHandledStereo.size() < stereoByGraphId.size()) {
+                                outRes = {false, "", "Stereocenters on ring N-substituents are not supported in this phase."};
+                                return true;
+                            }
+                            outRes = {true, joinNPrefixWithChainName(formatSortedNFragments(nsub.fragments), genChainName), ""};
                             return true;
                         }
-                        if (genNHandledStereo.size() < stereoByGraphId.size()) {
-                            outRes = {false, "", "Stereocenters on ring N-substituents are not supported in this phase."};
-                            return true;
-                        }
-                        outRes = {true, joinNPrefixWithChainName(formatSortedNFragments(nsub.fragments), genChainName), ""};
-                        return true;
                     }
                 }
             }

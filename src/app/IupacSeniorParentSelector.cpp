@@ -46,13 +46,25 @@ QString iupacFormatMultiEsterAlkylPrefixImpl(const MultiEsterPrefixQuery &q)
             if (mult.isEmpty()) return QString();
             QString body = base;
             if (isComplex && !isEntirelyBracketEnclosed(base)) {
-                if (base.contains(QLatin1Char('[')) && base.contains(QLatin1Char('('))) {
-                    body = QLatin1Char('{') + base + QLatin1Char('}');
-                } else if (base.contains(QLatin1Char('(')) || base.contains(QLatin1Char(')'))) {
-                    body = QLatin1Char('[') + base + QLatin1Char(']');
-                } else {
-                    body = QLatin1Char('(') + base + QLatin1Char(')');
+                int topRank = 0, depth = 0;
+                for (int i = 0; i < base.size(); ++i) {
+                    const QChar c = base[i];
+                    if (c == QLatin1Char('{') && i > 0 && base[i - 1] == QLatin1Char('^')) {
+                        while (i < base.size() && base[i] != QLatin1Char('}')) ++i;
+                        continue;
+                    }
+                    if (c == QLatin1Char('(') || c == QLatin1Char('[') || c == QLatin1Char('{')) {
+                        if (depth == 0) {
+                            topRank = std::max(topRank, c == QLatin1Char('{') ? 3 : (c == QLatin1Char('[') ? 2 : 1));
+                        }
+                        ++depth;
+                    } else if (c == QLatin1Char(')') || c == QLatin1Char(']') || c == QLatin1Char('}')) {
+                        depth = std::max(0, depth - 1);
+                    }
                 }
+                if (topRank == 2) body = QLatin1Char('{') + base + QLatin1Char('}');
+                else if (topRank == 1) body = QLatin1Char('[') + base + QLatin1Char(']');
+                else body = QLatin1Char('(') + base + QLatin1Char(')');
             }
             piece = mult + body;
         }

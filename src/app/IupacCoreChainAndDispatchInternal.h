@@ -307,6 +307,7 @@ struct AtomLocantTrialGuard {
     AtomLocantTrialGuard &operator=(const AtomLocantTrialGuard &) = delete;
 };
 void iupacCommitCapturedAtomLocants(int mol, const AtomLocantStrMap &locs);
+void iupacMergeCapturedParentLocants(int mol, const Graph &g, const std::map<int, int> &locantOf);
 
 struct ScopedNOxideMask {
     int prevIdx;

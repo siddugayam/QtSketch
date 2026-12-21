@@ -82,8 +82,7 @@ QString buildProxyAcidOrSulfonamide(int mol, const Graph &g, int anchorNode,
     if (probe < 0) return QString();
     const int aHandle = indigoGetAtom(probe, g.nodes[anchorNode].indigoIdx);
     if (aHandle < 0) { indigoFree(probe); return QString(); }
-    std::sort(remIndigo.begin(), remIndigo.end());
-    if (!remIndigo.empty() && indigoRemoveAtoms(probe, static_cast<int>(remIndigo.size()), remIndigo.data()) < 0) {
+    if (!specRemoveAtomsWithExplicitH(probe, remIndigo)) {
         indigoFree(aHandle); indigoFree(probe); return QString();
     }
     auto addB = [&](const char *sym, int ord) {
