@@ -20455,6 +20455,10 @@ int main() {
              "bis{[4-(1-methylcyclopentyl)phenyl]methyl} propanedioate"},
             {"F6_04 DIESTER_UNENC", "O=C(OCC=C)CC(=O)OCC=C", "bis(prop-2-en-1-yl) propanedioate"},
             {"F6_06 SELENONOTHIOATE_EXPH", "C[Se](=O)(=O)SC([H])([H])[H]", "S-methyl methaneselenonothioate"},
+            {"F7_01 DIAMINE_N1_LOWEST", "CNCCC(N)CC", "N^{1}-methylpentane-1,3-diamine"},
+            {"F7_01 DIAMINE_N1_DIME", "CN(C)CCC(N)CC", "N^{1},N^{1}-dimethylpentane-1,3-diamine"},
+            {"F7_01 DIAMINE_N1_N3_MIX", "CNCCC(NCC)CC", "N^{3}-ethyl-N^{1}-methylpentane-1,3-diamine"},
+            {"F7_01 TRIAMINE_ALL_ME", "CNCC(NC)CNC", "N^{1},N^{2},N^{3}-trimethylpropane-1,2,3-triamine"},
         };
         for (const auto &c : posCases) {
             int m = indigoLoadMoleculeFromString(c.smiles);

@@ -192,6 +192,7 @@ NSubstituentPrefixResult iupacTryBuildPrincipalNSubPrefixImpl(
         int parentLocant = -1;
     };
     std::vector<NSubGroup> substitutedGroups;
+    size_t totalPrincipalNitrogens = 0;
     std::map<int, std::vector<std::vector<QString>>> siteSubsByPc;
 
     auto resolvePrincipalLocant = [&](int pc) -> int {
@@ -250,6 +251,7 @@ NSubstituentPrefixResult iupacTryBuildPrincipalNSubPrefixImpl(
             int nNode = att.first;
             int attachFromN = att.second;
             if (inAnySSSRRing(nNode)) return out;
+            ++totalPrincipalNitrogens;
 
             std::vector<std::pair<int, int>> extra; // (nodeIdx, bondOrder)
             for (size_t j = 0; j < g.nodes[nNode].neighbors.size(); ++j) {
@@ -311,13 +313,13 @@ NSubstituentPrefixResult iupacTryBuildPrincipalNSubPrefixImpl(
                 }
             }
             const bool everySiteIdenticallySubstituted =
-                (substitutedGroups.size() == principalCarbons.size() &&
+                (substitutedGroups.size() == totalPrincipalNitrogens &&
+                 substitutedGroups.size() == principalCarbons.size() &&
                  distinctLocs.size() == principalCarbons.size() &&
                  allSameSubs);
             if (isPolyAmine && ringNodeSet.empty()) {
                 useLocantSuperscript = (principalCarbons.size() > 2) ||
-                    (substitutedGroups.size() >= 2 ? !everySiteIdenticallySubstituted
-                                                   : (substitutedGroups[0].parentLocant != minPrincipalLocant));
+                    (totalPrincipalNitrogens > 2) || !everySiteIdenticallySubstituted;
             } else if (isRingPolyAmide) {
                 for (auto &skv : siteSubsByPc) std::sort(skv.second.begin(), skv.second.end());
                 if (!everySiteIdenticallySubstituted &&
