@@ -161,9 +161,11 @@ IupacResult iupacAssembleAcyclicChainName(const FusedRuntimeEnv &env, AcyclicWor
             if (halMap != nullptr) {
                 for (int pc : bestSig.parentChain) {
                     const auto it = halMap->find(pc);
-                    if (it != halMap->end()) {
+                    if (it == halMap->end()) continue;
+                    if (acylHalideZForSfx == -1) {
                         acylHalideZForSfx = it->second;
-                        break;
+                    } else if (acylHalideZForSfx != it->second) {
+                        return {false, "", "Multiple principal halide groups with different halogens are not supported in this phase."};
                     }
                 }
                 if (acylHalideZForSfx == -1) {

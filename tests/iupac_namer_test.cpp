@@ -20493,6 +20493,10 @@ int main() {
             {"F11_06 PHOSPHORO_BIS_SQBRACK", "Clc1ccc(CCOP(=O)(F)OCCc2ccc(Cl)cc2)cc1", "bis[2-(4-chlorophenyl)ethyl] phosphorofluoridate"},
             {"F11_07 IMIDATE_DIHYDRO_ORDER", "COC(=NC)c1ccc2CCCc2c1", "methyl N-methyl-1,2-dihydroindene-6-carboximidate"},
             {"F11_07 IMIDATE_1H_ORDER", "COC(=NC)c1ccc2C=CCc2c1", "methyl N-methyl-1H-indene-6-carboximidate"},
+            {"F12_01 MIXED_HAL_SUB_UNDER_ACID", "O=C(O)C(CS(=O)(=O)F)CS(=O)(=O)Cl", "2-(chlorosulfonylmethyl)-3-fluorosulfonylpropanoic acid"},
+            {"F12_01 OFFCHAIN_HAL_SUB_UNIFORM_CHAIN", "O=S(=O)(F)CC(CS(=O)(=O)Cl)CCS(=O)(=O)F", "2-(chlorosulfonylmethyl)butane-1,4-disulfonyl fluoride"},
+            {"F12_01 MULT_RING_DIYL_SULFONYL_CL", "O=S(=O)(Cl)Cc1ccc(CS(=O)(=O)Cl)cc1", "1,1'-(benzene-1,4-diyl)bis(methanesulfonyl chloride)"},
+            {"F12_01 LINKED_RING_SULFONYL_CL", "O=S(=O)(Cl)CCNc1ccccc1", "2-phenylaminoethanesulfonyl chloride"},
         };
         for (const auto &c : posCases) {
             int m = indigoLoadMoleculeFromString(c.smiles);
@@ -20529,6 +20533,19 @@ int main() {
             {"F9_01 DEUT_TBUT_ISO_DEP_STEREO_REJ", "O[C@H](C)C[C@H](C(C)(C)C)C(C([2H])([2H])[2H])(C([2H])([2H])[2H])C([2H])([2H])[2H]"},
             {"F10_03 DEUT_ETHANE_1112_REJ", "[2H]C([2H])([2H])C[2H]"},
             {"F11_05 ONIUM_PROXY_CIP_FLIP_REJ", "CN(C)c1cccc(N(C)C)[n+]1[C@H](Cl)CCc1cc(F)ccc1N"},
+            {"F12_01 MIXED_SULFONYL_HAL_CHAIN_REJ", "O=S(=O)(F)CCS(=O)(=O)Cl"},
+            {"F12_01 MIXED_SULFONYL_HAL_CHAIN_REV_REJ", "O=S(=O)(Cl)CCS(=O)(=O)F"},
+            {"F12_01 MIXED_SULFINYL_HAL_CHAIN_REJ", "O=S(F)CCS(=O)Cl"},
+            {"F12_01 MIXED_PHOSPHONIC_DIHAL_CHAIN_REJ", "O=P(F)(F)CCP(=O)(Cl)Cl"},
+            {"F12_01 MIXED_ARSONIC_DIHAL_CHAIN_REJ", "O=[As](F)(F)CC[As](=O)(Cl)Cl"},
+            {"F12_01 MIXED_SULFONYL_HAL_RINGSUB_CHAIN_REJ", "O=S(=O)(F)CC(c1ccccc1)CS(=O)(=O)Cl"},
+            {"F12_01 MIXED_SULFONYL_HAL_LINKED_RING_REJ", "O=S(=O)(F)CC(NC1CCCCC1)CS(=O)(=O)Cl"},
+            {"F12_01 MIXED_SULFONYL_HAL_MULT_DIYL_REJ", "O=S(=O)(F)Cc1ccc(CS(=O)(=O)Cl)cc1"},
+            {"F12_01 MIXED_ACYL_HAL_MULT_DIYL_REJ", "O=C(F)CC(CC(=O)Cl)c1ccc(C(CC(=O)F)CC(=O)Cl)cc1"},
+            {"F12_01 MIXED_ACYL_HAL_BENZENE_REJ", "O=C(F)c1ccc(C(=O)Cl)cc1"},
+            {"F12_01 MIXED_SULFONYL_HAL_BENZENE_REJ", "O=S(=O)(F)c1ccc(S(=O)(=O)Cl)cc1"},
+            {"F12_01 MIXED_SULFONYL_HAL_NAPHTH_REJ", "O=S(=O)(F)c1ccc2ccccc2c1S(=O)(=O)Cl"},
+            {"F12_01 MIXED_ACYL_HAL_ANTHRACENE_REJ", "O=C(F)c1ccc2cc3ccccc3cc2c1C(=O)Cl"},
         };
         for (const auto &c : rejCases) {
             int m = indigoLoadMoleculeFromString(c.smiles);

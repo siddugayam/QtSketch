@@ -472,6 +472,7 @@ QString iupacNameAcyclicChainParentImpl(const AcyclicChainParentQuery &q)
     QString stem = rootStr + infix;
     int pCount = static_cast<int>(bestSig.principalLocants.size());
     QString sfx = principalGroupSuffix(winningType, k, pCount, bestSig.principalLocants, acylHalideHalogenZ);
+    if (iupacIsPrincipalHalideGroup(winningType) && sfx.isEmpty()) return "";
 
     QChar checkC;
     for (QChar ch : sfx) if (ch.isLetter()) { checkC = ch; break; }

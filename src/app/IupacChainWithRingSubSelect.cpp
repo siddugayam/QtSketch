@@ -278,11 +278,9 @@ void selectWinningChainComponentForRingSub(const ChainWithRingSubQuery &q, Chain
                             std::set<int> hS;
                             std::set<std::pair<int, int>> hB;
                             int multHalZ = -1;
-                            if (winningType == GroupType::ACYL_HALIDE && q.acylHalideHalogen != nullptr) {
-                                for (int pc : comps[k].principals) {
-                                    const auto hIt = q.acylHalideHalogen->find(pc);
-                                    if (hIt != q.acylHalideHalogen->end()) { multHalZ = hIt->second; break; }
-                                }
+                            if (iupacIsPrincipalHalideGroup(winningType)) {
+                                multHalZ = iupacResolvePrincipalHalideGroupZ(g, winningType, comps[k].principals, q.acylHalideHalogen);
+                                if (multHalZ == -1) return "";
                             }
                             halfNames[k] = iupacNameAcyclicChainParentImpl(AcyclicChainParentQuery{g, comps[k].principals, comps[k].principals, excl, {}, winningType, multHalZ, mol, allSSSRRings, halfStereo, &hS, halfBonds, &hB, &nodeLocs});
                             if (halfNames[k].isEmpty()) return "";

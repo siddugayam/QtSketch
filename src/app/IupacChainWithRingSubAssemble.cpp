@@ -188,7 +188,12 @@ QString iupacNameChainParentWithRingSubImpl(const ChainWithRingSubQuery &q) {
                     // Pass empty excludeNodes so substituent traversal inside nameAcyclicChainParentWithSubstituents
                     // can cross the heteroatom linker into ringNodeSet (chain DFS is already ring-isolated by
                     // attachCount == 0).
-                    QString linkedBase = iupacNameAcyclicChainParentImpl(AcyclicChainParentQuery{g, principalCarbons, principalCarbons, {}, {}, winningType, -1, mol, allSSSRRings, stereoByGraphId, &localHandledStereo, branchBondStereo, &localHandledBonds, q.outNodeLocants});
+                    int linkedHalZ = -1;
+                    if (iupacIsPrincipalHalideGroup(winningType)) {
+                        linkedHalZ = iupacResolvePrincipalHalideGroupZ(g, winningType, principalCarbons, q.acylHalideHalogen);
+                        if (linkedHalZ == -1) return "";
+                    }
+                    QString linkedBase = iupacNameAcyclicChainParentImpl(AcyclicChainParentQuery{g, principalCarbons, principalCarbons, {}, {}, winningType, linkedHalZ, mol, allSSSRRings, stereoByGraphId, &localHandledStereo, branchBondStereo, &localHandledBonds, q.outNodeLocants});
                     if (!linkedBase.isEmpty()) {
                         if (handledBranchStereoIds) {
                             handledBranchStereoIds->insert(localHandledStereo.begin(), localHandledStereo.end());
@@ -266,82 +271,9 @@ QString iupacNameChainParentWithRingSubImpl(const ChainWithRingSubQuery &q) {
     int acylHalideHalogenZ = -1;
     QString esterAlkylPrefix = "";
 
-    if (winningType == GroupType::ACYL_HALIDE) {
-        if (q.acylHalideHalogen != nullptr) {
-            for (int pc : principalCarbons) {
-                const auto hIt = q.acylHalideHalogen->find(pc);
-                if (hIt != q.acylHalideHalogen->end()) {
-                    acylHalideHalogenZ = hIt->second;
-                    break;
-                }
-            }
-        }
-        if (acylHalideHalogenZ == -1) {
-            for (int pc : principalCarbons) {
-                for (size_t i = 0; i < g.nodes[pc].neighbors.size(); ++i) {
-                    const int nei = g.nodes[pc].neighbors[i];
-                    const int nz = g.nodes[nei].atomicNumber;
-                    if ((nz == 9 || nz == 17 || nz == 35 || nz == 53) && g.nodes[pc].bondOrders[i] == 1) {
-                        acylHalideHalogenZ = nz;
-                        break;
-                    }
-                }
-                if (acylHalideHalogenZ != -1) break;
-            }
-        }
+    if (iupacIsPrincipalHalideGroup(winningType)) {
+        acylHalideHalogenZ = iupacResolvePrincipalHalideGroupZ(g, winningType, principalCarbons, q.acylHalideHalogen);
         if (acylHalideHalogenZ == -1) return "";
-    } else if (winningType == GroupType::SULFONYL_HALIDE || winningType == GroupType::SULFINYL_HALIDE) {
-        for (int pc : principalCarbons) {
-            for (size_t i = 0; i < g.nodes[pc].neighbors.size(); ++i) {
-                int nei = g.nodes[pc].neighbors[i];
-                if (g.nodes[nei].atomicNumber == 16) { // Find the sulfur
-                    for (size_t j = 0; j < g.nodes[nei].neighbors.size(); ++j) {
-                        int sNei = g.nodes[nei].neighbors[j];
-                        int sNz = g.nodes[sNei].atomicNumber;
-                        if ((sNz == 9 || sNz == 17 || sNz == 35 || sNz == 53) && g.nodes[nei].bondOrders[j] == 1) {
-                            acylHalideHalogenZ = sNz;
-                            break;
-                        }
-                    }
-                }
-                if (acylHalideHalogenZ != -1) break;
-            }
-            if (acylHalideHalogenZ != -1) break;
-        }
-    } else if (winningType == GroupType::PHOSPHONIC_DIHALIDE || winningType == GroupType::ARSONIC_DIHALIDE) {
-        const int targetCenterZ = (winningType == GroupType::PHOSPHONIC_DIHALIDE) ? 15 : 33;
-        for (int pc : principalCarbons) {
-            int pcHalZ = -1;
-            for (size_t i = 0; i < g.nodes[pc].neighbors.size(); ++i) {
-                int nei = g.nodes[pc].neighbors[i];
-                if (g.nodes[nei].atomicNumber != targetCenterZ || g.nodes[pc].bondOrders[i] != 1) continue;
-                int dblO = 0, halCnt = 0, hZ = -1;
-                bool centerOk = true;
-                for (size_t j = 0; j < g.nodes[nei].neighbors.size(); ++j) {
-                    int cNei = g.nodes[nei].neighbors[j];
-                    if (cNei == pc) continue;
-                    int cZ = g.nodes[cNei].atomicNumber;
-                    int cBo = g.nodes[nei].bondOrders[j];
-                    if (cZ == 8 && cBo == 2 && g.nodes[cNei].neighbors.size() == 1) {
-                        ++dblO;
-                    } else if ((cZ == 9 || cZ == 17 || cZ == 35 || cZ == 53) &&
-                               cBo == 1 && g.nodes[cNei].neighbors.size() == 1 &&
-                               (hZ == -1 || hZ == cZ)) {
-                        hZ = cZ;
-                        ++halCnt;
-                    } else {
-                        centerOk = false;
-                        break;
-                    }
-                }
-                if (centerOk && dblO == 1 && halCnt == 2 && hZ != -1) {
-                    if (pcHalZ != -1 && pcHalZ != hZ) return "";
-                    pcHalZ = hZ;
-                }
-            }
-            if (pcHalZ == -1 || (acylHalideHalogenZ != -1 && acylHalideHalogenZ != pcHalZ)) return "";
-            acylHalideHalogenZ = pcHalZ;
-        }
     } else if (winningType == GroupType::ESTER) {
         int esterAlkylRoot = -1;
         int esterOxygen = -1;

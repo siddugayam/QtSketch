@@ -139,18 +139,14 @@ IupacResult iupacAssembleNaphthaleneFusion(const FusedRuntimeEnv &env, const Nap
             else if (winningType == GroupType::ALDEHYDE) sfx = (pCount == 1) ? "carbaldehyde" : "dicarbaldehyde";
             else if (winningType == GroupType::ESTER) sfx = (pCount == 1) ? "carboxylate" : (multiPrefix(pCount) + "carboxylate");
             else if (winningType == GroupType::ACYL_HALIDE) {
-                QString hName;
-                int hz = acylHalideHalogen.empty() ? 17 : acylHalideHalogen.begin()->second;
-                for (int pc : principalCarbons) {
-                    if (acylHalideHalogen.count(pc)) { hz = acylHalideHalogen.at(pc); break; }
+                int hz = -1;
+                if (!iupacResolveUniformHalideMapZ(principalCarbons, acylHalideHalogen, hz)) {
+                    return {false, "", "Multiple principal halide groups with different halogens are not supported in this phase."};
                 }
-                if (hz == 9) hName = "fluoride";
-                else if (hz == 17) hName = "chloride";
-                else if (hz == 35) hName = "bromide";
-                else if (hz == 53) hName = "iodide";
-                else if (hz == -11) hName = "azide";
-                else if (hz == -12) hName = "isocyanate";
-                else if (hz == -13) hName = "isothiocyanate";
+                const QString hName = iupacAcylHalideSuffixWord(hz);
+                if (hName.isEmpty()) {
+                    return {false, "", "Principal halide group could not be resolved on the parent ring."};
+                }
                 sfx = (pCount == 1) ? ("carbonyl " + hName) : ("dicarbonyl " + hName);
             }
 
@@ -166,44 +162,46 @@ IupacResult iupacAssembleNaphthaleneFusion(const FusedRuntimeEnv &env, const Nap
             if (winningType == GroupType::SULFONIC_ACID) sfx = (pCount == 1) ? "sulfonic acid" : "disulfonic acid";
             else if (winningType == GroupType::SULFONAMIDE) sfx = (pCount == 1) ? "sulfonamide" : "disulfonamide";
             else if (winningType == GroupType::SULFONYL_HALIDE) {
-                QString hName;
-                int hz = sulfonylHalideZ.empty() ? 17 : sulfonylHalideZ.begin()->second;
-                for (int pc : principalCarbons) {
-                    if (sulfonylHalideZ.count(pc)) { hz = sulfonylHalideZ.at(pc); break; }
+                int hz = -1;
+                if (!iupacResolveUniformHalideMapZ(principalCarbons, sulfonylHalideZ, hz)) {
+                    return {false, "", "Multiple principal halide groups with different halogens are not supported in this phase."};
                 }
-                hName = halogenSuffixWord(hz);
+                const QString hName = halogenSuffixWord(hz);
+                if (hName.isEmpty()) return {false, "", "Principal halide group could not be resolved on the parent ring."};
                 sfx = (pCount == 1) ? ("sulfonyl " + hName) : ("disulfonyl " + hName);
             }
             else if (winningType == GroupType::SULFINYL_HALIDE) {
-                QString hName;
-                int hz = sulfinylHalideZ.empty() ? 17 : sulfinylHalideZ.begin()->second;
-                for (int pc : principalCarbons) {
-                    if (sulfinylHalideZ.count(pc)) { hz = sulfinylHalideZ.at(pc); break; }
+                int hz = -1;
+                if (!iupacResolveUniformHalideMapZ(principalCarbons, sulfinylHalideZ, hz)) {
+                    return {false, "", "Multiple principal halide groups with different halogens are not supported in this phase."};
                 }
-                hName = halogenSuffixWord(hz);
+                const QString hName = halogenSuffixWord(hz);
+                if (hName.isEmpty()) return {false, "", "Principal halide group could not be resolved on the parent ring."};
                 sfx = (pCount == 1) ? ("sulfinyl " + hName) : ("disulfinyl " + hName);
             }
             else if (winningType == GroupType::SULFINIC_ACID) sfx = (pCount == 1) ? "sulfinic acid" : "disulfinic acid";
             else if (winningType == GroupType::SULFINAMIDE) sfx = (pCount == 1) ? "sulfinamide" : "disulfinamide";
             else if (winningType == GroupType::PHOSPHONIC_DIHALIDE) {
-            QString hName;
-            int hz = phosphonicDihalideZ.empty() ? 17 : phosphonicDihalideZ.begin()->second;
-            for (int pc : principalCarbons) {
-                if (phosphonicDihalideZ.count(pc)) { hz = phosphonicDihalideZ.at(pc); break; }
+                int hz = -1;
+                if (!iupacResolveUniformHalideMapZ(principalCarbons, phosphonicDihalideZ, hz)) {
+                    return {false, "", "Multiple principal halide groups with different halogens are not supported in this phase."};
+                }
+                const QString hw = halogenSuffixWord(hz);
+                if (hw.isEmpty()) return {false, "", "Principal halide group could not be resolved on the parent ring."};
+                const QString hName = "di" + hw;
+                sfx = (pCount == 1) ? ("phosphonic " + hName) : ("diphosphonic " + hName);
             }
-            hName = "di" + halogenSuffixWord(hz);
-            sfx = (pCount == 1) ? ("phosphonic " + hName) : ("diphosphonic " + hName);
-        }
-        else if (winningType == GroupType::PHOSPHONIC_ACID) sfx = (pCount == 1) ? "phosphonic acid" : "diphosphonic acid";
+            else if (winningType == GroupType::PHOSPHONIC_ACID) sfx = (pCount == 1) ? "phosphonic acid" : "diphosphonic acid";
             else if (winningType == GroupType::ARSONIC_ACID) sfx = (pCount == 1) ? "arsonic acid" : "diarsonic acid";
         else if (winningType == GroupType::STIBONIC_ACID) sfx = (pCount == 1) ? "stibonic acid" : "distibonic acid";
             else if (winningType == GroupType::ARSONIC_DIHALIDE) {
-                QString hName;
-                int hz = arsonicDihalideZ.empty() ? 17 : arsonicDihalideZ.begin()->second;
-                for (int pc : principalCarbons) {
-                    if (arsonicDihalideZ.count(pc)) { hz = arsonicDihalideZ.at(pc); break; }
+                int hz = -1;
+                if (!iupacResolveUniformHalideMapZ(principalCarbons, arsonicDihalideZ, hz)) {
+                    return {false, "", "Multiple principal halide groups with different halogens are not supported in this phase."};
                 }
-                hName = "di" + halogenSuffixWord(hz);
+                const QString hw = halogenSuffixWord(hz);
+                if (hw.isEmpty()) return {false, "", "Principal halide group could not be resolved on the parent ring."};
+                const QString hName = "di" + hw;
                 sfx = (pCount == 1) ? ("arsonic " + hName) : ("diarsonic " + hName);
             }
             else if (winningType == GroupType::THIOL) sfx = ((pCount == 1) ? "" : multiPrefix(pCount)) + "thiol";

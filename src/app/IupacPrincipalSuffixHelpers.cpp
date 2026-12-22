@@ -14,6 +14,98 @@ namespace iupac_core {
 // 9/17/35/53, plus pseudohalide codes -11 azide, -12 isocyanate, -13 isothiocyanate).
 // Returns "" for PHOSPHINE / BORONIC_ACID (named by separate early-return logic
 // in the acyclic path) and leaves ESTER's alkyl prefix to that caller.
+bool iupacIsPrincipalHalideGroup(GroupType gt)
+{
+    return gt == GroupType::ACYL_HALIDE || gt == GroupType::SULFONYL_HALIDE ||
+           gt == GroupType::SULFINYL_HALIDE || gt == GroupType::PHOSPHONIC_DIHALIDE ||
+           gt == GroupType::ARSONIC_DIHALIDE;
+}
+
+QString iupacAcylHalideSuffixWord(int z)
+{
+    if (z == -11) return QStringLiteral("azide");
+    if (z == -12) return QStringLiteral("isocyanate");
+    if (z == -13) return QStringLiteral("isothiocyanate");
+    return halogenSuffixWord(z);
+}
+
+bool iupacResolveUniformHalideMapZ(const std::set<int> &principalCarbons,
+                                   const std::map<int, int> &halMap, int &outZ)
+{
+    outZ = -1;
+    for (int pc : principalCarbons) {
+        const auto it = halMap.find(pc);
+        if (it == halMap.end() || (outZ != -1 && outZ != it->second)) { outZ = -1; return false; }
+        outZ = it->second;
+    }
+    return outZ != -1;
+}
+
+static bool isHalogenAtomicNum(int z) { return z == 9 || z == 17 || z == 35 || z == 53; }
+
+static int resolveSingleCenterHalideZ(const Graph &g, int pc, int targetCenterZ, int needDblO, int needHal)
+{
+    const size_t needDeg = static_cast<size_t>(1 + needDblO + needHal);
+    int pcHalZ = -1;
+    for (size_t i = 0; i < g.nodes[pc].neighbors.size(); ++i) {
+        const int nei = g.nodes[pc].neighbors[i];
+        const auto &cn = g.nodes[nei];
+        if (cn.atomicNumber != targetCenterZ || g.nodes[pc].bondOrders[i] != 1 || cn.neighbors.size() != needDeg) continue;
+        int dblO = 0, halCnt = 0, hZ = -1;
+        bool centerOk = true;
+        for (size_t j = 0; j < cn.neighbors.size(); ++j) {
+            const int cNei = cn.neighbors[j];
+            if (cNei == pc) continue;
+            const int cZ = g.nodes[cNei].atomicNumber, cBo = cn.bondOrders[j];
+            if (cZ == 8 && cBo == 2 && g.nodes[cNei].neighbors.size() == 1) ++dblO;
+            else if (isHalogenAtomicNum(cZ) && cBo == 1 && g.nodes[cNei].neighbors.size() == 1 &&
+                     (hZ == -1 || hZ == cZ)) { hZ = cZ; ++halCnt; }
+            else { centerOk = false; break; }
+        }
+        if (centerOk && dblO == needDblO && halCnt == needHal && hZ != -1) {
+            if (pcHalZ != -1 && pcHalZ != hZ) return -1;
+            pcHalZ = hZ;
+        }
+    }
+    return pcHalZ;
+}
+
+int iupacResolvePrincipalHalideGroupZ(const Graph &g, GroupType winningType,
+                                      const std::set<int> &principalCarbons,
+                                      const std::map<int, int> *acylHalideHalogen)
+{
+    if (!iupacIsPrincipalHalideGroup(winningType) || principalCarbons.empty()) return -1;
+    int uniformZ = -1;
+    for (int pc : principalCarbons) {
+        if (pc < 0 || pc >= static_cast<int>(g.nodes.size())) return -1;
+        int pcHalZ = -1;
+        if (winningType == GroupType::ACYL_HALIDE) {
+            if (acylHalideHalogen != nullptr) {
+                const auto hIt = acylHalideHalogen->find(pc);
+                if (hIt != acylHalideHalogen->end()) pcHalZ = hIt->second;
+            }
+            if (pcHalZ == -1) {
+                for (size_t i = 0; i < g.nodes[pc].neighbors.size(); ++i) {
+                    const int nei = g.nodes[pc].neighbors[i], nz = g.nodes[nei].atomicNumber;
+                    if (isHalogenAtomicNum(nz) && g.nodes[pc].bondOrders[i] == 1 && g.nodes[nei].neighbors.size() == 1) {
+                        if (pcHalZ != -1 && pcHalZ != nz) return -1;
+                        pcHalZ = nz;
+                    }
+                }
+            }
+        } else if (winningType == GroupType::SULFONYL_HALIDE) {
+            pcHalZ = resolveSingleCenterHalideZ(g, pc, 16, 2, 1);
+        } else if (winningType == GroupType::SULFINYL_HALIDE) {
+            pcHalZ = resolveSingleCenterHalideZ(g, pc, 16, 1, 1);
+        } else {
+            pcHalZ = resolveSingleCenterHalideZ(g, pc, winningType == GroupType::PHOSPHONIC_DIHALIDE ? 15 : 33, 1, 2);
+        }
+        if (pcHalZ == -1 || (uniformZ != -1 && uniformZ != pcHalZ)) return -1;
+        uniformZ = pcHalZ;
+    }
+    return uniformZ;
+}
+
 QString principalGroupSuffix(GroupType winningType, int k, int pCount,
                                     const std::vector<int> &principalLocants,
                                     int acylHalideHalogenZ)
@@ -38,6 +130,7 @@ QString principalGroupSuffix(GroupType winningType, int k, int pCount,
         }
     } else if (winningType == GroupType::SULFONYL_HALIDE) {
         QString hName = halogenSuffixWord(acylHalideHalogenZ);
+        if (hName.isEmpty()) return QString();
         if (pCount == 1) sfx = (k <= 2) ? QString("sulfonyl %1").arg(hName)
                                         : QString("-%1-sulfonyl %2").arg(principalLocants[0]).arg(hName);
         else {
@@ -47,6 +140,7 @@ QString principalGroupSuffix(GroupType winningType, int k, int pCount,
         }
     } else if (winningType == GroupType::SULFINYL_HALIDE) {
         QString hName = halogenSuffixWord(acylHalideHalogenZ);
+        if (hName.isEmpty()) return QString();
         if (pCount == 1) {
             sfx = (k <= 2) ? QString("sulfinyl %1").arg(hName)
                            : QString("-%1-sulfinyl %2").arg(principalLocants[0]).arg(hName);
@@ -72,7 +166,9 @@ QString principalGroupSuffix(GroupType winningType, int k, int pCount,
             sfx = QString("-%1-%2sulfinamide").arg(lStrs.join(","), multiPrefix(pCount));
         }
     } else if (winningType == GroupType::PHOSPHONIC_DIHALIDE) {
-        QString hName = "di" + halogenSuffixWord(acylHalideHalogenZ);
+        const QString hw = halogenSuffixWord(acylHalideHalogenZ);
+        if (hw.isEmpty()) return QString();
+        QString hName = "di" + hw;
         if (pCount == 1) sfx = (k <= 2) ? QString("phosphonic %1").arg(hName)
                                         : QString("-%1-phosphonic %2").arg(principalLocants[0]).arg(hName);
         else {
@@ -105,7 +201,9 @@ QString principalGroupSuffix(GroupType winningType, int k, int pCount,
             sfx = QString("-%1-%2stibonic acid").arg(lStrs.join(","), multiPrefix(pCount));
         }
     } else if (winningType == GroupType::ARSONIC_DIHALIDE) {
-        QString hName = "di" + halogenSuffixWord(acylHalideHalogenZ);
+        const QString hw = halogenSuffixWord(acylHalideHalogenZ);
+        if (hw.isEmpty()) return QString();
+        QString hName = "di" + hw;
         if (pCount == 1) sfx = (k <= 2) ? QString("arsonic %1").arg(hName)
                                         : QString("-%1-arsonic %2").arg(principalLocants[0]).arg(hName);
         else {
@@ -118,14 +216,8 @@ QString principalGroupSuffix(GroupType winningType, int k, int pCount,
     } else if (winningType == GroupType::ESTER) {
         sfx = (pCount >= 2) ? (multiPrefix(pCount) + QStringLiteral("oate")) : QStringLiteral("oate");
     } else if (winningType == GroupType::ACYL_HALIDE) {
-        QString hName;
-        if (acylHalideHalogenZ == 9) hName = "fluoride";
-        else if (acylHalideHalogenZ == 17) hName = "chloride";
-        else if (acylHalideHalogenZ == 35) hName = "bromide";
-        else if (acylHalideHalogenZ == 53) hName = "iodide";
-        else if (acylHalideHalogenZ == -11) hName = "azide";
-        else if (acylHalideHalogenZ == -12) hName = "isocyanate";
-        else if (acylHalideHalogenZ == -13) hName = "isothiocyanate";
+        QString hName = iupacAcylHalideSuffixWord(acylHalideHalogenZ);
+        if (hName.isEmpty()) return QString();
         sfx = (pCount == 2) ? ("dioyl " + hName) : ("oyl " + hName);
     } else if (winningType == GroupType::AMIDE) {
         sfx = (pCount == 2) ? QStringLiteral("diamide") : QStringLiteral("amide");

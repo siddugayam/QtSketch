@@ -141,11 +141,18 @@ else if (winningType == GroupType::ESTER) {
     }
 }
 else if (winningType == GroupType::ACYL_HALIDE) {
-    int hz = 17;
-    for (int pc : principalCarbons) {
-        if (fgc.acylHalideHalogen.count(pc)) { hz = fgc.acylHalideHalogen.at(pc); break; }
+    int hz = -1;
+    if (!iupacResolveUniformHalideMapZ(principalCarbons, fgc.acylHalideHalogen, hz)) {
+        out.supported = false;
+        out.unsupportedError = "Multiple principal halide groups with different halogens are not supported in this phase.";
+        return out;
     }
-    QString hName = halogenSuffixWord(hz);
+    const QString hName = iupacAcylHalideSuffixWord(hz);
+    if (hName.isEmpty()) {
+        out.supported = false;
+        out.unsupportedError = "Substituents on fused ring systems named via this mechanism are not yet supported.";
+        return out;
+    }
     bareWord = "carbonyl " + hName;
     exocyclicCarbonSuffix = true;
 }

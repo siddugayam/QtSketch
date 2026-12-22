@@ -284,6 +284,15 @@ QString nameSubstituentSubtree(int rootIdx, int parentIdx,
                                const std::set<int> &forbiddenNodes, SubstituentContext &ctx);
 
 // 1. IupacPrincipalSuffixHelpers.cpp
+bool iupacIsPrincipalHalideGroup(GroupType gt);
+QString iupacAcylHalideSuffixWord(int z);
+bool iupacResolveUniformHalideMapZ(const std::set<int> &principalCarbons,
+                                   const std::map<int, int> &halMap,
+                                   int &outZ);
+int iupacResolvePrincipalHalideGroupZ(const Graph &g,
+                                      GroupType winningType,
+                                      const std::set<int> &principalCarbons,
+                                      const std::map<int, int> *acylHalideHalogen);
 QString principalGroupSuffix(GroupType winningType, int k, int pCount,
                              const std::vector<int> &principalLocants, int acylHalideHalogenZ);
 bool isNonAminePrincipalNitrogen(int nNode, int fromC, const Graph &g);
