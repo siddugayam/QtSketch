@@ -88,6 +88,10 @@ Item {
 
             const newHotspots = []
             root.checkWarningHotspots = newHotspots
+            // The hotspot list is rebuilt below; once this paint finishes, re-check the last
+            // hover position so a tooltip whose badge disappeared (e.g. atom deleted from the
+            // keyboard with the pointer still) is hidden or updated instead of lingering.
+            Qt.callLater(root._recheckCheckWarningHover)
 
             if (!canvas || !canvas.sketch) return
             if (!canvas.sketch.primitives || !canvas.sketch.primitives.atoms) return
@@ -657,7 +661,19 @@ Item {
     // layer and takes every hover event, so a MouseArea here never received
     // onPositionChanged and the tooltip never showed. ChemCanvas forwards the pointer
     // position instead (both layers fill the same parent, so coordinates match).
+    property bool _hoverActive: false
+    property real _hoverX: 0
+    property real _hoverY: 0
+
+    function _recheckCheckWarningHover() {
+        if (_hoverActive) updateCheckWarningHover(_hoverX, _hoverY)
+        else checkWarningTip.visible = false
+    }
+
     function updateCheckWarningHover(px, py) {
+        _hoverActive = true
+        _hoverX = px
+        _hoverY = py
         const spots = root.checkWarningHotspots
         let hit = null
         for (let i = 0; i < spots.length; i++) {
@@ -675,7 +691,10 @@ Item {
         }
     }
 
-    function hideCheckWarningTip() { checkWarningTip.visible = false }
+    function hideCheckWarningTip() {
+        _hoverActive = false
+        checkWarningTip.visible = false
+    }
 
     ToolTip {
         id: checkWarningTip
