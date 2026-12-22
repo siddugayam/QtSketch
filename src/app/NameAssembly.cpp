@@ -253,9 +253,12 @@ QString insertSubstituentSortedInSpan(const QString &baseName,
             }
             if (multiLoc) {
                 static const QRegularExpression reMult(QStringLiteral(
-                    "^(?:di|bis|tris|tetrakis|pentakis|hexakis|tri|tetra|penta|hexa|hepta|octa)"));
+                    "^(?:(?:heptadeca|hexadeca|pentadeca|tetradeca|trideca|dodeca|undeca|octadeca|nonadeca|icosa|"
+                    "hepta|hexa|penta|tetra|nona|octa|deca)kis|bis|tris|"
+                    "heptadeca|hexadeca|pentadeca|tetradeca|trideca|dodeca|undeca|octadeca|nonadeca|icosa|"
+                    "hepta|hexa|penta|tetra|nona|octa|deca|tri|di)"));
                 auto mm = reMult.match(s);
-                if (mm.hasMatch()) s = s.mid(mm.capturedLength());
+                if (mm.hasMatch() && mm.capturedLength() < s.length()) s = s.mid(mm.capturedLength());
             }
             return alphabetizationKey(alphabetizationKey(s)).toLower();
         };

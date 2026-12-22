@@ -151,8 +151,7 @@ std::optional<IupacResult> iupacTryNamePhase28_3LinearRingAssembly(const FusedRu
                                     std::sort(kv.second.begin(), kv.second.end());
                                     QStringList ls;
                                     for (const auto &lp : kv.second) ls.append(QString::number(lp.first) + primesStr(lp.second));
-                                    QString mp = (kv.second.size() > 1) ? multiPrefix(static_cast<int>(kv.second.size())) : QString();
-                                    pgs.push_back({alphabetizationKey(kv.first).toLower(), ls.join(",") + "-" + mp + kv.first});
+                                    pgs.push_back({alphabetizationKey(kv.first).toLower(), joinLocantsAndSubstituent(ls, kv.first)});
                                 }
                                 std::sort(pgs.begin(), pgs.end(), [](const MPfx &x, const MPfx &y) { return x.k < y.k; });
                                 QStringList pp; for (const auto &pg : pgs) pp.append(pg.txt);

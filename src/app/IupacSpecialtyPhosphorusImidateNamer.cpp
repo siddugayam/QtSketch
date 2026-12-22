@@ -43,7 +43,7 @@ bool isCleanNeutralPnictogenMol(int mol, int eIndigoIdx) {
     if (aIt < 0) return false;
     bool ok = true;
     int ah = 0;
-    while ((ah = indigoNext(aIt)) != 0) {
+    while ((ah = indigoNext(aIt)) > 0) {
         int rad = 0, chg = 0;
         if ((indigoGetRadicalElectrons(ah, &rad) == 1 && rad > 0) ||
             indigoIsotope(ah) > 0 || (indigoGetCharge(ah, &chg) == 1 && chg != 0)) {
@@ -52,6 +52,7 @@ bool isCleanNeutralPnictogenMol(int mol, int eIndigoIdx) {
         indigoFree(ah);
         if (!ok) break;
     }
+    if (ah < 0) ok = false;
     indigoFree(aIt);
     return ok;
 }
@@ -111,6 +112,7 @@ bool tryNamePnictogenChalcogenide(const SpecialtyNamerContext &ctx, int eNode, I
 
 bool tryNamePhosphinateOrPhosphorothioate(const SpecialtyNamerContext &ctx, int pNode, IupacResult &outResult) {
     const Graph &g = ctx.g;
+    if (ctx.mol < 0 || !isCleanNeutralPnictogenMol(ctx.mol, g.nodes[pNode].indigoIdx)) return false;
     int chalcNode = -1, chalcZ = 0;
     std::vector<int> cArms;
     std::vector<std::pair<int, int>> oArms;

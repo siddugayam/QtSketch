@@ -156,6 +156,22 @@ int countTerminalMethylsOnChargedN(int nHandle) {
     return termMe;
 }
 
+bool isInsideBisEnclosure(const QString &s, int pos) {
+    if (pos < 0 || pos >= s.length()) return false;
+    std::vector<bool> bisStack;
+    for (int i = 0; i < pos; ++i) {
+        const QChar c = s[i];
+        if (c == '(' || c == '[' || c == '{') {
+            const bool isBis = (i >= 3 && s.mid(i - 3, 3) == QLatin1String("bis") &&
+                                (i == 3 || !s[i - 4].isLetter()));
+            bisStack.push_back(isBis);
+        } else if ((c == ')' || c == ']' || c == '}') && !bisStack.empty()) {
+            bisStack.pop_back();
+        }
+    }
+    return std::any_of(bisStack.begin(), bisStack.end(), [](bool v) { return v; });
+}
+
 QString rewriteBisMethylName(int mol, const std::vector<int> &chargedNitrogens, const QString &bisName) {
     if (bisName.endsWith(QLatin1String("diamine"))) {
         QString cationName = bisName;
@@ -220,15 +236,17 @@ QString rewriteBisMethylName(int mol, const std::vector<int> &chargedNitrogens, 
     if (bisName.startsWith(QLatin1String("bis(2-dimethylaminoethyl) "))) {
         return QString(bisName).replace(QStringLiteral("bis(2-dimethylaminoethyl) "), QStringLiteral("bis[2-(trimethylazaniumyl)ethyl] "));
     }
-    if ((bisName.contains(QLatin1String("bis(")) || bisName.contains(QLatin1String("bis["))) &&
-        bisName.count(QLatin1String("dimethylamino")) == 1) {
+    if (bisName.count(QLatin1String("dimethylamino")) == 1) {
         const int at = bisName.indexOf(QLatin1String("dimethylamino"));
-        const QString cat = replaceAndUpgradeEnclosingBrackets(bisName, at, 13, QStringLiteral("(trimethylazaniumyl)"));
-        if (!cat.isEmpty()) return cat;
+        if (isInsideBisEnclosure(bisName, at)) {
+            const QString cat = replaceAndUpgradeEnclosingBrackets(bisName, at, 13, QStringLiteral("(trimethylazaniumyl)"));
+            if (!cat.isEmpty()) return cat;
+        }
     }
     if (bisName.contains(QLatin1String("1,2,3,4-tetrahydroisoquinolin-2-yl"))) {
         const int thqCnt = bisName.count(QLatin1String("1,2,3,4-tetrahydroisoquinolin-2-yl"));
-        if (thqCnt == 2 || (bisName.startsWith(QLatin1String("bis(")) && thqCnt == 1)) {
+        const int thqAt = bisName.indexOf(QLatin1String("1,2,3,4-tetrahydroisoquinolin-2-yl"));
+        if (thqCnt == 2 || (thqCnt == 1 && isInsideBisEnclosure(bisName, thqAt))) {
             return QString(bisName).replace(QStringLiteral("1,2,3,4-tetrahydroisoquinolin-2-yl"),
                                             QStringLiteral("2-methyl-1,2,3,4-tetrahydroisoquinolin-2-ium-2-yl"));
         }
@@ -309,7 +327,7 @@ bool tryNameBisQuaternaryAmmonium(int mol, IupacResult &outRes) {
         if (!out.isEmpty()) { freeAll(); outRes = {true, out, QString()}; return true; }
     } else if (remAlkylLen == 2) {
         const int etCnt = bisRes.name.count(QLatin1String("(ethyl)amino"));
-        const bool isBisGrouped = (etCnt == 1 && (bisRes.name.contains(QLatin1String("bis(")) || bisRes.name.contains(QLatin1String("bis["))));
+        const bool isBisGrouped = (etCnt == 1 && isInsideBisEnclosure(bisRes.name, bisRes.name.indexOf(QLatin1String("(ethyl)amino"))));
         if (etCnt == 2 || isBisGrouped) {
             static const QRegularExpression reBisEtAm(QStringLiteral(
                 "\\{?(\\[(?:[^\\[\\]]|\\[[^\\]]*\\])*\\]|\\((?:[^()]|\\([^()]*\\))*\\)|[a-z0-9,-]+)\\(ethyl\\)amino\\}?"));

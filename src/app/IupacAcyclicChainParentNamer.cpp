@@ -295,11 +295,15 @@ QString iupacNameAcyclicChainParentImpl(const AcyclicChainParentQuery &q)
                                         bool dummyErr = false;
                                         SubstituentContext nCtx{g, mol, allIndependentRings, acycChalc, acycCarbonSulfonamide, acycCarbonSulfinamide, stereoByGraphId, noEnsureN, &dummyNS, &branchBondStereo, &dummyNB, &nForbid, &dummyErr, true};
                                         nSub = nameSubstituentSubtree(n2, np.first, nForbid, nCtx);
+                                        if (dummyErr) nSub.clear();
                                     }
                                 }
-                                if (!nSub.isEmpty()) sig.namedNSubstituents.push_back({nSub, locant});
+                                if (nSub.isEmpty()) { dirFailed = true; break; }
+                                sig.namedNSubstituents.push_back({nSub, locant});
                             }
+                            if (dirFailed) break;
                         }
+                        if (dirFailed) break;
                         continue;
                     }
 

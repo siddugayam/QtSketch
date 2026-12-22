@@ -304,7 +304,8 @@ bool iupacTrySubtreeSulfurOxoFallback(SubtreeStepEnv &env, QString &outSubName) 
         } else {
             env.usedBranchGraphFallback = true;
             outSubName = nameBranchGraph({g, rootIdx, parentIdx, ctx.allIndependentRings, forbiddenNodes,
-                                         ctx.stereoByGraphId, ctx.handledBranchStereoIds, ctx.mol, bondStereo});
+                                         ctx.stereoByGraphId, ctx.handledBranchStereoIds, ctx.mol, bondStereo,
+                                         ctx.handledBranchBonds});
         }
     }
     return true;

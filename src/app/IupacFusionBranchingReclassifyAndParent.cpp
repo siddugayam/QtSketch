@@ -123,25 +123,29 @@ bool prepareBranchingParentAndTree(const FusionChainQuery &q, BranchingFusionSta
         if (hasAnyExocyclicSubstituent) break;
     }
 
-    if (!hasAnyExocyclicSubstituent && st.satModel.hydroNodes.empty()) {
+    if (st.satModel.hydroNodes.empty()) {
         bool allBenzeneBranching = true;
         for (int i = 0; i < N_d; ++i) {
             if (st.typesN_d[i] != RingType::BENZENE) { allBenzeneBranching = false; break; }
         }
         if (allBenzeneBranching) {
-            std::vector<int> ringDegree(N_d, 0);
-            for (const auto &f : st.detectedInputGraph.fusions) {
-                ringDegree[f.ring1]++;
-                ringDegree[f.ring2]++;
-            }
-            int degree3Count = 0, degree1Count = 0;
-            for (int i = 0; i < N_d; ++i) {
-                if (ringDegree[i] == 3) degree3Count++;
-                else if (ringDegree[i] == 1) degree1Count++;
-            }
-            if (N_d == 4 && degree3Count == 1 && degree1Count == 3) {
-                earlyOut = {RingSystemNameResult{true, "", "triphenylene", {}}};
-                return false;
+            const bool isBareStandalone = !hasAnyExocyclicSubstituent && q.freeValenceAtom < 0 &&
+                                          q.extraSubstituents.empty() && !q.parentCtx && !q.omitPrefixInBaseName;
+            if (isBareStandalone) {
+                std::vector<int> ringDegree(N_d, 0);
+                for (const auto &f : st.detectedInputGraph.fusions) {
+                    ringDegree[f.ring1]++;
+                    ringDegree[f.ring2]++;
+                }
+                int degree3Count = 0, degree1Count = 0;
+                for (int i = 0; i < N_d; ++i) {
+                    if (ringDegree[i] == 3) degree3Count++;
+                    else if (ringDegree[i] == 1) degree1Count++;
+                }
+                if (N_d == 4 && degree3Count == 1 && degree1Count == 3) {
+                    earlyOut = {RingSystemNameResult{true, "", "triphenylene", {}}};
+                    return false;
+                }
             }
             earlyOut = {RingSystemNameResult{false, "This all-carbocyclic branching ring system may require a retained name not yet recognized by this mechanism.", "", {}}};
             return false;

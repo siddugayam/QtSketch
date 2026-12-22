@@ -21133,6 +21133,71 @@ int main() {
                         failed++;
                     }
                 }
+                {
+                    struct F16Case { const char *label; const char *smiles; const char *expected; bool expectReject; };
+                    const F16Case f16Cases[] = {
+                        {"F16_05_TERPHENYL_BIS_TBUTYL",
+                         "CC(C)(C)c1ccc(-c2ccc(-c3ccc(C(C)(C)C)cc3)cc2)cc1",
+                         "4,4''-bis(1,1-dimethylethyl)-1,1':4',1''-terphenyl", false},
+                        {"F16_05_TERPHENYL_BIS_IPROPYL",
+                         "CC(C)c1ccc(-c2ccc(-c3ccc(C(C)C)cc3)cc2)cc1",
+                         "4,4''-bis(1-methylethyl)-1,1':4',1''-terphenyl", false},
+                        {"F16_05_TERPHENYL_BIS_CF3",
+                         "FC(F)(F)c1ccc(-c2ccc(-c3ccc(C(F)(F)F)cc3)cc2)cc1",
+                         "4,4''-bis(trifluoromethyl)-1,1':4',1''-terphenyl", false},
+                        {"F16_05_TERPHENYL_DIMETHYL_CTRL",
+                         "Cc1ccc(-c2ccc(-c3ccc(C)cc3)cc2)cc1",
+                         "4,4''-dimethyl-1,1':4',1''-terphenyl", false},
+                        {"F16_03_BISQUAT_UNRELATED_BIS_REJECT",
+                         "ClCCOC(=O)CC(C[N+](C)(C)C)C(C[N+]1(C)CCCCC1)CC(=O)OCCCl",
+                         "", true},
+                        {"F16_04_PHENYLTRIPHENYLENE_REJECT",
+                         "c1ccc(-c2ccc3c4ccccc4c4ccccc4c3c2)cc1",
+                         "", true},
+                        {"F16_04_DECYLTRIPHENYLENE_REJECT",
+                         "CCCCCCCCCCc1ccc2c3ccccc3c3ccccc3c2c1",
+                         "", true},
+                    };
+                    for (const auto &fc : f16Cases) {
+                        int m = indigoLoadMoleculeFromString(fc.smiles);
+                        if (m <= 0) {
+                            std::cout << "[FAIL] " << fc.label << " load failed\n";
+                            failed++;
+                            continue;
+                        }
+                        IupacResult res = IupacNamer::generateName(m);
+                        indigoFree(m);
+                        const bool ok = fc.expectReject
+                            ? !res.success
+                            : (res.success && res.name == QString::fromUtf8(fc.expected));
+                        if (ok) {
+                            std::cout << "[PASS] " << fc.label << "\n";
+                            passed++;
+                        } else {
+                            std::cout << "[FAIL] " << fc.label << " expected="
+                                      << (fc.expectReject ? "<REJECT>" : fc.expected)
+                                      << " got success=" << res.success << " name='" << res.name.toStdString()
+                                      << "' err='" << res.error.toStdString() << "'\n";
+                            failed++;
+                        }
+                    }
+                    const QString heptRes = insertSubstituentSortedInSpan(
+                        QStringLiteral("8-fluorooctane"), 0, 8,
+                        QStringLiteral("1,2,3,4,5,6,7-heptakis(2-chloroethyl)"));
+                    const QString heptExp = QStringLiteral("1,2,3,4,5,6,7-heptakis(2-chloroethyl)-8-fluorooctane");
+                    const QString nonaRes = insertSubstituentSortedInSpan(
+                        QStringLiteral("10-nitrodecane"), 0, 8,
+                        QStringLiteral("1,2,3,4,5,6,7,8,9-nonamethyl"));
+                    const QString nonaExp = QStringLiteral("1,2,3,4,5,6,7,8,9-nonamethyl-10-nitrodecane");
+                    if (heptRes == heptExp && nonaRes == nonaExp) {
+                        std::cout << "[PASS] F16_10_SPAN_SORT_HEPTAKIS_NONA\n";
+                        passed++;
+                    } else {
+                        std::cout << "[FAIL] F16_10_SPAN_SORT_HEPTAKIS_NONA hept='" << heptRes.toStdString()
+                                  << "' nona='" << nonaRes.toStdString() << "'\n";
+                        failed++;
+                    }
+                }
             }
             // Warm up once, then measure delta
             const size_t leakCount = sizeof(leakSmiles) / sizeof(leakSmiles[0]);
