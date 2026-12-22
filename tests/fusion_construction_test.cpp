@@ -1008,6 +1008,43 @@ static void test_coparent_order1_twin_with_higher_order_child() {
     indigoFree(m);
 }
 
+static void test_seven_membered_oxazepine_thiazepine_distance() {
+    std::cout << "Test: SevenMemberedOxazepineThiazepineDistance\n";
+    struct Case {
+        const char *smiles;
+        const char *expectedName;
+        const char *expectedPrefix;
+    };
+    const Case cases[] = {
+        {"c1cc2c(s1)ON=CC=C2", "1,2-oxazepine", "[1,2]oxazepino"},
+        {"c1cc2c(s1)OC=NC=C2", "1,3-oxazepine", "[1,3]oxazepino"},
+        {"c1cc2c(s1)OC=CN=C2", "1,4-oxazepine", "[1,4]oxazepino"},
+        {"c1cc2c(s1)SN=CC=C2", "1,2-thiazepine", "[1,2]thiazepino"},
+        {"c1cc2c(s1)SC=NC=C2", "1,3-thiazepine", "[1,3]thiazepino"},
+        {"c1cc2c(s1)SC=CN=C2", "1,4-thiazepine", "[1,4]thiazepino"},
+    };
+    for (const auto &c : cases) {
+        int m = indigoLoadMoleculeFromString(c.smiles);
+        EXPECT_TRUE(m >= 0);
+        if (m < 0) continue;
+        indigoAromatize(m);
+        auto ctx = loadContext(m);
+        FusedRingSystemInput in = detectFusedRingDirections(m);
+        ComponentTree tree = decomposeComponentTree(ctx.g, ctx.sssrRings, in, m);
+        EXPECT_TRUE(tree.valid);
+        bool found = false;
+        for (const auto &comp : tree.components) {
+            if (comp.atomIndices.size() == 7) {
+                EXPECT_EQ(comp.name.toStdString(), std::string(c.expectedName));
+                EXPECT_EQ(comp.prefix.toStdString(), std::string(c.expectedPrefix));
+                found = true;
+            }
+        }
+        EXPECT_TRUE(found);
+        indigoFree(m);
+    }
+}
+
 int main() {
     unsigned long long sid = indigoAllocSessionId();
     indigoSetSessionId(sid);
@@ -1035,6 +1072,7 @@ int main() {
     test_stage2_stage3_fixtures_and_determinism();
     test_peri_fusion_fr45_and_fusion_carbon_omission();
     test_coparent_order1_twin_with_higher_order_child();
+    test_seven_membered_oxazepine_thiazepine_distance();
 
     indigoReleaseSessionId(sid);
 

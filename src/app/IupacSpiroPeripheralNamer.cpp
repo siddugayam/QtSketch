@@ -10,6 +10,28 @@
 #include <vector>
 
 
+static int spiroHeteroRank(const Graph &g, int node, bool preferIndicatedH) {
+    const int z = g.nodes[node].atomicNumber;
+    if (z == 8) return 0;
+    if (z == 16) return 1;
+    if (z == 34) return 2;
+    if (z == 52) return 3;
+    if (z == 7) {
+        if (preferIndicatedH && (g.nodes[node].totalH >= 1 || g.nodes[node].neighbors.size() == 3)) return 4;
+        return preferIndicatedH ? 5 : 4;
+    }
+    if (z == 15) return 6;
+    if (z == 33) return 7;
+    if (z == 51) return 8;
+    if (z == 83) return 9;
+    if (z == 14) return 10;
+    if (z == 32) return 11;
+    if (z == 50) return 12;
+    if (z == 82) return 13;
+    if (z == 5) return 14;
+    return z + 20;
+}
+
 std::map<int, QString> computePeripheralNumbering3Ring(
     const Graph &g,
     const std::set<int> &ring1,
@@ -173,15 +195,7 @@ std::map<int, QString> computePeripheralNumbering3Ring(
                             candOk = false;
                             break;
                         }
-                        int rank = 99;
-                        if (z == 8) rank = 0;
-                        else if (z == 16) rank = 1;
-                        else if (z == 7) {
-                            if (preferIndicatedHydrogenLocant && (g.nodes[node].totalH >= 1 || g.nodes[node].neighbors.size() == 3)) rank = 2;
-                            else if (preferIndicatedHydrogenLocant) rank = 3;
-                            else rank = 2;
-                        }
-                        else rank = z + 10;
+                        const int rank = spiroHeteroRank(g, node, preferIndicatedHydrogenLocant);
 
                         cand.heteroatomLocants.push_back(numLoc);
                         cand.heteroatomSeniorityAtLocants.push_back({numLoc, rank});
@@ -420,15 +434,7 @@ std::map<int, QString> computePeripheralNumbering(
                         break;
                     }
                 }
-                int rank = 99;
-                if (z == 8) rank = 0;       // O
-                else if (z == 16) rank = 1; // S
-                else if (z == 7) {
-                    if (preferIndicatedHydrogenLocant && (g.nodes[node].totalH >= 1 || g.nodes[node].neighbors.size() == 3)) rank = 2; // NH or N-substituted pyrrolic heteroatom
-                    else if (preferIndicatedHydrogenLocant) rank = 3;                           // =N- (unsaturated heteroatom)
-                    else rank = 2;
-                }
-                else rank = z + 10;
+                const int rank = spiroHeteroRank(g, node, preferIndicatedHydrogenLocant);
 
                 cand.heteroatomLocants.push_back(numLoc);
                 cand.heteroatomSeniorityAtLocants.push_back({numLoc, rank});

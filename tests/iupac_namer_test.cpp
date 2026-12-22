@@ -8191,30 +8191,22 @@ int main() {
         }
     }
 
-    // Final-review fix wave, I4: wrong Se/Te heteroatom seniority inside the
-    // shared computePeripheralNumbering (a local "rank = z + 10" fallback
-    // put Se/Te BELOW N; real HW order is O>S>Se>Te>N). Real topology
-    // verified via ring_classify.exe (nRings=2, sizes=[6,5], a 5-ring
-    // bearing Te+N fused to benzo). Rather than deep-fix the widely-shared
-    // function this late in the fix wave, Task 1's own GENERAL_HETEROCYCLE
-    // branch now cross-checks the real hwSeniorityRank order and rejects
-    // cleanly instead of shipping the wrong locant set (previously produced
-    // "3,1-benzotellurazole" -- backwards; Te is senior to N and should get
-    // locant 1, not 3). An honest rejection here is strictly better than a
-    // silently wrong name, matching this codebase's established pattern.
+    // Final-review fix wave, I4: formerly rejected cleanly while computePeripheralNumbering
+    // used a local "rank = z + 10" fallback that ranked Se/Te below N. With spiroHeteroRank
+    // enforcing the real Hantzsch-Widman order (O > S > Se > Te > N), Te gets locant 1 and
+    // N gets locant 3, producing the exact name "1,3-benzotellurazole".
     {
         int m = indigoLoadMoleculeFromString("c1ccc2[te]cnc2c1");
         if (m >= 0) {
             IupacResult r = IupacNamer::generateName(m);
             indigoFree(m);
             std::string n = r.name.toStdString();
-            if (!r.success) {
-                std::cout << "[PASS] I4 Se/Te-vs-N seniority: cleanly rejected (not a wrong locant set): "
-                          << r.error.toStdString() << "\n";
+            if (r.success && n == "1,3-benzotellurazole") {
+                std::cout << "[PASS] I4 Se/Te-vs-N seniority: " << n << "\n";
                 passed++;
             } else {
-                std::cout << "[FAIL] I4 Se/Te-vs-N seniority: expected clean rejection, got a name instead: '"
-                          << n << "'\n";
+                std::cout << "[FAIL] I4 Se/Te-vs-N seniority: expected '1,3-benzotellurazole', got success="
+                          << r.success << " name='" << n << "' err='" << r.error.toStdString() << "'\n";
                 failed++;
             }
         } else {
@@ -14291,6 +14283,7 @@ int main() {
             const char *origInchiRaw = indigoInchiGetInchi(mOrig);
             const std::string origKey = origInchiRaw ? (indigoInchiGetInchiKey(origInchiRaw) ? indigoInchiGetInchiKey(origInchiRaw) : "") : "";
             const QString expQ = QString::fromUtf8(c.expected);
+            const bool isCx = std::string(c.smi).find('|') != std::string::npos;
             bool ok = true;
             std::string failInfo;
             int verifiedSeeds = 0;
@@ -14320,21 +14313,28 @@ int main() {
                     failInfo = "seed " + std::to_string(seed) + " clone failed";
                     break;
                 }
-                const char *permSmiRaw = indigoSmiles(mClone);
-                const std::string permSmi = permSmiRaw ? permSmiRaw : "";
-                indigoFree(mClone);
-                int mTest = !permSmi.empty() ? indigoLoadMoleculeFromString(permSmi.c_str()) : -1;
-                if (mTest <= 0) {
-                    ok = false;
-                    failInfo = "seed " + std::to_string(seed) + " reload failed";
-                    break;
-                }
-                if (!origKey.empty()) {
-                    const char *pInchiRaw = indigoInchiGetInchi(mTest);
-                    const std::string pKey = pInchiRaw ? (indigoInchiGetInchiKey(pInchiRaw) ? indigoInchiGetInchiKey(pInchiRaw) : "") : "";
-                    if (pKey != origKey) {
-                        indigoFree(mTest);
-                        continue;
+                int mTest = -1;
+                if (isCx) {
+                    // indigoSmiles() strips CXSMILES macrocycle stereo flags; mClone preserves
+                    // both the permuted atom indices and the original Indigo stereo flags.
+                    mTest = mClone;
+                } else {
+                    const char *permSmiRaw = indigoSmiles(mClone);
+                    const std::string permSmi = permSmiRaw ? permSmiRaw : "";
+                    indigoFree(mClone);
+                    mTest = !permSmi.empty() ? indigoLoadMoleculeFromString(permSmi.c_str()) : -1;
+                    if (mTest <= 0) {
+                        ok = false;
+                        failInfo = "seed " + std::to_string(seed) + " reload failed";
+                        break;
+                    }
+                    if (!origKey.empty()) {
+                        const char *pInchiRaw = indigoInchiGetInchi(mTest);
+                        const std::string pKey = pInchiRaw ? (indigoInchiGetInchiKey(pInchiRaw) ? indigoInchiGetInchiKey(pInchiRaw) : "") : "";
+                        if (pKey != origKey) {
+                            indigoFree(mTest);
+                            continue;
+                        }
                     }
                 }
                 verifiedSeeds++;
@@ -14447,6 +14447,7 @@ int main() {
             const char *origInchiRaw = indigoInchiGetInchi(mOrig);
             const std::string origKey = origInchiRaw ? (indigoInchiGetInchiKey(origInchiRaw) ? indigoInchiGetInchiKey(origInchiRaw) : "") : "";
             const QString expQ = QString::fromUtf8(c.expected);
+            const bool isCx = std::string(c.smi).find('|') != std::string::npos;
             bool ok = true;
             std::string failInfo;
             int verifiedSeeds = 0;
@@ -14476,21 +14477,28 @@ int main() {
                     failInfo = "seed " + std::to_string(seed) + " clone failed";
                     break;
                 }
-                const char *permSmiRaw = indigoSmiles(mClone);
-                const std::string permSmi = permSmiRaw ? permSmiRaw : "";
-                indigoFree(mClone);
-                int mTest = !permSmi.empty() ? indigoLoadMoleculeFromString(permSmi.c_str()) : -1;
-                if (mTest <= 0) {
-                    ok = false;
-                    failInfo = "seed " + std::to_string(seed) + " reload failed";
-                    break;
-                }
-                if (!origKey.empty()) {
-                    const char *pInchiRaw = indigoInchiGetInchi(mTest);
-                    const std::string pKey = pInchiRaw ? (indigoInchiGetInchiKey(pInchiRaw) ? indigoInchiGetInchiKey(pInchiRaw) : "") : "";
-                    if (pKey != origKey) {
-                        indigoFree(mTest);
-                        continue;
+                int mTest = -1;
+                if (isCx) {
+                    // indigoSmiles() strips CXSMILES macrocycle stereo flags; mClone preserves
+                    // both the permuted atom indices and the original Indigo stereo flags.
+                    mTest = mClone;
+                } else {
+                    const char *permSmiRaw = indigoSmiles(mClone);
+                    const std::string permSmi = permSmiRaw ? permSmiRaw : "";
+                    indigoFree(mClone);
+                    mTest = !permSmi.empty() ? indigoLoadMoleculeFromString(permSmi.c_str()) : -1;
+                    if (mTest <= 0) {
+                        ok = false;
+                        failInfo = "seed " + std::to_string(seed) + " reload failed";
+                        break;
+                    }
+                    if (!origKey.empty()) {
+                        const char *pInchiRaw = indigoInchiGetInchi(mTest);
+                        const std::string pKey = pInchiRaw ? (indigoInchiGetInchiKey(pInchiRaw) ? indigoInchiGetInchiKey(pInchiRaw) : "") : "";
+                        if (pKey != origKey) {
+                            indigoFree(mTest);
+                            continue;
+                        }
                     }
                 }
                 verifiedSeeds++;
@@ -14740,6 +14748,7 @@ int main() {
             const char *origInchiRaw = indigoInchiGetInchi(mOrig);
             const std::string origKey = origInchiRaw ? (indigoInchiGetInchiKey(origInchiRaw) ? indigoInchiGetInchiKey(origInchiRaw) : "") : "";
             const QString expQ = QString::fromUtf8(c.expected);
+            const bool isCx = std::string(c.smi).find('|') != std::string::npos;
             bool ok = true;
             std::string failInfo;
             int verifiedSeeds = 0;
@@ -14769,21 +14778,28 @@ int main() {
                     failInfo = "seed " + std::to_string(seed) + " clone failed";
                     break;
                 }
-                const char *permSmiRaw = indigoSmiles(mClone);
-                const std::string permSmi = permSmiRaw ? permSmiRaw : "";
-                indigoFree(mClone);
-                int mTest = !permSmi.empty() ? indigoLoadMoleculeFromString(permSmi.c_str()) : -1;
-                if (mTest <= 0) {
-                    ok = false;
-                    failInfo = "seed " + std::to_string(seed) + " reload failed";
-                    break;
-                }
-                if (!origKey.empty()) {
-                    const char *pInchiRaw = indigoInchiGetInchi(mTest);
-                    const std::string pKey = pInchiRaw ? (indigoInchiGetInchiKey(pInchiRaw) ? indigoInchiGetInchiKey(pInchiRaw) : "") : "";
-                    if (pKey != origKey) {
-                        indigoFree(mTest);
-                        continue;
+                int mTest = -1;
+                if (isCx) {
+                    // indigoSmiles() strips CXSMILES macrocycle stereo flags; mClone preserves
+                    // both the permuted atom indices and the original Indigo stereo flags.
+                    mTest = mClone;
+                } else {
+                    const char *permSmiRaw = indigoSmiles(mClone);
+                    const std::string permSmi = permSmiRaw ? permSmiRaw : "";
+                    indigoFree(mClone);
+                    mTest = !permSmi.empty() ? indigoLoadMoleculeFromString(permSmi.c_str()) : -1;
+                    if (mTest <= 0) {
+                        ok = false;
+                        failInfo = "seed " + std::to_string(seed) + " reload failed";
+                        break;
+                    }
+                    if (!origKey.empty()) {
+                        const char *pInchiRaw = indigoInchiGetInchi(mTest);
+                        const std::string pKey = pInchiRaw ? (indigoInchiGetInchiKey(pInchiRaw) ? indigoInchiGetInchiKey(pInchiRaw) : "") : "";
+                        if (pKey != origKey) {
+                            indigoFree(mTest);
+                            continue;
+                        }
                     }
                 }
                 verifiedSeeds++;
@@ -14886,6 +14902,7 @@ int main() {
             const char *origInchiRaw = (mOrig > 0) ? indigoInchiGetInchi(mOrig) : nullptr;
             const std::string origKey = origInchiRaw ? (indigoInchiGetInchiKey(origInchiRaw) ? indigoInchiGetInchiKey(origInchiRaw) : "") : "";
             const QString expQ = QString::fromUtf8(c.expected);
+            const bool isCx = std::string(c.smiles).find('|') != std::string::npos;
             bool ok = true;
             std::string failInfo;
             int verifiedSeeds = 0;
@@ -14915,21 +14932,28 @@ int main() {
                     failInfo = "seed " + std::to_string(seed) + " clone failed";
                     break;
                 }
-                const char *permSmiRaw = indigoSmiles(mClone);
-                const std::string permSmi = permSmiRaw ? permSmiRaw : "";
-                indigoFree(mClone);
-                int mTest = !permSmi.empty() ? indigoLoadMoleculeFromString(permSmi.c_str()) : -1;
-                if (mTest <= 0) {
-                    ok = false;
-                    failInfo = "seed " + std::to_string(seed) + " reload failed";
-                    break;
-                }
-                if (!origKey.empty()) {
-                    const char *pInchiRaw = indigoInchiGetInchi(mTest);
-                    const std::string pKey = pInchiRaw ? (indigoInchiGetInchiKey(pInchiRaw) ? indigoInchiGetInchiKey(pInchiRaw) : "") : "";
-                    if (pKey != origKey) {
-                        indigoFree(mTest);
-                        continue;
+                int mTest = -1;
+                if (isCx) {
+                    // indigoSmiles() strips CXSMILES macrocycle stereo flags; mClone preserves
+                    // both the permuted atom indices and the original Indigo stereo flags.
+                    mTest = mClone;
+                } else {
+                    const char *permSmiRaw = indigoSmiles(mClone);
+                    const std::string permSmi = permSmiRaw ? permSmiRaw : "";
+                    indigoFree(mClone);
+                    mTest = !permSmi.empty() ? indigoLoadMoleculeFromString(permSmi.c_str()) : -1;
+                    if (mTest <= 0) {
+                        ok = false;
+                        failInfo = "seed " + std::to_string(seed) + " reload failed";
+                        break;
+                    }
+                    if (!origKey.empty()) {
+                        const char *pInchiRaw = indigoInchiGetInchi(mTest);
+                        const std::string pKey = pInchiRaw ? (indigoInchiGetInchiKey(pInchiRaw) ? indigoInchiGetInchiKey(pInchiRaw) : "") : "";
+                        if (pKey != origKey) {
+                            indigoFree(mTest);
+                            continue;
+                        }
                     }
                 }
                 verifiedSeeds++;
@@ -15049,6 +15073,7 @@ int main() {
             const char *origInchiRaw = (mOrig > 0) ? indigoInchiGetInchi(mOrig) : nullptr;
             const std::string origKey = origInchiRaw ? (indigoInchiGetInchiKey(origInchiRaw) ? indigoInchiGetInchiKey(origInchiRaw) : "") : "";
             const QString expQ = QString::fromUtf8(c.expected);
+            const bool isCx = std::string(c.smiles).find('|') != std::string::npos;
             bool ok = true;
             std::string failInfo;
             int verifiedSeeds = 0;
@@ -15078,21 +15103,28 @@ int main() {
                     failInfo = "seed " + std::to_string(seed) + " clone failed";
                     break;
                 }
-                const char *permSmiRaw = indigoSmiles(mClone);
-                const std::string permSmi = permSmiRaw ? permSmiRaw : "";
-                indigoFree(mClone);
-                int mTest = !permSmi.empty() ? indigoLoadMoleculeFromString(permSmi.c_str()) : -1;
-                if (mTest <= 0) {
-                    ok = false;
-                    failInfo = "seed " + std::to_string(seed) + " reload failed";
-                    break;
-                }
-                if (!origKey.empty()) {
-                    const char *pInchiRaw = indigoInchiGetInchi(mTest);
-                    const std::string pKey = pInchiRaw ? (indigoInchiGetInchiKey(pInchiRaw) ? indigoInchiGetInchiKey(pInchiRaw) : "") : "";
-                    if (pKey != origKey) {
-                        indigoFree(mTest);
-                        continue;
+                int mTest = -1;
+                if (isCx) {
+                    // indigoSmiles() strips CXSMILES macrocycle stereo flags; mClone preserves
+                    // both the permuted atom indices and the original Indigo stereo flags.
+                    mTest = mClone;
+                } else {
+                    const char *permSmiRaw = indigoSmiles(mClone);
+                    const std::string permSmi = permSmiRaw ? permSmiRaw : "";
+                    indigoFree(mClone);
+                    mTest = !permSmi.empty() ? indigoLoadMoleculeFromString(permSmi.c_str()) : -1;
+                    if (mTest <= 0) {
+                        ok = false;
+                        failInfo = "seed " + std::to_string(seed) + " reload failed";
+                        break;
+                    }
+                    if (!origKey.empty()) {
+                        const char *pInchiRaw = indigoInchiGetInchi(mTest);
+                        const std::string pKey = pInchiRaw ? (indigoInchiGetInchiKey(pInchiRaw) ? indigoInchiGetInchiKey(pInchiRaw) : "") : "";
+                        if (pKey != origKey) {
+                            indigoFree(mTest);
+                            continue;
+                        }
                     }
                 }
                 verifiedSeeds++;
@@ -20328,9 +20360,9 @@ int main() {
             {"PR25_SWEEP B05_PROPANEDIOL", "OCC(CO)(c1ccccc1)CCC=C", "2-but-3-en-1-yl-2-phenylpropane-1,3-diol"},
             {"PR25_SWEEP B07_PHOSPHONIC_CL2", "ClP(=O)(Cl)Cc1ccccc1", "phenylmethanephosphonic dichloride"},
             {"PR25_SWEEP B07_PHOSPHONIC_BR2", "BrP(=O)(Br)Cc1ccccc1", "phenylmethanephosphonic dibromide"},
-            {"PR25_SWEEP B11_TETRACARB_12", "CNC(=O)c1cc(C(=O)N)c(C(=O)N)cc1C(=O)NC", "N^{1},N^{2}-dimethylbenzene-1,2,4,5-dicarboxamide"},
-            {"PR25_SWEEP B11_TETRACARB_14", "CNC(=O)c1cc(C(=O)N)c(C(=O)NC)cc1C(=O)N", "N^{1},N^{4}-dimethylbenzene-1,2,4,5-dicarboxamide"},
-            {"PR25_SWEEP B11_TETRACARB_15", "CNC(=O)c1cc(C(=O)NC)c(C(=O)N)cc1C(=O)N", "N^{1},N^{5}-dimethylbenzene-1,2,4,5-dicarboxamide"},
+            {"PR25_SWEEP B11_TETRACARB_12", "CNC(=O)c1cc(C(=O)N)c(C(=O)N)cc1C(=O)NC", "N^{1},N^{2}-dimethylbenzene-1,2,4,5-tetracarboxamide"},
+            {"PR25_SWEEP B11_TETRACARB_14", "CNC(=O)c1cc(C(=O)N)c(C(=O)NC)cc1C(=O)N", "N^{1},N^{4}-dimethylbenzene-1,2,4,5-tetracarboxamide"},
+            {"PR25_SWEEP B11_TETRACARB_15", "CNC(=O)c1cc(C(=O)NC)c(C(=O)N)cc1C(=O)N", "N^{1},N^{5}-dimethylbenzene-1,2,4,5-tetracarboxamide"},
             {"PR25_SWEEP B13_SELENAZOLYL_THIAZOLE", "c1csc(-c2nc[se]c2)n1", "2-selenazol-4-ylthiazole"},
             {"PR25_SWEEP B13_BISELENAZOLE", "c1[se]cnc1-c1nc[se]c1", "4,4'-biselenazole"},
             {"PR25_SWEEP C27_HEX_ENYNOL", "C#CC(O)CC=C", "hex-5-en-1-yn-3-ol"},
@@ -21196,6 +21228,93 @@ int main() {
                         std::cout << "[FAIL] F16_10_SPAN_SORT_HEPTAKIS_NONA hept='" << heptRes.toStdString()
                                   << "' nona='" << nonaRes.toStdString() << "'\n";
                         failed++;
+                    }
+                    struct F17Case { const char *label; const char *smiles; const char *expected; bool expectReject; };
+                    const F17Case f17Cases[] = {
+                        {"F17_03_DIIMINE_NOT_DIAMINE",
+                         "CN=CC=NC",
+                         "", true},
+                        {"F17_06_TETRAHYDRO_EPOXYNAPH",
+                         "O1C2CCC1c3ccccc23",
+                         "11-oxatricyclo[6.2.1.0^{2,7}]undeca-2,4,6-triene", false},
+                        {"F17_06_HEXAHYDRO_EPOXYANTHRACENE",
+                         "O1C2c3ccccc3C1C1=C2CCCC1",
+                         "1,2,3,4,9,10-hexahydro-9,10-epoxyanthracene", false},
+                        {"F17_07_CL_AMINOPHENOL_QUAT",
+                         "CC[N+](C)(C)c1cc(Cl)c(O)cc1",
+                         "2-chloro-4-[ethyl(dimethyl)azaniumyl]phenol", false},
+                        {"F17_07_DIETHYL_AMINOPHENOL_QUAT",
+                         "CC[N+](CC)(C)c1cc(O)ccc1",
+                         "3-[diethyl(methyl)azaniumyl]phenol", false},
+                        {"F17_07_EDROPHONIUM_CTRL",
+                         "CC[N+](c1cc(O)ccc1)(C)C",
+                         "N-ethyl-3-hydroxy-N,N-dimethylanilinium", false},
+                        {"F17_08_CA_ETHANOATE_IONIC",
+                         "[Ca+2].CC(=O)[O-].CC(=O)[O-]",
+                         "calcium ethanoate", false},
+                        {"F17_08_MG_ETHANOATE_IONIC",
+                         "[Mg+2].CC(=O)[O-].CC(=O)[O-]",
+                         "magnesium ethanoate", false},
+                        {"F17_11_NHALOAMINE_NOT_DIETHYLAMINE",
+                         "CCN(Cl)CC",
+                         "N-chloro-N-ethylethanamine", false},
+                        {"F17_12_BENZ_TETRACARBOXAMIDE",
+                         "NC(=O)c1cc(C(=O)N)c(C(=O)N)cc1C(=O)N",
+                         "benzene-1,2,4,5-tetracarboxamide", false},
+                        {"F17_12_NAPH_TETRACARBOXAMIDE",
+                         "NC(=O)c1ccc2c(C(=O)N)c(C(=O)N)cc(C(=O)N)c2c1",
+                         "naphthalene-1,2,4,6-tetracarboxamide", false},
+                        {"F17_12_BENZ_TRISULFONIC",
+                         "OS(=O)(=O)c1cc(S(=O)(=O)O)cc(S(=O)(=O)O)c1",
+                         "benzene-1,3,5-trisulfonic acid", false},
+                    };
+                    for (const auto &fc : f17Cases) {
+                        int m = indigoLoadMoleculeFromString(fc.smiles);
+                        if (m <= 0) {
+                            std::cout << "[FAIL] " << fc.label << " load failed\n";
+                            failed++;
+                            continue;
+                        }
+                        IupacResult res = IupacNamer::generateName(m);
+                        indigoFree(m);
+                        const bool ok = fc.expectReject
+                            ? !res.success
+                            : (res.success && res.name == QString::fromUtf8(fc.expected));
+                        if (ok) {
+                            std::cout << "[PASS] " << fc.label << "\n";
+                            passed++;
+                        } else {
+                            std::cout << "[FAIL] " << fc.label << " expected="
+                                      << (fc.expectReject ? "<REJECT>" : fc.expected)
+                                      << " got success=" << res.success << " name='" << res.name.toStdString()
+                                      << "' err='" << res.error.toStdString() << "'\n";
+                            failed++;
+                        }
+                    }
+                    struct F17StereoCheck { const char *label; const char *smiles; const char *mustContain; };
+                    const F17StereoCheck f17BrStereo[] = {
+                        {"F17_05_BRIDGED_EPOXYNAPH_STEREO", "O1[C@@H]2C=C[C@H]1c3ccccc23", "1,4-dihydro-1,4-epoxynaphthalene"},
+                        {"F17_05_BRIDGED_SUB_AND_BH_STEREO", "C[C@H](Cl)c1cccc2c1[C@@H]1C=C[C@H]2O1", "(1S)-1-chloroethyl"},
+                        {"F17_05_BRIDGED_ANTH_SUB_AND_BH_STEREO", "C[C@H](Cl)c1ccc2c(c1)[C@@H]1c3ccccc3[C@H]2O1", "(1S)-1-chloroethyl"},
+                    };
+                    for (const auto &sc : f17BrStereo) {
+                        int m = indigoLoadMoleculeFromString(sc.smiles);
+                        if (m <= 0) { std::cout << "[FAIL] " << sc.label << " load failed\n"; failed++; continue; }
+                        IupacResult res = IupacNamer::generateName(m);
+                        indigoFree(m);
+                        const bool hasBh = res.success &&
+                                           (res.name.contains(QLatin1String("1R")) || res.name.contains(QLatin1String("1S")) ||
+                                            res.name.contains(QLatin1String("9R")) || res.name.contains(QLatin1String("9S"))) &&
+                                           (res.name.contains(QLatin1String("4R")) || res.name.contains(QLatin1String("4S")) ||
+                                            res.name.contains(QLatin1String("10R")) || res.name.contains(QLatin1String("10S")));
+                        if (res.success && res.name.contains(QString::fromUtf8(sc.mustContain)) && hasBh) {
+                            std::cout << "[PASS] " << sc.label << ": " << res.name.toStdString() << "\n";
+                            passed++;
+                        } else {
+                            std::cout << "[FAIL] " << sc.label << " got success=" << res.success
+                                      << " name='" << res.name.toStdString() << "' err='" << res.error.toStdString() << "'\n";
+                            failed++;
+                        }
                     }
                 }
             }

@@ -1388,11 +1388,13 @@ QString rewriteQuaternaryLength2Result(const QString &baseName2, const QString &
         bumped.chop(1);
         return bumped + QStringLiteral("ium");
     }
-    if (baseName2.contains(QLatin1String("aminophenol"))) {
-        int pos = 3;
-        if (baseName2.startsWith(QLatin1String("2-"))) pos = 2;
-        else if (baseName2.startsWith(QLatin1String("4-"))) pos = 4;
-        return QStringLiteral("N-ethyl-%1-hydroxy-N,N-dimethylanilinium").arg(pos);
+    if (alkylPrefix2 == QLatin1String("methyl")) {
+        static const QRegularExpression reExactAminophenol(
+            QStringLiteral("^([234])-(?:\\[?ethyl\\(methyl\\)amino\\]?)phenol$"));
+        const auto am = reExactAminophenol.match(baseName2);
+        if (am.hasMatch()) {
+            return QStringLiteral("N-ethyl-%1-hydroxy-N,N-dimethylanilinium").arg(am.captured(1));
+        }
     }
     if (alkylPrefix2 == QLatin1String("methyl")) {
         struct Rule { const char *src; const char *raw; const char *wrap; };

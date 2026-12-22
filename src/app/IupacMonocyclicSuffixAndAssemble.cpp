@@ -187,15 +187,16 @@ IupacResult iupacAssembleMonocyclicName(const FusedRuntimeEnv &env, MonocyclicWo
         int pCount = static_cast<int>(bestSig.principalLocants.size());
 
         if (isExocyclic) {
+            const QString mp = (pCount == 1) ? QString() : multiPrefix(pCount);
             QString sfx;
-            if (winningType == GroupType::ACID) sfx = (pCount == 1) ? "carboxylic acid" : "dicarboxylic acid";
-            else if (winningType == GroupType::AMIDE) sfx = (pCount == 1) ? "carboxamide" : "dicarboxamide";
-            else if (winningType == GroupType::THIOAMIDE) sfx = (pCount == 1) ? "carbothioamide" : "dicarbothioamide";
-            else if (winningType == GroupType::HYDRAZIDE) sfx = (pCount == 1) ? "carbohydrazide" : "dicarbohydrazide";
-            else if (winningType == GroupType::AMIDINE) sfx = (pCount == 1) ? "carboximidamide" : "dicarboximidamide";
-            else if (winningType == GroupType::NITRILE) sfx = (pCount == 1) ? "carbonitrile" : "dicarbonitrile";
-            else if (winningType == GroupType::ALDEHYDE) sfx = (pCount == 1) ? "carbaldehyde" : "dicarbaldehyde";
-            else if (winningType == GroupType::ESTER) sfx = (pCount == 1) ? "carboxylate" : (multiPrefix(pCount) + "carboxylate");
+            if (winningType == GroupType::ACID) sfx = mp + "carboxylic acid";
+            else if (winningType == GroupType::AMIDE) sfx = mp + "carboxamide";
+            else if (winningType == GroupType::THIOAMIDE) sfx = mp + "carbothioamide";
+            else if (winningType == GroupType::HYDRAZIDE) sfx = mp + "carbohydrazide";
+            else if (winningType == GroupType::AMIDINE) sfx = mp + "carboximidamide";
+            else if (winningType == GroupType::NITRILE) sfx = mp + "carbonitrile";
+            else if (winningType == GroupType::ALDEHYDE) sfx = mp + "carbaldehyde";
+            else if (winningType == GroupType::ESTER) sfx = mp + "carboxylate";
             else if (winningType == GroupType::ACYL_HALIDE) {
                 int hz = -1;
                 if (!iupacResolveUniformHalideMapZ(principalCarbons, st.fgc.acylHalideHalogen, hz)) {
@@ -205,7 +206,7 @@ IupacResult iupacAssembleMonocyclicName(const FusedRuntimeEnv &env, MonocyclicWo
                 if (hName.isEmpty()) {
                     return {false, "", "Principal halide group could not be resolved on the parent ring."};
                 }
-                sfx = (pCount == 1) ? ("carbonyl " + hName) : ("dicarbonyl " + hName);
+                sfx = mp + "carbonyl " + hName;
             }
 
             // The principal-group locant is only safely omittable when the ring itself is
@@ -230,9 +231,10 @@ IupacResult iupacAssembleMonocyclicName(const FusedRuntimeEnv &env, MonocyclicWo
                 fullName = prefixPart + rootStr + QString("-%1-%2").arg(lStrs.join(","), sfx);
             }
         } else {
+            const QString mp = (pCount == 1) ? QString() : multiPrefix(pCount);
             QString sfx;
-            if (winningType == GroupType::SULFONIC_ACID) sfx = (pCount == 1) ? "sulfonic acid" : "disulfonic acid";
-            else if (winningType == GroupType::SULFONAMIDE) sfx = (pCount == 1) ? "sulfonamide" : "disulfonamide";
+            if (winningType == GroupType::SULFONIC_ACID) sfx = mp + "sulfonic acid";
+            else if (winningType == GroupType::SULFONAMIDE) sfx = mp + "sulfonamide";
             else if (winningType == GroupType::SULFONYL_HALIDE) {
                 int hz = -1;
                 if (!iupacResolveUniformHalideMapZ(principalCarbons, sulfonylHalideZ, hz)) {
@@ -240,7 +242,7 @@ IupacResult iupacAssembleMonocyclicName(const FusedRuntimeEnv &env, MonocyclicWo
                 }
                 const QString hName = halogenSuffixWord(hz);
                 if (hName.isEmpty()) return {false, "", "Principal halide group could not be resolved on the parent ring."};
-                sfx = (pCount == 1) ? ("sulfonyl " + hName) : ("disulfonyl " + hName);
+                sfx = mp + "sulfonyl " + hName;
             }
             else if (winningType == GroupType::SULFINYL_HALIDE) {
                 int hz = -1;
@@ -249,10 +251,10 @@ IupacResult iupacAssembleMonocyclicName(const FusedRuntimeEnv &env, MonocyclicWo
                 }
                 const QString hName = halogenSuffixWord(hz);
                 if (hName.isEmpty()) return {false, "", "Principal halide group could not be resolved on the parent ring."};
-                sfx = (pCount == 1) ? ("sulfinyl " + hName) : ("disulfinyl " + hName);
+                sfx = mp + "sulfinyl " + hName;
             }
-            else if (winningType == GroupType::SULFINIC_ACID) sfx = (pCount == 1) ? "sulfinic acid" : "disulfinic acid";
-            else if (winningType == GroupType::SULFINAMIDE) sfx = (pCount == 1) ? "sulfinamide" : "disulfinamide";
+            else if (winningType == GroupType::SULFINIC_ACID) sfx = mp + "sulfinic acid";
+            else if (winningType == GroupType::SULFINAMIDE) sfx = mp + "sulfinamide";
             else if (winningType == GroupType::PHOSPHONIC_DIHALIDE) {
                 int hz = -1;
                 if (!iupacResolveUniformHalideMapZ(principalCarbons, phosphonicDihalideZ, hz)) {
@@ -260,12 +262,11 @@ IupacResult iupacAssembleMonocyclicName(const FusedRuntimeEnv &env, MonocyclicWo
                 }
                 const QString hw = halogenSuffixWord(hz);
                 if (hw.isEmpty()) return {false, "", "Principal halide group could not be resolved on the parent ring."};
-                const QString hName = "di" + hw;
-                sfx = (pCount == 1) ? ("phosphonic " + hName) : ("diphosphonic " + hName);
+                sfx = mp + "phosphonic di" + hw;
             }
-            else if (winningType == GroupType::PHOSPHONIC_ACID) sfx = (pCount == 1) ? "phosphonic acid" : "diphosphonic acid";
-            else if (winningType == GroupType::ARSONIC_ACID) sfx = (pCount == 1) ? "arsonic acid" : "diarsonic acid";
-        else if (winningType == GroupType::STIBONIC_ACID) sfx = (pCount == 1) ? "stibonic acid" : "distibonic acid";
+            else if (winningType == GroupType::PHOSPHONIC_ACID) sfx = mp + "phosphonic acid";
+            else if (winningType == GroupType::ARSONIC_ACID) sfx = mp + "arsonic acid";
+            else if (winningType == GroupType::STIBONIC_ACID) sfx = mp + "stibonic acid";
             else if (winningType == GroupType::ARSONIC_DIHALIDE) {
                 int hz = -1;
                 if (!iupacResolveUniformHalideMapZ(principalCarbons, arsonicDihalideZ, hz)) {
@@ -273,8 +274,7 @@ IupacResult iupacAssembleMonocyclicName(const FusedRuntimeEnv &env, MonocyclicWo
                 }
                 const QString hw = halogenSuffixWord(hz);
                 if (hw.isEmpty()) return {false, "", "Principal halide group could not be resolved on the parent ring."};
-                const QString hName = "di" + hw;
-                sfx = (pCount == 1) ? ("arsonic " + hName) : ("diarsonic " + hName);
+                sfx = mp + "arsonic di" + hw;
             }
             else if (winningType == GroupType::THIOL) sfx = ((pCount == 1) ? "" : multiPrefix(pCount)) + "thiol";
             else if (winningType == GroupType::SELENOL) sfx = ((pCount == 1) ? "" : multiPrefix(pCount)) + "selenol";

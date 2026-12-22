@@ -51,7 +51,7 @@ std::optional<IupacResult> iupacTryNamePhase28SpiroAndEpoxyNaphthalene(const Fus
         }
     }
 
-    if (allSSSRRings.size() == 3) {
+    if (allSSSRRings.size() == 3 && !molHasStereoOrCisTrans(mol)) {
         int sixRing = -1;
         int bridgeRing1 = -1;
         int bridgeRing2 = -1;
@@ -176,11 +176,16 @@ std::optional<IupacResult> iupacTryNamePhase28SpiroAndEpoxyNaphthalene(const Fus
                                     for (int nei : g.nodes[bhA].neighbors) if (nei == bhB) bhBonded = true;
                                     if (!bhBonded) validSkeleton = false;
                                     
+                                    int bridgedDblBonds = 0;
                                     for (const auto &gb : g.bonds) {
                                         if (allSSSRRings[sixRing].count(gb.u) && allSSSRRings[sixRing].count(gb.v)) {
                                             if (gb.order != 4) validSkeleton = false;
+                                        } else if (bridgedSixNodes.count(gb.u) && bridgedSixNodes.count(gb.v)) {
+                                            if (gb.order == 2) bridgedDblBonds++;
+                                            else if (gb.order != 1) validSkeleton = false;
                                         }
                                     }
+                                    if (bridgedDblBonds != 1) validSkeleton = false;
                                     
                                     if (validSkeleton) {
                                         int p1_start = -1;

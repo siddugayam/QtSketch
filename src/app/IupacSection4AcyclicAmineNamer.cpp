@@ -410,7 +410,8 @@ bool tryNameSection4NSubstitutedAmine(const Section4Env &env, IupacResult &outRe
         indigoGetCharge(a, &charge);
         indigoFree(a);
     }
-    if (charge != 0 || (heavyNeighbors != 2 && heavyNeighbors != 3) || alkylNeighbors.size() < 2) {
+    if (charge != 0 || (heavyNeighbors != 2 && heavyNeighbors != 3) ||
+        static_cast<int>(alkylNeighbors.size()) != heavyNeighbors) {
         return false;
     }
 

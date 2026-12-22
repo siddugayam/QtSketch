@@ -187,9 +187,19 @@ FusionComponent fcClassifyMonocycle(int ringIdx, const std::set<int> &ringAtoms,
         } else if (numS == 1 && numN == 0 && numO == 0) {
             comp.name = "thiepine"; comp.prefix = "thiepino"; comp.seniorityRank = 27;
         } else if (numO == 1 && numN == 1 && numS == 0) {
-            comp.name = "1,4-oxazepine"; comp.prefix = "[1,4]oxazepino"; comp.seniorityRank = 28;
+            int oNode = findRingAtomZ(8);
+            int d = (oNode != -1 && !nitrogens.empty()) ? ringHeteroDist(g, ringAtoms, oNode, nitrogens[0]) : 3;
+            if (d == 1) { comp.name = "1,2-oxazepine"; comp.prefix = "[1,2]oxazepino"; }
+            else if (d == 2) { comp.name = "1,3-oxazepine"; comp.prefix = "[1,3]oxazepino"; }
+            else { comp.name = "1,4-oxazepine"; comp.prefix = "[1,4]oxazepino"; }
+            comp.seniorityRank = 28;
         } else if (numS == 1 && numN == 1 && numO == 0) {
-            comp.name = "1,4-thiazepine"; comp.prefix = "[1,4]thiazepino"; comp.seniorityRank = 29;
+            int sNode = findRingAtomZ(16);
+            int d = (sNode != -1 && !nitrogens.empty()) ? ringHeteroDist(g, ringAtoms, sNode, nitrogens[0]) : 3;
+            if (d == 1) { comp.name = "1,2-thiazepine"; comp.prefix = "[1,2]thiazepino"; }
+            else if (d == 2) { comp.name = "1,3-thiazepine"; comp.prefix = "[1,3]thiazepino"; }
+            else { comp.name = "1,4-thiazepine"; comp.prefix = "[1,4]thiazepino"; }
+            comp.seniorityRank = 29;
         } else {
             comp.name.clear(); comp.prefix.clear(); comp.seniorityRank = 35;
         }

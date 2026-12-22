@@ -230,14 +230,18 @@ std::optional<IupacResult> iupacTryNamePhase30_5bBridgedFused(const FusedRuntime
                                         for (int ba : bridgeAtoms) prep.ctx.handledExocyclicNeighbors.insert(ba);
                                         
 
+                                        env.ensureStereo();
+                                        const std::map<std::pair<int, int>, QChar> subBondCIP = env.computeGraphBondCIP();
                                         struct BridgedScore {
                                             std::vector<int> pLocs;
                                             int bh1, bh2;
                                             std::vector<int> allSubLocs;
                                             std::vector<int> alphaSubLocs;
+                                            std::vector<std::pair<QString, int>> stereoKey;
                                             QString fullName;
                                         };
                                         std::optional<BridgedScore> bestBr;
+                                        QString lastStereoErr;
                                         for (const auto &cand : parentCands) {
                                             std::map<int, QString> pLocMap;
                                             for (const auto &kv : cand.locantMap) {
@@ -252,29 +256,82 @@ std::optional<IupacResult> iupacTryNamePhase30_5bBridgedFused(const FusedRuntime
                                             if (bl1 > bl2) std::swap(bl1, bl2);
 
                                             QString cleanBase = cand.baseName;
-                                            static const QRegularExpression reLeadingHydro("^[0-9a-z,]+-(?:di|tri|tetra|hexa|octa|deca)?hydro-?");
-                                            cleanBase.remove(reLeadingHydro);
-                                            QString bridgeStem = QString("%1,%2-dihydro-%1,%2-%3%4").arg(bl1).arg(bl2).arg(bridgePrefix, cleanBase);
+                                            static const QRegularExpression reLeadingHydro(
+                                                "^([0-9a-z,]+)-(?:di|tri|tetra|penta|hexa|hepta|octa|nona|deca|undeca|dodeca)?hydro-?");
+                                            std::set<QString> hydroSet = {QString::number(bl1), QString::number(bl2)};
+                                            const auto hm = reLeadingHydro.match(cleanBase);
+                                            if (hm.hasMatch()) {
+                                                for (const QString &hl : hm.captured(1).split(',')) {
+                                                    if (!hl.isEmpty()) hydroSet.insert(hl);
+                                                }
+                                                cleanBase.remove(0, hm.capturedLength());
+                                            }
+                                            std::vector<QString> hydroVec(hydroSet.begin(), hydroSet.end());
+                                            std::sort(hydroVec.begin(), hydroVec.end(), locantLess);
+                                            QStringList hydroQList;
+                                            for (const QString &hl : hydroVec) hydroQList.append(hl);
+                                            const QString hydroMult = multiPrefix(static_cast<int>(hydroVec.size()));
+                                            if (hydroMult.isEmpty() || cleanBase.isEmpty()) continue;
+                                            const QString bridgeSep = cleanBase[0].isDigit() ? QStringLiteral("-") : QString();
+                                            QString bridgeStem = QString("%1-%2hydro-%3,%4-%5%6%7")
+                                                                     .arg(hydroQList.join(","), hydroMult)
+                                                                     .arg(bl1).arg(bl2)
+                                                                     .arg(bridgePrefix, bridgeSep, cleanBase);
 
-                                            QString fullName, errMsg;
+                                            QString rawName, errMsg;
                                             std::vector<int> pLocs, allSubLocs, alphaSubLocs;
-                                            if (!assembleFusedParentName(bridgeStem, pLocMap, prep, parentNodes, fullName, errMsg,
-                                                                         {&pLocs, &allSubLocs, &alphaSubLocs})) {
+                                            std::set<int> candHandledStereo = prep.handledStereoIds;
+                                            std::set<std::pair<int, int>> candHandledBonds = prep.handledBonds;
+                                            if (!assembleFusedParentName(bridgeStem, pLocMap, prep, parentNodes, rawName, errMsg,
+                                                                         {&pLocs, &allSubLocs, &alphaSubLocs, &candHandledStereo, &candHandledBonds, &subBondCIP})) {
                                                 continue;
                                             }
-                                            BridgedScore s{std::move(pLocs), bl1, bl2, std::move(allSubLocs), std::move(alphaSubLocs), fullName};
+                                            QString fullName, stErr;
+                                            const QString resolvedEsterPfx = iupacResolveFusedEsterPrefix(prep.ctx, pLocMap);
+                                            if (!iupacApplyStereoToFusedLocants(env, FusedStereoLocantQuery{
+                                                    rawName, pLocMap, candHandledStereo, candHandledBonds, subBondCIP, resolvedEsterPfx, fullName, stErr})) {
+                                                lastStereoErr = stErr;
+                                                continue;
+                                            }
+                                            std::vector<std::pair<QString, int>> candStereoKey;
+                                            for (const auto &kv : env.stereoByGraphId) {
+                                                if (candHandledStereo.count(kv.first)) continue;
+                                                auto itLoc = pLocMap.find(kv.first);
+                                                if (itLoc != pLocMap.end() && !itLoc->second.isEmpty()) {
+                                                    candStereoKey.push_back({itLoc->second, stereoDescriptorRank(kv.second)});
+                                                }
+                                            }
+                                            std::sort(candStereoKey.begin(), candStereoKey.end(), [](const auto &x, const auto &y) {
+                                                return x.first != y.first ? locantLess(x.first, y.first) : (x.second < y.second);
+                                            });
+                                            BridgedScore s{std::move(pLocs), bl1, bl2, std::move(allSubLocs), std::move(alphaSubLocs), std::move(candStereoKey), fullName};
                                             auto betterBr = [](const BridgedScore &a, const BridgedScore &b) {
                                                 if (a.pLocs != b.pLocs) return a.pLocs < b.pLocs;
                                                 if (a.bh1 != b.bh1) return a.bh1 < b.bh1;
                                                 if (a.bh2 != b.bh2) return a.bh2 < b.bh2;
                                                 if (a.allSubLocs != b.allSubLocs) return a.allSubLocs < b.allSubLocs;
                                                 if (a.alphaSubLocs != b.alphaSubLocs) return a.alphaSubLocs < b.alphaSubLocs;
+                                                if (a.stereoKey != b.stereoKey) {
+                                                    const size_t n = std::min(a.stereoKey.size(), b.stereoKey.size());
+                                                    for (size_t i = 0; i < n; ++i) {
+                                                        if (a.stereoKey[i].first != b.stereoKey[i].first) return locantLess(a.stereoKey[i].first, b.stereoKey[i].first);
+                                                        if (a.stereoKey[i].second != b.stereoKey[i].second) return a.stereoKey[i].second < b.stereoKey[i].second;
+                                                    }
+                                                    return a.stereoKey.size() < b.stereoKey.size();
+                                                }
                                                 return a.fullName < b.fullName;
                                             };
                                             if (!bestBr || betterBr(s, *bestBr)) bestBr = std::move(s);
                                         }
                                         if (bestBr) {
                                             return {true, bestBr->fullName, "", NamingStatus::SystematicIupacName};
+                                        }
+                                        if (!lastStereoErr.isEmpty()) {
+                                            IupacResult polyStRes;
+                                            if (tryAssemblePolycyclicVonBaeyerParent(allSSSRNodes, {}, {}, polyStRes, true)) {
+                                                return polyStRes;
+                                            }
+                                            return {false, "", lastStereoErr};
                                         }
                                     }
                                 }

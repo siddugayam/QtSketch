@@ -304,6 +304,9 @@ bool handleThreeComponentSalt(int mol, IupacResult &outRes) {
         freeClones(cloned[0], cloned[1], cloned[2]);
         return false;
     }
+    const bool divalentIonTriple = (netChargeOfMol(cloned[metalIdx]) == 2 &&
+                                    netChargeOfMol(cloned[mainIdx[0]]) == -1 &&
+                                    netChargeOfMol(cloned[mainIdx[1]]) == -1);
     const IupacResult mainRes0 = IupacNamer::generateName(cloned[mainIdx[0]]);
     const IupacResult mainRes1 = IupacNamer::generateName(cloned[mainIdx[1]]);
     const SaltCompInfo &metalInfo = infos[metalIdx];
@@ -317,7 +320,12 @@ bool handleThreeComponentSalt(int mol, IupacResult &outRes) {
         outRes = {false, QString(), QStringLiteral("Multi-component structures are not supported in Phase 1.")};
         return true;
     }
-    const QString anionName = neutralAcidOrAlcoholToAnionName(mainRes0.name, 1);
+    QString anionName = neutralAcidOrAlcoholToAnionName(mainRes0.name, 1);
+    bool usedIonicAnion = false;
+    if (anionName.isEmpty() && divalentIonTriple) {
+        anionName = stripMonoAnionCharge(mainRes0.name);
+        usedIonicAnion = !anionName.isEmpty();
+    }
     if (anionName.isEmpty()) {
         outRes = {false, QString(), QStringLiteral("Multi-component structures are not supported in Phase 1.")};
         return true;
@@ -327,7 +335,7 @@ bool handleThreeComponentSalt(int mol, IupacResult &outRes) {
         outRes = {false, QString(), QStringLiteral("Unrecognized metal in salt.")};
         return true;
     }
-    outRes = {true, metalName + QStringLiteral(" di") + anionName, QString()};
+    outRes = {true, metalName + (usedIonicAnion ? QStringLiteral(" ") : QStringLiteral(" di")) + anionName, QString()};
     return true;
 }
 

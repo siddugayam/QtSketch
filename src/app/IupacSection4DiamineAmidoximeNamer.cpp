@@ -41,9 +41,9 @@ struct DiamineSubQuery {
 bool collectDiamineNSubs(const DiamineSubQuery &dq, std::vector<QString> &subs) {
     const Graph &g = dq.env.g;
     for (size_t i = 0; i < g.nodes[dq.nNode].neighbors.size(); ++i) {
+        if (g.nodes[dq.nNode].bondOrders[i] != 1) return false;
         const int nei = g.nodes[dq.nNode].neighbors[i];
         if (nei == dq.backboneNeighbor) continue;
-        if (g.nodes[dq.nNode].bondOrders[i] != 1) return false;
         const Section4BranchQuery bq{
             g, dq.env.mol, nei, dq.nNode, &dq.sssrRings, dq.nPairForbid, &dq.stereo
         };
