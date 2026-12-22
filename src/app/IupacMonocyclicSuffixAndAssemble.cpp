@@ -30,7 +30,6 @@ IupacResult iupacAssembleMonocyclicName(const FusedRuntimeEnv &env, MonocyclicWo
     auto &usedNSubstituentPrefix = st.usedNSubstituentPrefix;
     auto &preMonoEsterPrefix = st.preMonoEsterPrefix;
     auto &stereoRes = st.stereoRes;
-    auto &acylHalideHalogen = st.fgc.acylHalideHalogen;
     std::map<QString, std::vector<int>> prefixLocantsMap;
     for (const auto &ns : bestSig.namedSubstituents) {
         prefixLocantsMap[ns.first].push_back(ns.second);
@@ -199,7 +198,7 @@ IupacResult iupacAssembleMonocyclicName(const FusedRuntimeEnv &env, MonocyclicWo
             else if (winningType == GroupType::ESTER) sfx = (pCount == 1) ? "carboxylate" : (multiPrefix(pCount) + "carboxylate");
             else if (winningType == GroupType::ACYL_HALIDE) {
                 int hz = -1;
-                if (!iupacResolveUniformHalideMapZ(principalCarbons, acylHalideHalogen, hz)) {
+                if (!iupacResolveUniformHalideMapZ(principalCarbons, st.fgc.acylHalideHalogen, hz)) {
                     return {false, "", "Multiple principal halide groups with different halogens are not supported in this phase."};
                 }
                 const QString hName = iupacAcylHalideSuffixWord(hz);

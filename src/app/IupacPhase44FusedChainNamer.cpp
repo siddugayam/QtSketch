@@ -184,7 +184,7 @@ std::optional<IupacResult> iupacTryNamePhase44ConnectedFusion(const FusedRuntime
                                     rHS.insert(prep.handledStereoIds.begin(), prep.handledStereoIds.end());
                                     rHB.insert(prep.handledBonds.begin(), prep.handledBonds.end());
                                     QString finalNm, stereoErr;
-                                    if (!applyFusedRingResultStereo(retryResults[0], rHS, rHB, prep.ctx.esterPrefix, finalNm, stereoErr)) {
+                                    if (!applyFusedRingResultStereo(retryResults[0], rHS, rHB, iupacResolveFusedEsterPrefix(prep.ctx, retryResults[0].locantMap), finalNm, stereoErr)) {
                                         return {false, "", stereoErr};
                                     }
                                     return {true, finalNm, ""};
@@ -243,7 +243,7 @@ std::optional<IupacResult> iupacTryNamePhase44ConnectedFusion(const FusedRuntime
                                     rHS.insert(prep.handledStereoIds.begin(), prep.handledStereoIds.end());
                                     rHB.insert(prep.handledBonds.begin(), prep.handledBonds.end());
                                     QString finalNm, stereoErr;
-                                    if (!applyFusedRingResultStereo(retryResults[0], rHS, rHB, prep.ctx.esterPrefix, finalNm, stereoErr)) {
+                                    if (!applyFusedRingResultStereo(retryResults[0], rHS, rHB, iupacResolveFusedEsterPrefix(prep.ctx, retryResults[0].locantMap), finalNm, stereoErr)) {
                                         return {false, "", stereoErr};
                                     }
                                     return {true, finalNm, ""};

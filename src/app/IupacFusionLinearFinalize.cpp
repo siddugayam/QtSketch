@@ -369,8 +369,9 @@ std::vector<RingSystemNameResult> nameLinearChainFusionImpl(const FusionChainQue
         } else {
             resultName = satPlusParent;
         }
-        if (q.parentCtx && !q.parentCtx->esterPrefix.isEmpty()) {
-            resultName = q.parentCtx->esterPrefix + " " + resultName;
+        if (q.parentCtx) {
+            const QString estPfx = iupacResolveFusedEsterPrefix(*q.parentCtx, periphMap);
+            if (!estPfx.isEmpty()) resultName = estPfx + " " + resultName;
         }
     }
 

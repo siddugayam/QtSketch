@@ -191,6 +191,12 @@ void iupacRecordCapturedAtomLocant(int mol, int indigoIdx, int locant) {
     }
 }
 
+void iupacRecordCapturedAtomLocant(int mol, int indigoIdx, const QString &locant) {
+    if (t_atomLocantCapture && t_atomLocantCaptureMol == mol && indigoIdx >= 0 && !locant.isEmpty()) {
+        (*t_atomLocantCapture)[indigoIdx] = locant;
+    }
+}
+
 std::vector<int> iupacLookupCachedBranchPath(const Graph *gPtr, int rootIdx, int parentIdx) {
     if (t_lastBranchPath.g == gPtr && t_lastBranchPath.rootIdx == rootIdx &&
         t_lastBranchPath.parentIdx == parentIdx && !t_lastBranchPath.path.empty()) {
@@ -313,11 +319,20 @@ QString iupacNameSection4Branch(const Section4BranchQuery &q) {
     const auto &rings = q.rings ? *q.rings : emptyRings;
     const auto &atomCIP = q.stereo ? q.stereo->atomCIP : emptyAtomCIP;
     const auto &bondCIP = q.stereo ? q.stereo->bondCIP : emptyBondCIP;
-    return nameBranchGraph({
+    std::set<int> *handledAtoms = q.stereo ? q.stereo->handledAtoms : nullptr;
+    std::set<std::pair<int, int>> *handledBonds = q.stereo ? q.stereo->handledBonds : nullptr;
+    QString subName = nameBranchGraph({
         q.g, q.rootIdx, q.parentIdx, rings, q.forbiddenNodes, atomCIP,
-        q.stereo ? q.stereo->handledAtoms : nullptr,
-        q.mol, bondCIP,
-        q.stereo ? q.stereo->handledBonds : nullptr});
+        handledAtoms, q.mol, bondCIP, handledBonds});
+    if (!subName.isEmpty() && handledAtoms &&
+        iupacBranchHasStereoOrCIP(BranchStereoCheckQuery{
+            q.g, q.rootIdx, q.parentIdx, q.forbiddenNodes, atomCIP, bondCIP,
+            handledAtoms, handledBonds})) {
+        subName = spliceAcyclicBranchStereo({
+            subName, q.g, q.rootIdx, q.parentIdx, rings, atomCIP,
+            handledAtoms, bondCIP, handledBonds});
+    }
+    return subName;
 }
 
 QString iupacNameAmineCandidateSub(const Graph &g, int attachC, int nei,

@@ -184,8 +184,9 @@ std::vector<RingSystemNameResult> nameBranchingFusionImpl(const FusionChainQuery
             if (q.parentCtx->elideTerminalE && resultName.endsWith('e')) resultName.chop(1);
             resultName += "-" + pLocQList.join(",") + "-" + q.parentCtx->suffixWord;
         }
-        if (q.parentCtx && !q.parentCtx->esterPrefix.isEmpty()) {
-            resultName = q.parentCtx->esterPrefix + " " + resultName;
+        if (q.parentCtx) {
+            const QString estPfx = iupacResolveFusedEsterPrefix(*q.parentCtx, st.periphNum);
+            if (!estPfx.isEmpty()) resultName = estPfx + " " + resultName;
         }
     }
 

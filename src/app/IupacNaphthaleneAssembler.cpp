@@ -1,4 +1,5 @@
 #include "IupacCoreInternal.h"
+#include "IupacSection4Namer.h"
 #include "NameAssembly.h"
 #include <algorithm>
 
@@ -47,23 +48,34 @@ IupacResult iupacAssembleNaphthaleneFusion(const FusedRuntimeEnv &env, const Nap
     }
     QString preNaphthEsterPrefix;
     if (winningType == GroupType::ESTER) {
-        int esterCarbon = -1;
+        std::vector<std::pair<QString, FusedEsterTerm>> locTerms;
         for (int pc : principalCarbons) {
-            if (carbonGroup.count(pc) && carbonGroup.at(pc) == GroupType::ESTER) {
-                esterCarbon = pc;
-                break;
+            if (!carbonGroup.count(pc) || carbonGroup.at(pc) != GroupType::ESTER) continue;
+            int ringNei = -1;
+            for (int nei : g.nodes[pc].neighbors) {
+                if (ringNodeSet.count(nei)) { ringNei = nei; break; }
             }
-        }
-        if (esterCarbon != -1) {
-            int alkylRoot = esterAlkylRoot.at(esterCarbon);
-            int sO = esterOxygen.at(esterCarbon);
+            if (ringNei == -1 || !esterAlkylRoot.count(pc) || !esterOxygen.count(pc) ||
+                !graphIdToLocant.count(ringNei)) {
+                return {false, "", "Unsupported ester alkyl group."};
+            }
+            int alkylRoot = esterAlkylRoot.at(pc);
+            int sO = esterOxygen.at(pc);
             QString alkylName = iupacNameEsterOAlkylGroupImpl(EsterOAlkylQuery{
                 g, alkylRoot, sO, allSSSRRings, ringNodeSet, indigoToGraphIdx, mol,
                 stereoByGraphId, &bestSig.handledBranchStereoIds, branchBondStereo, &bestSig.handledBranchBonds});
             if (alkylName.isEmpty()) {
                 return {false, "", "Unsupported ester alkyl group."};
             }
-            preNaphthEsterPrefix = alkylName + " ";
+            const bool isSimple = iupacIsSimpleEsterHydrocarbylGroup(g, alkylRoot, sO, allSSSRRings, alkylName);
+            locTerms.push_back({QString::number(graphIdToLocant.at(ringNei)), FusedEsterTerm{ringNei, alkylName, isSimple}});
+        }
+        if (!locTerms.empty()) {
+            const QString estPfx = iupacFormatLocantPairedEsterPrefix(locTerms);
+            if (estPfx.isEmpty()) {
+                return {false, "", "Unsupported ester alkyl group."};
+            }
+            preNaphthEsterPrefix = estPfx + " ";
         }
     }
     if (bestSig.handledBranchBonds.size() < branchBondStereo.size()) {
@@ -239,6 +251,18 @@ IupacResult iupacAssembleNaphthaleneFusion(const FusedRuntimeEnv &env, const Nap
         if (gId >= 0 && gId < static_cast<int>(g.nodes.size())) {
             iupacRecordCapturedAtomLocant(mol, g.nodes[gId].indigoIdx, kv.second);
         }
+    }
+    for (int gId : naphthRingNodes) {
+        if (graphIdToLocant.count(gId) || gId < 0 || gId >= static_cast<int>(g.nodes.size())) continue;
+        bool is4a = false, is8a = false;
+        for (int nei : g.nodes[gId].neighbors) {
+            auto it = graphIdToLocant.find(nei);
+            if (it == graphIdToLocant.end()) continue;
+            if (it->second == 4 || it->second == 5) is4a = true;
+            else if (it->second == 8 || it->second == 1) is8a = true;
+        }
+        if (is4a) iupacRecordCapturedAtomLocant(mol, g.nodes[gId].indigoIdx, QStringLiteral("4a"));
+        else if (is8a) iupacRecordCapturedAtomLocant(mol, g.nodes[gId].indigoIdx, QStringLiteral("8a"));
     }
     fullName = stereoRes.prefix + fullName;
     return {true, fullName, ""};

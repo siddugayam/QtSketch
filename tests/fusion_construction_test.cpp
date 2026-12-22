@@ -939,6 +939,72 @@ static void test_peri_fusion_fr45_and_fusion_carbon_omission() {
     indigoFree(m);
 }
 
+static void test_coparent_order1_twin_with_higher_order_child() {
+    std::cout << "Test: order==1 twin with order==2 benzo child uses higher-order locants\n";
+    // Build a 4-ring linear chain: benzoA(0) - pyr1(1, parent, order=0) - pyr2(2, order=1) - benzoB(3, order=2).
+    // Uses 6-membered rings classified directly by fcClassifyMonocycle.
+    const char *smi = "c1ccc2nc3c(cc2c1)nc1ccccc1c3";
+    int m = indigoLoadMoleculeFromString(smi);
+    if (m < 0) { EXPECT_TRUE(false); return; }
+    indigoAromatize(m);
+    auto ctx = loadContext(m);
+    std::set<int> rBenA, rPyr1, rPyr2, rBenB;
+    for (const auto &r : ctx.sssrRings) {
+        int nCnt = 0;
+        for (int a : r) if (ctx.g.nodes[a].atomicNumber == 7) nCnt++;
+        if (nCnt == 1) {
+            if (rPyr1.empty()) rPyr1 = r;
+            else rPyr2 = r;
+        }
+    }
+    auto sharesEdge = [&](const std::set<int> &a, const std::set<int> &b) {
+        int shared = 0;
+        for (int x : a) if (b.count(x)) shared++;
+        return shared == 2;
+    };
+    for (const auto &r : ctx.sssrRings) {
+        int nCnt = 0;
+        for (int a : r) if (ctx.g.nodes[a].atomicNumber == 7) nCnt++;
+        if (nCnt == 0) {
+            if (sharesEdge(r, rPyr1)) rBenA = r;
+            else if (sharesEdge(r, rPyr2)) rBenB = r;
+        }
+    }
+    auto makeComp = [&](int id, const QString &name, const QString &pfx, int sen, int order, const std::set<int> &atoms) {
+        FusionComponent c;
+        c.id = id; c.name = name; c.prefix = pfx; c.seniorityRank = sen;
+        c.ringCount = 1; c.ringIndices = {id}; c.atomIndices = atoms; c.order = order;
+        return c;
+    };
+    auto makeJunc = [&](int c1, int c2, const std::set<int> &a1, const std::set<int> &a2) {
+        FusionJunction j;
+        j.comp1 = c1; j.comp2 = c2;
+        for (int x : a1) if (a2.count(x)) j.sharedAtoms.push_back(x);
+        if (j.sharedAtoms.size() == 2) j.sharedBonds.push_back({j.sharedAtoms[0], j.sharedAtoms[1]});
+        return j;
+    };
+    ComponentTree tree;
+    tree.valid = true;
+    tree.parentIndex = 1;
+    tree.components = {
+        makeComp(0, "benzene", "benzo", 100, 1, rBenA),
+        makeComp(1, "pyridine", "pyrido", 14, 0, rPyr1),
+        makeComp(2, "pyridine", "pyrido", 14, 1, rPyr2),
+        makeComp(3, "benzene", "benzo", 100, 2, rBenB),
+    };
+    tree.junctions = {
+        makeJunc(0, 1, rBenA, rPyr1),
+        makeJunc(1, 2, rPyr1, rPyr2),
+        makeJunc(2, 3, rPyr2, rBenB),
+    };
+    QString name = constructFusionName(tree, ctx.g, m);
+    // pyr2 (order=1) is NOT a co-parent, so its order=2 benzo child (3) must be cited with
+    // numeric locants (e.g. "benzo[...") attached inside pyrido, NOT as a primed parent bond letter.
+    EXPECT_FALSE(name.isEmpty());
+    EXPECT_TRUE(name.contains("benzo[") && !name.contains("']"));
+    indigoFree(m);
+}
+
 int main() {
     unsigned long long sid = indigoAllocSessionId();
     indigoSetSessionId(sid);
@@ -965,6 +1031,7 @@ int main() {
     test_parent_score_comparator_mechanics();
     test_stage2_stage3_fixtures_and_determinism();
     test_peri_fusion_fr45_and_fusion_carbon_omission();
+    test_coparent_order1_twin_with_higher_order_child();
 
     indigoReleaseSessionId(sid);
 

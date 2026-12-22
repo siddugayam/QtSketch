@@ -127,7 +127,7 @@ void iupacTryMultiCompThreePlusRetainedAndFusion(const FusedRuntimeEnv &env, Mul
                                                             rHB.insert(prep.handledBonds.begin(), prep.handledBonds.end());
                                                             rHB.insert(isoHandledBonds.begin(), isoHandledBonds.end());
                                                             QString stereoNm, stereoErr;
-                                                            if (iupacApplyFusedRingResultStereo(env, FusedResultStereoQuery{retryResults[0], rHS, rHB, prep.ctx.esterPrefix, stereoNm, stereoErr})) {
+                                                            if (iupacApplyFusedRingResultStereo(env, FusedResultStereoQuery{retryResults[0], rHS, rHB, iupacResolveFusedEsterPrefix(prep.ctx, retryResults[0].locantMap), stereoNm, stereoErr})) {
                                                                 mcSuccess = true;
                                                                 mcName = stereoNm;
                                                             }
@@ -183,7 +183,7 @@ void iupacTryMultiCompThreePlusRetainedAndFusion(const FusedRuntimeEnv &env, Mul
                                                             rHB.insert(prep.handledBonds.begin(), prep.handledBonds.end());
                                                             rHB.insert(isoHandledBonds.begin(), isoHandledBonds.end());
                                                             QString stereoNm, stereoErr;
-                                                            if (iupacApplyFusedRingResultStereo(env, FusedResultStereoQuery{retryResults[0], rHS, rHB, prep.ctx.esterPrefix, stereoNm, stereoErr})) {
+                                                            if (iupacApplyFusedRingResultStereo(env, FusedResultStereoQuery{retryResults[0], rHS, rHB, iupacResolveFusedEsterPrefix(prep.ctx, retryResults[0].locantMap), stereoNm, stereoErr})) {
                                                                 mcSuccess = true;
                                                                 mcName = stereoNm;
                                                             }

@@ -207,23 +207,7 @@ FunctionalGroupClassification iupacClassifyFunctionalGroupsImpl(const ClassifyFG
                           return result;
                       }
                   }
-            } else if (carbonSulfonicAcid.count(i) && [&]() {
-                // Keep oxo/thioxo-heterocycle-attached -N(R)-CH2-SO3H (both endocyclic ring-N
-                // and exocyclic ring-C-N, e.g. 4-amino-1,2-dihydro-3H-1,2-diazol-3-one and
-                // 1H-pyridin-2-one where nameRingAsSubstituent omits added-H dihydro prefixes)
-                // on the heterocycle parent; oxo-carbocycles remain on SULFONIC_ACID.
-                for (int h : singleN) for (int nb : g.nodes[h].neighbors) {
-                    if (nb == static_cast<int>(i) || !allSSSRNodesScan.count(nb)) continue;
-                    for (const auto &r : allSSSRRings) {
-                        if (!r.count(nb) || !std::any_of(r.begin(), r.end(), [&](int a) { return g.nodes[a].atomicNumber != 6; })) continue;
-                        for (int rn : r) for (size_t rk = 0; rk < g.nodes[rn].neighbors.size(); ++rk) {
-                            const int rz = g.nodes[g.nodes[rn].neighbors[rk]].atomicNumber;
-                            if (g.nodes[rn].bondOrders[rk] == 2 && (rz == 8 || rz == 16)) return false;
-                        }
-                    }
-                }
-                return true;
-            }()) {
+            } else if (carbonSulfonicAcid.count(i)) {
                 carbonGroup[i] = GroupType::SULFONIC_ACID;
             } else if (carbonSulfinicAcid.count(i)) {
                 carbonGroup[i] = GroupType::SULFINIC_ACID;
@@ -310,8 +294,6 @@ FunctionalGroupClassification iupacClassifyFunctionalGroupsImpl(const ClassifyFG
                     }
                 }
                 if (hasNonRingN) carbonGroup[i] = GroupType::AMINE;
-            } else if (carbonSulfonicAcid.count(i)) {
-                carbonGroup[i] = GroupType::SULFONIC_ACID;
             } else if (carbonSulfonamide.count(i) ) {
                 carbonGroup[i] = GroupType::SULFONAMIDE;
             } else if (carbonSulfonylHalide.count(i) ) {

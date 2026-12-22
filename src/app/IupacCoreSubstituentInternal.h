@@ -195,6 +195,7 @@ struct SideBranchNeighborQuery {
 // Bridge functions implemented in IupacNamer.cpp & extracted Phase 18 WS3 modules
 bool iupacBranchHasStereoOrCIP(const BranchStereoCheckQuery &q);
 void iupacRecordCapturedAtomLocant(int mol, int indigoIdx, int locant);
+void iupacRecordCapturedAtomLocant(int mol, int indigoIdx, const QString &locant);
 std::vector<int> iupacLookupCachedBranchPath(const Graph *gPtr, int rootIdx, int parentIdx);
 int iupacGetActiveNOxideIndigoIdx();
 int iupacGetActiveNOxideIndigoIdxForMol(int mol);

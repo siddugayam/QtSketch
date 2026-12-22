@@ -73,7 +73,7 @@ static IntGrid buildTreeAdjacency(const ComponentTree &tree) {
     int nComps = static_cast<int>(tree.components.size());
     IntGrid treeAdj(nComps);
     for (const auto &j : tree.junctions) {
-        auto [host, att] = fcSelectHostAndAtt(tree, j.comp1, j.comp2, true);
+        auto [host, att] = fcSelectHostAndAtt(tree, j.comp1, j.comp2, false);
         treeAdj[host].push_back(att);
     }
     return treeAdj;
@@ -128,7 +128,7 @@ static bool buildJunctionDetailMap(
 
     for (size_t ji : plan.junctionOrder) {
         const auto &j = tree.junctions[ji];
-        auto [host, att] = fcSelectHostAndAtt(tree, j.comp1, j.comp2, true);
+        auto [host, att] = fcSelectHostAndAtt(tree, j.comp1, j.comp2, false);
         auto [u, v] = fcFindJunctionEndpoints(j);
         if (u == -1 || v == -1) return false;
 
@@ -144,7 +144,7 @@ static bool buildJunctionDetailMap(
         QString loc1 = attNum.atomLocants.count(firstHost) ? attNum.atomLocants.at(firstHost) : QString();
         QString loc2 = attNum.atomLocants.count(secondHost) ? attNum.atomLocants.at(secondHost) : QString();
 
-        bool isHostParent = fcIsTreeParent(tree, host);
+        bool isHostParent = fcIsCoParent(tree, host);
         int attOrder = tree.components[att].order;
         int basePrimes = (attOrder > 1) ? (attOrder - 1) : 0;
         auto gpIt = groupPrime.find(att);

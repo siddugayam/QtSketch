@@ -101,12 +101,14 @@ static SphereNode makeInitialSphereNode(
         node.zScaled = 2 * hZ; // implicit H: Z=1 (2), lone pair: Z=0 (0)
         node.massMilli = effectiveMassMilli(hZ, 0);
         node.isReal = 0;
+        node.dupRootDist = 1;
         return node;
     }
     const CipAtomInfo &info = cg.atoms[ligandDense];
     node.zScaled = 2 * info.z;
     node.massMilli = effectiveMassMilli(info.z, info.isotope);
     node.isReal = 1;
+    node.dupRootDist = 1;
     node.denseAtom = ligandDense;
     node.parentDense = rootDense;
     node.path = {rootDense, ligandDense};
@@ -186,6 +188,7 @@ static void expandSphereNode(
         outChildren.push_back(std::move(dup));
     };
 
+    const int childDist = static_cast<int>(pNode.path.size());
     for (size_t k = 0; k < uInfo.neighbors.size(); ++k) {
         const int v = uInfo.neighbors[k];
         const int order = uInfo.bondOrders[k];
@@ -209,6 +212,7 @@ static void expandSphereNode(
                 realChild.zScaled = 2 * cg.atoms[v].z;
                 realChild.massMilli = effectiveMassMilli(cg.atoms[v].z, cg.atoms[v].isotope);
                 realChild.isReal = 1;
+                realChild.dupRootDist = childDist;
                 realChild.denseAtom = v;
                 realChild.parentDense = u;
                 realChild.inheritedRef = pNode.inheritedRef;
@@ -225,6 +229,7 @@ static void expandSphereNode(
                 realChild.zScaled = 2 * cg.atoms[v].z;
                 realChild.massMilli = effectiveMassMilli(cg.atoms[v].z, cg.atoms[v].isotope);
                 realChild.isReal = 1;
+                realChild.dupRootDist = childDist;
                 realChild.denseAtom = v;
                 realChild.parentDense = u;
                 realChild.inheritedRef = pNode.inheritedRef;
@@ -232,7 +237,7 @@ static void expandSphereNode(
                 realChild.path.push_back(v);
                 outChildren.push_back(std::move(realChild));
             }
-            const int dupDist = inAncestors ? ancestorDist(v) : static_cast<int>(pNode.path.size());
+            const int dupDist = inAncestors ? ancestorDist(v) : childDist;
             for (int r = 0; r < dupCount; ++r) {
                 makeDup(2 * cg.atoms[v].z, cg.atoms[v].isotope, dupDist);
             }
@@ -240,11 +245,11 @@ static void expandSphereNode(
     }
 
     for (int hi = 0; hi < uInfo.implicitH; ++hi) {
-        makeDup(2, 0);
+        makeDup(2, 0, childDist);
     }
 
     if (uInfo.aromAvgZScaled > 0) {
-        makeDup(uInfo.aromAvgZScaled, 0);
+        makeDup(uInfo.aromAvgZScaled, 0, childDist);
     }
 
     if (applyStereo && opts.useStereo) {
@@ -294,24 +299,21 @@ struct LigandPairQuery {
     int firstOrderB = 1;
 };
 
-// Returns > 0 if ligandA has HIGHER CIP priority than ligandB,
-// < 0 if ligandB has higher CIP priority, 0 if tied, for a single CIP rule stage.
-static int compareLigandsCIPStage(
+static int compareSphereRootsStage(
     const CipMolGraph &cg,
-    const LigandPairQuery &q,
+    SphereNode rootA,
+    SphereNode rootB,
     const StereoCompareOpts &opts,
     CipRuleStage stage,
     bool &outTruncated)
 {
     outTruncated = false;
-    if (q.ligandA == q.ligandB) return 0;
-
     const bool applyStereo = (stage == CipRuleStage::Rule3_EZ ||
                               stage == CipRuleStage::Rule4_LikeUnlike ||
                               stage == CipRuleStage::Rule5_RS);
 
-    std::vector<SphereNode> curA{makeInitialSphereNode(cg, q.rootDense, q.ligandA, q.firstOrderA, opts, applyStereo)};
-    std::vector<SphereNode> curB{makeInitialSphereNode(cg, q.rootDense, q.ligandB, q.firstOrderB, opts, applyStereo)};
+    std::vector<SphereNode> curA{std::move(rootA)};
+    std::vector<SphereNode> curB{std::move(rootB)};
 
     static constexpr int kMaxSpheres = 24;
     static constexpr size_t kMaxSphereNodes = 6144;
@@ -353,6 +355,19 @@ static int compareLigandsCIPStage(
             packs.push_back(std::move(pack));
         }
         std::sort(packs.begin(), packs.end(), [&](const ParentPack &a, const ParentPack &b) {
+            if (stage != CipRuleStage::Rule1_Constitutional &&
+                a.node.parentRank == b.node.parentRank &&
+                a.node.zScaled == b.node.zScaled &&
+                (a.node.isReal || b.node.isReal)) {
+                SphereNode ra = a.node;
+                SphereNode rb = b.node;
+                ra.parentRank = 0;
+                rb.parentRank = 0;
+                bool subTrunc = false;
+                const int r1 = compareSphereRootsStage(
+                    cg, std::move(ra), std::move(rb), opts, CipRuleStage::Rule1_Constitutional, subTrunc);
+                if (r1 != 0) return r1 > 0;
+            }
             if (a.key != b.key) return a.key < b.key;
             return childVecCompare(a.childKeys, b.childKeys) < 0;
         });
@@ -405,6 +420,26 @@ static int compareLigandsCIPStage(
     }
     outTruncated = true;
     return 0;
+}
+
+// Returns > 0 if ligandA has HIGHER CIP priority than ligandB,
+// < 0 if ligandB has higher CIP priority, 0 if tied, for a single CIP rule stage.
+static int compareLigandsCIPStage(
+    const CipMolGraph &cg,
+    const LigandPairQuery &q,
+    const StereoCompareOpts &opts,
+    CipRuleStage stage,
+    bool &outTruncated)
+{
+    if (q.ligandA == q.ligandB) { outTruncated = false; return 0; }
+    const bool applyStereo = (stage == CipRuleStage::Rule3_EZ ||
+                              stage == CipRuleStage::Rule4_LikeUnlike ||
+                              stage == CipRuleStage::Rule5_RS);
+    return compareSphereRootsStage(
+        cg,
+        makeInitialSphereNode(cg, q.rootDense, q.ligandA, q.firstOrderA, opts, applyStereo),
+        makeInitialSphereNode(cg, q.rootDense, q.ligandB, q.firstOrderB, opts, applyStereo),
+        opts, stage, outTruncated);
 }
 
 } // namespace

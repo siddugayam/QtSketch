@@ -3,10 +3,21 @@
 #include "indigo.h"
 #include <QRegularExpression>
 #include <QStringList>
+#include <algorithm>
 #include <set>
 #include <vector>
 
 namespace {
+
+QString peelLeadingAmineStereo(QString &name) {
+    static const QRegularExpression reLeadAmineStereo(
+        R"(^(\((?:[EZ]|(?:\d+[a-z]?'*)?(?:RS|SR|Ra|Sa|R|S|E|Z|r|s|M|P)\*?)(?:,(?:[EZ]|(?:\d+[a-z]?'*)?(?:RS|SR|Ra|Sa|R|S|E|Z|r|s|M|P)\*?))*\)-))");
+    const QRegularExpressionMatch sm = reLeadAmineStereo.match(name);
+    if (!sm.hasMatch()) return QString();
+    const QString pfx = sm.captured(1);
+    name = name.mid(pfx.length());
+    return pfx;
+}
 
 struct RingAmineSubGroup {
     QStringList locs;
@@ -156,13 +167,7 @@ bool iupacTryResolveRingAmineParent(const Section4RingAmineParentInput &in,
         cleanName = cleanName.mid(1, cleanName.length() - 2);
     }
 
-    static const QRegularExpression reLeadAmineStereo(
-        R"(^(\((?:[EZ]|(?:\d+[a-z]?'*)?(?:RS|SR|Ra|Sa|R|S|E|Z|r|s|M|P)\*?)(?:,(?:[EZ]|(?:\d+[a-z]?'*)?(?:RS|SR|Ra|Sa|R|S|E|Z|r|s|M|P)\*?))*\)-))");
-    const QRegularExpressionMatch smR = reLeadAmineStereo.match(cleanName);
-    if (smR.hasMatch()) {
-        outRingStereoPfx = smR.captured(1);
-        cleanName = cleanName.mid(outRingStereoPfx.length());
-    }
+    outRingStereoPfx = peelLeadingAmineStereo(cleanName);
 
     if (cleanName == QLatin1String("phenyl")) {
         outParentName = QStringLiteral("aniline");
@@ -276,9 +281,16 @@ bool tryNameSection4ExocyclicRingAmine(const Section4Env &env, IupacResult &outR
         }
     }
 
+    env.ensureStereo();
+    const std::map<std::pair<int, int>, QChar> &amineBondCIP = env.getBondCIP();
+    std::set<int> exoHandledStereo;
+    std::set<std::pair<int, int>> exoHandledBonds;
+    Section4StereoState stereoState{env.stereoByGraphId, amineBondCIP, &exoHandledStereo, &exoHandledBonds};
+    const std::set<int> branchAtomSet(atomsToRemove.begin(), atomsToRemove.end());
+
     std::vector<QString> exoSubsts;
     for (int cNode : alkylNeighbors) {
-        const Section4BranchQuery bq{g, env.mol, cNode, exoN, &sssrRings, {}, nullptr};
+        const Section4BranchQuery bq{g, env.mol, cNode, exoN, &sssrRings, {exoN}, &stereoState};
         const QString s = iupacNameSection4Branch(bq);
         if (s.isEmpty()) {
             outRes = {false, QString(), QStringLiteral("Branched, ring, or unsaturated chains on N-substituted exocyclic amines are not supported")};
@@ -286,10 +298,23 @@ bool tryNameSection4ExocyclicRingAmine(const Section4Env &env, IupacResult &outR
         }
         exoSubsts.push_back(normalizeExoAmineBranch(s));
     }
+    for (const auto &kv : env.stereoByGraphId) {
+        if (branchAtomSet.count(kv.first) && !exoHandledStereo.count(kv.first)) {
+            outRes = {false, QString(), QStringLiteral("Stereochemistry in this structure is not supported for naming yet.")};
+            return true;
+        }
+    }
+    for (const auto &kv : amineBondCIP) {
+        if ((branchAtomSet.count(kv.first.first) || branchAtomSet.count(kv.first.second)) &&
+            !exoHandledBonds.count(kv.first)) {
+            outRes = {false, QString(), QStringLiteral("Stereochemistry in this structure is not supported for naming yet.")};
+            return true;
+        }
+    }
 
     const int bareMol = indigoClone(env.mol);
     bool removeOk = (bareMol >= 0);
-    std::vector<int> handlesToRemove;
+    std::vector<int> remIndigoIdx;
     if (removeOk) {
         for (int graphIdx : atomsToRemove) {
             int indIdx = -1;
@@ -297,29 +322,52 @@ bool tryNameSection4ExocyclicRingAmine(const Section4Env &env, IupacResult &outR
                 if (kv.second == graphIdx) { indIdx = kv.first; break; }
             }
             if (indIdx != -1) {
+                remIndigoIdx.push_back(indIdx);
                 const int aHandle = indigoGetAtom(bareMol, indIdx);
-                if (aHandle > 0) handlesToRemove.push_back(aHandle);
-                else removeOk = false;
+                if (aHandle > 0) {
+                    const int nIt = indigoIterateNeighbors(aHandle);
+                    if (nIt >= 0) {
+                        int nb = 0;
+                        while ((nb = indigoNext(nIt)) > 0) {
+                            if (indigoAtomicNumber(nb) == 1) remIndigoIdx.push_back(indigoIndex(nb));
+                            indigoFree(nb);
+                        }
+                        if (nb < 0) removeOk = false;
+                        indigoFree(nIt);
+                    }
+                    indigoFree(aHandle);
+                } else {
+                    removeOk = false;
+                }
             } else {
                 removeOk = false;
             }
         }
     }
     if (!removeOk) {
-        for (int h : handlesToRemove) indigoFree(h);
         if (bareMol >= 0) indigoFree(bareMol);
         return false;
     }
 
-    for (int h : handlesToRemove) {
-        indigoRemove(h);
-        indigoFree(h);
+    std::sort(remIndigoIdx.begin(), remIndigoIdx.end());
+    remIndigoIdx.erase(std::unique(remIndigoIdx.begin(), remIndigoIdx.end()), remIndigoIdx.end());
+    if (!remIndigoIdx.empty()) {
+        indigoRemoveAtoms(bareMol, static_cast<int>(remIndigoIdx.size()), remIndigoIdx.data());
     }
     const IupacResult bareRes = IupacNamer::generateName(bareMol);
     indigoFree(bareMol);
     if (!bareRes.success || !bareRes.name.endsWith(QLatin1String("amine"))) return false;
 
     QString bareParent = bareRes.name;
+    const QString parentStereoPfx = peelLeadingAmineStereo(bareParent);
+    if (parentStereoPfx.isEmpty()) {
+        for (const auto &kv : env.stereoByGraphId) {
+            if (!branchAtomSet.count(kv.first)) {
+                outRes = {false, QString(), QStringLiteral("Stereochemistry in this structure is not supported for naming yet.")};
+                return true;
+            }
+        }
+    }
     std::vector<Section4AmineSub> substituents;
     const int dashPos = bareParent.indexOf('-');
     if (dashPos > 0) {
@@ -344,7 +392,7 @@ bool tryNameSection4ExocyclicRingAmine(const Section4Env &env, IupacResult &outR
         substituents.push_back({QStringLiteral("N-") + exoSub, exoSub});
     }
 
-    outRes = {true, iupacAssembleGroupedAmineName(std::move(substituents), bareParent), QString()};
+    outRes = {true, parentStereoPfx + iupacAssembleGroupedAmineName(std::move(substituents), bareParent), QString()};
     return true;
 }
 
@@ -404,16 +452,33 @@ bool tryNameSection4CarbamateEster(const Section4Env &env, IupacResult &outRes) 
     }
     if (!nOk || nExtraCount > 1) return false;
 
-    const Section4BranchQuery ebq{g, env.mol, esterAlkylRoot, esterO, nullptr, {}, nullptr};
+    env.ensureStereo();
+    const std::map<std::pair<int, int>, QChar> &carbBondCIP = env.getBondCIP();
+    std::set<int> carbHandledStereo;
+    std::set<std::pair<int, int>> carbHandledBonds;
+    Section4StereoState carbStereo{env.stereoByGraphId, carbBondCIP, &carbHandledStereo, &carbHandledBonds};
+    const Section4BranchQuery ebq{g, env.mol, esterAlkylRoot, esterO, nullptr, {esterO}, &carbStereo};
     const QString esterName = iupacNameSection4Branch(ebq);
     QString nSubName;
     if (nSubCarbon != -1) {
-        const Section4BranchQuery nbq{g, env.mol, nSubCarbon, nNode, nullptr, {}, nullptr};
+        const Section4BranchQuery nbq{g, env.mol, nSubCarbon, nNode, nullptr, {nNode}, &carbStereo};
         nSubName = iupacNameSection4Branch(nbq);
     }
     if (esterName.isEmpty() || (nSubCarbon != -1 && nSubName.isEmpty())) {
         outRes = {false, QString(), QStringLiteral("Branched or ring substituents on carbamate esters are not supported")};
         return true;
+    }
+    for (const auto &kv : env.stereoByGraphId) {
+        if (!carbHandledStereo.count(kv.first)) {
+            outRes = {false, QString(), QStringLiteral("Stereochemistry in this structure is not supported for naming yet.")};
+            return true;
+        }
+    }
+    for (const auto &kv : carbBondCIP) {
+        if (!carbHandledBonds.count(kv.first)) {
+            outRes = {false, QString(), QStringLiteral("Stereochemistry in this structure is not supported for naming yet.")};
+            return true;
+        }
     }
     const int expectedC = 1 + iupacCountCarbonSubtree(esterAlkylRoot, esterO, g) +
         (nSubCarbon != -1 ? iupacCountCarbonSubtree(nSubCarbon, nNode, g) : 0);

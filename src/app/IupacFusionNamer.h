@@ -64,14 +64,33 @@ TwoRingHeteroResult detectTwoRingHeteroFusion(
 //   graph node indices (`g.nodes` index space).
 // - `ringSubsetOverride` uses Indigo atom indices (translated via
 //   `indigoToGraphIdx` internally).
+struct FusedEsterTerm {
+    int ringAtom = -1; // graph node index of ring atom bearing the ester carbon
+    QString alkylName;
+    bool isSimple = false;
+};
+
 struct FusedParentContext {
     std::set<int> handledExocyclicNeighbors; // graph node indices
     std::vector<int> principalRingAtoms;     // graph node indices
     QString suffixWord;
     bool elideTerminalE = false;
     QString esterPrefix;
+    std::vector<FusedEsterTerm> esterTerms;
     std::vector<std::pair<QString, QString>> nSubFragments;
 };
+
+QString iupacFormatLocantPairedEsterPrefix(
+    const std::vector<std::pair<QString, FusedEsterTerm>> &locTerms);
+QString iupacResolveFusedEsterPrefix(
+    const FusedParentContext &ctx,
+    const std::map<int, QString> &locantMap);
+QString iupacResolveFusedEsterPrefixInt(
+    const FusedParentContext &ctx,
+    const std::map<int, int> &locantOf);
+std::vector<QString> iupacBuildFusedEsterAlphaLocs(
+    const FusedParentContext &ctx,
+    const std::map<int, QString> &locantMap);
 
 struct FusionChainQuery {
     const Graph &g;

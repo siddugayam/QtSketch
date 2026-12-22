@@ -92,7 +92,7 @@ std::optional<IupacResult> iupacTryFinishPhase31AndPhase32Purine(const FusedRunt
                 fullName += QString("(%1H)-one").arg(addedHLoc);
             }
         }
-        return {true, prependFusedRingStereo(p31Stereo.prefix, prep.ctx.esterPrefix, fullName), ""};
+        return {true, prependFusedRingStereo(p31Stereo.prefix, iupacResolveFusedEsterPrefix(prep.ctx, p31.locantMap), fullName), ""};
     }
 
     if (ringCount == 2) {

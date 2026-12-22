@@ -331,14 +331,40 @@ void iupacScoreNaphthaleneFusion(const FusedRuntimeEnv &env, const NaphthaleneFu
                           indigoToGraphIdx.count(localMultAttachIndigoIdx))
                              ? indigoToGraphIdx.at(localMultAttachIndigoIdx)
                              : -1;
+    std::vector<std::pair<int, QString>> esterTieTerms;
+    if (winningType == GroupType::ESTER && principalCarbons.size() > 1) {
+        for (int pc : principalCarbons) {
+            if (!carbonGroup.count(pc) || carbonGroup.at(pc) != GroupType::ESTER) continue;
+            if (!fgc.esterAlkylRoot.count(pc) || !fgc.esterOxygen.count(pc)) continue;
+            int ringNei = -1;
+            for (int nei : g.nodes[pc].neighbors) {
+                if (ringNodeSet.count(nei)) { ringNei = nei; break; }
+            }
+            if (ringNei == -1) continue;
+            const QString an = iupacNameEsterOAlkylGroupImpl(EsterOAlkylQuery{
+                g, fgc.esterAlkylRoot.at(pc), fgc.esterOxygen.at(pc), allSSSRRings, ringNodeSet,
+                indigoToGraphIdx, mol, stereoByGraphId, nullptr, branchBondStereo, nullptr});
+            if (!an.isEmpty()) esterTieTerms.push_back({ringNei, an});
+        }
+    }
     auto bestIt = std::min_element(signatures.begin(), signatures.end(),
-        [multNode](const NaphthaleneSignature &a, const NaphthaleneSignature &b) {
+        [multNode, &esterTieTerms](const NaphthaleneSignature &a, const NaphthaleneSignature &b) {
             if (a.principalLocants != b.principalLocants) return a.principalLocants < b.principalLocants;
             if (a.substituentLocants != b.substituentLocants) return a.substituentLocants < b.substituentLocants;
 
             if (!a.namedSubstituents.empty() || !b.namedSubstituents.empty()) {
                 auto aKey = buildAlphabeticalLocantKey(a.namedSubstituents);
                 auto bKey = buildAlphabeticalLocantKey(b.namedSubstituents);
+                if (aKey != bKey) return aKey < bKey;
+            }
+            if (!esterTieTerms.empty()) {
+                std::vector<std::pair<QString, int>> aEst, bEst;
+                for (const auto &et : esterTieTerms) {
+                    if (a.locantMap.count(et.first)) aEst.push_back({et.second, a.locantMap.at(et.first)});
+                    if (b.locantMap.count(et.first)) bEst.push_back({et.second, b.locantMap.at(et.first)});
+                }
+                auto aKey = buildAlphabeticalLocantKey(aEst);
+                auto bKey = buildAlphabeticalLocantKey(bEst);
                 if (aKey != bKey) return aKey < bKey;
             }
             if (multNode >= 0) {

@@ -19,24 +19,30 @@ void iupacPrepareBicyclicPhase27(const FusedRuntimeEnv &env, int ringCount, Bicy
         int sssrIter = indigoIterateSSSR(mol);
         if (sssrIter >= 0) {
             std::vector<std::set<int>> sssrRings;
+            bool iterOk = true;
             int subMol = 0;
-            while ((subMol = indigoNext(sssrIter)) != 0) {
+            while ((subMol = indigoNext(sssrIter)) > 0) {
                 std::set<int> rAtoms;
                 int ringAtomIter = indigoIterateAtoms(subMol);
                 if (ringAtomIter >= 0) {
                     int ringAtomHandle = 0;
-                    while ((ringAtomHandle = indigoNext(ringAtomIter)) != 0) {
+                    while ((ringAtomHandle = indigoNext(ringAtomIter)) > 0) {
                         rAtoms.insert(indigoIndex(ringAtomHandle));
                         indigoFree(ringAtomHandle);
                     }
+                    if (ringAtomHandle < 0) iterOk = false;
                     indigoFree(ringAtomIter);
+                } else {
+                    iterOk = false;
                 }
                 sssrRings.push_back(rAtoms);
                 indigoFree(subMol);
+                if (!iterOk) break;
             }
+            if (subMol < 0) iterOk = false;
             indigoFree(sssrIter);
 
-            if (sssrRings.size() == 2) {
+            if (iterOk && sssrRings.size() == 2) {
                 st.active = true;
                 std::set<int> &ringUnionNodes = st.ringUnionNodes;
                 for (const auto &r : sssrRings) {

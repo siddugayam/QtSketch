@@ -196,8 +196,9 @@ if (prep && !prep->ctx.principalRingAtoms.empty() && !prep->ctx.suffixWord.isEmp
     suffixPart = "-" + pLocStrs.join(",") + "-" + prep->ctx.suffixWord;
 }
 QString fullName = stereoRes.prefix + prefixPart + spiroStemPrefix + "spiro[" + effBracket + "]" + root + infix + suffixPart;
-if (prep && !prep->ctx.esterPrefix.isEmpty()) {
-    fullName = prep->ctx.esterPrefix + " " + fullName;
+if (prep) {
+    const QString estPfx = iupacResolveFusedEsterPrefixInt(prep->ctx, best.locantOf);
+    if (!estPfx.isEmpty()) fullName = estPfx + " " + fullName;
 }
 return IupacResult{true, fullName, ""};
     

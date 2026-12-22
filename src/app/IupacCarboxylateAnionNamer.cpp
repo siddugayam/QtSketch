@@ -12,14 +12,14 @@ bool tryNamePhosphonoformateSpecial(int mol, IupacResult &outRes) {
     const int pIt = indigoIterateAtoms(mol);
     if (pIt >= 0) {
         int ah = 0;
-        while ((ah = indigoNext(pIt)) != 0) {
+        while ((ah = indigoNext(pIt)) > 0) {
             int chg = 0;
             indigoGetCharge(ah, &chg);
             if (chg == -1 && indigoAtomicNumber(ah) == 8 && !isExemptDipolarChargeAtom(ah)) {
                 const int nIt = indigoIterateNeighbors(ah);
                 if (nIt >= 0) {
                     const int nb = indigoNext(nIt);
-                    if (nb) {
+                    if (nb > 0) {
                         const int nz = indigoAtomicNumber(nb);
                         if (nz == 6) ++cDeprot;
                         else if (nz == 15) ++pDeprot;
@@ -61,7 +61,7 @@ void upgradeFullyDeprotonatedAcidPrefixes(int mol, QString &anionName) {
     const int aIt = indigoIterateAtoms(mol);
     if (aIt >= 0) {
         int ah = 0;
-        while ((ah = indigoNext(aIt)) != 0) {
+        while ((ah = indigoNext(aIt)) > 0) {
             if (indigoAtomicNumber(ah) == 8 && !isExemptDipolarChargeAtom(ah)) {
                 int chg = 0;
                 indigoGetCharge(ah, &chg);
@@ -69,7 +69,7 @@ void upgradeFullyDeprotonatedAcidPrefixes(int mol, QString &anionName) {
                 int nb = 0, extra = 0, ord1 = 0, expH = 0;
                 if (nIt >= 0) {
                     int t = 0;
-                    while ((t = indigoNext(nIt)) != 0) {
+                    while ((t = indigoNext(nIt)) > 0) {
                         if (indigoAtomicNumber(t) == 1) {
                             expH++;
                             indigoFree(t);
@@ -95,7 +95,7 @@ void upgradeFullyDeprotonatedAcidPrefixes(int mol, QString &anionName) {
                         const int cIt = indigoIterateNeighbors(nb);
                         if (cIt >= 0) {
                             int cn = 0;
-                            while ((cn = indigoNext(cIt)) != 0) {
+                            while ((cn = indigoNext(cIt)) > 0) {
                                 if (indigoAtomicNumber(cn) == 8) {
                                     const int bH2 = indigoBond(cn);
                                     if (bH2 >= 0) {
@@ -143,7 +143,7 @@ bool tryNameMixedOxyAcidAlkoxideAnion(int mol, int chargedAtomCount, IupacResult
     const int itMix = indigoIterateAtoms(mol);
     if (itMix >= 0) {
         int ah = 0;
-        while ((ah = indigoNext(itMix)) != 0) {
+        while ((ah = indigoNext(itMix)) > 0) {
             int chg = 0;
             indigoGetCharge(ah, &chg);
             if (chg == -1 && indigoAtomicNumber(ah) == 8 && !isExemptDipolarChargeAtom(ah)) {
@@ -186,7 +186,7 @@ bool tryNameMixedOxyAcidAlkoxideAnion(int mol, int chargedAtomCount, IupacResult
         indigoFree(itMix);
     }
 
-    if (!mixedOk || mixedOxyAcidOIndices.empty() || mixedAlkoxideOIndices.empty() ||
+    if (!mixedOk || mixedAlkoxideOIndices.empty() ||
         static_cast<int>(mixedAllOIndices.size()) != chargedAtomCount) {
         return false;
     }
@@ -202,6 +202,46 @@ bool tryNameMixedOxyAcidAlkoxideAnion(int mol, int chargedAtomCount, IupacResult
     }
     indigoAromatize(clMix);
     const IupacResult neutMix = IupacNamer::generateName(clMix);
+    if (mixedOxyAcidOIndices.empty()) {
+        if (!neutMix.success) {
+            indigoFree(clMix);
+            return false;
+        }
+        const QString probeAnion = neutralAcidOrAlcoholToAnionName(
+            neutMix.name, static_cast<int>(mixedAlkoxideOIndices.size()));
+        const bool isAlcoholOrBisPhenol =
+            neutMix.name.endsWith(QLatin1String("ol")) ||
+            neutMix.name.endsWith(QLatin1String("ol)")) ||
+            neutMix.name.endsWith(QLatin1String("ol]")) ||
+            neutMix.name.endsWith(QLatin1String("ol}"));
+        if (isAlcoholOrBisPhenol || probeAnion.isEmpty()) {
+            indigoFree(clMix);
+            return false;
+        }
+        QString workNm = neutMix.name;
+        bool convOk = true;
+        for (int alkIdx : mixedAlkoxideOIndices) {
+            QString oLoc;
+            int oDepth = 0;
+            if (!findDeprotonatedHydroxyLocant(clMix, alkIdx, neutMix.name, oLoc, oDepth)) {
+                convOk = false;
+                break;
+            }
+            const QString nextNm = replaceHydroxyLocantWithOxido(workNm, oLoc, oDepth);
+            if (nextNm.isEmpty()) {
+                convOk = false;
+                break;
+            }
+            workNm = nextNm;
+        }
+        indigoFree(clMix);
+        if (convOk && !workNm.isEmpty() && hasBalancedDelimiters(workNm)) {
+            outRes = {true, workNm + QString("(%1-)").arg(chargedAtomCount), QString()};
+        } else {
+            outRes = {false, QString(), QStringLiteral("Charged atoms are not supported")};
+        }
+        return true;
+    }
     if (neutMix.success) {
         QString workNm = neutMix.name;
         bool convOk = true;
@@ -249,7 +289,7 @@ bool tryNameStandaloneCarboxylateOrMixedAnion(int mol, IupacResult &outRes) {
     const int atomIterCheck = indigoIterateAtoms(mol);
     if (atomIterCheck >= 0) {
         int atomHandleCheck = 0;
-        while ((atomHandleCheck = indigoNext(atomIterCheck)) != 0) {
+        while ((atomHandleCheck = indigoNext(atomIterCheck)) > 0) {
             int rad = 0;
             if (indigoGetRadicalElectrons(atomHandleCheck, &rad) == 1 && rad > 0) {
                 hasRadical = true;
@@ -316,7 +356,7 @@ bool tryNameStandaloneCarboxylateOrMixedAnion(int mol, IupacResult &outRes) {
 
     int neutralizedCount = 0;
     int clonedAtomHandle = 0;
-    while ((clonedAtomHandle = indigoNext(clonedAtomIter)) != 0) {
+    while ((clonedAtomHandle = indigoNext(clonedAtomIter)) > 0) {
         int cCharge = 0;
         indigoGetCharge(clonedAtomHandle, &cCharge);
         if (cCharge == -1 && indigoAtomicNumber(clonedAtomHandle) == 8 &&

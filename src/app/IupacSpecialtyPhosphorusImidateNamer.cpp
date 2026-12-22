@@ -204,8 +204,11 @@ QString formatImidateParentStem(const SpecialtyNamerContext &ctx,
     if (probe < 0) return QString();
     const int cHandle = indigoGetAtom(probe, ctx.g.nodes[cImid].indigoIdx);
     if (cHandle < 0) { indigoFree(probe); return QString(); }
-    std::sort(remIndigo.begin(), remIndigo.end());
-    if (!remIndigo.empty()) indigoRemoveAtoms(probe, static_cast<int>(remIndigo.size()), remIndigo.data());
+    if (!remIndigo.empty() && !specRemoveAtomsWithExplicitH(probe, remIndigo)) {
+        indigoFree(cHandle);
+        indigoFree(probe);
+        return QString();
+    }
     const int newO = indigoAddAtom(probe, "O");
     const int newN = (newO >= 0) ? indigoAddAtom(probe, "N") : -1;
     int bO = -1, bN = -1;

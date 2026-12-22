@@ -120,6 +120,7 @@ struct RetainedScore {
     std::vector<QString> pLocs;
     std::vector<QString> allSubLocs;
     std::vector<QString> alphaSubLocs;
+    std::vector<QString> esterAlphaLocs;
     std::vector<std::pair<QString, int>> stereoKey;
     QString fullName;
     std::map<int, QString> locMap;
@@ -154,7 +155,8 @@ for (const auto &cand : symCands) {
             return x.second < y.second;
         });
     }
-    RetainedScore s{std::move(pLocs), std::move(allSubLocs), std::move(alphaSubLocs), std::move(candStereoKey),
+    std::vector<QString> candEsterAlpha = iupacBuildFusedEsterAlphaLocs(prep.ctx, seedLocMap);
+    RetainedScore s{std::move(pLocs), std::move(allSubLocs), std::move(alphaSubLocs), std::move(candEsterAlpha), std::move(candStereoKey),
                     fullName, seedLocMap, std::move(candHandledStereo), std::move(candHandledBonds)};
     auto vecLocLess = [&](const std::vector<QString> &a, const std::vector<QString> &b) {
         return std::lexicographical_compare(a.begin(), a.end(), b.begin(), b.end(), locantLess);
@@ -172,6 +174,7 @@ for (const auto &cand : symCands) {
         if (a.pLocs != b.pLocs) return vecLocLess(a.pLocs, b.pLocs);
         if (a.allSubLocs != b.allSubLocs) return vecLocLess(a.allSubLocs, b.allSubLocs);
         if (a.alphaSubLocs != b.alphaSubLocs) return vecLocLess(a.alphaSubLocs, b.alphaSubLocs);
+        if (a.esterAlphaLocs != b.esterAlphaLocs) return vecLocLess(a.esterAlphaLocs, b.esterAlphaLocs);
         if (a.stereoKey != b.stereoKey) return stereoKeyLess(a.stereoKey, b.stereoKey);
         return a.fullName < b.fullName;
     };
@@ -229,7 +232,7 @@ for (const auto &kv : bestScore->locMap) {
 }
 iupacCommitCapturedAtomLocants(mol, indLocMap);
 iupacRecordFusedMultAttachLocant(env, bestScore->locMap);
-return IupacResult{true, iupacPrependFusedRingStereo(stereoPrefix, prep.ctx.esterPrefix, bestScore->fullName), "", NamingStatus::SystematicIupacName};
+return IupacResult{true, iupacPrependFusedRingStereo(stereoPrefix, iupacResolveFusedEsterPrefix(prep.ctx, bestScore->locMap), bestScore->fullName), "", NamingStatus::SystematicIupacName};
     
 }
 

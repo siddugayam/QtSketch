@@ -153,10 +153,8 @@ struct SpiroGenCand {
 std::optional<SpiroGenCand> bestSG;
 
 auto tryPair = [&](const std::vector<RingSystemNameResult> &list1, const std::set<int> &n1,
-                   const QString &h1, const QString &ih1, const QString &s1,
                    const std::vector<std::pair<int, QString>> &subs1,
                    const std::vector<RingSystemNameResult> &list2, const std::set<int> &n2,
-                   const QString &h2, const QString &ih2, const QString &s2,
                    const std::vector<std::pair<int, QString>> &subs2) {
     for (const auto &ca : list1) {
         if (!ca.locantMap.count(spiroAtom)) continue;
@@ -167,6 +165,8 @@ auto tryPair = [&](const std::vector<RingSystemNameResult> &list1, const std::se
             if (!ca.locantMap.count(ps.first) || !iupacIsValidPeripheralLocant(ca.locantMap.at(ps.first))) { ok1 = false; break; }
         }
         if (!ok1) continue;
+        QString h1, ih1, s1;
+        splitBaseName(ca.baseName, h1, ih1, s1);
 
         for (const auto &cb : list2) {
             if (!cb.locantMap.count(spiroAtom)) continue;
@@ -177,6 +177,10 @@ auto tryPair = [&](const std::vector<RingSystemNameResult> &list1, const std::se
                 if (!cb.locantMap.count(ps.first) || !iupacIsValidPeripheralLocant(cb.locantMap.at(ps.first))) { ok2 = false; break; }
             }
             if (!ok2) continue;
+            QString h2, ih2, s2;
+            splitBaseName(cb.baseName, h2, ih2, s2);
+            const bool pairIdenticalSpirobi = (compRingsA.size() >= 2 && compRingsB.size() >= 2 &&
+                                               !s1.isEmpty() && s1 == s2 && h1 == h2);
 
             std::vector<QString> pLocs;
             bool pOk = true;
@@ -207,7 +211,7 @@ auto tryPair = [&](const std::vector<RingSystemNameResult> &list1, const std::se
                 if (!h2.isEmpty()) for (const auto &t : h2.split(',', Qt::SkipEmptyParts)) hToks.push_back(t + "'");
                 std::sort(hToks.begin(), hToks.end(), locantLess);
                 QStringList hq; for (const auto &t : hToks) hq.append(t);
-                QString hydroTrail = (isIdenticalSpirobi || !effIH.isEmpty()) ? "-" : "";
+                QString hydroTrail = (pairIdenticalSpirobi || !effIH.isEmpty()) ? "-" : "";
                 effHydro = hq.join(",") + "-" + multiPrefix(static_cast<int>(hq.size())) + "hydro" + hydroTrail;
             }
 
@@ -282,7 +286,7 @@ auto tryPair = [&](const std::vector<RingSystemNameResult> &list1, const std::se
             }
 
             QString core;
-            if (isIdenticalSpirobi) {
+            if (pairIdenticalSpirobi) {
                 core = QString("%1%2%3,%4'-spirobi[%5]").arg(effHydro, effIH, l1, l2, s1);
             } else {
                 QString effS2 = s2;
@@ -298,8 +302,12 @@ auto tryPair = [&](const std::vector<RingSystemNameResult> &list1, const std::se
             }
             QString sep = (!subPfx.isEmpty() && !core.isEmpty() && core[0].isDigit()) ? "-" : "";
             QString fullName = stereoPfx + (subPfx.isEmpty() ? core : (subPfx + sep + core));
-            if (!prepSp.ctx.esterPrefix.isEmpty()) {
-                fullName = prepSp.ctx.esterPrefix + " " + fullName;
+            if (!prepSp.ctx.esterTerms.empty() || !prepSp.ctx.esterPrefix.isEmpty()) {
+                std::map<int, QString> spLocMap;
+                for (const auto &kv : ca.locantMap) if (n1.count(kv.first)) spLocMap[kv.first] = kv.second;
+                for (const auto &kv : cb.locantMap) if (n2.count(kv.first)) spLocMap[kv.first] = kv.second + "'";
+                const QString estPfx = iupacResolveFusedEsterPrefix(prepSp.ctx, spLocMap);
+                if (!estPfx.isEmpty()) fullName = estPfx + " " + fullName;
             }
 
             SpiroGenCand ch{l1, l2, pLocs, allSubLocs, fullName};
@@ -319,14 +327,14 @@ auto tryPair = [&](const std::vector<RingSystemNameResult> &list1, const std::se
 };
 
 if (isIdenticalSpirobi) {
-    tryPair(candsA, nodesA, hydA, ihA, stemA, subsA, candsB, nodesB, hydB, ihB, stemB, subsB);
-    tryPair(candsB, nodesB, hydB, ihB, stemB, subsB, candsA, nodesA, hydA, ihA, stemA, subsA);
+    tryPair(candsA, nodesA, subsA, candsB, nodesB, subsB);
+    tryPair(candsB, nodesB, subsB, candsA, nodesA, subsA);
 } else {
     bool aFirst = (alphabetizationKey(stemA).toLower() <= alphabetizationKey(stemB).toLower());
     if (aFirst) {
-        tryPair(candsA, nodesA, hydA, ihA, stemA, subsA, candsB, nodesB, hydB, ihB, stemB, subsB);
+        tryPair(candsA, nodesA, subsA, candsB, nodesB, subsB);
     } else {
-        tryPair(candsB, nodesB, hydB, ihB, stemB, subsB, candsA, nodesA, hydA, ihA, stemA, subsA);
+        tryPair(candsB, nodesB, subsB, candsA, nodesA, subsA);
     }
 }
 if (bestSG) {

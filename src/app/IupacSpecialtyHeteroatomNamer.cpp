@@ -107,8 +107,11 @@ QString buildProxyOxoOrAcidName(int mol,
     if (probe < 0) return QString();
     const int aHandle = indigoGetAtom(probe, g.nodes[anchorNode].indigoIdx);
     if (aHandle < 0) { indigoFree(probe); return QString(); }
-    std::sort(remIndigo.begin(), remIndigo.end());
-    if (!remIndigo.empty()) indigoRemoveAtoms(probe, static_cast<int>(remIndigo.size()), remIndigo.data());
+    if (!remIndigo.empty() && !specRemoveAtomsWithExplicitH(probe, remIndigo)) {
+        indigoFree(aHandle);
+        indigoFree(probe);
+        return QString();
+    }
     const int newO = indigoAddAtom(probe, "O");
     const int bO = (newO >= 0) ? indigoAddBond(aHandle, newO, addOxoBondOrder) : -1;
     if (bO >= 0) indigoFree(bO);

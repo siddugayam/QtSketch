@@ -204,8 +204,9 @@ for (const Graph &candG : polyCandidateGraphs) {
 
         QString sep = (!prefixPart.isEmpty() && !baseName.isEmpty() && baseName[0].isDigit()) ? "-" : "";
         QString fullName = stereoRes.prefix + prefixPart + sep + baseName;
-        if (!prep.ctx.esterPrefix.isEmpty()) {
-            fullName = prep.ctx.esterPrefix + " " + fullName;
+        const QString estPfx = iupacResolveFusedEsterPrefixInt(prep.ctx, best.locantOf);
+        if (!estPfx.isEmpty()) {
+            fullName = estPfx + " " + fullName;
         }
         PolyKekCand pk{best.doubleBondLocants, buildAlphabeticalLocantKey(best.namedSubs), fullName, best.locantOf};
         auto betterPoly = [](const PolyKekCand &a, const PolyKekCand &b) {
@@ -398,8 +399,9 @@ for (const Graph &candG : bicycCandidateGraphs) {
 
         QString sep = (!prefixPart.isEmpty() && !baseName.isEmpty() && baseName[0].isDigit()) ? "-" : "";
         QString fullName = stereoRes.prefix + prefixPart + sep + baseName;
-        if (!prep.ctx.esterPrefix.isEmpty()) {
-            fullName = prep.ctx.esterPrefix + " " + fullName;
+        const QString estPfx = iupacResolveFusedEsterPrefixInt(prep.ctx, best.locantOf);
+        if (!estPfx.isEmpty()) {
+            fullName = estPfx + " " + fullName;
         }
         BicycKekCand bk{best.doubleBondLocants, buildAlphabeticalLocantKey(best.namedSubs), fullName, best.locantOf};
         auto betterBicyc = [](const BicycKekCand &a, const BicycKekCand &b) {

@@ -1,4 +1,5 @@
 #include "IupacCoreInternal.h"
+#include "IupacSection4Namer.h"
 #include "NameAssembly.h"
 #include "IupacSpecialtyFunctionalNamer.h"
 #include <algorithm>
@@ -118,16 +119,19 @@ else if (winningType == GroupType::ALDEHYDE) { bareWord = "carbaldehyde"; exocyc
 else if (winningType == GroupType::ESTER) {
     bareWord = "carboxylate";
     exocyclicCarbonSuffix = true;
-    int esterCarbon = -1;
     for (int pc : principalCarbons) {
-        if (carbonGroup.count(pc) && carbonGroup.at(pc) == GroupType::ESTER) {
-            esterCarbon = pc;
-            break;
+        if (!carbonGroup.count(pc) || carbonGroup.at(pc) != GroupType::ESTER) continue;
+        int ringNei = -1;
+        for (int nei : g.nodes[pc].neighbors) {
+            if (ringNodeSet.count(nei)) { ringNei = nei; break; }
         }
-    }
-    if (esterCarbon != -1 && fgc.esterAlkylRoot.count(esterCarbon) && fgc.esterOxygen.count(esterCarbon)) {
-        int alkylRoot = fgc.esterAlkylRoot.at(esterCarbon);
-        int sO = fgc.esterOxygen.at(esterCarbon);
+        if (ringNei == -1 || !fgc.esterAlkylRoot.count(pc) || !fgc.esterOxygen.count(pc)) {
+            out.supported = false;
+            out.unsupportedError = "Substituents on fused ring systems named via this mechanism are not yet supported.";
+            return out;
+        }
+        int alkylRoot = fgc.esterAlkylRoot.at(pc);
+        int sO = fgc.esterOxygen.at(pc);
         QString alkylName = iupacNameEsterOAlkylGroupImpl(EsterOAlkylQuery{
             g, alkylRoot, sO, allSSSRRings, ringNodeSet, indigoToGraphIdx, mol,
             activePrepStereo, &out.handledStereoIds,
@@ -137,8 +141,10 @@ else if (winningType == GroupType::ESTER) {
             out.unsupportedError = "Substituents on fused ring systems named via this mechanism are not yet supported.";
             return out;
         }
-        out.ctx.esterPrefix = alkylName;
+        const bool isSimple = iupacIsSimpleEsterHydrocarbylGroup(g, alkylRoot, sO, allSSSRRings, alkylName);
+        out.ctx.esterTerms.push_back(FusedEsterTerm{ringNei, alkylName, isSimple});
     }
+    out.ctx.esterPrefix = iupacResolveFusedEsterPrefix(out.ctx, {});
 }
 else if (winningType == GroupType::ACYL_HALIDE) {
     int hz = -1;

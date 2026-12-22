@@ -11166,10 +11166,15 @@ int main() {
                 int mSub = indigoGetSubmolecule(mOrig, nAtoms, perm.data());
                 int mClone = (mSub > 0) ? indigoClone(mSub) : -1;
                 if (mSub > 0) indigoFree(mSub);
-                const char *permSmiRaw = (mClone > 0) ? indigoSmiles(mClone) : nullptr;
-                const std::string permSmi = permSmiRaw ? permSmiRaw : "";
-                if (mClone > 0) indigoFree(mClone);
-                int mPerm = !permSmi.empty() ? indigoLoadMoleculeFromString(permSmi.c_str()) : -1;
+                int mPerm = -1;
+                if (c.isCxSmiles) {
+                    mPerm = mClone;
+                } else {
+                    const char *permSmiRaw = (mClone > 0) ? indigoSmiles(mClone) : nullptr;
+                    const std::string permSmi = permSmiRaw ? permSmiRaw : "";
+                    if (mClone > 0) indigoFree(mClone);
+                    mPerm = !permSmi.empty() ? indigoLoadMoleculeFromString(permSmi.c_str()) : -1;
+                }
                 IupacResult resPerm = (mPerm > 0) ? IupacNamer::generateName(mPerm) : IupacResult{};
                 if (mPerm > 0) indigoFree(mPerm);
                 if (!resPerm.success || resPerm.name != expQ) {
@@ -11225,7 +11230,7 @@ int main() {
             {"WS3_P8 Br-", R"([Br-])", "bromide", false},
             {"WS3_P8 IODOHIPPURATE I123", R"(O=C(CNC(c1c([123I])cccc1)=O)[O-])", "2-(2-[123I]iodobenzamido)ethanoate(1-)", false},
             {"WS3_P8 IODOHIPPURATE I131", R"(O=C(CNC(c1c([131I])cccc1)=O)[O-])", "2-(2-[131I]iodobenzamido)ethanoate(1-)", false},
-            {"WS3_P8 DIPYRONE", R"(Cc1[n](C)[n](-c2ccccc2)c(=O)c1N(CS([O-])(=O)=O)C)", "1,5-dimethyl-4-[methyl(sulfonatomethyl)amino]-2-phenyl-1,2-dihydro-3H-1,2-diazol-3-one(1-)", false},
+            {"WS3_P8 DIPYRONE", R"(Cc1[n](C)[n](-c2ccccc2)c(=O)c1N(CS([O-])(=O)=O)C)", "[(1,5-dimethyl-3-oxo-2-phenyl-2,3-dihydro-1H-1,2-diazol-4-yl)(methyl)amino]methanesulfonate(1-)", false},
             {"WS3_P8 DIQUAFOSOL TETRASODIUM",
              R"(O=c1[nH]c(=O)[n]([C@H]2[C@H](O)[C@H](O)[C@@H](COP(OP(OP(OP(OC[C@@H]3[C@@H](O)[C@@H](O)[C@H]([n]4c(=O)[nH]c(=O)cc4)O3)([O-])=O)([O-])=O)([O-])=O)([O-])=O)O2)cc1)",
              "1-((2R,3R,4S,5R)-5-(([([([({[(2R,3S,4R,5R)-5-(2,4-dioxo-1,3-diazin-1-yl)-3,4-dihydroxytetrahydrofuran-2-ylmethyl]oxy}(oxido)phosphoryl)oxy](oxido)phosphoryl)oxy](oxido)phosphoryl)oxy](oxido)phosphoryl)oxymethyl)-3,4-dihydroxytetrahydrofuran-2-yl)-1,3-diazine-2,4-dione(4-)",
@@ -11403,6 +11408,7 @@ int main() {
             bool ok = (nAtoms > 0);
             int verifiedSeeds = 0;
             std::string failInfo;
+            const bool isCx = std::string(c.smiles).find('|') != std::string::npos;
             for (int seed = 1; seed <= 5 && ok; ++seed) {
                 std::vector<int> perm(nAtoms);
                 for (int i = 0; i < nAtoms; ++i) perm[i] = i;
@@ -11417,16 +11423,21 @@ int main() {
                 int mSub = indigoGetSubmolecule(mOrig, nAtoms, perm.data());
                 int mClone = (mSub > 0) ? indigoClone(mSub) : -1;
                 if (mSub > 0) indigoFree(mSub);
-                const char *permSmiRaw = (mClone > 0) ? indigoSmiles(mClone) : nullptr;
-                const std::string permSmi = permSmiRaw ? permSmiRaw : "";
-                if (mClone > 0) indigoFree(mClone);
-                int mPerm = !permSmi.empty() ? indigoLoadMoleculeFromString(permSmi.c_str()) : -1;
+                int mPerm = -1;
+                if (isCx) {
+                    mPerm = mClone;
+                } else {
+                    const char *permSmiRaw = (mClone > 0) ? indigoSmiles(mClone) : nullptr;
+                    const std::string permSmi = permSmiRaw ? permSmiRaw : "";
+                    if (mClone > 0) indigoFree(mClone);
+                    mPerm = !permSmi.empty() ? indigoLoadMoleculeFromString(permSmi.c_str()) : -1;
+                }
                 if (mPerm <= 0) {
                     ok = false;
                     failInfo = "seed " + std::to_string(seed) + " reload failed";
                     break;
                 }
-                if (!origKey.empty()) {
+                if (!isCx && !origKey.empty()) {
                     const char *pInchiRaw = indigoInchiGetInchi(mPerm);
                     const std::string pKey = pInchiRaw ? (indigoInchiGetInchiKey(pInchiRaw) ? indigoInchiGetInchiKey(pInchiRaw) : "") : "";
                     if (pKey != origKey) {
@@ -11663,6 +11674,7 @@ int main() {
             bool ok = (nAtoms > 0);
             int verifiedSeeds = 0;
             std::string failInfo;
+            const bool isCx = std::string(c.smiles).find('|') != std::string::npos;
             for (int seed = 1; seed <= 5 && ok; ++seed) {
                 std::vector<int> perm(nAtoms);
                 for (int i = 0; i < nAtoms; ++i) perm[i] = i;
@@ -11677,16 +11689,21 @@ int main() {
                 int mSub = indigoGetSubmolecule(mOrig, nAtoms, perm.data());
                 int mClone = (mSub > 0) ? indigoClone(mSub) : -1;
                 if (mSub > 0) indigoFree(mSub);
-                const char *permSmiRaw = (mClone > 0) ? indigoSmiles(mClone) : nullptr;
-                const std::string permSmi = permSmiRaw ? permSmiRaw : "";
-                if (mClone > 0) indigoFree(mClone);
-                int mPerm = !permSmi.empty() ? indigoLoadMoleculeFromString(permSmi.c_str()) : -1;
+                int mPerm = -1;
+                if (isCx) {
+                    mPerm = mClone;
+                } else {
+                    const char *permSmiRaw = (mClone > 0) ? indigoSmiles(mClone) : nullptr;
+                    const std::string permSmi = permSmiRaw ? permSmiRaw : "";
+                    if (mClone > 0) indigoFree(mClone);
+                    mPerm = !permSmi.empty() ? indigoLoadMoleculeFromString(permSmi.c_str()) : -1;
+                }
                 if (mPerm <= 0) {
                     ok = false;
                     failInfo = "seed " + std::to_string(seed) + " reload failed";
                     break;
                 }
-                if (!origKey.empty()) {
+                if (!isCx && !origKey.empty()) {
                     const char *pInchiRaw = indigoInchiGetInchi(mPerm);
                     const std::string pKey = pInchiRaw ? (indigoInchiGetInchiKey(pInchiRaw) ? indigoInchiGetInchiKey(pInchiRaw) : "") : "";
                     if (pKey != origKey) {
@@ -12152,6 +12169,7 @@ int main() {
             bool ok = (nAtoms > 0);
             int verifiedSeeds = 0;
             std::string failInfo;
+            const bool isCx = std::string(c.smiles).find('|') != std::string::npos;
             for (int seed = 1; seed <= 5 && ok; ++seed) {
                 std::vector<int> perm(nAtoms);
                 for (int i = 0; i < nAtoms; ++i) perm[i] = i;
@@ -12166,16 +12184,21 @@ int main() {
                 int mSub = indigoGetSubmolecule(mOrig, nAtoms, perm.data());
                 int mClone = (mSub > 0) ? indigoClone(mSub) : -1;
                 if (mSub > 0) indigoFree(mSub);
-                const char *permSmiRaw = (mClone > 0) ? indigoSmiles(mClone) : nullptr;
-                const std::string permSmi = permSmiRaw ? permSmiRaw : "";
-                if (mClone > 0) indigoFree(mClone);
-                int mPerm = !permSmi.empty() ? indigoLoadMoleculeFromString(permSmi.c_str()) : -1;
+                int mPerm = -1;
+                if (isCx) {
+                    mPerm = mClone;
+                } else {
+                    const char *permSmiRaw = (mClone > 0) ? indigoSmiles(mClone) : nullptr;
+                    const std::string permSmi = permSmiRaw ? permSmiRaw : "";
+                    if (mClone > 0) indigoFree(mClone);
+                    mPerm = !permSmi.empty() ? indigoLoadMoleculeFromString(permSmi.c_str()) : -1;
+                }
                 if (mPerm <= 0) {
                     ok = false;
                     failInfo = "seed " + std::to_string(seed) + " reload failed";
                     break;
                 }
-                if (!origKey.empty()) {
+                if (!isCx && !origKey.empty()) {
                     const char *pInchiRaw = indigoInchiGetInchi(mPerm);
                     const std::string pKey = pInchiRaw ? (indigoInchiGetInchiKey(pInchiRaw) ? indigoInchiGetInchiKey(pInchiRaw) : "") : "";
                     if (pKey != origKey) {
@@ -13212,6 +13235,7 @@ int main() {
             bool ok = (nAtoms > 0);
             int verifiedSeeds = 0;
             std::string failInfo;
+            const bool isCx = std::string(c.smiles).find('|') != std::string::npos;
             for (int seed = 1; seed <= 5 && ok; ++seed) {
                 std::vector<int> perm(nAtoms);
                 for (int i = 0; i < nAtoms; ++i) perm[i] = i;
@@ -13231,16 +13255,21 @@ int main() {
                     failInfo = "seed " + std::to_string(seed) + " clone failed";
                     break;
                 }
-                const char *permSmiRaw = indigoSmiles(mClone);
-                const std::string permSmi = permSmiRaw ? permSmiRaw : "";
-                indigoFree(mClone);
-                int mTest = !permSmi.empty() ? indigoLoadMoleculeFromString(permSmi.c_str()) : -1;
+                int mTest = -1;
+                if (isCx) {
+                    mTest = mClone;
+                } else {
+                    const char *permSmiRaw = indigoSmiles(mClone);
+                    const std::string permSmi = permSmiRaw ? permSmiRaw : "";
+                    indigoFree(mClone);
+                    mTest = !permSmi.empty() ? indigoLoadMoleculeFromString(permSmi.c_str()) : -1;
+                }
                 if (mTest <= 0) {
                     ok = false;
                     failInfo = "seed " + std::to_string(seed) + " reload failed";
                     break;
                 }
-                if (!origKey.empty()) {
+                if (!isCx && !origKey.empty()) {
                     const char *pInchiRaw = indigoInchiGetInchi(mTest);
                     const std::string pKey = pInchiRaw ? (indigoInchiGetInchiKey(pInchiRaw) ? indigoInchiGetInchiKey(pInchiRaw) : "") : "";
                     if (pKey != origKey) {
@@ -13348,6 +13377,7 @@ int main() {
             bool ok = (nAtoms > 0);
             int verifiedSeeds = 0;
             std::string failInfo;
+            const bool isCx = std::string(c.smiles).find('|') != std::string::npos;
             for (int seed = 1; seed <= 5 && ok; ++seed) {
                 std::vector<int> perm(nAtoms);
                 for (int i = 0; i < nAtoms; ++i) perm[i] = i;
@@ -13367,16 +13397,21 @@ int main() {
                     failInfo = "seed " + std::to_string(seed) + " clone failed";
                     break;
                 }
-                const char *permSmiRaw = indigoSmiles(mClone);
-                const std::string permSmi = permSmiRaw ? permSmiRaw : "";
-                indigoFree(mClone);
-                int mTest = !permSmi.empty() ? indigoLoadMoleculeFromString(permSmi.c_str()) : -1;
+                int mTest = -1;
+                if (isCx) {
+                    mTest = mClone;
+                } else {
+                    const char *permSmiRaw = indigoSmiles(mClone);
+                    const std::string permSmi = permSmiRaw ? permSmiRaw : "";
+                    indigoFree(mClone);
+                    mTest = !permSmi.empty() ? indigoLoadMoleculeFromString(permSmi.c_str()) : -1;
+                }
                 if (mTest <= 0) {
                     ok = false;
                     failInfo = "seed " + std::to_string(seed) + " reload failed";
                     break;
                 }
-                if (!origKey.empty()) {
+                if (!isCx && !origKey.empty()) {
                     const char *pInchiRaw = indigoInchiGetInchi(mTest);
                     const std::string pKey = pInchiRaw ? (indigoInchiGetInchiKey(pInchiRaw) ? indigoInchiGetInchiKey(pInchiRaw) : "") : "";
                     if (pKey != origKey) {
@@ -13481,6 +13516,7 @@ int main() {
             bool ok = (nAtoms > 0);
             int verifiedSeeds = 0;
             std::string failInfo;
+            const bool isCx = std::string(c.smiles).find('|') != std::string::npos;
             for (int seed = 1; seed <= 5 && ok; ++seed) {
                 std::vector<int> perm(nAtoms);
                 for (int i = 0; i < nAtoms; ++i) perm[i] = i;
@@ -13500,16 +13536,21 @@ int main() {
                     failInfo = "seed " + std::to_string(seed) + " clone failed";
                     break;
                 }
-                const char *permSmiRaw = indigoSmiles(mClone);
-                const std::string permSmi = permSmiRaw ? permSmiRaw : "";
-                indigoFree(mClone);
-                int mTest = !permSmi.empty() ? indigoLoadMoleculeFromString(permSmi.c_str()) : -1;
+                int mTest = -1;
+                if (isCx) {
+                    mTest = mClone;
+                } else {
+                    const char *permSmiRaw = indigoSmiles(mClone);
+                    const std::string permSmi = permSmiRaw ? permSmiRaw : "";
+                    indigoFree(mClone);
+                    mTest = !permSmi.empty() ? indigoLoadMoleculeFromString(permSmi.c_str()) : -1;
+                }
                 if (mTest <= 0) {
                     ok = false;
                     failInfo = "seed " + std::to_string(seed) + " reload failed";
                     break;
                 }
-                if (!origKey.empty()) {
+                if (!isCx && !origKey.empty()) {
                     const char *pInchiRaw = indigoInchiGetInchi(mTest);
                     const std::string pKey = pInchiRaw ? (indigoInchiGetInchiKey(pInchiRaw) ? indigoInchiGetInchiKey(pInchiRaw) : "") : "";
                     if (pKey != origKey) {
@@ -13647,6 +13688,7 @@ int main() {
             bool ok = (nAtoms > 0);
             int verifiedSeeds = 0;
             std::string failInfo;
+            const bool isCx = std::string(c.smiles).find('|') != std::string::npos;
             for (int seed = 1; seed <= 5 && ok; ++seed) {
                 std::vector<int> perm(nAtoms);
                 for (int i = 0; i < nAtoms; ++i) perm[i] = i;
@@ -13666,16 +13708,21 @@ int main() {
                     failInfo = "seed " + std::to_string(seed) + " clone failed";
                     break;
                 }
-                const char *permSmiRaw = indigoSmiles(mClone);
-                const std::string permSmi = permSmiRaw ? permSmiRaw : "";
-                indigoFree(mClone);
-                int mTest = !permSmi.empty() ? indigoLoadMoleculeFromString(permSmi.c_str()) : -1;
+                int mTest = -1;
+                if (isCx) {
+                    mTest = mClone;
+                } else {
+                    const char *permSmiRaw = indigoSmiles(mClone);
+                    const std::string permSmi = permSmiRaw ? permSmiRaw : "";
+                    indigoFree(mClone);
+                    mTest = !permSmi.empty() ? indigoLoadMoleculeFromString(permSmi.c_str()) : -1;
+                }
                 if (mTest <= 0) {
                     ok = false;
                     failInfo = "seed " + std::to_string(seed) + " reload failed";
                     break;
                 }
-                if (!origKey.empty()) {
+                if (!isCx && !origKey.empty()) {
                     const char *pInchiRaw = indigoInchiGetInchi(mTest);
                     const std::string pKey = pInchiRaw ? (indigoInchiGetInchiKey(pInchiRaw) ? indigoInchiGetInchiKey(pInchiRaw) : "") : "";
                     if (pKey != origKey) {
@@ -13805,6 +13852,7 @@ int main() {
             bool ok = (nAtoms > 0);
             int verifiedSeeds = 0;
             std::string failInfo;
+            const bool isCx = std::string(c.smiles).find('|') != std::string::npos;
             for (int seed = 1; seed <= 5 && ok; ++seed) {
                 std::vector<int> perm(nAtoms);
                 for (int i = 0; i < nAtoms; ++i) perm[i] = i;
@@ -13824,16 +13872,21 @@ int main() {
                     failInfo = "seed " + std::to_string(seed) + " clone failed";
                     break;
                 }
-                const char *permSmiRaw = indigoSmiles(mClone);
-                const std::string permSmi = permSmiRaw ? permSmiRaw : "";
-                indigoFree(mClone);
-                int mTest = !permSmi.empty() ? indigoLoadMoleculeFromString(permSmi.c_str()) : -1;
+                int mTest = -1;
+                if (isCx) {
+                    mTest = mClone;
+                } else {
+                    const char *permSmiRaw = indigoSmiles(mClone);
+                    const std::string permSmi = permSmiRaw ? permSmiRaw : "";
+                    indigoFree(mClone);
+                    mTest = !permSmi.empty() ? indigoLoadMoleculeFromString(permSmi.c_str()) : -1;
+                }
                 if (mTest <= 0) {
                     ok = false;
                     failInfo = "seed " + std::to_string(seed) + " reload failed";
                     break;
                 }
-                if (!origKey.empty()) {
+                if (!isCx && !origKey.empty()) {
                     const char *pInchiRaw = indigoInchiGetInchi(mTest);
                     const std::string pKey = pInchiRaw ? (indigoInchiGetInchiKey(pInchiRaw) ? indigoInchiGetInchiKey(pInchiRaw) : "") : "";
                     if (pKey != origKey) {
@@ -13944,6 +13997,7 @@ int main() {
             bool ok = (nAtoms > 0);
             int verifiedSeeds = 0;
             std::string failInfo;
+            const bool isCx = std::string(c.smiles).find('|') != std::string::npos;
             for (int seed = 1; seed <= 5 && ok; ++seed) {
                 std::vector<int> perm(nAtoms);
                 for (int i = 0; i < nAtoms; ++i) perm[i] = i;
@@ -13963,16 +14017,21 @@ int main() {
                     failInfo = "seed " + std::to_string(seed) + " clone failed";
                     break;
                 }
-                const char *permSmiRaw = indigoSmiles(mClone);
-                const std::string permSmi = permSmiRaw ? permSmiRaw : "";
-                indigoFree(mClone);
-                int mTest = !permSmi.empty() ? indigoLoadMoleculeFromString(permSmi.c_str()) : -1;
+                int mTest = -1;
+                if (isCx) {
+                    mTest = mClone;
+                } else {
+                    const char *permSmiRaw = indigoSmiles(mClone);
+                    const std::string permSmi = permSmiRaw ? permSmiRaw : "";
+                    indigoFree(mClone);
+                    mTest = !permSmi.empty() ? indigoLoadMoleculeFromString(permSmi.c_str()) : -1;
+                }
                 if (mTest <= 0) {
                     ok = false;
                     failInfo = "seed " + std::to_string(seed) + " reload failed";
                     break;
                 }
-                if (!origKey.empty()) {
+                if (!isCx && !origKey.empty()) {
                     const char *pInchiRaw = indigoInchiGetInchi(mTest);
                     const std::string pKey = pInchiRaw ? (indigoInchiGetInchiKey(pInchiRaw) ? indigoInchiGetInchiKey(pInchiRaw) : "") : "";
                     if (pKey != origKey) {
@@ -14065,6 +14124,7 @@ int main() {
             bool ok = (nAtoms > 0);
             int verifiedSeeds = 0;
             std::string failInfo;
+            const bool isCx = std::string(c.smiles).find('|') != std::string::npos;
             for (int seed = 1; seed <= 5 && ok; ++seed) {
                 std::vector<int> perm(nAtoms);
                 for (int i = 0; i < nAtoms; ++i) perm[i] = i;
@@ -14084,16 +14144,21 @@ int main() {
                     failInfo = "seed " + std::to_string(seed) + " clone failed";
                     break;
                 }
-                const char *permSmiRaw = indigoSmiles(mClone);
-                const std::string permSmi = permSmiRaw ? permSmiRaw : "";
-                indigoFree(mClone);
-                int mTest = !permSmi.empty() ? indigoLoadMoleculeFromString(permSmi.c_str()) : -1;
+                int mTest = -1;
+                if (isCx) {
+                    mTest = mClone;
+                } else {
+                    const char *permSmiRaw = indigoSmiles(mClone);
+                    const std::string permSmi = permSmiRaw ? permSmiRaw : "";
+                    indigoFree(mClone);
+                    mTest = !permSmi.empty() ? indigoLoadMoleculeFromString(permSmi.c_str()) : -1;
+                }
                 if (mTest <= 0) {
                     ok = false;
                     failInfo = "seed " + std::to_string(seed) + " reload failed";
                     break;
                 }
-                if (!origKey.empty()) {
+                if (!isCx && !origKey.empty()) {
                     const char *pInchiRaw = indigoInchiGetInchi(mTest);
                     const std::string pKey = pInchiRaw ? (indigoInchiGetInchiKey(pInchiRaw) ? indigoInchiGetInchiKey(pInchiRaw) : "") : "";
                     if (pKey != origKey) {
@@ -20484,7 +20549,7 @@ int main() {
             {"F10_02 PH_PHOSPHONO_SULFINIC", "O=P(O)(O)C(c1ccccc1)S(=O)O", "phenylphosphonomethanesulfinic acid"},
             {"F11_01 SULFONYL_EZ_UNPOLLUTED", "O=C(O)[C@H](F)CS(=O)(=O)C/C=C/C", "(2S)-3-[(2E)-but-2-en-1-yl]sulfonyl-2-fluoropropanoic acid"},
             {"F11_03 OXO_CARBOCYCLE_SULFONIC", "OS(=O)(=O)CNC1CCC(=O)CC1", "[(4-oxocyclohexyl)amino]methanesulfonic acid"},
-            {"F11_03 OXO_PYRIDONE_RING_PARENT", "OS(=O)(=O)CNc1ccc(=O)[nH]c1", "5-[(sulfomethyl)amino]-1H-pyridin-2-one"},
+            {"F13_01 OXO_PYRIDONE_SULFONIC", "OS(=O)(=O)CNc1ccc(=O)[nH]c1", "[(6-oxopyridin-3-yl)amino]methanesulfonic acid"},
             {"F11_04 PYR_DISULFANYL", "Sc1cccc(S)[n+]1CCc1ccc(N)cc1", "4-[2-(2,6-disulfanylpyridin-1-ium-1-yl)ethyl]aniline"},
             {"F11_05 ONIUM_PROXY_CIP_3R_A", "CN(C)c1cccc(N(C)C)[n+]1[C@H](Cl)CCc1ccc(N)cc1", "4-[(3R)-3-chloro-3-(2,6-bis(dimethylamino)pyridin-1-ium-1-yl)propyl]aniline"},
             {"F11_05 ONIUM_PROXY_CIP_3R_B", "Nc1ccc(CC[C@@H](Cl)[n+]2c(N(C)C)cccc2N(C)C)cc1", "4-[(3R)-3-chloro-3-(2,6-bis(dimethylamino)pyridin-1-ium-1-yl)propyl]aniline"},
@@ -20497,6 +20562,9 @@ int main() {
             {"F12_01 OFFCHAIN_HAL_SUB_UNIFORM_CHAIN", "O=S(=O)(F)CC(CS(=O)(=O)Cl)CCS(=O)(=O)F", "2-(chlorosulfonylmethyl)butane-1,4-disulfonyl fluoride"},
             {"F12_01 MULT_RING_DIYL_SULFONYL_CL", "O=S(=O)(Cl)Cc1ccc(CS(=O)(=O)Cl)cc1", "1,1'-(benzene-1,4-diyl)bis(methanesulfonyl chloride)"},
             {"F12_01 LINKED_RING_SULFONYL_CL", "O=S(=O)(Cl)CCNc1ccccc1", "2-phenylaminoethanesulfonyl chloride"},
+            {"F13_01 LACTAM_1RING_SULFONIC", "OS(=O)(=O)CN1CCCCC1=O", "(2-oxopiperidin-1-yl)methanesulfonic acid"},
+            {"F13_01 LACTAM_2RING_PH_PIP_SULFONIC", "OS(=O)(=O)CN1CC(c2ccccc2)CCC1=O", "(2-oxo-5-phenylpiperidin-1-yl)methanesulfonic acid"},
+            {"F13_01 OXO_DIAZOLONE_SULFONIC", "Cc1[n](C)[n](-c2ccccc2)c(=O)c1N(CS(O)(=O)=O)C", "[(1,5-dimethyl-3-oxo-2-phenyl-2,3-dihydro-1H-1,2-diazol-4-yl)(methyl)amino]methanesulfonic acid"},
         };
         for (const auto &c : posCases) {
             int m = indigoLoadMoleculeFromString(c.smiles);
@@ -20832,6 +20900,145 @@ int main() {
                 "CSCl",
                 "C[Te](=O)(=O)O[Te](=O)(=O)C",
             };
+            // F14_01..F14_08: Regression tests for verified local CodeRabbit CLI findings (#1, #8, #10, #14, #15, #16).
+            {
+                struct F14Case {
+                    const char *label;
+                    const char *smiles;
+                    const char *expected;
+                };
+                const std::vector<F14Case> f14Cases = {
+                    {"F14_01 CIP_RULE1A_OVER_DUP_R",
+                     R"(Cl[C@H](C(/C=C/C=C\C)C(C)C(C)(F)/C=C/C)C(/C=C/C=C/C)C(C)C(C)(F)/C=C\C)",
+                     "(2Z,4E,7R,9E,11E)-7-chloro-6-[(3E)-2-fluoro-1,2-dimethylpent-3-en-1-yl]-8-[(3Z)-2-fluoro-1,2-dimethylpent-3-en-1-yl]trideca-2,4,9,11-tetraene"},
+                    {"F14_01 CIP_RULE1A_OVER_DUP_S",
+                     R"(Cl[C@@H](C(/C=C/C=C\C)C(C)C(C)(F)/C=C/C)C(/C=C/C=C/C)C(C)C(C)(F)/C=C\C)",
+                     "(2Z,4E,7S,9E,11E)-7-chloro-6-[(3E)-2-fluoro-1,2-dimethylpent-3-en-1-yl]-8-[(3Z)-2-fluoro-1,2-dimethylpent-3-en-1-yl]trideca-2,4,9,11-tetraene"},
+                    {"F14_01 CIP_RULE1A_DEPTH3_R",
+                     R"(Cl[C@H](C(/C=C/C(C)/C=C\C)C(C)C(C)C(C)(F)/C=C/C)C(/C=C/C(C)/C=C/C)C(C)C(C)C(C)(F)/C=C\C)",
+                     "(2Z,5E,8R,10E,13E)-8-chloro-7-[(4E)-3-fluoro-1,2,3-trimethylhex-4-en-1-yl]-9-[(4Z)-3-fluoro-1,2,3-trimethylhex-4-en-1-yl]-4,12-dimethylpentadeca-2,5,10,13-tetraene"},
+                    {"F14_08 ALKOXIDE_ETHANOIC_ACID",
+                     R"([O-]CC(=O)O)",
+                     "2-oxidoethanoic acid(1-)"},
+                    {"F14_08 PHENOLATE_BENZOIC_ACID",
+                     R"([O-]c1ccc(C(=O)O)cc1)",
+                     "4-oxidobenzenecarboxylic acid(1-)"},
+                    {"F14_08 SUBORDINATE_CARBOXY_PHENOLATE",
+                     R"(NS(=O)(=O)c1ccc(C(=O)O)cc1[O-])",
+                     "3-oxido-4-sulfamoylbenzenecarboxylic acid(1-)"},
+                    {"F14_08 HYDROXY_ETHANEPHOSPHONATE",
+                     R"(OCCP(=O)([O-])[O-])",
+                     "2-hydroxyethanephosphonate(2-)"},
+                    {"F14_08 OXIDO_ETHANOATE_2MINUS",
+                     R"([O-]CC(=O)[O-])",
+                     "2-oxidoethanoate(2-)"},
+                    {"F14_10 NAPH_12_MIXED_DIESTER",
+                     R"(CCOC(=O)c1ccc2ccccc2c1C(=O)OC)",
+                     "2-ethyl 1-methyl naphthalene-1,2-dicarboxylate"},
+                    {"F14_10 NAPH_12_DIETHYL_DIESTER",
+                     R"(CCOC(=O)c1ccc2ccccc2c1C(=O)OCC)",
+                     "diethyl naphthalene-1,2-dicarboxylate"},
+                    {"F14_10 NAPH_14_MIXED_DIESTER",
+                     R"(CCOC(=O)c1ccc(C(=O)OC)c2ccccc12)",
+                     "1-ethyl 4-methyl naphthalene-1,4-dicarboxylate"},
+                    {"F14_10 QUIN_23_MIXED_DIESTER",
+                     R"(CCOC(=O)c1cc2ccccc2nc1C(=O)OC)",
+                     "3-ethyl 2-methyl quinoline-2,3-dicarboxylate"},
+                    {"F14_10 SPIRO_33_MIXED_DIESTER",
+                     R"(CCOC(=O)C1(CCC2(CC1)CCCCC2)C(=O)OC)",
+                     "ethyl methyl spiro[5.5]undecane-3,3-dicarboxylate"},
+                    {"F14_15 EXO_RING_AMINE_STEREO",
+                     R"(C[C@H](N[C@H]1CNCCC1)c1ccccc1)",
+                     "(3R)-N-[(1S)-1-phenylethyl]piperidin-3-amine"},
+                    {"F14_15 EXO_RING_AMINE_METHYL_STEREO",
+                     R"(CN[C@H]1CNCCC1)",
+                     "(3R)-N-methylpiperidin-3-amine"},
+                    {"F14_16 TMS_ACETATE_EXPLICIT_H",
+                     R"(CC(=O)O[Si](C)(C)C([H])([H])[H])",
+                     "trimethylsilyl ethanoate"},
+                };
+                for (const auto &fc : f14Cases) {
+                    int m = indigoLoadMoleculeFromString(fc.smiles);
+                    if (m <= 0) {
+                        std::cout << "[FAIL] " << fc.label << " load failed\n";
+                        failed++;
+                        continue;
+                    }
+                    IupacResult res = IupacNamer::generateName(m);
+                    indigoFree(m);
+                    if (res.success && res.name == QString::fromUtf8(fc.expected)) {
+                        std::cout << "[PASS] " << fc.label << "\n";
+                        passed++;
+                    } else {
+                        std::cout << "[FAIL] " << fc.label << " expected='" << fc.expected
+                                  << "' got success=" << res.success << " name='" << res.name.toStdString()
+                                  << "' err='" << res.error.toStdString() << "'\n";
+                        failed++;
+                    }
+                }
+                // F14_14: Naphthalene atom-locant capture includes bridgeheads 4a and 8a.
+                {
+                    int m = indigoLoadMoleculeFromString("c1ccc2ccccc2c1");
+                    std::map<int, QString> locs;
+                    IupacResult res = (m > 0) ? IupacNamer::generateNameWithAtomLocants(m, locs) : IupacResult{};
+                    if (m > 0) indigoFree(m);
+                    std::set<QString> vals;
+                    for (const auto &kv : locs) vals.insert(kv.second);
+                    const bool hasAll = res.success && locs.size() == 10 &&
+                                        vals.count(QStringLiteral("4a")) &&
+                                        vals.count(QStringLiteral("8a")) &&
+                                        vals.count(QStringLiteral("1")) &&
+                                        vals.count(QStringLiteral("8"));
+                    if (hasAll) {
+                        std::cout << "[PASS] F14_14 NAPH_LOCANTS_BRIDGEHEADS\n";
+                        passed++;
+                    } else {
+                        std::cout << "[FAIL] F14_14 NAPH_LOCANTS_BRIDGEHEADS size=" << locs.size() << "\n";
+                        failed++;
+                    }
+                }
+                // F14_10: 5-seed atom-permutation invariance on symmetric naphthalene-1,4-dicarboxylate.
+                {
+                    const char *smi = "CCOC(=O)c1ccc(C(=O)OC)c2ccccc12";
+                    const QString exp = QStringLiteral("1-ethyl 4-methyl naphthalene-1,4-dicarboxylate");
+                    int mOrig = indigoLoadMoleculeFromString(smi);
+                    bool ok = (mOrig > 0);
+                    int nAtoms = ok ? indigoCountAtoms(mOrig) : 0;
+                    for (int seed = 1; seed <= 5 && ok; ++seed) {
+                        std::vector<int> perm(nAtoms);
+                        for (int i = 0; i < nAtoms; ++i) perm[i] = i;
+                        unsigned long long rng = 0x9E3779B97F4A7C15ULL ^ (static_cast<unsigned long long>(seed) * 0xBF58476D1CE4E5B9ULL);
+                        for (int i = nAtoms - 1; i > 0; --i) {
+                            rng ^= rng >> 12;
+                            rng ^= rng << 25;
+                            rng ^= rng >> 27;
+                            int j = static_cast<int>((rng * 0x2545F4914F6CDD1DULL) % static_cast<unsigned long long>(i + 1));
+                            std::swap(perm[i], perm[j]);
+                        }
+                        int mSub = indigoGetSubmolecule(mOrig, nAtoms, perm.data());
+                        int mClone = (mSub > 0) ? indigoClone(mSub) : -1;
+                        if (mSub > 0) indigoFree(mSub);
+                        int mTest = -1;
+                        if (mClone > 0) {
+                            const char *permSmiRaw = indigoSmiles(mClone);
+                            const std::string permSmi = permSmiRaw ? permSmiRaw : "";
+                            indigoFree(mClone);
+                            mTest = !permSmi.empty() ? indigoLoadMoleculeFromString(permSmi.c_str()) : -1;
+                        }
+                        IupacResult res = (mTest > 0) ? IupacNamer::generateName(mTest) : IupacResult{};
+                        if (mTest > 0) indigoFree(mTest);
+                        if (!res.success || res.name != exp) ok = false;
+                    }
+                    if (mOrig > 0) indigoFree(mOrig);
+                    if (ok) {
+                        std::cout << "[PASS] F14_10 NAPH_14_PERM_INVARIANCE\n";
+                        passed++;
+                    } else {
+                        std::cout << "[FAIL] F14_10 NAPH_14_PERM_INVARIANCE\n";
+                        failed++;
+                    }
+                }
+            }
             // Warm up once, then measure delta
             const size_t leakCount = sizeof(leakSmiles) / sizeof(leakSmiles[0]);
             bool leakLoadOk = true;

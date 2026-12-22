@@ -22,7 +22,7 @@ bool collectBisQuatRemovalIndices(const std::vector<int> &chargedNitrogens,
         const int neiIter = indigoIterateNeighbors(nHandle);
         if (neiIter >= 0) {
             int nei = 0;
-            while ((nei = indigoNext(neiIter)) != 0) {
+            while ((nei = indigoNext(neiIter)) > 0) {
                 const int nZ = indigoAtomicNumber(nei);
                 const int bHandle = indigoBond(nei);
                 const int order = (bHandle >= 0) ? indigoBondOrder(bHandle) : 0;
@@ -34,7 +34,7 @@ bool collectBisQuatRemovalIndices(const std::vector<int> &chargedNitrogens,
                     const int cNeiIter = indigoIterateNeighbors(nei);
                     if (cNeiIter >= 0) {
                         int cNei = 0;
-                        while ((cNei = indigoNext(cNeiIter)) != 0) {
+                        while ((cNei = indigoNext(cNeiIter)) > 0) {
                             cNeiCount++;
                             if (indigoIndex(cNei) != indigoIndex(nHandle) && indigoAtomicNumber(cNei) == 6) {
                                 const int cbH = indigoBond(cNei);
@@ -45,8 +45,9 @@ bool collectBisQuatRemovalIndices(const std::vector<int> &chargedNitrogens,
                                     const int tcIt = indigoIterateNeighbors(cNei);
                                     if (tcIt >= 0) {
                                         int tcn = 0;
-                                        while ((tcn = indigoNext(tcIt)) != 0) { tcDeg++; indigoFree(tcn); }
+                                        while ((tcn = indigoNext(tcIt)) > 0) { tcDeg++; indigoFree(tcn); }
                                         indigoFree(tcIt);
+                                        if (tcn < 0) { indigoFree(cNei); indigoFree(cNeiIter); indigoFree(nei); indigoFree(neiIter); return false; }
                                     }
                                     if (tcDeg == 1) nextCarbIdx = indigoIndex(cNei);
                                 }
@@ -54,6 +55,7 @@ bool collectBisQuatRemovalIndices(const std::vector<int> &chargedNitrogens,
                             indigoFree(cNei);
                         }
                         indigoFree(cNeiIter);
+                        if (cNei < 0) { indigoFree(nei); indigoFree(neiIter); return false; }
                     }
                     if (cNeiCount == 1 && methylIdx == -1) methylIdx = indigoIndex(nei);
                     else if (cNeiCount == 2 && nextCarbIdx != -1 && ethC1Idx == -1) {
@@ -64,6 +66,7 @@ bool collectBisQuatRemovalIndices(const std::vector<int> &chargedNitrogens,
                 indigoFree(nei);
             }
             indigoFree(neiIter);
+            if (nei < 0) return false;
         }
         if (cNeighbors != 4 || impH != 0 || nValence != 4) return false;
         if (methylIdx != -1) methylIndices.push_back(methylIdx);
@@ -215,10 +218,11 @@ bool tryNameBisQuaternaryAmmonium(int mol, IupacResult &outRes) {
     int chargedAtomCountQ = 0;
     std::vector<int> chargedNitrogenAtomsQ;
     bool hasRadicalQ = false, hasIsotopeQ = false;
+    bool iterErrQ = false;
     const int atomIterQ = indigoIterateAtoms(mol);
     if (atomIterQ >= 0) {
         int ah = 0;
-        while ((ah = indigoNext(atomIterQ)) != 0) {
+        while ((ah = indigoNext(atomIterQ)) > 0) {
             int rad = 0;
             if (indigoGetRadicalElectrons(ah, &rad) == 1 && rad > 0) hasRadicalQ = true;
             if (indigoIsotope(ah) > 0) hasIsotopeQ = true;
@@ -233,10 +237,11 @@ bool tryNameBisQuaternaryAmmonium(int mol, IupacResult &outRes) {
             }
             indigoFree(ah);
         }
+        if (ah < 0) iterErrQ = true;
         indigoFree(atomIterQ);
     }
     auto freeAll = [&]() { for (int nH : chargedNitrogenAtomsQ) indigoFree(nH); };
-    if (chargedAtomCountQ != 2 || chargedNitrogenAtomsQ.size() != 2 || hasRadicalQ || hasIsotopeQ) {
+    if (iterErrQ || chargedAtomCountQ != 2 || chargedNitrogenAtomsQ.size() != 2 || hasRadicalQ || hasIsotopeQ) {
         freeAll();
         return false;
     }
@@ -261,13 +266,14 @@ bool tryNameBisQuaternaryAmmonium(int mol, IupacResult &outRes) {
     const int iterBis = indigoIterateAtoms(clonedMolBis);
     if (iterBis >= 0) {
         int ah = 0;
-        while ((ah = indigoNext(iterBis)) != 0) {
+        while ((ah = indigoNext(iterBis)) > 0) {
             int chg = 0;
             indigoGetCharge(ah, &chg);
             if (chg == 1 && indigoAtomicNumber(ah) == 7 && !isExemptDipolarChargeAtom(ah)) indigoSetCharge(ah, 0);
             indigoFree(ah);
         }
         indigoFree(iterBis);
+        if (ah < 0) { indigoFree(clonedMolBis); freeAll(); return false; }
     }
     indigoAromatize(clonedMolBis);
     const IupacResult bisRes = IupacNamer::generateName(clonedMolBis);
@@ -302,10 +308,11 @@ bool tryNameBisQuaternaryAmmonium(int mol, IupacResult &outRes) {
 bool tryNameMesoionicCarbamateZwitterion(int mol, IupacResult &outRes) {
     int chgM = 0, nPosM = -1, nPosIdxM = -1, nNegM = -1, nNegIdxM = -1;
     bool radOrIsoM = false;
+    bool iterErrM = false;
     const int itM = indigoIterateAtoms(mol);
     if (itM >= 0) {
         int ah = 0;
-        while ((ah = indigoNext(itM)) != 0) {
+        while ((ah = indigoNext(itM)) > 0) {
             int rad = 0;
             if (indigoGetRadicalElectrons(ah, &rad) == 1 && rad > 0) radOrIsoM = true;
             if (indigoIsotope(ah) > 0) radOrIsoM = true;
@@ -319,13 +326,14 @@ bool tryNameMesoionicCarbamateZwitterion(int mol, IupacResult &outRes) {
             }
             indigoFree(ah);
         }
+        if (ah < 0) iterErrM = true;
         indigoFree(itM);
     }
     auto releaseM = [&]() {
         if (nPosM >= 0) indigoFree(nPosM);
         if (nNegM >= 0) indigoFree(nNegM);
     };
-    if (radOrIsoM || chgM != 2 || nPosM < 0 || nNegM < 0 ||
+    if (iterErrM || radOrIsoM || chgM != 2 || nPosM < 0 || nNegM < 0 ||
         indigoCountImplicitHydrogens(nPosM) != 0 || indigoCountImplicitHydrogens(nNegM) != 0 ||
         indigoDegree(nPosM) != 3 || indigoDegree(nNegM) != 2) {
         releaseM();
