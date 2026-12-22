@@ -1,5 +1,8 @@
 // src/app/PlacementCleanup.cpp
 #include "PlacementCleanup.h"
+
+#include <QHash>
+#include <QSet>
 #include <cmath>
 #include <algorithm>
 #include <QDebug>
@@ -115,37 +118,75 @@ QList<AtomId> PlacementCleanup::cleanupPlacement(EditableMolecule& mol,
         }
     }
 
-    // Step 2: Fix bond lengths for surviving newly placed atoms
+    // Step 2: Fix attachment-bond lengths for surviving newly placed atoms.
+    //
+    // Only the attachment bond -- the connection between the newly placed structure and the
+    // pre-existing document -- is normalized. Bonds where BOTH endpoints are newly placed
+    // belong to the tool/template that built them (ring/chain geometry already uses
+    // targetBondLength by construction; a template graft's internal bonds are deliberately
+    // its OWN lengths) and must not change. Moving only the attaching atom would stretch or
+    // squash those internal bonds, so the whole newly placed fragment attached through that
+    // bond is translated rigidly instead. A multi-atom fragment with more than one attachment
+    // bond cannot be corrected by a translation without breaking another attachment, so it
+    // is left as placed.
+    const QSet<AtomId> survivingNewSet(survivingNewAtoms.cbegin(), survivingNewAtoms.cend());
+    QHash<AtomId, QList<AtomId>> newNeighbors;           // new-new bonds only
+    QHash<AtomId, QList<AtomId>> attachments;            // new atom -> pre-existing partners
+    for (BondId bid : mol.bondIds()) {
+        AtomId a1 = -1, a2 = -1;
+        if (!mol.bondEndpoints(bid, a1, a2)) continue;
+        const bool new1 = survivingNewSet.contains(a1), new2 = survivingNewSet.contains(a2);
+        if (new1 && new2) {
+            newNeighbors[a1].append(a2);
+            newNeighbors[a2].append(a1);
+        } else if (new1 && preExistingAtoms.contains(a2)) {
+            attachments[a1].append(a2);
+        } else if (new2 && preExistingAtoms.contains(a1)) {
+            attachments[a2].append(a1);
+        }
+    }
+
+    QSet<AtomId> handled;
     for (AtomId newAtom : survivingNewAtoms) {
-        // Get all bonds connected to this atom
-        QList<BondId> atomBonds = mol.bondIds();
-        for (BondId bid : atomBonds) {
-            AtomId a1 = -1, a2 = -1;
-            if (!mol.bondEndpoints(bid, a1, a2)) continue;
+        if (handled.contains(newAtom) || !attachments.contains(newAtom)) continue;
 
-            // Check if this bond is connected to the new atom
-            if (a1 != newAtom && a2 != newAtom) continue;
-
-            // Get the other atom (the one that's not newAtom)
-            AtomId otherAtom = (a1 == newAtom) ? a2 : a1;
-
-            // Only normalize the attachment bond -- the single connection between
-            // the newly-placed structure and the pre-existing document. A bond
-            // where BOTH endpoints are newly placed belongs to the tool/template
-            // that built it (ring/chain geometry already uses targetBondLength by
-            // construction; a template graft's internal bonds are deliberately its
-            // OWN lengths, e.g. a 1.0-unit template bond next to a 1.5-unit
-            // document bondLength) and must not be rewritten here.
-            if (!preExistingAtoms.contains(otherAtom)) {
-                continue;
+        // Newly placed fragment containing newAtom, connected through new-new bonds.
+        QList<AtomId> fragment{newAtom};
+        QSet<AtomId> inFragment{newAtom};
+        for (int i = 0; i < fragment.size(); ++i) {
+            for (AtomId nb : newNeighbors.value(fragment[i])) {
+                if (!inFragment.contains(nb)) { inFragment.insert(nb); fragment.append(nb); }
             }
+        }
+        int attachmentCount = 0;
+        for (AtomId id : fragment) attachmentCount += attachments.value(id).size();
+        for (AtomId id : fragment) handled.insert(id);
 
-            // Nudge to target bond length
-            if (nudgeToBondLength(mol, newAtom, otherAtom, targetBondLength, BOND_LENGTH_TOLERANCE)) {
-                if (!movedAtoms.contains(newAtom)) {
+        if (fragment.size() == 1) {
+            // A lone new atom has no internal bonds to preserve: nudge each attachment.
+            for (AtomId otherAtom : attachments.value(newAtom)) {
+                if (nudgeToBondLength(mol, newAtom, otherAtom, targetBondLength, BOND_LENGTH_TOLERANCE)
+                    && !movedAtoms.contains(newAtom)) {
                     movedAtoms.append(newAtom);
                 }
             }
+            continue;
+        }
+        if (attachmentCount != 1) continue;
+
+        double ox = 0, oy = 0;
+        if (!mol.atomPos(newAtom, ox, oy)) continue;
+        if (!nudgeToBondLength(mol, newAtom, attachments.value(newAtom).first(),
+                               targetBondLength, BOND_LENGTH_TOLERANCE)) continue;
+        double nx = 0, ny = 0;
+        mol.atomPos(newAtom, nx, ny);
+        const double dx = nx - ox, dy = ny - oy;
+        for (AtomId id : fragment) {
+            if (id != newAtom) {
+                double x = 0, y = 0;
+                if (mol.atomPos(id, x, y)) mol.setAtomPos(id, x + dx, y + dy);
+            }
+            if (!movedAtoms.contains(id)) movedAtoms.append(id);
         }
     }
 

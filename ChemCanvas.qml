@@ -1367,12 +1367,17 @@ Item {
         // Clear the hover when the pointer leaves, so letter keys typed
         // elsewhere do not relabel the atom that was last under it.
         onExited: {
+            labelLayer.hideCheckWarningTip()
             if (pressed) return
             const o = sketch.overlayState
             if (o.hoverAtomId != null || o.hoverBondId != null || o.hoverRingSize)
                 setOverlayState(Object.assign({}, o, { hoverAtomId: null, hoverBondId: null, hoverRingSize: null }))
         }
         onPositionChanged: (m) => {
+            // This MouseArea is above LabelLayer and takes all hover events, so forward the
+            // position for the check-warning badge tooltip (hidden while a button is held).
+            if (pressed) labelLayer.hideCheckWarningTip()
+            else labelLayer.updateCheckWarningHover(m.x, m.y)
             if (panning) {
                 offsetX += m.x - pressX
                 offsetY += m.y - pressY

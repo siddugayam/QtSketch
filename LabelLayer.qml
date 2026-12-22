@@ -611,12 +611,30 @@ Item {
             }
         }
 
+        // Throttles label repaints during a pan to ~one per frame, matching MoleculeLayer's
+        // panCoalesce, so atom labels, text, brackets and images move with the bonds instead
+        // of staying behind until the pan ends.
+        Timer {
+            id: labelPanCoalesce
+            interval: 16
+            repeat: false
+            onTriggered: labelCanvas.requestPaint()
+        }
+
+        function _onOffsetChanged() {
+            if (canvas && canvas._panningActive) {
+                if (!labelPanCoalesce.running) labelPanCoalesce.start()
+            } else {
+                labelCanvas.requestPaint()
+            }
+        }
+
         Connections {
             target: root
             function onRenderVersionChanged() { labelCanvas.requestPaint() }
             function onScaleChanged()         { labelCanvas.requestPaint() }
-            function onOffsetXChanged()        { if (!canvas || !canvas._panningActive) labelCanvas.requestPaint() }
-            function onOffsetYChanged()        { if (!canvas || !canvas._panningActive) labelCanvas.requestPaint() }
+            function onOffsetXChanged()        { labelCanvas._onOffsetChanged() }
+            function onOffsetYChanged()        { labelCanvas._onOffsetChanged() }
         }
     }
 
@@ -635,32 +653,29 @@ Item {
         }
     }
 
-    // Hover-only overlay for check-warning badges: acceptedButtons is NoButton
-    // so clicks/drags to atoms and bonds underneath are never intercepted --
-    // hover tracking works independently of that in MouseArea.
-    MouseArea {
-        anchors.fill: parent
-        hoverEnabled: true
-        acceptedButtons: Qt.NoButton
-        onPositionChanged: (mouse) => {
-            const spots = root.checkWarningHotspots
-            let hit = null
-            for (let i = 0; i < spots.length; i++) {
-                const s = spots[i]
-                const dx = mouse.x - s.x, dy = mouse.y - s.y
-                if (dx * dx + dy * dy <= s.r * s.r) { hit = s; break }
-            }
-            if (hit) {
-                checkWarningTip.text = hit.text
-                checkWarningTip.x = mouse.x + 8
-                checkWarningTip.y = mouse.y + 8
-                checkWarningTip.visible = true
-            } else {
-                checkWarningTip.visible = false
-            }
+    // Check-warning badge hover. ChemCanvas's own hover-enabled MouseArea sits above this
+    // layer and takes every hover event, so a MouseArea here never received
+    // onPositionChanged and the tooltip never showed. ChemCanvas forwards the pointer
+    // position instead (both layers fill the same parent, so coordinates match).
+    function updateCheckWarningHover(px, py) {
+        const spots = root.checkWarningHotspots
+        let hit = null
+        for (let i = 0; i < spots.length; i++) {
+            const s = spots[i]
+            const dx = px - s.x, dy = py - s.y
+            if (dx * dx + dy * dy <= s.r * s.r) { hit = s; break }
         }
-        onExited: checkWarningTip.visible = false
+        if (hit) {
+            checkWarningTip.text = hit.text
+            checkWarningTip.x = px + 8
+            checkWarningTip.y = py + 8
+            checkWarningTip.visible = true
+        } else {
+            checkWarningTip.visible = false
+        }
     }
+
+    function hideCheckWarningTip() { checkWarningTip.visible = false }
 
     ToolTip {
         id: checkWarningTip

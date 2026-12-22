@@ -256,6 +256,11 @@ public:
     // Returns the number of atoms scaled. Used for rescaling when bond length changes.
     // The fixed point (centerX, centerY) is the center of scaling (e.g., drawing centroid).
     int scaleAllCoordinates(double factor, double centerX = 0, double centerY = 0);
+    // Scales the non-atom drawing objects (texts, reaction arrows incl. curvature control
+    // points, pluses, multitail arrows, images, brackets) about (centerX, centerY). Called by
+    // scaleAllCoordinates so a bond-length change keeps a reaction scheme's arrows and
+    // annotations in place relative to the atoms.
+    void scaleExtensionGeometry(double factor, double centerX = 0, double centerY = 0);
     
     // Compute the centroid of all atoms (for use as scaling center)
     // Returns (0,0) if no atoms exist

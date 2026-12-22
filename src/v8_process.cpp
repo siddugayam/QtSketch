@@ -23,6 +23,7 @@
 #define _USE_MATH_DEFINES
 #include <cmath>
 #include <algorithm>
+#include <QThreadPool>
 #include <QtConcurrent>
 #include <QPointer>
 #include "indigo.h"
@@ -700,12 +701,18 @@ void V8Process::requestTemplateThumbnail(const QString& name, const QString& req
         // picker opened and synchronously requested all 249 thumbnails. Backgrounding it, the
         // exact same pattern already proven throughout IndigoService.cpp (fresh session
         // per task, QPointer-guarded emit marshaled back via QMetaObject::invokeMethod on
-        // qApp), means a single pathological template can only ever delay its OWN thumbnail
-        // -- never block the UI thread or the rest of the app.
+        // qApp), means a pathological template can only delay other thumbnails queued behind
+        // it on the thumbnail pool -- never block the UI thread or the rest of the app.
         QString molfile = m_templateLibrary->molfileText(handle);
         QPointer<V8Process> self = this;
 
-        (void)QtConcurrent::run([self, reqId, molfile]() {
+        // Dedicated small pool, not the global one: a pathological template's render can
+        // run unbounded, and on the global pool enough of them would starve IndigoService's
+        // own QtConcurrent jobs (properties, naming, clean) that share it.
+        static QThreadPool thumbnailPool;
+        static const bool poolConfigured = [] { thumbnailPool.setMaxThreadCount(2); return true; }();
+        (void)poolConfigured;
+        (void)QtConcurrent::run(&thumbnailPool, [self, reqId, molfile]() {
             unsigned long long threadSessionId = indigoAllocSessionId();
             indigoSetSessionId(threadSessionId);
 
@@ -1213,6 +1220,7 @@ bool V8Process::loadProject(const QUrl& fileUrl) {
     m_docState->setPageSettingsDirect(page);
     m_docState->clearSelection();
     m_docState->clearHistory();
+    m_docState->markContentReplaced();   // the molecule was replaced: bump chemistryRevision too
     m_docState->markClean();
     applyLocalState();
     return true;
@@ -1266,7 +1274,9 @@ QJsonObject V8Process::getDrawingStyle() const {
 }
 
 void V8Process::setDrawingStyle(const QJsonObject& style) {
-    DrawingStyle ds;
+    // Start from the document's current style so a partial update (e.g. {lineWidth: 2})
+    // leaves the other fields alone, and a getDrawingStyle() round trip keeps modelToMmScale.
+    DrawingStyle ds = m_docState->drawingStyle();
     if (style.contains("bondLength")) ds.bondLength = style["bondLength"].toDouble();
     if (style.contains("lineWidth")) ds.lineWidth = style["lineWidth"].toDouble();
     if (style.contains("fontFamily")) ds.fontFamily = style["fontFamily"].toString();

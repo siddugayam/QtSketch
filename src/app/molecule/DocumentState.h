@@ -59,6 +59,9 @@ public:
     void markClean();
     void markDirty();
     void clearHistory();
+    // Call after the molecule was replaced wholesale outside the command stack (e.g. a
+    // project load): bumps both revision counters, as newDocument() does.
+    void markContentReplaced();
     bool canUndo() const;
     bool canRedo() const;
     bool hasActiveLiveDrag() const;
