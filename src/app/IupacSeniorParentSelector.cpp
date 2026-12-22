@@ -221,8 +221,7 @@ ParentChoice selectSeniorParent(
                 for (size_t k = 0; k < g.nodes[cNode].neighbors.size(); ++k) {
                     int nei = g.nodes[cNode].neighbors[k];
                     if (g.nodes[nei].atomicNumber == 7 && g.nodes[cNode].bondOrders[k] == 1 &&
-                        !isNitroNitrogen(nei, cNode, g) && !isNitrosoNitrogen(nei, cNode, g) &&
-                        !isAzideNitrogen(nei, cNode, g) && !isIsocyanateNitrogen(nei, cNode, g)) {
+                        !isNonAminePrincipalNitrogen(nei, cNode, g)) {
                         if (!allRingNodes.count(nei) ||
                             (cInAnyRing && (!targetRingHasHeteroatom || g.nodes[nei].totalH >= 1))) {
                             hasValidAmineN = true;

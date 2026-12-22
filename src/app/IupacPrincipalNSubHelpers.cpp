@@ -295,7 +295,7 @@ bool parentPrincipalSitesAreEquivalent(const PrincipalSiteEquivQuery &q)
     const GroupType winningType = q.winningType;
     const auto &allSSSRRings = q.allSSSRRings;
     const auto &siteSubsByPc = q.siteSubsByPc;
-    if (mol < 0 || principalCarbons.size() < 2 || ringNodeSet.empty()) return true;
+    if (mol < 0 || principalCarbons.size() < 2) return true;
     if (principalCarbons.size() > 6) return false;
     auto inAnyRing = [&](int node) -> bool {
         for (const auto &r : allSSSRRings) {
@@ -383,7 +383,42 @@ bool parentPrincipalSitesAreEquivalent(const PrincipalSiteEquivQuery &q)
             indigoFree(a);
         }
         if (!removeIndigo.empty()) {
-            indigoRemoveAtoms(probe, static_cast<int>(removeIndigo.size()), removeIndigo.data());
+            std::set<int> fullRemSet(removeIndigoSet.begin(), removeIndigoSet.end());
+            for (int rIdx : removeIndigo) {
+                int ah = indigoGetAtom(probe, rIdx);
+                if (ah > 0) {
+                    int nIt = indigoIterateNeighbors(ah);
+                    if (nIt >= 0) {
+                        int nb = 0;
+                        while ((nb = indigoNext(nIt)) > 0) {
+                            if (indigoAtomicNumber(nb) == 1) {
+                                int nbIdx = indigoIndex(nb);
+                                int hDeg = 0;
+                                bool allInRem = true;
+                                int hnIt = indigoIterateNeighbors(nb);
+                                if (hnIt >= 0) {
+                                    int hnb = 0;
+                                    while ((hnb = indigoNext(hnIt)) > 0) {
+                                        ++hDeg;
+                                        if (!removeIndigoSet.count(indigoIndex(hnb))) allInRem = false;
+                                        indigoFree(hnb);
+                                    }
+                                    indigoFree(hnIt);
+                                    if (hnb < 0) allInRem = false;
+                                } else {
+                                    allInRem = false;
+                                }
+                                if (hDeg > 0 && allInRem) fullRemSet.insert(nbIdx);
+                            }
+                            indigoFree(nb);
+                        }
+                        indigoFree(nIt);
+                    }
+                    indigoFree(ah);
+                }
+            }
+            std::vector<int> fullRem(fullRemSet.begin(), fullRemSet.end());
+            indigoRemoveAtoms(probe, static_cast<int>(fullRem.size()), fullRem.data());
         }
         indigoAromatize(probe);
         const char *cs = indigoCanonicalSmiles(probe);

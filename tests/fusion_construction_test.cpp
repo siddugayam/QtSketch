@@ -842,7 +842,7 @@ static void test_stage2_stage3_fixtures_and_determinism() {
         EXPECT_EQ(tree1.components[tree1.parentIndex].name.toStdString(), "isoquinoline");
         EXPECT_EQ(tree1.components[tree1.parentIndex].ringCount, 2);
         QString name1 = constructFusionName(tree1, ctx1.g, m1);
-        EXPECT_EQ(name1.toStdString(), "anthra[2,1,9-def:6,5,10-def']diisoquinoline");
+        EXPECT_EQ(name1.toStdString(), "anthra[2,1,9-def:6,5,10-d'e'f']diisoquinoline");
         indigoFree(m1);
 
         int m2 = indigoLoadMoleculeFromString(s2);
@@ -970,6 +970,10 @@ static void test_coparent_order1_twin_with_higher_order_child() {
             else if (sharesEdge(r, rPyr2)) rBenB = r;
         }
     }
+    EXPECT_FALSE(rBenA.empty());
+    EXPECT_FALSE(rPyr1.empty());
+    EXPECT_FALSE(rPyr2.empty());
+    EXPECT_FALSE(rBenB.empty());
     auto makeComp = [&](int id, const QString &name, const QString &pfx, int sen, int order, const std::set<int> &atoms) {
         FusionComponent c;
         c.id = id; c.name = name; c.prefix = pfx; c.seniorityRank = sen;
@@ -999,9 +1003,8 @@ static void test_coparent_order1_twin_with_higher_order_child() {
     };
     QString name = constructFusionName(tree, ctx.g, m);
     // pyr2 (order=1) is NOT a co-parent, so its order=2 benzo child (3) must be cited with
-    // numeric locants (e.g. "benzo[...") attached inside pyrido, NOT as a primed parent bond letter.
-    EXPECT_FALSE(name.isEmpty());
-    EXPECT_TRUE(name.contains("benzo[") && !name.contains("']"));
+    // numeric locants attached inside pyrido, NOT as a primed parent bond letter.
+    EXPECT_EQ(name.toStdString(), "benzo[b]benzo[5,6]pyrido[2,3-e]pyridine");
     indigoFree(m);
 }
 

@@ -18,7 +18,10 @@ static QString tokAlphaKey(const QString &tok) {
         s = s.mid(lm.capturedLength());
     }
     if (multiLoc) {
-        static const QRegularExpression reMult(QStringLiteral("^(?:bis|tris|tetrakis|di|tri|tetra|penta|hexa)"));
+        static const QRegularExpression reMult(QStringLiteral(
+            "^(?:tetrakis|pentakis|hexakis|heptakis|octakis|nonakis|decakis|bis|tris|"
+            "heptadeca|hexadeca|pentadeca|tetradeca|trideca|dodeca|undeca|octadeca|nonadeca|icosa|"
+            "hepta|hexa|penta|tetra|nona|octa|deca|tri|di)"));
         const auto mm = reMult.match(s);
         if (mm.hasMatch() && mm.capturedLength() < s.length()) s = s.mid(mm.capturedLength());
     }

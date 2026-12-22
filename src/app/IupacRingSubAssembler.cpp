@@ -402,50 +402,13 @@ QString iupacNameRingAsSubstituent(const RingAsSubQuery &q) {
         res = prefixPart + stem + suffix;
     }
 
-    if (rType != RingType::BENZENE && rType != RingType::CYCLOALKANE) {
-        // Determine appropriate enclosure for ring name when used as substituent
-        if (res.startsWith("{") && res.endsWith("}")) {
-            return "(" + res + ")";
-        } else if (res.startsWith("[") && res.endsWith("]")) {
-            return "{" + res + "}";
-        } else if (res.startsWith("(") && res.endsWith(")")) {
-            return "[" + res + "]";
-        } else {
-            // Not already wrapped: check if it contains enclosure and wrap at next level
-            if (res.contains('{') || res.contains('[') || res.contains('(')) {
-                if (res.contains('{')) {
-                    return "(" + res + ")";
-                } else if (res.contains('[')) {
-                    return "{" + res + "}";
-                } else {
-                    return "[" + res + "]";
-                }
-            }
-            return "(" + res + ")";
-        }
-    }
-    if (!prefixPart.isEmpty()) {
-        // Same logic for CYCLOALKANE/BENZENE with prefix
-        if (res.startsWith("{") && res.endsWith("}")) {
-            return "(" + res + ")";
-        } else if (res.startsWith("[") && res.endsWith("]")) {
-            return "{" + res + "}";
-        } else if (res.startsWith("(") && res.endsWith(")")) {
-            return "[" + res + "]";
-        } else {
-            if (res.contains('{') || res.contains('[') || res.contains('(')) {
-                if (res.contains('{')) {
-                    return "(" + res + ")";
-                } else if (res.contains('[')) {
-                    return "{" + res + "}";
-                } else {
-                    return "[" + res + "]";
-                }
-            }
-            return "(" + res + ")";
-        }
-    }
-    return res;
+    const bool plainCarbocycle =
+        (rType == RingType::BENZENE || rType == RingType::CYCLOALKANE) && prefixPart.isEmpty();
+    if (plainCarbocycle) return res;
+    if (res.contains('{')) return "(" + res + ")";
+    if (res.contains('[')) return "{" + res + "}";
+    if (res.contains('(')) return "[" + res + "]";
+    return "(" + res + ")";
 }
 
 } // namespace iupac_core

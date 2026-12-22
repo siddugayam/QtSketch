@@ -1,4 +1,5 @@
 #include "IupacCoreInternal.h"
+#include "BondStereoPerception.h"
 #include "indigo.h"
 #include "NameAssembly.h"
 #include <algorithm>
@@ -102,18 +103,26 @@ IupacResult iupacTryNameSymmetricMultiplicativePair(const FusedRuntimeEnv &env, 
         if (!(halfRank < linkerRank)) return {false, "", ""};
 
         ensureStereo();
+        const std::map<std::pair<int, int>, QChar> bondCIP = computeGraphBondCIP();
         if (stereoByGraphId.count(rAtom0) || stereoByGraphId.count(rAtom1)) {
             return {false, "", ""};
         }
+        const bool needHalfStereoCheck =
+            molHasStereoOrCisTrans(mol) || !stereoByGraphId.empty() || !bondCIP.empty();
 
         auto nameHalfSub = [&](const std::set<int> &halfSet, int targetGraphIdx, int &outAttachLoc) -> IupacResult {
-            std::set<int> indigoSet;
-            for (int gn : halfSet) indigoSet.insert(g.nodes[gn].indigoIdx);
-            int targetIndIdx = g.nodes[targetGraphIdx].indigoIdx;
-            std::vector<int> verts(indigoSet.begin(), indigoSet.end());
+            std::vector<std::pair<int, int>> indAndGraph;
+            indAndGraph.reserve(halfSet.size());
+            for (int gn : halfSet) {
+                indAndGraph.push_back({g.nodes[gn].indigoIdx, gn});
+            }
+            std::sort(indAndGraph.begin(), indAndGraph.end());
+            std::vector<int> verts;
+            verts.reserve(indAndGraph.size());
             int pos = -1;
-            for (size_t vi = 0; vi < verts.size(); ++vi) {
-                if (verts[vi] == targetIndIdx) { pos = static_cast<int>(vi); break; }
+            for (size_t vi = 0; vi < indAndGraph.size(); ++vi) {
+                verts.push_back(indAndGraph[vi].first);
+                if (indAndGraph[vi].second == targetGraphIdx) pos = static_cast<int>(vi);
             }
             if (pos < 0) return {false, "", ""};
             int sub = indigoGetSubmolecule(mol, static_cast<int>(verts.size()), verts.data());
@@ -122,9 +131,60 @@ IupacResult iupacTryNameSymmetricMultiplicativePair(const FusedRuntimeEnv &env, 
             indigoFree(sub);
             if (clone < 0) return {false, "", ""};
             indigoAromatize(clone);
-            int atomH = indigoGetAtom(clone, pos);
-            int cloneTargetIdx = (atomH >= 0) ? indigoIndex(atomH) : -1;
-            if (atomH >= 0) indigoFree(atomH);
+            std::map<int, int> graphToCloneInd;
+            for (size_t vi = 0; vi < indAndGraph.size(); ++vi) {
+                int ah = indigoGetAtom(clone, static_cast<int>(vi));
+                int cIdx = (ah >= 0) ? indigoIndex(ah) : -1;
+                if (ah >= 0) indigoFree(ah);
+                if (cIdx < 0) {
+                    indigoFree(clone);
+                    return {false, "", ""};
+                }
+                graphToCloneInd[indAndGraph[vi].second] = cIdx;
+            }
+            if (needHalfStereoCheck) {
+                indigoLayout(clone);
+                bool cloneRefused = false;
+                const std::map<int, QChar> cloneAtomCip = computeAtomCIP(clone, &cloneRefused);
+                if (cloneRefused) {
+                    indigoFree(clone);
+                    return {false, "", ""};
+                }
+                for (const auto &kv : graphToCloneInd) {
+                    const QChar origD = stereoByGraphId.count(kv.first) ? stereoByGraphId.at(kv.first) : QChar();
+                    const QChar cloneD = cloneAtomCip.count(kv.second) ? cloneAtomCip.at(kv.second) : QChar();
+                    if (origD != cloneD) {
+                        indigoFree(clone);
+                        return {false, "", ""};
+                    }
+                }
+                const auto rawCloneBonds = computeIndigoBondCIP(clone);
+                const std::vector<std::set<int>> cloneSmallRings = collectSmallRingIndigoSets(clone);
+                std::map<std::pair<int, int>, QChar> cloneBondCip;
+                for (const auto &kv : rawCloneBonds) {
+                    bool inSmallRing = false;
+                    for (const auto &ring : cloneSmallRings) {
+                        if (ring.count(kv.first.first) && ring.count(kv.first.second)) {
+                            inSmallRing = true;
+                            break;
+                        }
+                    }
+                    if (!inSmallRing) cloneBondCip[kv.first] = kv.second;
+                }
+                std::map<std::pair<int, int>, QChar> expectedHalfBonds;
+                for (const auto &kv : bondCIP) {
+                    const auto it1 = graphToCloneInd.find(kv.first.first);
+                    const auto it2 = graphToCloneInd.find(kv.first.second);
+                    if (it1 != graphToCloneInd.end() && it2 != graphToCloneInd.end()) {
+                        expectedHalfBonds[{std::min(it1->second, it2->second), std::max(it1->second, it2->second)}] = kv.second;
+                    }
+                }
+                if (cloneBondCip != expectedHalfBonds) {
+                    indigoFree(clone);
+                    return {false, "", ""};
+                }
+            }
+            int cloneTargetIdx = graphToCloneInd.at(targetGraphIdx);
             int locOut = -1;
             iupacSetMultAttachCapture(cloneTargetIdx, &locOut);
             IupacResult hRes = IupacNamer::generateName(clone);
@@ -141,8 +201,6 @@ IupacResult iupacTryNameSymmetricMultiplicativePair(const FusedRuntimeEnv &env, 
         }
         std::set<int> outsideForbidden = half0;
         outsideForbidden.insert(half1.begin(), half1.end());
-        ensureStereo();
-        const std::map<std::pair<int, int>, QChar> bondCIP = computeGraphBondCIP();
         QString linkerName = iupacNameDivalentLinkerImpl(DivalentLinkerQuery{
             g, mol, linkerNodes, bEntry0, bEntry1, outsideForbidden,
             allSSSRRings, carbonSulfonamide, carbonSulfinamide,

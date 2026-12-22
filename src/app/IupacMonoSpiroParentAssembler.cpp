@@ -200,6 +200,7 @@ if (prep) {
     const QString estPfx = iupacResolveFusedEsterPrefixInt(prep->ctx, best.locantOf);
     if (!estPfx.isEmpty()) fullName = estPfx + " " + fullName;
 }
+iupacMergeCapturedParentLocants(env.mol, g, best.locantOf);
 return IupacResult{true, fullName, ""};
     
 }

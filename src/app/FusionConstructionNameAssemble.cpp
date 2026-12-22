@@ -181,7 +181,14 @@ static bool buildJunctionDetailMap(
             auto [pIt, pIns] = distinctParents.try_emplace(host, 0);
             if (pIns) pIt->second = nextParentPrime++;
             letter = fcAddPrimesToLocant(letter, pIt->second);
-            periParentLetters = fcAddPrimesToLocant(periParentLetters, pIt->second);
+            if (pIt->second > 0 && !periParentLetters.isEmpty()) {
+                QString primedLetters;
+                for (QChar ch : periParentLetters) {
+                    primedLetters += ch;
+                    primedLetters += QString(pIt->second, '\'');
+                }
+                periParentLetters = primedLetters;
+            }
         }
 
         bool hasHigherOrderChildren = fcHasHigherOrderChildren(tree, att);

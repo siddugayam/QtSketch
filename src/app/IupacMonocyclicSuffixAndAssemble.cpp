@@ -334,7 +334,8 @@ IupacResult iupacAssembleMonocyclicName(const FusedRuntimeEnv &env, MonocyclicWo
                 // methylcyclohexan-1-amine" is the real, confirmed-live
                 // current -- and correct -- output), so they're left on the
                 // stricter prefixLocantsMap.empty() test below unchanged.
-                bool omitSuffixLocant = (pCount == 1 && allCarbon) &&
+                bool omitSuffixLocant = (pCount == 1 && allCarbon &&
+                    (rType == RingType::BENZENE || rType == RingType::CYCLOALKANE)) &&
                     (prefixLocantsMap.empty() ||
                      winningType == GroupType::SULFONAMIDE || winningType == GroupType::SULFINAMIDE);
                 if (omitSuffixLocant) {

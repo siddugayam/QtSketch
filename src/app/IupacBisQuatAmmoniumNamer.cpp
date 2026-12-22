@@ -167,8 +167,32 @@ QString rewriteBisMethylName(int mol, const std::vector<int> &chargedNitrogens, 
         if (reNumbered.match(cationName).hasMatch()) {
             return cationName.replace(reNumbered, QStringLiteral("N\\1,N\\1,N\\1,N\\2,N\\2,N\\2-hexamethyl"));
         }
-        if (reSinglePair.match(cationName).hasMatch()) {
-            return cationName.replace(reSinglePair, QStringLiteral("N\\1,N\\1,N\\2,N\\2-tetramethyl"));
+        auto spIt = reSinglePair.globalMatch(cationName);
+        if (spIt.hasNext()) {
+            const auto spm = spIt.next();
+            if (!spIt.hasNext()) {
+                const QString d1 = spm.captured(1), d2 = spm.captured(2);
+                if (d1 != d2) {
+                    cationName.replace(spm.capturedStart(), spm.capturedLength(),
+                                       QStringLiteral("N%1,N%1,N%2,N%2-tetramethyl").arg(d1, d2));
+                    return cationName;
+                }
+                static const QRegularExpression reDiamTail(QStringLiteral("-(\\d+),(\\d+)-diaminium$"));
+                QString rest = cationName;
+                rest.remove(spm.capturedStart(), spm.capturedLength());
+                const auto dm = reDiamTail.match(cationName);
+                if (dm.hasMatch() && !rest.contains(QLatin1String("methyl"))) {
+                    const QString l1 = dm.captured(1), l2 = dm.captured(2);
+                    if (l1 != l2 && (d1 == l1 || d1 == l2)) {
+                        const QString rep = (d1 == l1)
+                            ? QStringLiteral("N%1,N%1,N%1,N%2-tetramethyl").arg(l1, l2)
+                            : QStringLiteral("N%1,N%2,N%2,N%2-tetramethyl").arg(l1, l2);
+                        cationName.replace(spm.capturedStart(), spm.capturedLength(), rep);
+                        return cationName;
+                    }
+                }
+            }
+            return QString();
         }
         if (rePrimed.match(cationName).hasMatch()) {
             return cationName.replace(rePrimed, QStringLiteral("N,N,N,N',N',N'-hexamethyl"));

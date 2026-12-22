@@ -20661,7 +20661,7 @@ int main() {
         {
             const char *sFwd = "C/C=C/CNS(=O)(=O)CC(S(=O)(=O)Nc1ccccc1)CS(=O)(=O)NC/C=C\\C";
             const char *sRev = "C/C=C\\CNS(=O)(=O)CC(S(=O)(=O)Nc1ccccc1)CS(=O)(=O)NC/C=C/C";
-            const char *exp = "N-[(2E)-but-2-en-1-yl]-N'-[(2Z)-but-2-en-1-yl]-N''-phenylpropane-1,2,3-trisulfonamide";
+            const char *exp = "N^{1}-[(2E)-but-2-en-1-yl]-N^{3}-[(2Z)-but-2-en-1-yl]-N^{2}-phenylpropane-1,2,3-trisulfonamide";
             int mF = indigoLoadMoleculeFromString(sFwd);
             int mR = indigoLoadMoleculeFromString(sRev);
             std::map<int, QString> lF, lR;
@@ -21035,6 +21035,101 @@ int main() {
                         passed++;
                     } else {
                         std::cout << "[FAIL] F14_10 NAPH_14_PERM_INVARIANCE\n";
+                        failed++;
+                    }
+                }
+                // F15: PR #25 review 6459385748 regression suite
+                const std::vector<F14Case> f15Cases = {
+                    {"F15_M1_POLYAMIDE_MULT_A",
+                     R"(CNC(=O)C(C)(CC(=O)NCC)c1ccc(C(C)(CC(=O)NCC)C(=O)NC)cc1)",
+                     "2,2'-(benzene-1,4-diyl)bis(N^{4}-ethyl-N^{1}-methyl-2-methylbutanediamide)"},
+                    {"F15_M1_POLYAMIDE_MULT_B",
+                     R"(CCNC(=O)C(C)(CC(=O)NC)c1ccc(C(C)(CC(=O)NC)C(=O)NCC)cc1)",
+                     "2,2'-(benzene-1,4-diyl)bis(N^{1}-ethyl-N^{4}-methyl-2-methylbutanediamide)"},
+                    {"F15_M1_POLYAMIDE_CHAIN_A",
+                     R"(c1ccccc1NC(=O)C(C)CC(=O)NC)",
+                     "N^{4}-methyl-N^{1}-phenyl-2-methylbutanediamide"},
+                    {"F15_M1_POLYAMIDE_CHAIN_B",
+                     R"(CNC(=O)C(C)CC(=O)Nc1ccccc1)",
+                     "N^{1}-methyl-N^{4}-phenyl-2-methylbutanediamide"},
+                    {"F15_M2_BISQUAT_ASYM_DIETHYL_TETRAMETHYL",
+                     R"(CC[N+](C)(CC)CC[N+](C)(C)C)",
+                     "N1,N1-diethyl-N1,N2,N2,N2-tetramethylethane-1,2-diaminium"},
+                    {"F15_M2_BISQUAT_SYM_DIETHYL_TETRAMETHYL",
+                     R"(CC[N+](C)(C)CC[N+](C)(C)CC)",
+                     "N1,N2-diethyl-N1,N1,N2,N2-tetramethylethane-1,2-diaminium"},
+                    {"F15_M3_SYMPAIR_STEREO_INVERSION",
+                     R"(O=C(O)c1cccc([C@H](C)C(C)(C)C=O)c1Sc2c([C@H](C)C(C)(C)C=O)cccc2C(=O)O)",
+                     "2-{2-carboxy-6-[(1R)-1,2,2-trimethyl-3-oxopropyl]phenyl}sulfanyl-3-[(1R)-1,2,2-trimethyl-3-oxopropyl]benzenecarboxylic acid"},
+                    {"F15_M4_CYCLOHEXENOL",
+                     R"(OC1C=CCCC1)",
+                     "cyclohex-2-en-1-ol"},
+                    {"F15_M4_CYCLOHEXENONE",
+                     R"(O=C1C=CCCC1)",
+                     "cyclohex-2-en-1-one"},
+                    {"F15_M4_CYCLOHEXENAMINE",
+                     R"(NC1C=CCCC1)",
+                     "cyclohex-2-en-1-amine"},
+                    {"F15_m4_CIP_PSEUDOASYM_S_ARM",
+                     R"(F[C@H]([C@H]([C@H](C)Br)[C@@H](C)Br)[C@@H]([C@H](C)Br)[C@@H](C)Br)",
+                     "(2R,3r,4s,5s,6R)-2,6-dibromo-3,5-di[(1S)-1-bromoethyl]-4-fluoroheptane"},
+                    {"F15_m4_CIP_PSEUDOASYM_R_ARM",
+                     R"(Br[C@H]([C@H](O)([C@H](C)Cl)[C@@H](C)Cl)[C@@H](O)([C@H](C)Cl)[C@@H](C)Cl)",
+                     "(2R,3r,4r,5s,6R)-4-bromo-2,6-dichloro-3,5-di[(1S)-1-chloroethyl]heptane-3,5-diol"},
+                    {"F15_m5_CARBONATE_ISOBUTYL",
+                     R"(CC(C)COC(=O)OCC(C)C)",
+                     "bis(2-methylpropyl) carbonate"},
+                    {"F15_m5_CARBONATE_ISOPROPYL",
+                     R"(CC(C)OC(=O)OC(C)C)",
+                     "bis(1-methylethyl) carbonate"},
+                };
+                for (const auto &fc : f15Cases) {
+                    int m = indigoLoadMoleculeFromString(fc.smiles);
+                    if (m <= 0) {
+                        std::cout << "[FAIL] " << fc.label << " load failed\n";
+                        failed++;
+                        continue;
+                    }
+                    IupacResult res = IupacNamer::generateName(m);
+                    indigoFree(m);
+                    if (res.success && res.name == QString::fromUtf8(fc.expected)) {
+                        std::cout << "[PASS] " << fc.label << "\n";
+                        passed++;
+                    } else {
+                        std::cout << "[FAIL] " << fc.label << " expected='" << fc.expected
+                                  << "' got success=" << res.success << " name='" << res.name.toStdString()
+                                  << "' err='" << res.error.toStdString() << "'\n";
+                        failed++;
+                    }
+                }
+                {
+                    int m = indigoLoadMoleculeFromString("C1CCC2(CC1)CCCCC2");
+                    std::map<int, QString> locs;
+                    IupacResult res = (m > 0) ? IupacNamer::generateNameWithAtomLocants(m, locs) : IupacResult{};
+                    if (m > 0) indigoFree(m);
+                    std::set<QString> vals;
+                    for (const auto &kv : locs) vals.insert(kv.second);
+                    bool ok = res.success && locs.size() == 11;
+                    for (int li = 1; li <= 11 && ok; ++li) ok = vals.count(QString::number(li)) > 0;
+                    if (ok) {
+                        std::cout << "[PASS] F15_m1_MONOSPIRO_LOCANTS\n";
+                        passed++;
+                    } else {
+                        std::cout << "[FAIL] F15_m1_MONOSPIRO_LOCANTS size=" << locs.size() << "\n";
+                        failed++;
+                    }
+                }
+                {
+                    const QString merged = specialty_internal::specMergeLeadAndNSubsBeforeTail(
+                        QStringLiteral("2,2,3,3,4,4,5-heptachloro"),
+                        QStringList{QStringLiteral("N-ethyl")},
+                        QStringLiteral("pentane-1-sulfonimidoyl fluoride"));
+                    const QString exp = QStringLiteral("2,2,3,3,4,4,5-heptachloro-N-ethylpentane-1-sulfonimidoyl fluoride");
+                    if (merged == exp) {
+                        std::cout << "[PASS] F15_m2_SUFEX_HEPTACHLORO_SORT\n";
+                        passed++;
+                    } else {
+                        std::cout << "[FAIL] F15_m2_SUFEX_HEPTACHLORO_SORT got='" << merged.toStdString() << "'\n";
                         failed++;
                     }
                 }

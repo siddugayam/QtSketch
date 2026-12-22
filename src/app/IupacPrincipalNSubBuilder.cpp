@@ -279,15 +279,14 @@ NSubstituentPrefixResult iupacTryBuildPrincipalNSubPrefixImpl(
     }
 
     const bool isPolyAmine = (winningType == GroupType::AMINE);
-    const bool isRingPolyAmide = (!ringNodeSet.empty() &&
-        (winningType == GroupType::AMIDE || winningType == GroupType::THIOAMIDE ||
-         winningType == GroupType::SULFONAMIDE || winningType == GroupType::SULFINAMIDE));
-    if (isPolyAmine && ringNodeSet.empty() && principalCarbons.size() >= 2 && !substitutedGroups.empty() &&
+    const bool isPolyAmide = (winningType == GroupType::AMIDE || winningType == GroupType::THIOAMIDE ||
+                              winningType == GroupType::SULFONAMIDE || winningType == GroupType::SULFINAMIDE);
+    if ((isPolyAmine || isPolyAmide) && ringNodeSet.empty() && principalCarbons.size() >= 2 && !substitutedGroups.empty() &&
         parentLocantMap == nullptr) {
         return out;
     }
     bool useLocantSuperscript = false;
-    if (parentLocantMap && (isPolyAmine || isRingPolyAmide) &&
+    if (parentLocantMap && (isPolyAmine || isPolyAmide) &&
         principalCarbons.size() >= 2 && !substitutedGroups.empty()) {
         bool allHaveLoc = true;
         int minPrincipalLocant = INT_MAX;
@@ -301,7 +300,7 @@ NSubstituentPrefixResult iupacTryBuildPrincipalNSubPrefixImpl(
             if (grp.parentLocant <= 0) { allHaveLoc = false; break; }
             distinctLocs.insert(grp.parentLocant);
         }
-        if (isPolyAmine && ringNodeSet.empty() && (!allHaveLoc || minPrincipalLocant == INT_MAX)) {
+        if ((isPolyAmine || isPolyAmide) && ringNodeSet.empty() && (!allHaveLoc || minPrincipalLocant == INT_MAX)) {
             return out;
         }
         if (allHaveLoc && minPrincipalLocant < INT_MAX) {
@@ -320,7 +319,7 @@ NSubstituentPrefixResult iupacTryBuildPrincipalNSubPrefixImpl(
             if (isPolyAmine && ringNodeSet.empty()) {
                 useLocantSuperscript = (principalCarbons.size() > 2) ||
                     (totalPrincipalNitrogens > 2) || !everySiteIdenticallySubstituted;
-            } else if (isRingPolyAmide) {
+            } else if (isPolyAmide) {
                 for (auto &skv : siteSubsByPc) std::sort(skv.second.begin(), skv.second.end());
                 if (!everySiteIdenticallySubstituted &&
                     !parentPrincipalSitesAreEquivalent(PrincipalSiteEquivQuery{

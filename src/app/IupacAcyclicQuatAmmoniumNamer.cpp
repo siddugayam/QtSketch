@@ -173,8 +173,15 @@ QString tryRewriteTrioQuatName(const QString &baseName, const QString &alkylPref
         return QStringLiteral("2-(tri") + alkylPrefix + QStringLiteral("azaniumyl)ethanoic acid");
     }
     static const QRegularExpression reLead(QStringLiteral("(?:^|[-(\\[])\\d+-$|^$|[(\\[]$"));
+    static const QRegularExpression reMultOpen(QStringLiteral("(?:di|tri|tetra|penta|hexa|hepta|octa|nona|deca|bis|tris|kis)$"));
     const int at = baseName.indexOf(target);
-    if (baseName.count(target) == 1 && reLead.match(baseName.left(at)).hasMatch()) {
+    std::vector<bool> multStack;
+    for (int i = 0; i < at; ++i) {
+        if (baseName[i] == '(' || baseName[i] == '[' || baseName[i] == '{') multStack.push_back(reMultOpen.match(baseName.left(i)).hasMatch());
+        else if ((baseName[i] == ')' || baseName[i] == ']' || baseName[i] == '}') && !multStack.empty()) multStack.pop_back();
+    }
+    if (std::none_of(multStack.begin(), multStack.end(), [](bool v) { return v; }) &&
+        baseName.count(target) == 1 && reLead.match(baseName.left(at)).hasMatch()) {
         QString cationName = baseName;
         const bool alreadyParen = (at > 0 && baseName[at - 1] == '(' &&
                                    at + target.length() < baseName.length() &&

@@ -1,5 +1,6 @@
 #include "IupacCoreInternal.h"
 #include "IupacFusionNamer.h"
+#include "IupacSection4Namer.h"
 #include "NameAssembly.h"
 #include <algorithm>
 
@@ -320,8 +321,14 @@ RootlessOutcome iupacClassifyRootlessImpl(const RootlessClassifyQuery &q, IupacR
             if (!alkName1.isEmpty() && !alkName2.isEmpty() && allStereoOk) {
 
                 if (alkName1 == alkName2) {
-                    outRes = {true, "di" + alkName1 + " carbonate", ""};
-                    return RootlessOutcome::EarlyResult;
+                    const bool isSimple =
+                        iupacIsSimpleEsterHydrocarbylGroup(g, esterO_alk[0].second, esterO_alk[0].first, allSSSRRings, alkName1) &&
+                        iupacIsSimpleEsterHydrocarbylGroup(g, esterO_alk[1].second, esterO_alk[1].first, allSSSRRings, alkName2);
+                    const QString pfx = iupacFormatMultipliedEsterGroup(alkName1, 2, isSimple);
+                    if (!pfx.isEmpty()) {
+                        outRes = {true, pfx + " carbonate", ""};
+                        return RootlessOutcome::EarlyResult;
+                    }
                 } else {
                     const bool firstWins =
                         std::make_pair(alphabetizationKey(alkName1).toLower(), alkName1) <

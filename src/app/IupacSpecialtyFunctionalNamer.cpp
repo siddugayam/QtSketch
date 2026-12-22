@@ -222,13 +222,14 @@ bool specHasCleanNeutralOrNitroState(int mol, const Graph &g) {
     if (aIt < 0) return false;
     bool ok = true;
     int ah = 0;
-    while ((ah = indigoNext(aIt)) != 0) {
+    while ((ah = indigoNext(aIt)) > 0) {
         int rad = 0, chg = 0;
         if ((indigoGetRadicalElectrons(ah, &rad) == 1 && rad > 0) || indigoIsotope(ah) > 0 ||
             (indigoGetCharge(ah, &chg) == 1 && chg != 0 && !allowedNitro.count(indigoIndex(ah)))) ok = false;
         indigoFree(ah);
         if (!ok) break;
     }
+    if (ah < 0) ok = false;
     indigoFree(aIt);
     return ok;
 }

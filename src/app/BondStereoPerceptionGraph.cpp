@@ -86,6 +86,14 @@ static NodeKey nodePriorityKey(
     return {n.parentRank, -n.zScaled, 0, 0, 0, 0, 0};
 }
 
+static QChar invertCipAtomDesc(QChar d) {
+    if (d == QLatin1Char('R')) return QLatin1Char('S');
+    if (d == QLatin1Char('S')) return QLatin1Char('R');
+    if (d == QLatin1Char('r')) return QLatin1Char('s');
+    if (d == QLatin1Char('s')) return QLatin1Char('r');
+    return d;
+}
+
 static SphereNode makeInitialSphereNode(
     const CipMolGraph &cg,
     int rootDense,
@@ -125,10 +133,7 @@ static SphereNode makeInitialSphereNode(
             auto ait = opts.atomCip->find(ligandDense);
             if (ait != opts.atomCip->end()) {
                 QChar d = ait->second;
-                if (opts.invertChirality) {
-                    if (d == QLatin1Char('R')) d = QLatin1Char('S');
-                    else if (d == QLatin1Char('S')) d = QLatin1Char('R');
-                }
+                if (opts.invertChirality) d = invertCipAtomDesc(d);
                 const bool isChiralRS = (d == QLatin1Char('R') || d == QLatin1Char('S'));
                 if (isChiralRS) {
                     node.inheritedRef = d;
@@ -271,10 +276,7 @@ static void expandSphereNode(
                 auto aIt = opts.atomCip->find(v);
                 if (aIt != opts.atomCip->end()) {
                     QChar d = aIt->second;
-                    if (opts.invertChirality) {
-                        if (d == QLatin1Char('R')) d = QLatin1Char('S');
-                        else if (d == QLatin1Char('S')) d = QLatin1Char('R');
-                    }
+                    if (opts.invertChirality) d = invertCipAtomDesc(d);
                     const bool isChiralRS = (d == QLatin1Char('R') || d == QLatin1Char('S'));
                     if (isChiralRS) {
                         if (ch.inheritedRef.isNull()) {
