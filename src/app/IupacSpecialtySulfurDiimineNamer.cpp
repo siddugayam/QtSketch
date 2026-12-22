@@ -44,6 +44,35 @@ static QStringList tokenizeLeadPrefixes(const QString &prefixSpan) {
     return tokens;
 }
 
+QString specMergeLeadAndNSubsBeforeTail(const QString &leadSpan,
+                                        const QStringList &addedSubTokens,
+                                        const QString &parentTail) {
+    static const QRegularExpression reHydroTok(QStringLiteral(
+        "^\\d+[a-z]?(?:,\\d+[a-z]?)*-(?:di|tri|tetra|penta|hexa|hepta|octa|nona|deca|undeca|dodeca|tetradeca)?hydro$"));
+    static const QRegularExpression reIndHTok(QStringLiteral(
+        "^\\d+[a-z]?H(?:,\\d+[a-z]?H)*$"));
+    QStringList subTokens, nonDetachTokens;
+    for (const QString &tok : tokenizeLeadPrefixes(leadSpan)) {
+        if (reHydroTok.match(tok).hasMatch() || reIndHTok.match(tok).hasMatch()) {
+            nonDetachTokens.append(tok);
+        } else {
+            subTokens.append(tok);
+        }
+    }
+    subTokens.append(addedSubTokens);
+    std::sort(subTokens.begin(), subTokens.end(), [](const QString &a, const QString &b) {
+        const QString ka = tokAlphaKey(a);
+        const QString kb = tokAlphaKey(b);
+        return (ka != kb) ? (ka < kb) : (a < b);
+    });
+    QStringList finalTokens = subTokens;
+    finalTokens.append(nonDetachTokens);
+    if (finalTokens.isEmpty()) return parentTail;
+    const bool needSep = !parentTail.isEmpty() &&
+                         (parentTail[0].isDigit() || reIndHTok.match(finalTokens.back()).hasMatch());
+    return finalTokens.join('-') + (needSep ? QStringLiteral("-") : QString()) + parentTail;
+}
+
 bool tryNameSulfonimidamide(const SpecialtyNamerContext &ctx, IupacResult &outResult) {
     const Graph &g = ctx.g;
     if (ctx.mol < 0) return false;
@@ -163,23 +192,16 @@ bool tryNameSulfonimidamide(const SpecialtyNamerContext &ctx, IupacResult &outRe
     const auto tailMatch = reParentTail.match(baseStem);
     if (!tailMatch.hasMatch()) return false;
     const int splitPos = tailMatch.capturedStart(1);
-    QStringList allTokens = tokenizeLeadPrefixes(baseStem.left(splitPos));
     const QString parentTail = baseStem.mid(splitPos);
-
+    QStringList nSubTokens;
     for (const auto &kv : subToNLocs) {
         QStringList locs;
         for (const QString &l : kv.second) locs.append(l);
         const QString subTok = formatMultipliedSub(static_cast<int>(locs.size()), kv.first);
         if (subTok.isEmpty()) return false;
-        allTokens.append(locs.join(',') + QLatin1Char('-') + subTok);
+        nSubTokens.append(locs.join(',') + QLatin1Char('-') + subTok);
     }
-    std::sort(allTokens.begin(), allTokens.end(), [](const QString &a, const QString &b) {
-        const QString ka = tokAlphaKey(a);
-        const QString kb = tokAlphaKey(b);
-        return (ka != kb) ? (ka < kb) : (a < b);
-    });
-    const QString sep = (!parentTail.isEmpty() && parentTail[0].isDigit()) ? QStringLiteral("-") : QString();
-    const QString fullName = allTokens.join('-') + sep + parentTail;
+    const QString fullName = specMergeLeadAndNSubsBeforeTail(baseStem.left(splitPos), nSubTokens, parentTail);
     if (!hasBalancedDelimiters(fullName)) return false;
     outResult = {true, fullName, QString()};
     return true;

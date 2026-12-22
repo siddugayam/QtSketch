@@ -208,12 +208,15 @@ FunctionalGroupClassification iupacClassifyFunctionalGroupsImpl(const ClassifyFG
                       }
                   }
             } else if (carbonSulfonicAcid.count(i) && [&]() {
-                // Keep oxo-heterocycle ring-N-CH2-SO3H on the ring parent; nameRingAsSubstituent
-                // cannot format oxo-dihydropyrazole substituent stems without regressing FDA pins.
+                // Keep oxo/thioxo-heterocycle-attached -N(R)-CH2-SO3H (both endocyclic ring-N
+                // and exocyclic ring-C-N, e.g. 4-amino-1,2-dihydro-3H-1,2-diazol-3-one and
+                // 1H-pyridin-2-one where nameRingAsSubstituent omits added-H dihydro prefixes)
+                // on the heterocycle parent; oxo-carbocycles remain on SULFONIC_ACID.
                 for (int h : singleN) for (int nb : g.nodes[h].neighbors) {
                     if (nb == static_cast<int>(i) || !allSSSRNodesScan.count(nb)) continue;
-                    for (const auto &r : allSSSRRings) if (r.count(nb)) for (int rn : r) {
-                        for (size_t rk = 0; rk < g.nodes[rn].neighbors.size(); ++rk) {
+                    for (const auto &r : allSSSRRings) {
+                        if (!r.count(nb) || !std::any_of(r.begin(), r.end(), [&](int a) { return g.nodes[a].atomicNumber != 6; })) continue;
+                        for (int rn : r) for (size_t rk = 0; rk < g.nodes[rn].neighbors.size(); ++rk) {
                             const int rz = g.nodes[g.nodes[rn].neighbors[rk]].atomicNumber;
                             if (g.nodes[rn].bondOrders[rk] == 2 && (rz == 8 || rz == 16)) return false;
                         }

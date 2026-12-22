@@ -158,6 +158,7 @@ void selectWinningChainComponentForRingSub(const ChainWithRingSubQuery &q, Chain
                     comps.size() == 2 && comps[0].score == comps[1].score) {
                     auto tryMultMode = [&]() -> QString {
                         if (ensureStereoFn) ensureStereoFn();
+                        AtomLocantTrialGuard multLocTrial(mol);
                         std::set<int> allRingNodes;
                         for (const auto &r : allSSSRRings) allRingNodes.insert(r.begin(), r.end());
 
@@ -253,11 +254,13 @@ void selectWinningChainComponentForRingSub(const ChainWithRingSubQuery &q, Chain
 
                         std::set<int> localHandledStereo = handledBranchStereoIds ? *handledBranchStereoIds : std::set<int>();
                         std::set<std::pair<int, int>> localHandledBonds = handledBranchBonds ? *handledBranchBonds : std::set<std::pair<int, int>>();
-                        QString divRing = iupacNameMonocyclicRingAsDivalentSubstituentImpl(DivalentRingSubQuery{g, ringNodeSet, rAttach[0], link0, rAttach[1], link1, allSSSRRings, stereoByGraphId, &localHandledStereo, carbonSulfonamide, carbonSulfinamide, mol, branchBondStereo, &localHandledBonds});
+                        bool firstAttachLower = true;
+                        QString divRing = iupacNameMonocyclicRingAsDivalentSubstituentImpl(DivalentRingSubQuery{g, ringNodeSet, rAttach[0], link0, rAttach[1], link1, allSSSRRings, stereoByGraphId, &localHandledStereo, carbonSulfonamide, carbonSulfinamide, mol, branchBondStereo, &localHandledBonds, &firstAttachLower});
                         if (divRing.isEmpty()) return "";
 
                         QString halfNames[2];
                         int cLocs[2] = {-1, -1};
+                        std::map<int, int> halfNodeLocs[2];
                         for (int k = 0; k < 2; ++k) {
                             std::set<int> excl = ringNodeSet;
                             excl.insert(halfReach[1 - k].begin(), halfReach[1 - k].end());
@@ -307,6 +310,7 @@ void selectWinningChainComponentForRingSub(const ChainWithRingSubQuery &q, Chain
                             auto lit = nodeLocs.find(cAttach[k]);
                             if (lit == nodeLocs.end()) return "";
                             cLocs[k] = lit->second;
+                            halfNodeLocs[k] = nodeLocs;
                         }
                         if (halfNames[0] != halfNames[1] || cLocs[0] != cLocs[1]) return "";
                         for (const auto &kv : stereoByGraphId) if (!localHandledStereo.count(kv.first)) return "";
@@ -314,6 +318,21 @@ void selectWinningChainComponentForRingSub(const ChainWithRingSubQuery &q, Chain
 
                         if (handledBranchStereoIds) *handledBranchStereoIds = std::move(localHandledStereo);
                         if (handledBranchBonds) *handledBranchBonds = std::move(localHandledBonds);
+                        if (winningType != GroupType::ESTER) {
+                            const int unprimedK = firstAttachLower ? 0 : 1;
+                            const int primedK = 1 - unprimedK;
+                            for (const auto &kv : halfNodeLocs[unprimedK]) {
+                                if (kv.first >= 0 && kv.first < static_cast<int>(g.nodes.size()) && g.nodes[kv.first].indigoIdx >= 0) {
+                                    multLocTrial.trialMap[g.nodes[kv.first].indigoIdx] = QString::number(kv.second);
+                                }
+                            }
+                            for (const auto &kv : halfNodeLocs[primedK]) {
+                                if (kv.first >= 0 && kv.first < static_cast<int>(g.nodes.size()) && g.nodes[kv.first].indigoIdx >= 0) {
+                                    multLocTrial.trialMap[g.nodes[kv.first].indigoIdx] = QString::number(kv.second) + QLatin1Char('\'');
+                                }
+                            }
+                        }
+                        multLocTrial.commit();
                         const QString wrappedHalf = halfNames[0].contains('[') ? ("{" + halfNames[0] + "}")
                                                   : (halfNames[0].contains('(') ? ("[" + halfNames[0] + "]")
                                                                                 : ("(" + halfNames[0] + ")"));

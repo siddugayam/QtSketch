@@ -1,4 +1,5 @@
 #include "IupacCoreInternal.h"
+#include "IupacSection4Namer.h"
 #include "NameAssembly.h"
 #include <QRegularExpression>
 #include <algorithm>
@@ -55,6 +56,73 @@ static bool isUnsubstitutedRingSystemGroup(const Graph &g, int ar, int sO,
     return true;
 }
 
+} // namespace iupac_core
+
+bool iupacIsSimpleEsterHydrocarbylGroup(const Graph &g,
+                                        int ar,
+                                        int sO,
+                                        const std::vector<std::set<int>> &allSSSRRings,
+                                        const QString &groupName) {
+    if (isEntirelyBracketEnclosed(groupName) && groupName.front() != QLatin1Char('(')) return false;
+    const QString inner = (isEntirelyBracketEnclosed(groupName) && groupName.front() == QLatin1Char('('))
+        ? groupName.mid(1, groupName.size() - 2)
+        : groupName;
+    if (inner.contains(QLatin1Char('(')) || inner.contains(QLatin1Char(')')) ||
+        inner.contains(QLatin1Char('[')) || inner.contains(QLatin1Char(']')) ||
+        inner.contains(QLatin1Char('{')) || inner.contains(QLatin1Char('}')) ||
+        inner.contains(QLatin1Char(' '))) {
+        return false;
+    }
+    return iupac_core::isSimpleAcyclicHydrocarbylPrefix(inner) ||
+        (!inner.startsWith(QLatin1String("bi")) &&
+         !inner.startsWith(QLatin1String("ter")) &&
+         !inner.startsWith(QLatin1String("quater")) &&
+         !inner.startsWith(QLatin1String("spiro")) &&
+         !inner.startsWith(QLatin1String("dispiro")) &&
+         !inner.startsWith(QLatin1String("trispiro")) &&
+         iupac_core::isUnsubstitutedRingSystemGroup(g, ar, sO, allSSSRRings));
+}
+
+QString iupacFormatMultipliedEsterGroup(const QString &base, int cnt, bool isSimple) {
+    if (cnt <= 1) return base;
+    const bool hasPunctOrDigit = base.contains(QLatin1Char('(')) || base.contains(QLatin1Char('[')) ||
+                                 base.contains(QLatin1Char('{')) || base.contains(QLatin1Char('-')) ||
+                                 base.contains(QLatin1Char(',')) ||
+                                 std::any_of(base.begin(), base.end(), [](QChar ch) { return ch.isDigit(); });
+    const bool needsEnclosure = !isSimple || hasPunctOrDigit;
+    const QString mp = multiPrefix(cnt);
+    const QString mult = isSimple ? mp
+                       : (cnt == 2) ? QStringLiteral("bis")
+                       : (cnt == 3) ? QStringLiteral("tris")
+                                    : (mp.isEmpty() ? QString() : (mp + QStringLiteral("kis")));
+    if (mult.isEmpty()) return QString();
+    QString body = base;
+    if (needsEnclosure && !isEntirelyBracketEnclosed(base)) {
+        int topRank = 0, depth = 0;
+        for (int i = 0; i < base.size(); ++i) {
+            const QChar c = base[i];
+            if (c == QLatin1Char('{') && i > 0 && base[i - 1] == QLatin1Char('^')) {
+                while (i < base.size() && base[i] != QLatin1Char('}')) ++i;
+                continue;
+            }
+            if (c == QLatin1Char('(') || c == QLatin1Char('[') || c == QLatin1Char('{')) {
+                if (depth == 0) {
+                    topRank = std::max(topRank, c == QLatin1Char('{') ? 3 : (c == QLatin1Char('[') ? 2 : 1));
+                }
+                ++depth;
+            } else if (c == QLatin1Char(')') || c == QLatin1Char(']') || c == QLatin1Char('}')) {
+                depth = std::max(0, depth - 1);
+            }
+        }
+        if (topRank == 2) body = QLatin1Char('{') + base + QLatin1Char('}');
+        else if (topRank == 1) body = QLatin1Char('[') + base + QLatin1Char(']');
+        else body = QLatin1Char('(') + base + QLatin1Char(')');
+    }
+    return mult + body;
+}
+
+namespace iupac_core {
+
 QString iupacFormatMultiEsterAlkylPrefixImpl(const MultiEsterPrefixQuery &q)
 {
     const auto &pEsters = q.pEsters;
@@ -78,70 +146,15 @@ QString iupacFormatMultiEsterAlkylPrefixImpl(const MultiEsterPrefixQuery &q)
         int sO = itOx->second;
         QString an = iupacNameEsterOAlkylGroupImpl(EsterOAlkylQuery{g, ar, sO, allSSSRRings, {}, indigoToGraphIdx, mol, stereoByGraphId, handledBranchStereoIds, branchBondStereo, handledBranchBonds});
         if (an.isEmpty()) return QString();
-        bool isSimple = false;
-        if (!(isEntirelyBracketEnclosed(an) && an.front() != QLatin1Char('('))) {
-            const QString inner = (isEntirelyBracketEnclosed(an) && an.front() == QLatin1Char('('))
-                ? an.mid(1, an.size() - 2)
-                : an;
-            if (!inner.contains(QLatin1Char('(')) && !inner.contains(QLatin1Char(')')) &&
-                !inner.contains(QLatin1Char('[')) && !inner.contains(QLatin1Char(']')) &&
-                !inner.contains(QLatin1Char('{')) && !inner.contains(QLatin1Char('}')) &&
-                !inner.contains(QLatin1Char(' '))) {
-                isSimple = isSimpleAcyclicHydrocarbylPrefix(inner) ||
-                    (!inner.startsWith(QLatin1String("bi")) &&
-                     !inner.startsWith(QLatin1String("ter")) &&
-                     !inner.startsWith(QLatin1String("quater")) &&
-                     !inner.startsWith(QLatin1String("spiro")) &&
-                     !inner.startsWith(QLatin1String("dispiro")) &&
-                     !inner.startsWith(QLatin1String("trispiro")) &&
-                     isUnsubstitutedRingSystemGroup(g, ar, sO, allSSSRRings));
-            }
-        }
+        const bool isSimple = iupacIsSimpleEsterHydrocarbylGroup(g, ar, sO, allSSSRRings, an);
         isSimpleByBase[an] = isSimpleByBase.count(an) ? (isSimpleByBase[an] && isSimple) : isSimple;
         counts[an]++;
     }
     std::vector<std::pair<QString, QString>> parts; // (sortKey, formattedPiece)
     for (const auto &kv : counts) {
         const QString &base = kv.first;
-        int cnt = kv.second;
-        QString piece = base;
-        if (cnt > 1) {
-            const bool isSimple = isSimpleByBase[base];
-            const bool hasPunctOrDigit = base.contains(QLatin1Char('(')) || base.contains(QLatin1Char('[')) ||
-                                         base.contains(QLatin1Char('{')) || base.contains(QLatin1Char('-')) ||
-                                         base.contains(QLatin1Char(',')) ||
-                                         std::any_of(base.begin(), base.end(), [](QChar ch) { return ch.isDigit(); });
-            const bool needsEnclosure = !isSimple || hasPunctOrDigit;
-            const QString mp = multiPrefix(cnt);
-            const QString mult = isSimple ? mp
-                               : (cnt == 2) ? QStringLiteral("bis")
-                               : (cnt == 3) ? QStringLiteral("tris")
-                                            : (mp.isEmpty() ? QString() : (mp + QStringLiteral("kis")));
-            if (mult.isEmpty()) return QString();
-            QString body = base;
-            if (needsEnclosure && !isEntirelyBracketEnclosed(base)) {
-                int topRank = 0, depth = 0;
-                for (int i = 0; i < base.size(); ++i) {
-                    const QChar c = base[i];
-                    if (c == QLatin1Char('{') && i > 0 && base[i - 1] == QLatin1Char('^')) {
-                        while (i < base.size() && base[i] != QLatin1Char('}')) ++i;
-                        continue;
-                    }
-                    if (c == QLatin1Char('(') || c == QLatin1Char('[') || c == QLatin1Char('{')) {
-                        if (depth == 0) {
-                            topRank = std::max(topRank, c == QLatin1Char('{') ? 3 : (c == QLatin1Char('[') ? 2 : 1));
-                        }
-                        ++depth;
-                    } else if (c == QLatin1Char(')') || c == QLatin1Char(']') || c == QLatin1Char('}')) {
-                        depth = std::max(0, depth - 1);
-                    }
-                }
-                if (topRank == 2) body = QLatin1Char('{') + base + QLatin1Char('}');
-                else if (topRank == 1) body = QLatin1Char('[') + base + QLatin1Char(']');
-                else body = QLatin1Char('(') + base + QLatin1Char(')');
-            }
-            piece = mult + body;
-        }
+        const QString piece = iupacFormatMultipliedEsterGroup(base, kv.second, isSimpleByBase[base]);
+        if (piece.isEmpty()) return QString();
         parts.push_back({alphabetizationKey(base).toLower(), piece});
     }
     std::sort(parts.begin(), parts.end(), [](const auto &a, const auto &b) {

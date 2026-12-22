@@ -1,5 +1,6 @@
 #include "IupacNamer.h"
 #include "IupacSpecialtyFunctionalNamer.h"
+#include "IupacSpecialtyInternal.h"
 #include "IupacOniumSaltNamer.h"
 #include "GraphTypes.h"
 #include "NameAssembly.h"
@@ -20408,7 +20409,7 @@ int main() {
             {"P1_m05 TETRAKIS_PYR", "CC(F)c1c(C(C)F)c[n+](CCc2ccc(N)cc2)c(C(C)F)c1C(C)F",
              "4-[2-(2,3,4,5-tetrakis(1-fluoroethyl)pyridin-1-ium-1-yl)ethyl]aniline"},
             {"P1_m06 OXEPINE_TRIFURO", "O1C2=C(C=CO2)C2=C(C=CO2)C2=C1C=CO2", "trifuro[b,d,f]oxepine"},
-            {"P1_m08 BRANCH_ORDER", "C1=COC2=C1C1=C(C=CS1)C1=C(C=CS1)N2", "7H-furo[2,3-b]dithieno[2,3-d,2,3-f]azepine"},
+            {"P1_m08 BRANCH_ORDER", "C1=COC2=C1C1=C(C=CS1)C1=C(C=CS1)N2", "7H-furo[2,3-b]dithieno[2,3-d:2',3'-f]azepine"},
             {"P1_m09 LINEAR_N4_EXTRA", "Oc1cccc2nc3nc4cc(C(=O)O)c(C(=O)O)cc4nc3nc12",
              "1-hydroxybenzo[b]benzo[2',3':5,6]pyrazino[2,3-e]pyrazine-5,6-dicarboxylic acid"},
             {"P1_m11 IMINIUM_6RING", "OCC1=[N+](C)CC(C2CCCN2)CC1",
@@ -20481,6 +20482,17 @@ int main() {
             {"F10_02 PHOSPHONO_SULFINIC", "O=P(O)(O)CS(=O)O", "phosphonomethanesulfinic acid"},
             {"F10_02 PH_PHOSPHONO_SULFONIC", "O=P(O)(O)C(c1ccccc1)S(=O)(=O)O", "phenylphosphonomethanesulfonic acid"},
             {"F10_02 PH_PHOSPHONO_SULFINIC", "O=P(O)(O)C(c1ccccc1)S(=O)O", "phenylphosphonomethanesulfinic acid"},
+            {"F11_01 SULFONYL_EZ_UNPOLLUTED", "O=C(O)[C@H](F)CS(=O)(=O)C/C=C/C", "(2S)-3-[(2E)-but-2-en-1-yl]sulfonyl-2-fluoropropanoic acid"},
+            {"F11_03 OXO_CARBOCYCLE_SULFONIC", "OS(=O)(=O)CNC1CCC(=O)CC1", "[(4-oxocyclohexyl)amino]methanesulfonic acid"},
+            {"F11_03 OXO_PYRIDONE_RING_PARENT", "OS(=O)(=O)CNc1ccc(=O)[nH]c1", "5-[(sulfomethyl)amino]-1H-pyridin-2-one"},
+            {"F11_04 PYR_DISULFANYL", "Sc1cccc(S)[n+]1CCc1ccc(N)cc1", "4-[2-(2,6-disulfanylpyridin-1-ium-1-yl)ethyl]aniline"},
+            {"F11_05 ONIUM_PROXY_CIP_3R_A", "CN(C)c1cccc(N(C)C)[n+]1[C@H](Cl)CCc1ccc(N)cc1", "4-[(3R)-3-chloro-3-(2,6-bis(dimethylamino)pyridin-1-ium-1-yl)propyl]aniline"},
+            {"F11_05 ONIUM_PROXY_CIP_3R_B", "Nc1ccc(CC[C@@H](Cl)[n+]2c(N(C)C)cccc2N(C)C)cc1", "4-[(3R)-3-chloro-3-(2,6-bis(dimethylamino)pyridin-1-ium-1-yl)propyl]aniline"},
+            {"F11_06 PHOSPHORO_DI_ALLYL", "C=CCOP(=O)(F)OCC=C", "di(prop-2-en-1-yl) phosphorofluoridate"},
+            {"F11_06 PHOSPHORO_DI_NAPH2", "O=P(F)(Oc1ccc2ccccc2c1)Oc1ccc2ccccc2c1", "di(naphthalen-2-yl) phosphorofluoridate"},
+            {"F11_06 PHOSPHORO_BIS_SQBRACK", "Clc1ccc(CCOP(=O)(F)OCCc2ccc(Cl)cc2)cc1", "bis[2-(4-chlorophenyl)ethyl] phosphorofluoridate"},
+            {"F11_07 IMIDATE_DIHYDRO_ORDER", "COC(=NC)c1ccc2CCCc2c1", "methyl N-methyl-1,2-dihydroindene-6-carboximidate"},
+            {"F11_07 IMIDATE_1H_ORDER", "COC(=NC)c1ccc2C=CCc2c1", "methyl N-methyl-1H-indene-6-carboximidate"},
         };
         for (const auto &c : posCases) {
             int m = indigoLoadMoleculeFromString(c.smiles);
@@ -20516,6 +20528,7 @@ int main() {
             {"F9_01 CHARGED_ISO_DEP_STEREO_REJ", "C[N+](C)(C)C[C@H](O)C[C@H](Cl)[37Cl]"},
             {"F9_01 DEUT_TBUT_ISO_DEP_STEREO_REJ", "O[C@H](C)C[C@H](C(C)(C)C)C(C([2H])([2H])[2H])(C([2H])([2H])[2H])C([2H])([2H])[2H]"},
             {"F10_03 DEUT_ETHANE_1112_REJ", "[2H]C([2H])([2H])C[2H]"},
+            {"F11_05 ONIUM_PROXY_CIP_FLIP_REJ", "CN(C)c1cccc(N(C)C)[n+]1[C@H](Cl)CCc1cc(F)ccc1N"},
         };
         for (const auto &c : rejCases) {
             int m = indigoLoadMoleculeFromString(c.smiles);
@@ -20620,6 +20633,9 @@ int main() {
                 {"F6_08 VB_POLY_LOC", "N#CC12C(Cl)CC3CCC1(Br)CCC3CC2F", "7-bromo-2-chloro-12-fluorotricyclo[5.5.0.0^{4,10}]dodecane-1-carbonitrile", 12},
                 {"F8_05 ADAMANTANE_LOC", "C12CC3CC(C1)CC(C2)C3", "adamantane", 10},
                 {"F9_03 NLOC_EZ_REV_LOC", "C/C=C\\CNCC(NCc1ccc2ccccc2c1)CNC/C=C/C", "N^{1}-[(2E)-but-2-en-1-yl]-N^{3}-[(2Z)-but-2-en-1-yl]-N^{2}-(naphthalen-2-ylmethyl)propane-1,2,3-triamine", 3},
+                {"F11_02 MULT_PHENYLENE_LOC", "OC(=O)Cc1ccc(CC(=O)O)cc1", "2,2'-(benzene-1,4-diyl)bis(ethanoic acid)", 4},
+                {"F11_02 MULT_ASYM_CL_LOC", "OC(=O)Cc1cc(Cl)ccc1CC(=O)O", "2,2'-(4-chlorobenzene-1,2-diyl)bis(ethanoic acid)", 4},
+                {"F11_02 MULT_ESTER_UNPRIMED_LOC", "CCC(=O)Oc1ccc(OC(=O)CC)cc1", "benzene-1,4-diyl bis(propanoate)", 6},
             };
             for (const auto &c : locCases) {
                 int m = indigoLoadMoleculeFromString(c.smiles);
@@ -20655,6 +20671,14 @@ int main() {
                     idsOk = (locs.size() == 10 && vals == std::set<QString>{"1", "2", "3", "4", "5", "6", "7", "8", "9", "10"});
                 } else if (lbl == "F9_03 NLOC_EZ_REV_LOC") {
                     idsOk = locs[19] == "1" && locs[6] == "2" && locs[5] == "3";
+                } else if (lbl == "F11_02 MULT_PHENYLENE_LOC") {
+                    idsOk = (std::set<QString>{locs[1], locs[9]} == std::set<QString>{"1", "1'"}) &&
+                            (std::set<QString>{locs[3], locs[8]} == std::set<QString>{"2", "2'"});
+                } else if (lbl == "F11_02 MULT_ASYM_CL_LOC") {
+                    idsOk = (locs[12] == "1" && locs[11] == "2" && locs[1] == "1'" && locs[3] == "2'");
+                } else if (lbl == "F11_02 MULT_ESTER_UNPRIMED_LOC") {
+                    idsOk = (locs[2] == "1" && locs[1] == "2" && locs[0] == "3" &&
+                             locs[10] == "1" && locs[12] == "2" && locs[13] == "3");
                 }
                 if (r.success && r.name == QString::fromUtf8(c.exp) && locs.size() >= c.minSize && idsOk) {
                     std::cout << "[PASS] PR25_2PASS " << c.label << " size=" << locs.size() << "\n";
@@ -20665,6 +20689,22 @@ int main() {
                               << " name='" << r.name.toStdString() << "'\n";
                     failed++;
                 }
+            }
+        }
+        // F11_07: direct unit check for specMergeLeadAndNSubsBeforeTail ordering hydro and indicated-H before tail
+        {
+            const QString merged = specialty_internal::specMergeLeadAndNSubsBeforeTail(
+                QStringLiteral("4-chloro-2,3-dihydro-1H-"),
+                {QStringLiteral("N-methyl")},
+                QStringLiteral("indene-5-sulfonimidamide"));
+            const QString expected = QStringLiteral("4-chloro-N-methyl-2,3-dihydro-1H-indene-5-sulfonimidamide");
+            if (merged == expected) {
+                std::cout << "[PASS] PR25_2PASS F11_07 SPEC_MERGE_HYDRO_INDH\n";
+                passed++;
+            } else {
+                std::cout << "[FAIL] PR25_2PASS F11_07 SPEC_MERGE_HYDRO_INDH: got '"
+                          << merged.toStdString() << "' expected '" << expected.toStdString() << "'\n";
+                failed++;
             }
         }
         // P1_M02: 6-ring fused orientation (separate axis bisection from main-row membership)

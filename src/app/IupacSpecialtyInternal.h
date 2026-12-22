@@ -2,6 +2,7 @@
 
 #include "IupacSpecialtyFunctionalNamer.h"
 #include <QString>
+#include <QStringList>
 #include <set>
 #include <vector>
 
@@ -19,6 +20,9 @@ QString unwrapEsterLeadWord(const QString &rawTok);
 QString mergeImidicNSubBeforeTail(const QString &baseStem,
                                   const QString &nSubName,
                                   const QString &tailRegex);
+QString specMergeLeadAndNSubsBeforeTail(const QString &leadSpan,
+                                        const QStringList &addedSubTokens,
+                                        const QString &parentTail);
 bool nodeInRings(int idx, const std::vector<std::set<int>> &rings);
 bool collectCHalogenBranch(const Graph &g,
                            int startC,

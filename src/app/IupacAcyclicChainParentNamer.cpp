@@ -476,8 +476,6 @@ QString iupacNameAcyclicChainParentImpl(const AcyclicChainParentQuery &q)
     QChar checkC;
     for (QChar ch : sfx) if (ch.isLetter()) { checkC = ch; break; }
     if (!isVowel(checkC)) stem += "e";
-    if (handledBranchStereoIds) handledBranchStereoIds->insert(bestSig.handledStereoIds.begin(), bestSig.handledStereoIds.end());
-    if (handledBranchBonds) handledBranchBonds->insert(bestSig.handledBondIds.begin(), bestSig.handledBondIds.end());
 
     QString stereoPfx;
     if (!stereoByGraphId.empty() || !branchBondStereo.empty()) {
@@ -491,7 +489,6 @@ QString iupacNameAcyclicChainParentImpl(const AcyclicChainParentQuery &q)
             if (bIt != branchBondStereo.end() && !bestSig.handledBondIds.count(bKey)) {
                 parentStereoMap[u] = bIt->second;
                 bestSig.handledBondIds.insert(bKey);
-                if (handledBranchBonds) handledBranchBonds->insert(bKey);
             }
         }
         // Exocyclic double bonds (e.g. C=ring ylidene) attached directly to a
@@ -508,7 +505,6 @@ QString iupacNameAcyclicChainParentImpl(const AcyclicChainParentQuery &q)
                     if (bIt != branchBondStereo.end() && !bestSig.handledBondIds.count(bKey)) {
                         parentStereoMap[u] = bIt->second;
                         bestSig.handledBondIds.insert(bKey);
-                        if (handledBranchBonds) handledBranchBonds->insert(bKey);
                         break;
                     }
                 }
@@ -521,6 +517,8 @@ QString iupacNameAcyclicChainParentImpl(const AcyclicChainParentQuery &q)
         if (handledBranchStereoIds) for (const auto &kv : stereoByGraphId) if (nodeLocantMap.count(kv.first)) handledBranchStereoIds->insert(kv.first);
         stereoPfx = sRes.prefix;
     }
+    if (handledBranchStereoIds) handledBranchStereoIds->insert(bestSig.handledStereoIds.begin(), bestSig.handledStereoIds.end());
+    if (handledBranchBonds) handledBranchBonds->insert(bestSig.handledBondIds.begin(), bestSig.handledBondIds.end());
 
     if (outNodeLocants) {
         outNodeLocants->clear();

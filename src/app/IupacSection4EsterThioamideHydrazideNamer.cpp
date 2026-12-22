@@ -192,9 +192,10 @@ bool tryNameSection4AlkylPhosphateOrSulfate(const Section4Env &env, IupacResult 
                                        : QStringLiteral("iodidate");
     QString prefixPart;
     if (a1 == a2) {
-        const bool needsBis = a1.contains('(') || a1.contains('[') || a1.contains('-') ||
-                              std::any_of(a1.begin(), a1.end(), [](QChar c) { return c.isDigit(); });
-        prefixPart = needsBis ? QString("bis(%1)").arg(a1) : QString("di%1").arg(a1);
+        const bool isSimple = iupacIsSimpleEsterHydrocarbylGroup(g, alkRoots[0], esterOs[0], esterSSSRRings, a1) &&
+                              iupacIsSimpleEsterHydrocarbylGroup(g, alkRoots[1], esterOs[1], esterSSSRRings, a2);
+        prefixPart = iupacFormatMultipliedEsterGroup(a1, 2, isSimple);
+        if (prefixPart.isEmpty()) return false;
     } else {
         const QString key1 = alphabetizationKey(a1).toLower();
         const QString key2 = alphabetizationKey(a2).toLower();

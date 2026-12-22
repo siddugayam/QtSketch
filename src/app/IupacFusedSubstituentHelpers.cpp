@@ -357,7 +357,7 @@ QString iupacNameSubstitutedPyridiniumCut(const PyridiniumCutQuery &q) {
             static const std::set<QString> kSimpleFixed = {
                 "fluoro", "chloro", "bromo", "iodo", "hydroxy", "amino", "nitro", "nitroso", "azido",
                 "cyano", "isocyano", "carboxy", "sulfo", "sulfino", "phosphono", "arsono", "stibono",
-                "borono", "imino", "oxo", "selanyl", "tellanyl", "carbamoyl", "carbamothioyl",
+                "borono", "imino", "oxo", "sulfanyl", "selanyl", "tellanyl", "carbamoyl", "carbamothioyl",
                 "carbamimidoyl", "sulfamoyl", "sulfinamoyl", "hydrazinyl", "hydrazinylidene",
                 "sulfanylidene", "methylidene", "ethenyl", "ethynyl", "phenyl", "methoxy", "ethoxy",
                 "propoxy", "butoxy", "phenoxy", "cyanato", "thiocyanato", "selenocyanato",

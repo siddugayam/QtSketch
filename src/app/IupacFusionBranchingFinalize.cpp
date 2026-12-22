@@ -40,10 +40,29 @@ std::vector<RingSystemNameResult> nameBranchingFusionImpl(const FusionChainQuery
                         contents.append(locant);
                     }
                 }
-                std::sort(contents.begin(), contents.end());
-                QString combinedLocant = (level == 1)
-                    ? ("[" + contents.join(",") + "]")
-                    : ("[" + contents.join(":") + "]");
+                QString combinedLocant;
+                const bool hasCompleteFirstOrderLocs = (level == 1) &&
+                    std::all_of(contents.begin(), contents.end(), [](const QString &s) { return s.indexOf('-') > 0; });
+                if (hasCompleteFirstOrderLocs) {
+                    std::sort(contents.begin(), contents.end(), [](const QString &a, const QString &b) {
+                        const QString la = a.mid(a.indexOf('-') + 1);
+                        const QString lb = b.mid(b.indexOf('-') + 1);
+                        return (la != lb) ? (la < lb) : (a < b);
+                    });
+                    for (int ci = 1; ci < contents.size(); ++ci) {
+                        const int dashIdx = contents[ci].indexOf('-');
+                        const QString primes(ci, QLatin1Char('\''));
+                        QStringList parts = contents[ci].left(dashIdx).split(',');
+                        for (QString &pt : parts) pt += primes;
+                        contents[ci] = parts.join(',') + contents[ci].mid(dashIdx);
+                    }
+                    combinedLocant = "[" + contents.join(":") + "]";
+                } else {
+                    std::sort(contents.begin(), contents.end());
+                    combinedLocant = (level == 1)
+                        ? ("[" + contents.join(",") + "]")
+                        : ("[" + contents.join(":") + "]");
+                }
                 levelParts.append(multiPrefix(static_cast<int>(comps.size())) + prefix + combinedLocant);
             }
         }

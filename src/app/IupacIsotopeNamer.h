@@ -2,6 +2,8 @@
 
 #include <QString>
 #include <cstddef>
+#include <map>
+#include <set>
 #include <tuple>
 #include <vector>
 
@@ -17,3 +19,8 @@ QString tryFormatDeuteratedSubstituentName(
     const std::vector<std::tuple<int, int, int>> &dAtoms,
     const QString &baseName);
 bool iupacIsotopeStrippingPreservesStereo(int origMol, int strippedSameIdxMol);
+bool iupacRemoveAtomsAndVerifySurvivingStereo(int origMol,
+                                              int cloneMol,
+                                              const std::map<int, int> &srcToClonePre,
+                                              const std::set<int> &remHeavySrc,
+                                              const std::vector<int> &atomsToRemove);

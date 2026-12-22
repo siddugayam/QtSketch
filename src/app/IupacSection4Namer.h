@@ -92,6 +92,12 @@ QString iupacWrapCompoundSuffix(const QString &name, const QString &suffix);
 bool iupacIsNitrosoNitrogen(int nNode, int fromCarbon, const Graph &g);
 bool iupacIsEntirelyBracketEnclosed(const QString &s);
 bool iupacIsSingleEnclosed(const QString &s);
+bool iupacIsSimpleEsterHydrocarbylGroup(const Graph &g,
+                                        int ar,
+                                        int sO,
+                                        const std::vector<std::set<int>> &allSSSRRings,
+                                        const QString &groupName);
+QString iupacFormatMultipliedEsterGroup(const QString &base, int cnt, bool isSimple);
 QString iupacFormatMultipliedComplexOrSimpleSub(int count, const QString &name);
 int iupacStereoDescriptorRank(QChar ch);
 QString iupacNameSection4ChainParent(const Section4ChainParentQuery &q);

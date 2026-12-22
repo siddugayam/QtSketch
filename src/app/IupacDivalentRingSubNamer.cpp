@@ -345,6 +345,14 @@ QString iupacNameMonocyclicRingAsDivalentSubstituentImpl(const DivalentRingSubQu
             return false;
         });
     const DivScore &best = *bestIt;
+    if (q.outFirstAttachHasLowerLocant) {
+        int bLoc1 = 0, bLoc2 = 0;
+        for (int i = 0; i < ringSize; ++i) {
+            if (best.ringChain[i] == attach1) bLoc1 = i + 1;
+            if (best.ringChain[i] == attach2) bLoc2 = i + 1;
+        }
+        *q.outFirstAttachHasLowerLocant = (bLoc1 <= bLoc2);
+    }
     if (handledBranchStereoIds) handledBranchStereoIds->insert(best.handledStereo.begin(), best.handledStereo.end());
     if (handledBranchBonds) handledBranchBonds->insert(best.handledBonds.begin(), best.handledBonds.end());
 

@@ -264,6 +264,7 @@ struct DivalentRingSubQuery {
     int mol;
     const std::map<std::pair<int, int>, QChar> &branchBondStereo;
     std::set<std::pair<int, int>> *handledBranchBonds;
+    bool *outFirstAttachHasLowerLocant = nullptr;
 };
 
 struct ChainWithRingSubQuery {

@@ -40,42 +40,6 @@ QString unwrapEsterLeadWord(const QString &rawTok) {
     return normalizeSubstituentEnclosure(tok);
 }
 
-QString tokAlphaKey(const QString &tok) {
-    QString s = tok;
-    static const QRegularExpression reLeadLoc(QStringLiteral("^((?:\\d+[a-z]?|N'?)(?:,(?:\\d+[a-z]?|N'?))*)-"));
-    const auto lm = reLeadLoc.match(s);
-    bool multiLoc = false;
-    if (lm.hasMatch()) {
-        multiLoc = lm.captured(1).contains(',');
-        s = s.mid(lm.capturedLength());
-    }
-    if (multiLoc) {
-        static const QRegularExpression reMult(QStringLiteral("^(?:bis|tris|tetrakis|di|tri|tetra|penta|hexa)"));
-        const auto mm = reMult.match(s);
-        if (mm.hasMatch() && mm.capturedLength() < s.length()) s = s.mid(mm.capturedLength());
-    }
-    return cleanAlphaKey(s);
-}
-
-QStringList tokenizeLeadPrefixes(const QString &prefixSpan) {
-    QString span = prefixSpan;
-    while (span.endsWith('-')) span.chop(1);
-    QStringList tokens;
-    int start = 0, depth = 0;
-    for (int i = 0; i < span.length(); ++i) {
-        const QChar c = span[i];
-        if (c == '(' || c == '[' || c == '{') depth++;
-        else if (c == ')' || c == ']' || c == '}') depth = std::max(0, depth - 1);
-        else if (c == '-' && depth == 0 && i > start &&
-                 (span[i - 1].isLetter() || span[i - 1] == ')' || span[i - 1] == ']' || span[i - 1] == '}')) {
-            tokens.append(span.mid(start, i - start));
-            start = i + 1;
-        }
-    }
-    if (start < span.length()) tokens.append(span.mid(start));
-    return tokens;
-}
-
 bool collectGeneralDisjointCore(const Graph &g,
                                 int startNode,
                                 int attachS,
@@ -156,16 +120,8 @@ QString buildSulfonimidicParentStem(const SpecialtyNamerContext &ctx,
     const auto tailMatch = reParentTail.match(baseStem);
     if (!tailMatch.hasMatch()) return QString();
     const int splitPos = tailMatch.capturedStart(1);
-    QStringList allTokens = tokenizeLeadPrefixes(baseStem.left(splitPos));
-    const QString parentTail = baseStem.mid(splitPos);
-    allTokens.append(QStringLiteral("N-") + wrapIfComplex(nSubName));
-    std::sort(allTokens.begin(), allTokens.end(), [](const QString &a, const QString &b) {
-        const QString ka = tokAlphaKey(a);
-        const QString kb = tokAlphaKey(b);
-        return (ka != kb) ? (ka < kb) : (a < b);
-    });
-    const QString sep = (!parentTail.isEmpty() && parentTail[0].isDigit()) ? QStringLiteral("-") : QString();
-    return allTokens.join('-') + sep + parentTail;
+    return specMergeLeadAndNSubsBeforeTail(
+        baseStem.left(splitPos), QStringList{QStringLiteral("N-") + wrapIfComplex(nSubName)}, baseStem.mid(splitPos));
 }
 
 QString formatSulfamoylNPrefix(const std::vector<QString> &nSubs) {

@@ -113,39 +113,6 @@ QString extractMonoCarboxylicStem(const QString &acid) {
     return (isCarb || isOic) ? acid.left(acid.length() - 5) : QString();
 }
 
-QString tokAlphaKey(const QString &tok) {
-    QString s = tok;
-    static const QRegularExpression reLeadLoc(QStringLiteral("^((?:\\d+[a-z]?|N'?)(?:,(?:\\d+[a-z]?|N'?))*)-"));
-    const auto lm = reLeadLoc.match(s);
-    const bool multiLoc = lm.hasMatch() && lm.captured(1).contains(',');
-    if (lm.hasMatch()) s = s.mid(lm.capturedLength());
-    if (multiLoc) {
-        static const QRegularExpression reMult(QStringLiteral("^(?:bis|tris|tetrakis|di|tri|tetra|penta|hexa)"));
-        const auto mm = reMult.match(s);
-        if (mm.hasMatch() && mm.capturedLength() < s.length()) s = s.mid(mm.capturedLength());
-    }
-    return cleanAlphaKey(s);
-}
-
-QStringList tokenizeLeadPrefixes(const QString &prefixSpan) {
-    QString span = prefixSpan;
-    while (span.endsWith('-')) span.chop(1);
-    QStringList tokens;
-    int start = 0, depth = 0;
-    for (int i = 0; i < span.length(); ++i) {
-        const QChar c = span[i];
-        if (c == '(' || c == '[' || c == '{') depth++;
-        else if (c == ')' || c == ']' || c == '}') depth = std::max(0, depth - 1);
-        else if (c == '-' && depth == 0 && i > start &&
-                 (span[i - 1].isLetter() || span[i - 1] == ')' || span[i - 1] == ']' || span[i - 1] == '}')) {
-            tokens.append(span.mid(start, i - start));
-            start = i + 1;
-        }
-    }
-    if (start < span.length()) tokens.append(span.mid(start));
-    return tokens;
-}
-
 bool tryNamePhosphorodihalidateOrHalidothioate(const SpecialtyNamerContext &ctx, IupacResult &outResult) {
     const Graph &g = ctx.g;
     int pNode = -1, dblNode = -1, dblZ = 0;
@@ -315,17 +282,11 @@ bool tryNameAchiralSulfinimidamide(const SpecialtyNamerContext &ctx, IupacResult
     const auto m = reTail.match(baseStem);
     if (!m.hasMatch()) return false;
     const int splitPos = m.capturedStart(1);
-    QStringList tokens = tokenizeLeadPrefixes(baseStem.left(splitPos));
     const QString mul = formatMultipliedSub(2, sIm);
     if (mul.isEmpty()) return false;
-    tokens.append(QStringLiteral("N,N'-") + mul);
-    std::sort(tokens.begin(), tokens.end(), [](const QString &a, const QString &b) {
-        const QString ka = tokAlphaKey(a), kb = tokAlphaKey(b);
-        return (ka != kb) ? (ka < kb) : (a < b);
-    });
-    const QString tail = baseStem.mid(splitPos);
-    const QString sep = (!tail.isEmpty() && tail[0].isDigit()) ? QStringLiteral("-") : QString();
-    return specEmitBalancedName(tokens.join('-') + sep + tail, outResult);
+    return specEmitBalancedName(
+        specMergeLeadAndNSubsBeforeTail(baseStem.left(splitPos), QStringList{QStringLiteral("N,N'-") + mul}, baseStem.mid(splitPos)),
+        outResult);
 }
 
 bool tryNameAchiralPhosphoricTriamide(const SpecialtyNamerContext &ctx, IupacResult &outResult) {

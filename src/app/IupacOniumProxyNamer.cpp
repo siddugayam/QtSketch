@@ -1,5 +1,6 @@
 #include "IupacOniumSaltNamer.h"
 #include "IupacChargedNamer.h"
+#include "IupacIsotopeNamer.h"
 #include "IupacSection4Namer.h"
 #include "NameAssembly.h"
 #include "indigo.h"
@@ -428,11 +429,7 @@ bool tryNameQuaternaryOrAziniumSubstituentViaProxy(int mol, IupacResult &outRes)
             indigoFree(pAt);
         }
         if (!prepOk) { indigoFree(sClone); continue; }
-        if (!atomsToRemove.empty() &&
-            indigoRemoveAtoms(sClone, static_cast<int>(atomsToRemove.size()), atomsToRemove.data()) < 0) {
-            indigoFree(sClone);
-            continue;
-        }
+        if (!iupacRemoveAtomsAndVerifySurvivingStereo(mol, sClone, srcToCl, remHeavySrc, atomsToRemove)) { indigoFree(sClone); continue; }
         if (indigoCountComponents(sClone) != 1) { indigoFree(sClone); continue; }
         const std::vector<int> postONeg = collectPostRemovalONegAndNeutralize(sClone);
         if (postONeg.size() != oNegIndices.size()) { indigoFree(sClone); continue; }

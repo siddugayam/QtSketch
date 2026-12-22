@@ -363,6 +363,105 @@ bool iupacIsotopeStrippingPreservesStereo(int origMol, int strippedSameIdxMol) {
     return ok;
 }
 
+bool iupacRemoveAtomsAndVerifySurvivingStereo(int origMol,
+                                              int cloneMol,
+                                              const std::map<int, int> &srcToClonePre,
+                                              const std::set<int> &remHeavySrc,
+                                              const std::vector<int> &atomsToRemove) {
+    const bool checkStereo = iupacMolHasStereoOrCisTrans(origMol) || iupacMolHasStereoOrCisTrans(cloneMol);
+    std::vector<std::pair<int, int>> survHandles;
+    if (checkStereo) {
+        const std::set<int> remClSet(atomsToRemove.begin(), atomsToRemove.end());
+        for (const auto &kv : srcToClonePre) {
+            if (remHeavySrc.count(kv.first) || remClSet.count(kv.second)) continue;
+            const int h = indigoGetAtom(cloneMol, kv.second);
+            if (h < 0) {
+                for (const auto &sp : survHandles) indigoFree(sp.second);
+                return false;
+            }
+            survHandles.emplace_back(kv.first, h);
+        }
+    }
+    if (!atomsToRemove.empty() &&
+        indigoRemoveAtoms(cloneMol, static_cast<int>(atomsToRemove.size()),
+                          const_cast<int *>(atomsToRemove.data())) < 0) {
+        for (const auto &sp : survHandles) indigoFree(sp.second);
+        return false;
+    }
+    if (!checkStereo) return true;
+
+    std::map<int, int> srcToCloneSparse;
+    for (const auto &sp : survHandles) {
+        srcToCloneSparse[sp.first] = indigoIndex(sp.second);
+        indigoFree(sp.second);
+    }
+    const int origCl = indigoClone(origMol), workCl = indigoClone(cloneMol);
+    if (origCl < 0 || workCl < 0) {
+        if (origCl >= 0) indigoFree(origCl);
+        if (workCl >= 0) indigoFree(workCl);
+        return false;
+    }
+    // Map sparse indices in cloneMol to compacted indices in workCl before layout/CIP.
+    std::map<int, int> sparseToWork;
+    const int itC = indigoIterateAtoms(cloneMol), itW = indigoIterateAtoms(workCl);
+    bool idxMapOk = (itC >= 0 && itW >= 0);
+    while (idxMapOk) {
+        const int aC = indigoNext(itC), aW = indigoNext(itW);
+        if (aC <= 0 || aW <= 0) {
+            if (aC > 0) indigoFree(aC);
+            if (aW > 0) indigoFree(aW);
+            if (aC != 0 || aW != 0) idxMapOk = false;
+            break;
+        }
+        sparseToWork[indigoIndex(aC)] = indigoIndex(aW);
+        indigoFree(aC);
+        indigoFree(aW);
+    }
+    if (itC >= 0) indigoFree(itC);
+    if (itW >= 0) indigoFree(itW);
+    std::map<int, int> srcToClonePost;
+    for (const auto &kv : srcToCloneSparse) {
+        const auto mIt = sparseToWork.find(kv.second);
+        if (mIt == sparseToWork.end()) { idxMapOk = false; break; }
+        srcToClonePost[kv.first] = mIt->second;
+    }
+    if (!idxMapOk) {
+        indigoFree(origCl);
+        indigoFree(workCl);
+        return false;
+    }
+    indigoLayout(origCl);
+    indigoLayout(workCl);
+    indigoAromatize(origCl);
+    indigoAromatize(workCl);
+    bool origRef = false, workRef = false;
+    const auto origAtoms = computeAtomCIP(origCl, &origRef);
+    const auto workAtoms = computeAtomCIP(workCl, &workRef);
+    bool ok = !origRef && !workRef;
+    for (const auto &kv : srcToClonePost) {
+        if (!ok) break;
+        const QChar oCip = origAtoms.count(kv.first) ? origAtoms.at(kv.first) : QChar();
+        const QChar wCip = workAtoms.count(kv.second) ? workAtoms.at(kv.second) : QChar();
+        if (oCip != wCip) ok = false;
+    }
+    if (ok) {
+        const auto origBonds = computeIndigoBondCIP(origCl);
+        const auto workBonds = computeIndigoBondCIP(workCl);
+        std::map<std::pair<int, int>, QChar> expectedWorkBonds;
+        for (const auto &kv : origBonds) {
+            const auto it1 = srcToClonePost.find(kv.first.first);
+            const auto it2 = srcToClonePost.find(kv.first.second);
+            if (it1 != srcToClonePost.end() && it2 != srcToClonePost.end()) {
+                expectedWorkBonds[{std::min(it1->second, it2->second), std::max(it1->second, it2->second)}] = kv.second;
+            }
+        }
+        if (expectedWorkBonds != workBonds) ok = false;
+    }
+    indigoFree(origCl);
+    indigoFree(workCl);
+    return ok;
+}
+
 bool tryNameChargedSingleElementIsotope(int mol, IupacResult &outRes) {
     int chgCountIso = 0;
     bool hasRadIso = false;
