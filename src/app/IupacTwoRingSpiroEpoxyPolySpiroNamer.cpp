@@ -181,7 +181,9 @@ std::optional<IupacResult> iupacTryNamePhase28SpiroAndEpoxyNaphthalene(const Fus
                                         if (allSSSRRings[sixRing].count(gb.u) && allSSSRRings[sixRing].count(gb.v)) {
                                             if (gb.order != 4) validSkeleton = false;
                                         } else if (bridgedSixNodes.count(gb.u) && bridgedSixNodes.count(gb.v)) {
-                                            if (gb.order == 2) bridgedDblBonds++;
+                                            const bool bridgeheadBond = (gb.u == bridgeheads[0] || gb.u == bridgeheads[1] ||
+                                                                         gb.v == bridgeheads[0] || gb.v == bridgeheads[1]);
+                                            if (gb.order == 2 && !bridgeheadBond) bridgedDblBonds++;
                                             else if (gb.order != 1) validSkeleton = false;
                                         }
                                     }

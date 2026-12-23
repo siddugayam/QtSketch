@@ -1,4 +1,5 @@
 #include "IupacNamer.h"
+#include "IupacCoreRingInternal.h"
 #include "IupacSpecialtyFunctionalNamer.h"
 #include "IupacSpecialtyInternal.h"
 #include "IupacOniumSaltNamer.h"
@@ -21746,6 +21747,147 @@ int main() {
                     } else {
                         std::cout << "[FAIL] F19_13_SUB_SORT_TRIDECANOYL_VS_METHYL s3='" << s3.toStdString()
                                   << "' s4='" << s4.toStdString() << "'\n";
+                        failed++;
+                    }
+                }
+            }
+            // F20 PR #25 review 6475074807 regressions (F1-F5)
+            {
+                // F1: iupacRemoveAtomsAndVerifySurvivingStereo must remap origMol holes to origCl indices.
+                {
+                    int origMol = indigoLoadMoleculeFromString("CC[C@H](F)CCC");
+                    bool ok = false;
+                    if (origMol > 0) {
+                        int holeIdx[] = {0};
+                        int cloneMol = (indigoRemoveAtoms(origMol, 1, holeIdx) >= 0) ? indigoClone(origMol) : -1;
+                        if (cloneMol > 0) {
+                            std::map<int, int> srcToClonePre;
+                            int remSrc = -1, remCl = -1;
+                            int itO = indigoIterateAtoms(origMol), itC = indigoIterateAtoms(cloneMol);
+                            bool mapOk = (itO >= 0 && itC >= 0);
+                            while (mapOk) {
+                                int aO = indigoNext(itO), aC = indigoNext(itC);
+                                if (aO <= 0 || aC <= 0) {
+                                    if (aO > 0) indigoFree(aO);
+                                    if (aC > 0) indigoFree(aC);
+                                    mapOk = (aO == 0 && aC == 0);
+                                    break;
+                                }
+                                int iO = indigoIndex(aO), iC = indigoIndex(aC);
+                                srcToClonePre[iO] = iC;
+                                if (indigoAtomicNumber(aO) == 6 && indigoDegree(aO) == 1) {
+                                    remSrc = iO;
+                                    remCl = iC;
+                                }
+                                indigoFree(aO);
+                                indigoFree(aC);
+                            }
+                            if (itO >= 0) indigoFree(itO);
+                            if (itC >= 0) indigoFree(itC);
+                            if (mapOk && remSrc >= 0 && remCl >= 0) {
+                                ok = iupacRemoveAtomsAndVerifySurvivingStereo(
+                                    origMol, cloneMol, srcToClonePre, {remSrc}, {remCl});
+                            }
+                            indigoFree(cloneMol);
+                        }
+                        indigoFree(origMol);
+                    }
+                    if (ok) { std::cout << "[PASS] F20_01_REMOVE_ATOMS_HOLED_ORIG_MOL\n"; passed++; }
+                    else { std::cout << "[FAIL] F20_01_REMOVE_ATOMS_HOLED_ORIG_MOL\n"; failed++; }
+                }
+                // F2: Small-ring cis double bond must not trigger false stereo rejection in exo ring amine path.
+                {
+                    int m = indigoLoadMoleculeFromString("CN(C)[C@H]1CC=CCN1 |c:5|");
+                    const bool loadOk = (m > 0);
+                    bool hasMarkedSmallRingBond = false;
+                    IupacResult res;
+                    if (loadOk) {
+                        const auto marked = iupac_core::collectMarkedCisTransBonds(m);
+                        const auto smallRings = iupac_core::collectSmallRingIndigoSets(m);
+                        for (const auto &b : marked) {
+                            for (const auto &r : smallRings) {
+                                if (r.count(b.first) && r.count(b.second)) hasMarkedSmallRingBond = true;
+                            }
+                        }
+                        res = IupacNamer::generateName(m);
+                        indigoFree(m);
+                    }
+                    if (loadOk && hasMarkedSmallRingBond && res.success &&
+                        res.name == QStringLiteral("(2S)-N,N-dimethyl-1,2,3,6-tetrahydropyridin-2-amine")) {
+                        std::cout << "[PASS] F20_02_EXO_RING_AMINE_SMALL_RING_BOND_STEREO: " << res.name.toStdString() << "\n";
+                        passed++;
+                    } else {
+                        std::cout << "[FAIL] F20_02_EXO_RING_AMINE_SMALL_RING_BOND_STEREO loadOk=" << loadOk
+                                  << " markedSmall=" << hasMarkedSmallRingBond
+                                  << " success=" << res.success << " err='" << res.error.toStdString() << "'\n";
+                        failed++;
+                    }
+                }
+                // F3: parseEncLoc must order lettered locant 4a before plain locant 5 in citation tie-breaks.
+                {
+                    Graph g;
+                    g.nodes.resize(10);
+                    for (int i = 0; i < 10; ++i) { g.nodes[i].id = i; g.nodes[i].atomicNumber = 6; }
+                    auto addE = [&](int u, int v) {
+                        g.nodes[u].neighbors.push_back(v); g.nodes[u].bondOrders.push_back(1);
+                        g.nodes[v].neighbors.push_back(u); g.nodes[v].bondOrders.push_back(1);
+                    };
+                    addE(0, 1); addE(1, 2); addE(2, 3); addE(3, 4); addE(4, 9); addE(9, 0);
+                    addE(4, 5); addE(5, 6); addE(6, 7); addE(7, 8); addE(8, 9);
+                    std::set<int> r1{0, 1, 2, 3, 4, 9}, r2{4, 5, 6, 7, 8, 9};
+                    PeripheralNumberingOptions opts;
+                    opts.substituentBearingNodes = {0, 3, 4, 5, 8, 9};
+                    opts.autoNameUnhandledNeighbors = false;
+                    opts.substituentCitationKeys = {
+                        {0, {QStringLiteral("bromo")}}, {3, {QStringLiteral("bromo")}},
+                        {4, {QStringLiteral("bromo")}}, {8, {QStringLiteral("bromo")}},
+                        {5, {QStringLiteral("chloro")}}, {9, {QStringLiteral("chloro")}},
+                    };
+                    const auto locs = computePeripheralNumbering(g, r1, r2, 9, 4, opts);
+                    if (locs.count(0) && locs.count(3) && locs.count(4) && locs.count(5) && locs.count(8) && locs.count(9) &&
+                        locs.at(0) == QStringLiteral("1") && locs.at(3) == QStringLiteral("4") &&
+                        locs.at(4) == QStringLiteral("4a") && locs.at(5) == QStringLiteral("5") &&
+                        locs.at(8) == QStringLiteral("8") && locs.at(9) == QStringLiteral("8a")) {
+                        std::cout << "[PASS] F20_03_PERIPH_ENC_LOC_LETTERED_ORDER\n"; passed++;
+                    } else {
+                        std::cout << "[FAIL] F20_03_PERIPH_ENC_LOC_LETTERED_ORDER"
+                                  << " 0=" << (locs.count(0) ? locs.at(0).toStdString() : "")
+                                  << " 3=" << (locs.count(3) ? locs.at(3).toStdString() : "")
+                                  << " 4=" << (locs.count(4) ? locs.at(4).toStdString() : "")
+                                  << " 5=" << (locs.count(5) ? locs.at(5).toStdString() : "")
+                                  << " 8=" << (locs.count(8) ? locs.at(8).toStdString() : "")
+                                  << " 9=" << (locs.count(9) ? locs.at(9).toStdString() : "") << "\n";
+                        failed++;
+                    }
+                }
+                // F4: Bridgehead double bond must not receive 1,4-dihydro-1,4-epoxynaphthalene name.
+                {
+                    int mBad = indigoLoadMoleculeFromString("c1ccc2c(c1)C1=CCC2O1");
+                    int mGood = indigoLoadMoleculeFromString("O1C2C=CC1c3ccccc23");
+                    const bool loadOk = (mBad > 0 && mGood > 0);
+                    IupacResult rBad = (mBad > 0) ? IupacNamer::generateName(mBad) : IupacResult{};
+                    IupacResult rGood = (mGood > 0) ? IupacNamer::generateName(mGood) : IupacResult{};
+                    if (mBad > 0) indigoFree(mBad);
+                    if (mGood > 0) indigoFree(mGood);
+                    if (loadOk && (!rBad.success || rBad.name != QStringLiteral("1,4-dihydro-1,4-epoxynaphthalene")) &&
+                        rGood.success && rGood.name == QStringLiteral("1,4-dihydro-1,4-epoxynaphthalene")) {
+                        std::cout << "[PASS] F20_04_EPOXYNAPH_BRIDGEHEAD_ALKENE_REJECTED\n"; passed++;
+                    } else {
+                        std::cout << "[FAIL] F20_04_EPOXYNAPH_BRIDGEHEAD_ALKENE_REJECTED loadOk=" << loadOk
+                                  << " bad='" << rBad.name.toStdString() << "' good='" << rGood.name.toStdString() << "'\n";
+                        failed++;
+                    }
+                }
+                // F5: subSortKey strips tris only before an opening bracket, preserving tri+silyl and tris(...).
+                {
+                    const QString sUnenc = insertSubstituentSortedInSpan(QStringLiteral("4-methylbenzene"), 0, 8, QStringLiteral("1,2,3-trisilyl"));
+                    const QString sEnc = insertSubstituentSortedInSpan(QStringLiteral("4-methylbenzene"), 0, 8, QStringLiteral("1,2,3-tris(chloromethyl)"));
+                    if (sUnenc == QStringLiteral("4-methyl-1,2,3-trisilylbenzene") &&
+                        sEnc == QStringLiteral("1,2,3-tris(chloromethyl)-4-methylbenzene")) {
+                        std::cout << "[PASS] F20_05_SUB_SORT_TRISILYL_VS_METHYL\n"; passed++;
+                    } else {
+                        std::cout << "[FAIL] F20_05_SUB_SORT_TRISILYL_VS_METHYL sUnenc='" << sUnenc.toStdString()
+                                  << "' sEnc='" << sEnc.toStdString() << "'\n";
                         failed++;
                     }
                 }

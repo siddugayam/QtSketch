@@ -386,7 +386,7 @@ std::map<int, QString> computePeripheralNumbering(
     auto parseEncLoc = [](const QString &ls) {
         int v = 0; QChar tail;
         for (QChar ch : ls) { if (ch.isDigit()) v = v * 10 + ch.digitValue(); else { tail = ch; break; } }
-        return tail.isNull() ? v : (1000 + v * 10 + (tail.toLatin1() - 'a'));
+        return tail.isNull() ? v * 100 : (v * 100 + 1 + (tail.toLatin1() - 'a'));
     };
 
     std::vector<Candidate> candidates;

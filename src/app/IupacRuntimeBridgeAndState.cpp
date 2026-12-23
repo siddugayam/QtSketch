@@ -492,13 +492,19 @@ bool iupacResolveExoRingAmineBareParent(const Section4Env &env,
         if (w1 == srcToWork.end() || w2 == srcToWork.end()) { indigoFree(workCl); outStereoRejected = true; return false; }
         expectedWorkBonds[{std::min(w1->second, w2->second), std::max(w1->second, w2->second)}] = kv.second;
     }
-    indigoLayout(workCl);
-    indigoAromatize(workCl);
+    indigoLayout(workCl); indigoAromatize(workCl);
     bool workRef = false;
     const auto workAtoms = computeAtomCIP(workCl, &workRef);
-    const auto workBonds = computeIndigoBondCIP(workCl);
+    const auto rawWorkBonds = computeIndigoBondCIP(workCl);
+    const auto workSmallRings = collectSmallRingIndigoSets(workCl);
     indigoFree(workCl);
     if (workRef) { outStereoRejected = true; return false; }
+    std::map<std::pair<int, int>, QChar> workBonds;
+    for (const auto &kv : rawWorkBonds) {
+        bool inSmall = false;
+        for (const auto &r : workSmallRings) if (r.count(kv.first.first) && r.count(kv.first.second)) { inSmall = true; break; }
+        if (!inSmall) workBonds.insert(kv);
+    }
 
     if (expectedWorkAtoms == workAtoms && expectedWorkBonds == workBonds) {
         if (retCenters.empty() && expectedWorkBonds.empty()) {

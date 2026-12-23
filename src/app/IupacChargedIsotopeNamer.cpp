@@ -401,64 +401,58 @@ bool iupacRemoveAtomsAndVerifySurvivingStereo(int origMol,
         if (workCl >= 0) indigoFree(workCl);
         return false;
     }
-    // Map sparse indices in cloneMol to compacted indices in workCl before layout/CIP.
-    std::map<int, int> sparseToWork;
-    const int itC = indigoIterateAtoms(cloneMol), itW = indigoIterateAtoms(workCl);
-    bool idxMapOk = (itC >= 0 && itW >= 0);
-    while (idxMapOk) {
-        const int aC = indigoNext(itC), aW = indigoNext(itW);
-        if (aC <= 0 || aW <= 0) {
-            if (aC > 0) indigoFree(aC);
-            if (aW > 0) indigoFree(aW);
-            if (aC != 0 || aW != 0) idxMapOk = false;
-            break;
+    // Map sparse indices in origMol/cloneMol to compacted indices in origCl/workCl before layout/CIP.
+    auto mapCloneIndices = [](int srcM, int clM, std::map<int, int> &outMap) -> bool {
+        const int itS = indigoIterateAtoms(srcM), itK = indigoIterateAtoms(clM);
+        bool okMap = (itS >= 0 && itK >= 0);
+        while (okMap) {
+            const int aS = indigoNext(itS), aK = indigoNext(itK);
+            if (aS <= 0 || aK <= 0) {
+                if (aS > 0) indigoFree(aS);
+                if (aK > 0) indigoFree(aK);
+                okMap = (aS == 0 && aK == 0);
+                break;
+            }
+            outMap[indigoIndex(aS)] = indigoIndex(aK);
+            indigoFree(aS);
+            indigoFree(aK);
         }
-        sparseToWork[indigoIndex(aC)] = indigoIndex(aW);
-        indigoFree(aC);
-        indigoFree(aW);
-    }
-    if (itC >= 0) indigoFree(itC);
-    if (itW >= 0) indigoFree(itW);
-    std::map<int, int> srcToClonePost;
+        if (itS >= 0) indigoFree(itS);
+        if (itK >= 0) indigoFree(itK);
+        return okMap;
+    };
+    std::map<int, int> srcToOrigCl, sparseToWork, origClToWork;
+    bool idxMapOk = mapCloneIndices(origMol, origCl, srcToOrigCl) &&
+                    mapCloneIndices(cloneMol, workCl, sparseToWork);
     for (const auto &kv : srcToCloneSparse) {
-        const auto mIt = sparseToWork.find(kv.second);
-        if (mIt == sparseToWork.end()) { idxMapOk = false; break; }
-        srcToClonePost[kv.first] = mIt->second;
+        const auto oIt = srcToOrigCl.find(kv.first), wIt = sparseToWork.find(kv.second);
+        if (oIt == srcToOrigCl.end() || wIt == sparseToWork.end()) { idxMapOk = false; break; }
+        origClToWork[oIt->second] = wIt->second;
     }
-    if (!idxMapOk) {
-        indigoFree(origCl);
-        indigoFree(workCl);
-        return false;
-    }
-    indigoLayout(origCl);
-    indigoLayout(workCl);
-    indigoAromatize(origCl);
-    indigoAromatize(workCl);
+    if (!idxMapOk) { indigoFree(origCl); indigoFree(workCl); return false; }
+    indigoLayout(origCl); indigoLayout(workCl);
+    indigoAromatize(origCl); indigoAromatize(workCl);
     bool origRef = false, workRef = false;
-    const auto origAtoms = computeAtomCIP(origCl, &origRef);
-    const auto workAtoms = computeAtomCIP(workCl, &workRef);
+    const auto origAtoms = computeAtomCIP(origCl, &origRef), workAtoms = computeAtomCIP(workCl, &workRef);
     bool ok = !origRef && !workRef;
-    for (const auto &kv : srcToClonePost) {
+    for (const auto &kv : origClToWork) {
         if (!ok) break;
         const QChar oCip = origAtoms.count(kv.first) ? origAtoms.at(kv.first) : QChar();
         const QChar wCip = workAtoms.count(kv.second) ? workAtoms.at(kv.second) : QChar();
         if (oCip != wCip) ok = false;
     }
     if (ok) {
-        const auto origBonds = computeIndigoBondCIP(origCl);
-        const auto workBonds = computeIndigoBondCIP(workCl);
+        const auto origBonds = computeIndigoBondCIP(origCl), workBonds = computeIndigoBondCIP(workCl);
         std::map<std::pair<int, int>, QChar> expectedWorkBonds;
         for (const auto &kv : origBonds) {
-            const auto it1 = srcToClonePost.find(kv.first.first);
-            const auto it2 = srcToClonePost.find(kv.first.second);
-            if (it1 != srcToClonePost.end() && it2 != srcToClonePost.end()) {
+            const auto it1 = origClToWork.find(kv.first.first), it2 = origClToWork.find(kv.first.second);
+            if (it1 != origClToWork.end() && it2 != origClToWork.end()) {
                 expectedWorkBonds[{std::min(it1->second, it2->second), std::max(it1->second, it2->second)}] = kv.second;
             }
         }
         if (expectedWorkBonds != workBonds) ok = false;
     }
-    indigoFree(origCl);
-    indigoFree(workCl);
+    indigoFree(origCl); indigoFree(workCl);
     return ok;
 }
 

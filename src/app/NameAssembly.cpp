@@ -251,7 +251,9 @@ QString insertSubstituentSortedInSpan(const QString &baseName,
             if (locCount >= 2) {
                 const QString simp = multiPrefix(locCount);
                 const QString comp = (locCount == 2) ? QStringLiteral("bis") : (locCount == 3) ? QStringLiteral("tris") : (simp.isEmpty() ? QString() : (simp + QStringLiteral("kis")));
-                if (!comp.isEmpty() && s.startsWith(comp) && comp.length() < s.length()) s = s.mid(comp.length());
+                const bool compEnc = comp.length() < s.length() &&
+                                     (s[comp.length()] == QLatin1Char('(') || s[comp.length()] == QLatin1Char('[') || s[comp.length()] == QLatin1Char('{'));
+                if (!comp.isEmpty() && s.startsWith(comp) && compEnc) s = s.mid(comp.length());
                 else if (!simp.isEmpty() && s.startsWith(simp) && simp.length() < s.length()) s = s.mid(simp.length());
             }
             return alphabetizationKey(alphabetizationKey(s)).toLower();
