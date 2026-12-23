@@ -33,25 +33,36 @@ here to point at the real current code instead.
    root. Used across substituent prefix sorting and tiebreaking.
 2. toFusionPrefix(const QString &name) & toFusionPrefixBracketed(const QString &name)
    -- IupacNamer.cpp:~917/~934:
+1. toFusionPrefix(const QString &name) & toFusionPrefixBracketed(const QString &name)
+   -- IupacNamer.cpp:~917/~934:
    Candidate: string transformations converting terminal 'e' to 'o' and
    bracket-wrapping leading heteroatom locants for attached fusion components.
-3. wrapCompoundSuffix(QString name, const QString &suffix) &
+2. wrapCompoundSuffix(QString name, const QString &suffix) &
    wrapBorinicSubstituent(QString otherName) -- IupacNamer.cpp:~1816/~1826:
    Candidate: string formatting handling paren/bracket nesting for compound
    suffixes ("-amido", "-carbonyloxy", etc.) and borinic acid prefixes.
-4. NOT a named function -- a local lambda `formatLocants` inside fusion
+3. NOT a named function -- a local lambda `formatLocants` inside fusion
    naming, IupacNamer.cpp:~6591: `[](std::pair<int,int> locs, int level) -> QString`,
    adding prime marks to fusion edge locants by depth level. Would need
    promoting to a free function (with a real name) before it could move.
-5. NOT a named function -- inline P-31 saturation/indicated-H assembly,
+4. NOT a named function -- inline P-31 saturation/indicated-H assembly,
    IupacNamer.cpp:~7223 (`QString satPart = hydroPrefix; ... satPart += ihPrefix;`).
    Note: a DIFFERENT, unrelated function named `buildHydroPrefix(const
    QStringList&, bool&)` already exists in `RetainedRingMatcher.cpp:692`
    -- do not confuse the two or grep for this name expecting to land on
    the code described here.
-6. NOT a named function -- inline branching-fusion bracket combining,
+5. NOT a named function -- inline branching-fusion bracket combining,
    IupacNamer.cpp:~7990-7998 (`combinedLocant = "[" + contents.join(",") + "]"`
    for level 1, `join(":")` for level >= 2).
+
+--- MOVED TO NameAssembly IN PHASE 13 WS1 ---
+1. alphabetizationKey(const QString &pName)
+2. hasBalancedDelimiters(const QString &s)
+3. upgradeNestedDelimiters(const QString &inner)
+4. wrapComplexTokenForInsertion(const QString &tok)
+5. multPrefixForCount(int k)
+6. insertSubstituentSortedInSpan(...)
+7. replaceAndUpgradeEnclosingBrackets(...)
 
 --- REJECTED AS IMPURE / TIED TO DOMAIN LOGIC (LEAVE IN PLACE) ---
 1. halogenPrefix(int z) / halogenSuffixWord(int z):
@@ -87,6 +98,10 @@ here to point at the real current code instead.
 */
 
 #include <QString>
+#include <QStringList>
+#include <map>
+#include <utility>
+#include <vector>
 
 // Chain length root prefixes C1..C100
 QString chainRoot(int len);
@@ -96,3 +111,37 @@ QString multiPrefix(int count);
 
 // Helper: check if character is a vowel
 bool isVowel(QChar c);
+
+// Alphabetization key for substituent-citation sorting and numbering-tiebreak scoring.
+QString alphabetizationKey(const QString &pName);
+
+// Delimiter & span formatting helpers (moved verbatim in Phase 13 WS1)
+bool hasBalancedDelimiters(const QString &s);
+QString upgradeNestedDelimiters(const QString &inner);
+QString wrapComplexTokenForInsertion(const QString &tok);
+QString multPrefixForCount(int k);
+QString insertSubstituentSortedInSpan(const QString &baseName,
+                                      int spanStart,
+                                      int spanEnd,
+                                      const QString &newLocSubTok,
+                                      const QString &removeExactTok = QString(),
+                                      const QString &extraReplaceTok = QString());
+QString replaceAndUpgradeEnclosingBrackets(const QString &src,
+                                           int repStart,
+                                           int repLen,
+                                           const QString &replacement);
+
+// Citation sorting and stereo-tiebreak helpers (moved verbatim in Phase 13 WS2)
+std::vector<std::pair<std::pair<QString, QString>, std::vector<int>>>
+buildAlphabeticalLocantKey(const std::vector<std::pair<QString, int>> &named);
+std::vector<std::pair<QString, std::vector<int>>>
+buildConstitutionalAlphabeticalLocantKey(const std::vector<std::pair<QString, int>> &named);
+int stereoDescriptorRank(QChar ch);
+std::vector<std::pair<int, int>>
+buildAtomListStereoKey(const std::vector<int> &atoms, const std::map<int, QChar> &stereoByGraphId);
+
+// Pure string/delimiter helpers (moved verbatim in Phase 14 WS3)
+bool locantLess(const QString &a, const QString &b);
+bool isEntirelyBracketEnclosed(const QString &s);
+QString wrapWithNextEnclosingMark(const QString &base);
+QString joinLocantsAndSubstituent(const QStringList &locStrs, const QString &pName);

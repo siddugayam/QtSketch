@@ -45,7 +45,6 @@ static const QByteArray& monomerLibraryContent() {
     });
     return content;
 }
-
 // The vendored indigo.dll silently crashes the whole process (not a catchable C++ exception --
 // confirmed empirically: an unrecognized character like a digit produces a clean "Invalid
 // symbols" error, but a real IUPAC ambiguity code like 'X' or 'B' crashes with zero exception/
@@ -423,4 +422,3 @@ void IndigoService::exportBioAxoLabs(const QString &molfile) {
         emitOnGuiThread(self, [result](IndigoService *s) { emit s->bioAxoLabsReady(result); });
     });
 }
-
