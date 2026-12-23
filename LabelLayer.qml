@@ -82,6 +82,26 @@ Item {
             ctx.fillText(number.toString(), cx, cy)
         }
 
+        function drawCheckBadge(ctx, cx, cy, halfW, halfH, atomIdx, warningCode, hotspots, pickCenter) {
+            const warnR = Math.max(5, 7 * root.scale)
+            const warnCenter = pickCenter(cx, cy, halfW, halfH, warnR, atomIdx)
+            ctx.fillStyle = Theme.error
+            ctx.beginPath()
+            ctx.arc(warnCenter.x, warnCenter.y, warnR, 0, Math.PI * 2)
+            ctx.fill()
+            ctx.fillStyle = Theme.badgeText
+            ctx.font = "bold " + Math.max(8, 10 * root.scale) + "px " + Theme.fontFamilyCss
+            ctx.textAlign = "center"
+            ctx.textBaseline = "middle"
+            ctx.fillText("!", warnCenter.x, warnCenter.y)
+            hotspots.push({
+                x: warnCenter.x,
+                y: warnCenter.y,
+                r: warnR + 2 * root.scale,
+                text: root.checkTypeLabel(warningCode)
+            })
+        }
+
         onPaint: {
             const ctx = getContext("2d")
             ctx.clearRect(0, 0, width, height)
@@ -214,10 +234,15 @@ Item {
                         !canvas.showExplicitH && !hasIsotope && !hasRadical && !hasValence && !hasAttachment) {
                     // Terminal carbons with showExplicitH off still show no label if renderLabel === "C"
                     if (!hasH || a.label === "C") {
-                        if (a.aam > 0) {
-                            const r = Math.max(6, 8 * root.scale)
+                        if (a.aam > 0 || a.checkWarning) {
                             const v = canvas.chemToCanvas(a.x, a.y)
-                            drawMapBadge(ctx, a.aam, v.x + r, v.y - r - 2 * root.scale, r)
+                            if (a.aam > 0) {
+                                const r = Math.max(6, 8 * root.scale)
+                                drawMapBadge(ctx, a.aam, v.x + r, v.y - r - 2 * root.scale, r)
+                            }
+                            if (a.checkWarning) {
+                                drawCheckBadge(ctx, v.x, v.y, 2 * root.scale, 2 * root.scale, i, a.checkWarning, newHotspots, pickBadgeCenter)
+                            }
                         }
                         continue
                     }
@@ -256,6 +281,9 @@ Item {
                     if (aam > 0) {
                         const r = Math.max(6, 8 * root.scale)
                         drawMapBadge(ctx, aam, p.x + r, p.y - r - 2 * root.scale, r)
+                    }
+                    if (checkWarning) {
+                        drawCheckBadge(ctx, p.x, p.y, 2 * root.scale, 2 * root.scale, i, checkWarning, newHotspots, pickBadgeCenter)
                     }
                     continue
                 }
@@ -458,23 +486,7 @@ Item {
                 // Check warning badge — small red circle with "!", steered away from
                 // overlapping any atom's own label pill (see pickBadgeCenter above).
                 if (checkWarning) {
-                    const warnR = Math.max(5, 7 * root.scale)
-                    const warnCenter = pickBadgeCenter(p.x, p.y, pillW / 2, pillH / 2, warnR, i)
-                    const warnCx = warnCenter.x
-                    const warnY = warnCenter.y
-                    ctx.fillStyle = Theme.error
-                    ctx.beginPath()
-                    ctx.arc(warnCx, warnY, warnR, 0, Math.PI * 2)
-                    ctx.fill()
-                    ctx.fillStyle = Theme.badgeText
-                    ctx.font = "bold " + Math.max(8, 10 * root.scale) + "px " + Theme.fontFamilyCss
-                    ctx.textAlign = "center"
-                    ctx.textBaseline = "middle"
-                    ctx.fillText("!", warnCx, warnY)
-                    // Recorded for the hover overlay below -- the badge is raster-
-                    // painted, not a discrete Item, so hit-testing for the tooltip
-                    // needs its own copy of these coordinates.
-                    newHotspots.push({ x: warnCx, y: warnY, r: warnR + 2 * root.scale, text: root.checkTypeLabel(checkWarning) })
+                    drawCheckBadge(ctx, p.x, p.y, pillW / 2, pillH / 2, i, checkWarning, newHotspots, pickBadgeCenter)
                 }
             }
 
