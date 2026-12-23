@@ -105,6 +105,23 @@ static void test_cleanupPlacement_nudgesAttachmentBond() {
     CHECK(std::abs(attachLength - 1.5) < 0.01, "attachment bond is nudged to targetBondLength");
 }
 
+static void test_cleanupPlacement_attachmentNudgeKeepsInternalBonds() {
+    std::printf("--- Test: PlacementCleanup::cleanupPlacement keeps internal bond lengths when fixing the attachment ---\n");
+    // E pre-existing at (0,0); new A (1,0), B (2,0); E-A and A-B both 1.0; target 1.5.
+    // Fixing E-A to 1.5 must not shorten A-B to 0.5: the new fragment moves rigidly.
+    EditableMolecule mol;
+    AtomId e = mol.addAtom(QStringLiteral("C"), 0.0, 0.0);
+    AtomId a = mol.addAtom(QStringLiteral("C"), 1.0, 0.0);
+    AtomId b = mol.addAtom(QStringLiteral("C"), 2.0, 0.0);
+    mol.addBond(e, a, 1);
+    mol.addBond(a, b, 1);
+    PlacementCleanup::cleanupPlacement(mol, {a, b}, 1.5);
+    double ex = 0, ey = 0, ax = 0, ay = 0, bx = 0, by = 0;
+    mol.atomPos(e, ex, ey); mol.atomPos(a, ax, ay); mol.atomPos(b, bx, by);
+    CHECK(std::abs(std::hypot(ax - ex, ay - ey) - 1.5) < 0.01, "attachment bond E-A normalized to 1.5");
+    CHECK(std::abs(std::hypot(bx - ax, by - ay) - 1.0) < 0.001, "internal bond A-B keeps its 1.0 length");
+}
+
 static void test_cleanupPlacement_mergesNearCoincidentAtoms() {
     std::printf("--- Test: PlacementCleanup::cleanupPlacement merges near-coincident newly-placed atoms ---\n");
     EditableMolecule mol;
@@ -149,6 +166,7 @@ int main() {
     test_snapAngle_givesUpGracefullyWhenSurrounded();
     test_cleanupPlacement_skipsInternalBonds();
     test_cleanupPlacement_nudgesAttachmentBond();
+    test_cleanupPlacement_attachmentNudgeKeepsInternalBonds();
     test_cleanupPlacement_mergesNearCoincidentAtoms();
     test_cleanupPlacement_preservesPreExistingAtoms();
     std::printf("Summary: %d passed, %d failed.\n", g_pass, g_fail);

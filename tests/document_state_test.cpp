@@ -3867,6 +3867,112 @@ static void test_changeBondTypeAndStereo() {
     CHECK(doc.canUndo() == canUndoBefore, "no-op call (unchanged order and stereo) pushes no history entry");
 }
 
+// ---- Canvas drawing review fixes (CodeRabbit drawing-layer review) ----
+
+static int countBondsOfOrder(const EditableMolecule& m, int order) {
+    int n = 0;
+    for (BondId b : m.bondIds()) if (m.bondOrder(b) == order) ++n;
+    return n;
+}
+
+static void test_fusedAromaticRingOnPlainSingleSeam() {
+    std::printf("--- Test: aromatic ring fused onto a plain single bond gets three double bonds ---\n");
+    // Seam a0-a1 is single and neither atom has a multiple bond (a cyclohexane-style
+    // edge). The new six-ring must come out 2,1,2,1,2 from the seam, i.e. three double
+    // bonds, not the old fixed 1,2,1,2,1 that left only two.
+    DocumentState doc;
+    AtomId a0 = doc.molecule().addAtom(QStringLiteral("C"), 0.0, 0.0);
+    AtomId a1 = doc.molecule().addAtom(QStringLiteral("C"), 1.5, 0.0);
+    BondId seam = doc.molecule().addBond(a0, a1, 1);
+    QList<double> coords;
+    coords << 0.0 << 0.0 << 1.5 << 0.0;
+    coords << 2.25 << 1.3 << 1.5 << 2.6 << 0.0 << 2.6 << -0.75 << 1.3;
+    doc.addRing(coords, true);
+    CHECK(doc.molecule().bondCount() == 6, "single seam: fused ring has 6 bonds");
+    CHECK(doc.molecule().bondOrder(seam) == 1, "single seam: seam bond stays single");
+    CHECK(countBondsOfOrder(doc.molecule(), 2) == 3, "single seam: new ring has three double bonds");
+    bool anyAdjacentDoubles = false;
+    for (AtomId atom : doc.molecule().atomIds()) {
+        int doubles = 0;
+        for (AtomId nb : doc.molecule().neighborAtomIds(atom))
+            if (doc.molecule().bondOrder(doc.molecule().findBond(atom, nb)) == 2) ++doubles;
+        if (doubles > 1) anyAdjacentDoubles = true;
+    }
+    CHECK(!anyAdjacentDoubles, "single seam: no atom carries two double bonds");
+}
+
+static void test_fusedAromaticRingOnKekuleSingleSeam() {
+    std::printf("--- Test: aromatic ring fused onto a single seam whose atoms are already double-bonded ---\n");
+    // Naphthalene-style: the seam is single but each seam atom already has a double bond
+    // in the existing ring. The edges leaving the seam must be single (two new doubles).
+    DocumentState doc;
+    AtomId a0 = doc.molecule().addAtom(QStringLiteral("C"), 0.0, 0.0);
+    AtomId a1 = doc.molecule().addAtom(QStringLiteral("C"), 1.5, 0.0);
+    AtomId x0 = doc.molecule().addAtom(QStringLiteral("C"), -0.75, -1.3);
+    AtomId x1 = doc.molecule().addAtom(QStringLiteral("C"), 2.25, -1.3);
+    doc.molecule().addBond(a0, a1, 1);
+    doc.molecule().addBond(a0, x0, 2);
+    doc.molecule().addBond(a1, x1, 2);
+    QList<double> coords;
+    coords << 0.0 << 0.0 << 1.5 << 0.0;
+    coords << 2.25 << 1.3 << 1.5 << 2.6 << 0.0 << 2.6 << -0.75 << 1.3;
+    doc.addRing(coords, true);
+    CHECK(countBondsOfOrder(doc.molecule(), 2) == 4, "kekule seam: two existing + two new double bonds");
+    int seamAtomDoubles = 0;
+    for (AtomId atom : {a0, a1})
+        for (AtomId nb : doc.molecule().neighborAtomIds(atom))
+            if (doc.molecule().bondOrder(doc.molecule().findBond(atom, nb)) == 2) ++seamAtomDoubles;
+    CHECK(seamAtomDoubles == 2, "kekule seam: seam atoms keep exactly their one existing double bond each");
+}
+
+static void test_selectByRectCornerCrossing() {
+    std::printf("--- Test: selectByRect selects a bond passing exactly through two rect corners ---\n");
+    DocumentState doc;
+    AtomId a = doc.addAtom(QStringLiteral("C"), -1.0, -1.0);
+    AtomId b = doc.addAtom(QStringLiteral("C"), 2.0, 2.0);
+    BondId bond = doc.addBond(a, b, 1);
+    doc.selectByRect(0.0, 0.0, 1.0, 1.0);
+    CHECK(!doc.selection().atoms.contains(a) && !doc.selection().atoms.contains(b),
+          "corner crossing: neither endpoint is inside the rect");
+    CHECK(doc.selection().bonds.contains(bond), "corner crossing: the bond is selected");
+
+    // Disjoint collinear segment must still be excluded.
+    DocumentState doc2;
+    AtomId c = doc2.addAtom(QStringLiteral("C"), 2.0, 0.0);
+    AtomId d = doc2.addAtom(QStringLiteral("C"), 3.0, 0.0);
+    BondId bond2 = doc2.addBond(c, d, 1);
+    doc2.selectByRect(0.0, 0.0, 1.0, 1.0);
+    CHECK(!doc2.selection().bonds.contains(bond2), "corner crossing: disjoint collinear bond is not selected");
+}
+
+static void test_rescaleMovesReactionArrows() {
+    std::printf("--- Test: bond-length rescale scales reaction arrows with the atoms, undo restores ---\n");
+    const double kEps = 1e-9;
+    DocumentState doc;
+    doc.addAtom(QStringLiteral("C"), 0.0, 0.0);
+    doc.addAtom(QStringLiteral("C"), 1.5, 0.0);        // centroid (0.75, 0)
+    RxnArrowId arrow = doc.molecule().addRxnArrow(3.0, 0.0, 5.0, 0.0);
+    DrawingStyle st = doc.drawingStyle();
+    st.bondLength *= 2.0;
+    doc.applyDrawingStyleWithRescale(st);
+    double x1 = 0, y1 = 0, x2 = 0, y2 = 0;
+    doc.molecule().rxnArrowEndpoints(arrow, x1, y1, x2, y2);
+    CHECK(std::abs(x1 - 5.25) < kEps && std::abs(x2 - 9.25) < kEps,
+          "rescale: arrow endpoints scaled 2x about the atom centroid");
+    doc.undo();
+    doc.molecule().rxnArrowEndpoints(arrow, x1, y1, x2, y2);
+    CHECK(std::abs(x1 - 3.0) < kEps && std::abs(x2 - 5.0) < kEps, "rescale undo: arrow endpoints restored");
+}
+
+static void test_markContentReplacedBumpsChemistryRevision() {
+    std::printf("--- Test: markContentReplaced bumps chemistryRevision and editRevision ---\n");
+    DocumentState doc;
+    const quint64 chem0 = doc.chemistryRevision(), edit0 = doc.editRevision();
+    doc.markContentReplaced();
+    CHECK(doc.chemistryRevision() > chem0, "markContentReplaced bumps chemistryRevision");
+    CHECK(doc.editRevision() > edit0, "markContentReplaced bumps editRevision");
+}
+
 static void test_selectByRectAndLasso() {
     std::printf("--- Test: selectByRect / addSelectionByRect / selectByLasso ---\n");
     DocumentState doc;
@@ -5828,6 +5934,11 @@ int main() {
     test_setCheckIssuesReuseOrderRegression();
     test_changeBondTypeAndStereo();
     test_selectByRectAndLasso();
+    test_fusedAromaticRingOnPlainSingleSeam();
+    test_fusedAromaticRingOnKekuleSingleSeam();
+    test_selectByRectCornerCrossing();
+    test_rescaleMovesReactionArrows();
+    test_markContentReplacedBumpsChemistryRevision();
     test_selectFragmentRingChain();
     test_templateLibraryNameLists();
     test_alignAndDistributeAtoms();

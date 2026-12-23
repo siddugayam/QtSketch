@@ -1075,8 +1075,38 @@ int EditableMolecule::scaleAllCoordinates(double factor, double centerX, double 
             }
         }
     }
-    
+
+    scaleExtensionGeometry(factor, centerX, centerY);
     return count;
+}
+
+void EditableMolecule::scaleExtensionGeometry(double factor, double centerX, double centerY) {
+    if (factor == 1.0) return;
+    auto sx = [&](double x) { return centerX + (x - centerX) * factor; };
+    auto sy = [&](double y) { return centerY + (y - centerY) * factor; };
+    for (auto it = m_ext.texts.begin(); it != m_ext.texts.end(); ++it) {
+        it->x = sx(it->x); it->y = sy(it->y);
+    }
+    for (auto it = m_ext.rxnArrows.begin(); it != m_ext.rxnArrows.end(); ++it) {
+        it->x1 = sx(it->x1); it->y1 = sy(it->y1);
+        it->x2 = sx(it->x2); it->y2 = sy(it->y2);
+        if (it->hasCurvature) { it->curvatureX = sx(it->curvatureX); it->curvatureY = sy(it->curvatureY); }
+    }
+    for (auto it = m_ext.rxnPluses.begin(); it != m_ext.rxnPluses.end(); ++it) {
+        it->x = sx(it->x); it->y = sy(it->y);
+    }
+    for (auto it = m_ext.multitailArrows.begin(); it != m_ext.multitailArrows.end(); ++it) {
+        QList<double>& pts = it->headAndTails;
+        for (int i = 0; i + 1 < pts.size(); i += 2) { pts[i] = sx(pts[i]); pts[i + 1] = sy(pts[i + 1]); }
+    }
+    for (auto it = m_ext.images.begin(); it != m_ext.images.end(); ++it) {
+        it->x = sx(it->x); it->y = sy(it->y);
+        it->w *= factor; it->h *= factor;
+    }
+    for (BracketBox& b : m_ext.brackets) {
+        b.minX = sx(b.minX); b.minY = sy(b.minY);
+        b.maxX = sx(b.maxX); b.maxY = sy(b.maxY);
+    }
 }
 
 QPointF EditableMolecule::computeCentroid() const {
@@ -1428,13 +1458,31 @@ bool EditableMolecule::bondEndpoints(BondId id, AtomId& a, AtomId& b) const {
     return true;
 }
 
+// Walks atom a's Indigo adjacency (O(degree)) rather than scanning every bond.
 BondId EditableMolecule::findBond(AtomId a, AtomId b) const {
-    for (BondId bid : bondIds()) {
-        AtomId ea = -1, eb = -1;
-        if (!bondEndpoints(bid, ea, eb)) continue;
-        if ((ea == a && eb == b) || (ea == b && eb == a)) return bid;
+    if (m_mol < 0 || !m_atomIdx.contains(a) || !m_atomIdx.contains(b)) return -1;
+    activateSession();
+    const int atom = indigoGetAtom(m_mol, m_atomIdx.value(a));
+    if (atom < 0) return -1;
+    const int targetIdx = m_atomIdx.value(b);
+    BondId found = -1;
+    const int iter = indigoIterateNeighbors(atom);
+    if (iter >= 0) {
+        int nei;
+        while (found < 0 && (nei = indigoNext(iter)) > 0) {
+            if (indigoIndex(nei) == targetIdx) {
+                const int bond = indigoBond(nei);
+                if (bond >= 0) {
+                    found = m_idxToBond.value(indigoIndex(bond), -1);
+                    indigoFree(bond);
+                }
+            }
+            indigoFree(nei);
+        }
+        indigoFree(iter);
     }
-    return -1;
+    indigoFree(atom);
+    return found;
 }
 
 QList<AtomId> EditableMolecule::atomIds() const {
@@ -2277,15 +2325,33 @@ int EditableMolecule::implicitHydrogenCount(AtomId id) const {
     return h > 0 ? h : 0;
 }
 
+// Walks the atom's own Indigo adjacency instead of every bond in the molecule: the old
+// all-bonds scan made each call O(bonds) Indigo calls, and RenderPrimitiveBuilder::build
+// calls this once per atom, so every primitive rebuild was quadratic in molecule size.
+// Only neighbours reached through a tracked bond to a tracked atom are returned, same as
+// the old bondEndpoints-based scan.
 QList<AtomId> EditableMolecule::neighborAtomIds(AtomId id) const {
     QList<AtomId> result;
     if (m_mol < 0 || !m_atomIdx.contains(id)) return result;
-    for (auto it = m_bondIdx.constBegin(); it != m_bondIdx.constEnd(); ++it) {
-        AtomId ea = -1, eb = -1;
-        if (!bondEndpoints(it.key(), ea, eb)) continue;
-        if (ea == id) result.append(eb);
-        else if (eb == id) result.append(ea);
+    activateSession();
+    const int atom = indigoGetAtom(m_mol, m_atomIdx.value(id));
+    if (atom < 0) return result;
+    const int iter = indigoIterateNeighbors(atom);
+    if (iter >= 0) {
+        int nei;
+        while ((nei = indigoNext(iter)) > 0) {
+            const int bond = indigoBond(nei);
+            if (bond >= 0) {
+                const int bondIdx = indigoIndex(bond);
+                indigoFree(bond);
+                const AtomId other = m_idxToAtom.value(indigoIndex(nei), -1);
+                if (other >= 0 && m_idxToBond.contains(bondIdx)) result.append(other);
+            }
+            indigoFree(nei);
+        }
+        indigoFree(iter);
     }
+    indigoFree(atom);
     return result;
 }
 

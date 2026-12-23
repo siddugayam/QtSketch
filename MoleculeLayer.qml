@@ -257,8 +257,8 @@ Item {
                         ctx.lineTo(p2.x, p2.y)
                         ctx.stroke()
 
-                        // Offset second line (shortened by 15% on each end for both ring and exocyclic)
-                        ctx.strokeStyle = isSelected ? Theme.accent : Theme.textPrimary
+                        // Offset second line (shortened by 15% on each end for both ring and exocyclic).
+                        // Keeps the bond colour chosen above so an error/warning bond is red on every line.
                         ctx.beginPath()
                         const shrink = 0.15
                         ctx.moveTo(p1.x + nx + dxb * shrink, p1.y + ny + dyb * shrink)
@@ -273,7 +273,6 @@ Item {
                         ctx.lineTo(p2.x - nx, p2.y - ny)
                         ctx.stroke()
 
-                        ctx.strokeStyle = isSelected ? Theme.accent : Theme.textPrimary
                         ctx.beginPath()
                         ctx.moveTo(p1.x, p1.y)
                         ctx.lineTo(p2.x, p2.y)
@@ -549,8 +548,11 @@ Item {
     Connections {
         target: root
         function onScaleChanged() { paintCanvas.requestPaint() }
-        function onOffsetXChanged() { panCoalesce.restart() }
-        function onOffsetYChanged() { panCoalesce.restart() }
+        // start(), not restart(): restart() re-arms the 16 ms timer on every pan step, so a
+        // continuous pan (steps < 16 ms apart) never fires it and the bonds freeze until the
+        // pointer pauses. start() is a no-op while running, giving ~one repaint per frame.
+        function onOffsetXChanged() { if (!panCoalesce.running) panCoalesce.start() }
+        function onOffsetYChanged() { if (!panCoalesce.running) panCoalesce.start() }
         function onRenderVersionChanged() { paintCanvas.requestPaint() }
     }
 }
