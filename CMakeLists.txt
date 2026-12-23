@@ -106,7 +106,185 @@ set(IUPAC_NAMING_SOURCES
     src/app/BareFusedHydrocarbonNamer.h src/app/BareFusedHydrocarbonNamer.cpp
     src/app/SystemLocant.h
     src/app/FusionConstruction.h src/app/FusionConstruction.cpp
+    src/app/FusionConstructionInternal.h
+    src/app/FusionConstructionClassifyAndTree.cpp
+    src/app/FusionConstructionDecomposeAndMerge.cpp
+    src/app/FusionConstructionNumberingAndScore.cpp
+    src/app/FusionConstructionDescriptor.cpp
+    src/app/FusionConstructionNameSearch.cpp
+    src/app/FusionConstructionNameAssemble.cpp
+    src/app/FusionConstructionSkeletalFallback.cpp
+    src/app/FusionConstructionBridgedFallback.cpp
     src/app/NameAssembly.h src/app/NameAssembly.cpp
+    src/app/IupacIsotopeNamer.h src/app/IupacIsotopeNamer.cpp
+    src/app/IupacChargedNamer.h src/app/IupacChargedNamer.cpp
+    src/app/IupacVonBaeyerInternal.h
+    src/app/IupacVonBaeyerNamer.h src/app/IupacVonBaeyerNamer.cpp
+    src/app/IupacVonBaeyerBridges.cpp
+    src/app/IupacVonBaeyerKekule.cpp
+    src/app/IupacVonBaeyerBicyclicGraphs.cpp
+    src/app/IupacVonBaeyerPolycyclic.cpp
+    src/app/IupacSpiroPeripheralNamer.h src/app/IupacSpiroPeripheralNamer.cpp
+    src/app/IupacSpiroRingNamer.cpp
+    src/app/IupacRingClassifierInternal.h
+    src/app/IupacRingClassifier.h src/app/IupacRingClassifier.cpp
+    src/app/IupacRingFusionClassifier.cpp
+    src/app/IupacRingMonocyclicClassifier.cpp
+    src/app/IupacRingSmallHeteroClassifier.cpp
+    src/app/IupacFusionNamer.h src/app/IupacFusionNamer.cpp
+    src/app/IupacFusionInternal.h
+    src/app/IupacFusionBenzoClassify.cpp
+    src/app/IupacFusionBenzoAssemble.cpp
+    src/app/IupacFusionTwoRingSetup.cpp
+    src/app/IupacFusionTwoRingValidateAndCand.cpp
+    src/app/IupacFusionTwoRingSelectAndFormat.cpp
+    src/app/IupacFusionLinearSetupAndCarbocycle.cpp
+    src/app/IupacFusionLinearReclassify.cpp
+    src/app/IupacFusionLinearCandidatesAndRoots.cpp
+    src/app/IupacFusionLinearPrecompAndShortCircuit.cpp
+    src/app/IupacFusionLinearBlockSearch.cpp
+    src/app/IupacFusionLinearFinalize.cpp
+    src/app/IupacFusionBranchingSetupAndClassify.cpp
+    src/app/IupacFusionBranchingReclassifyAndParent.cpp
+    src/app/IupacFusionBranchingDescriptors.cpp
+    src/app/IupacFusionBranchingFinalize.cpp
+    src/app/IupacSpecialtyFunctionalNamer.h src/app/IupacSpecialtyFunctionalNamer.cpp
+    src/app/IupacSpecialtyInternal.h src/app/IupacSpecialtySulfurDiimineNamer.cpp
+    src/app/IupacSpecialtySufexNamer.cpp
+    src/app/IupacSpecialtySiliconSeleniumNamer.cpp
+    src/app/IupacSpecialtyPhosphorusImidateNamer.cpp
+    src/app/IupacSpecialtySulfurAcylNamer.cpp
+    src/app/IupacSpecialtyHeteroatomNamer.cpp
+    src/app/IupacSpecialtyThiocarbamateOximeNamer.cpp
+    src/app/IupacSpecialtyCarbamoylTelluriumNamer.cpp
+    src/app/IupacSpecialtySulfatePhosphiteSulfenylNamer.cpp
+    src/app/IupacSpecialtySelenoacylSulfinylamineNamer.cpp
+    src/app/IupacSpecialtyPeroxySelenoamideArsenicNamer.cpp
+    src/app/IupacSpecialtyPhosphorohalidateThioanhydrideGermaneNamer.cpp
+    src/app/IupacSpecialtyHaloboranePhosphaneTrisulfaneNamer.cpp
+    src/app/IupacSpecialtyBoranamineGroup14AntimonyNamer.cpp
+    src/app/IupacSpecialtyPnictogenAmineChalcogenoboraneNamer.cpp
+    src/app/IupacSpecialtyGroup14AmineChalcogenNamer.cpp
+    src/app/IupacSpecialtyStibanamineGroup14EsterNamer.cpp
+    src/app/IupacSpecialtyPhosphoselenoTelluroNamer.cpp
+    src/app/IupacSpecialtyPhosphohalideTelluronylNamer.cpp
+    src/app/IupacSpecialtyTelluroPhosphorusPolynuclearNamer.cpp
+    src/app/IupacHeteroParentNamer.cpp
+    src/app/IupacDinuclearOxoacidNamer.cpp
+    src/app/IupacOniumSaltNamer.h
+    src/app/IupacSaltNamer.cpp
+    src/app/IupacCyclicQuatNamer.cpp
+    src/app/IupacOniumProxyNamer.cpp
+    src/app/IupacIminiumSulfoniumNamer.cpp
+    src/app/IupacPhosphoniumSulfoniumNamer.cpp
+    src/app/IupacAcyclicQuatAmmoniumNamer.cpp
+    src/app/IupacBisQuatAmmoniumNamer.cpp
+    src/app/IupacSection4Namer.h
+    src/app/IupacInorganicOrganometallicNamer.cpp
+    src/app/IupacChargedIsotopeNamer.cpp
+    src/app/IupacCarboxylateAnionNamer.cpp
+    src/app/IupacNitrogenAnionZwitterionNamer.cpp
+    src/app/IupacSection4DiamineAmidoximeNamer.cpp
+    src/app/IupacSection4AcyclicAmineNamer.cpp
+    src/app/IupacSection4CyclicAmineCarbamateNamer.cpp
+    src/app/IupacSection4AmideSulfonamideNamer.cpp
+    src/app/IupacSection4ImineAmidineGuanidineNamer.cpp
+    src/app/IupacSection4UreaNamer.cpp
+    src/app/IupacSection4ThioureaDisulfideNamer.cpp
+    src/app/IupacSection4EsterThioamideHydrazideNamer.cpp
+    src/app/IupacCoreInternal.h
+    src/app/IupacCoreTypesAndState.h
+    src/app/IupacCoreSubstituentInternal.h
+    src/app/IupacCoreRingInternal.h
+    src/app/IupacCoreChainAndDispatchInternal.h
+    src/app/IupacPrincipalSuffixHelpers.cpp
+    src/app/IupacAcyclicChainParentNamer.cpp
+    src/app/IupacPrincipalNSubHelpers.cpp
+    src/app/IupacPrincipalNSubBuilder.cpp
+    src/app/IupacDivalentRingSubNamer.cpp
+    src/app/IupacChainWithRingSubSelect.cpp
+    src/app/IupacChainWithRingSubAssemble.cpp
+    src/app/IupacStereoFormatter.cpp
+    src/app/IupacAminoHydrazinylSubNamer.cpp
+    src/app/IupacAzoTriazenylNamer.cpp
+    src/app/IupacRootlessGroupClassifier.cpp
+    src/app/IupacDivalentLinkerBridgeNamer.cpp
+    src/app/IupacDivalentLinkerChainNamer.cpp
+    src/app/IupacSeniorParentSelector.cpp
+    src/app/IupacSubtreeHelpers.cpp
+    src/app/IupacSubtreeOxygenNitrogenNamer.cpp
+    src/app/IupacSubtreeChalcogenNamer.cpp
+    src/app/IupacSubtreeCarbonPnictogenNamer.cpp
+    src/app/IupacRingSubClassifier.cpp
+    src/app/IupacRingSubCandidateScorer.cpp
+    src/app/IupacRingSubAssembler.cpp
+    src/app/IupacRingAssemblyCandidateNamer.cpp
+    src/app/IupacSpiroComponentResolver.cpp
+    src/app/IupacRingSystemSubDiscovery.cpp
+    src/app/IupacRingSystemSubPolySpiroVonBaeyer.cpp
+    src/app/IupacRingSystemSubFusionRetained.cpp
+    src/app/IupacRingSystemSubAssembler.cpp
+    src/app/IupacBranchGraphEarlyNamer.cpp
+    src/app/IupacBranchGraphPrimaryPathNamer.cpp
+    src/app/IupacBranchGraphFallbackPreflight.cpp
+    src/app/IupacBranchGraphFallbackEval.cpp
+    src/app/IupacEarlyAtomGroupHelpers.cpp
+    src/app/IupacAcyloxyStereoHelpers.cpp
+    src/app/IupacAmidoChalcogenHelpers.cpp
+    src/app/IupacFusedSubstituentHelpers.cpp
+    src/app/IupacFunctionalGroupAcylScan.cpp
+    src/app/IupacFunctionalGroupFinalize.cpp
+    src/app/IupacChainParentSeniorDispatch.cpp
+    src/app/IupacNaphthaleneScorer.cpp
+    src/app/IupacNaphthaleneAssembler.cpp
+    src/app/IupacFusedParentContextPrep.cpp
+    src/app/IupacMonoSpiroCandidateBuilder.cpp
+    src/app/IupacMonoSpiroParentAssembler.cpp
+    src/app/IupacFusedParentAssembler.cpp
+    src/app/IupacSubstitutedRetainedParentNamer.cpp
+    src/app/IupacVonBaeyerParentAssembler.cpp
+    src/app/IupacFusedSpiroParentAssembler.cpp
+    src/app/IupacRetainedCageNamer.cpp
+    src/app/IupacBicyclicPhase27Prep.cpp
+    src/app/IupacBicyclicPhase27Assemble.cpp
+    src/app/IupacPolyVonBaeyerPolyspiroNamer.cpp
+    src/app/IupacDispiroSpirobiBicyclicNamer.cpp
+    src/app/IupacTwoRingSpiroEpoxyPolySpiroNamer.cpp
+    src/app/IupacFusionTopologyPolyAssemblyNamer.cpp
+    src/app/IupacLinearRingAssemblyNamer.cpp
+    src/app/IupacBridgedFusedPolycyclicNamer.cpp
+    src/app/IupacPeriFusedPolycyclicNamer.cpp
+    src/app/IupacBenzoHeteroPurineNamer.cpp
+    src/app/IupacPentalenePyrrolizineNamer.cpp
+    src/app/IupacQuinolizineHeteroBicyclicNamer.cpp
+    src/app/IupacSymmetricMultiplicativePairNamer.cpp
+    src/app/IupacPhase44FusedChainNamer.cpp
+    src/app/IupacPhase44DisjointMultiRingNamer.cpp
+    src/app/IupacPhase3DirectRingPairNamer.cpp
+    src/app/IupacPhase3BiphenylAndNaphthaleneNamer.cpp
+    src/app/IupacMonocyclicPrepAndHeteroAcids.cpp
+    src/app/IupacMonocyclicCandidateGen.cpp
+    src/app/IupacMonocyclicCandidateScorer.cpp
+    src/app/IupacMonocyclicSubCollectAndStem.cpp
+    src/app/IupacMonocyclicSuffixAndAssemble.cpp
+    src/app/IupacAcyclicPreDispatchAndScanA.cpp
+    src/app/IupacAcyclicFunctionalScanB.cpp
+    src/app/IupacAcyclicMultiEsterAndPathSelect.cpp
+    src/app/IupacAcyclicPathScoreAndTiebreak.cpp
+    src/app/IupacAcyclicSubstituentCollector.cpp
+    src/app/IupacAcyclicNameAssembler.cpp
+    src/app/IupacMultiCompTopologyAndSystemHelper.cpp
+    src/app/IupacMultiCompComponentDriver.cpp
+    src/app/IupacMultiCompTwoRingFusedSpiro.cpp
+    src/app/IupacMultiCompTwoRingHeteroBicyclic.cpp
+    src/app/IupacMultiCompThreePlusRingNamer.cpp
+    src/app/IupacRuntimeBridgeAndState.cpp
+    src/app/IupacEarlyChargeNOxidePreflight.cpp
+    src/app/IupacGraphBuildAndIsotopePreflight.cpp
+    src/app/IupacEarlyParentsAndBiRingAssembly.cpp
+    src/app/IupacHeteroatomSystemClassifier.cpp
+    src/app/IupacMonoRingSubstituentScan.cpp
+    src/app/IupacRingSubDemotionAndPolyScan.cpp
     src/app/retained/HydrocarbonFamily.h src/app/retained/HydrocarbonFamily.cpp
     src/app/retained/QuinolineFamily.h src/app/retained/QuinolineFamily.cpp
     src/app/retained/IndoleFamily.h src/app/retained/IndoleFamily.cpp
@@ -400,50 +578,46 @@ add_custom_command(TARGET sketch POST_BUILD
         ${CMAKE_CURRENT_SOURCE_DIR}/indigo/data/molecules/basic/monomer_library.ket
 )
 
-qt_add_executable(iupac_namer_test tests/iupac_namer_test.cpp ${IUPAC_NAMING_SOURCES} src/app/BondStereoPerception.h src/app/BondStereoPerception.cpp)
-target_include_directories(iupac_namer_test PRIVATE
+# Shared unoptimized static library for IUPAC tests and CLI drivers so
+# IupacNamer.cpp and its helper modules compile once instead of 7x during dev/test builds.
+# The shipped app target (sketch) continues linking iupac_naming (-O2) below.
+add_library(iupac_naming_dev STATIC
+    ${IUPAC_NAMING_SOURCES}
+    src/app/BondStereoPerceptionInternal.h
+    src/app/BondStereoPerception.h
+    src/app/BondStereoPerception.cpp
+    src/app/BondStereoPerceptionGraph.cpp
+    src/app/BondStereoPerceptionCip.cpp
+    src/app/BondStereoPerceptionCost.cpp
+)
+target_include_directories(iupac_naming_dev PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src
     ${CMAKE_CURRENT_SOURCE_DIR}/src/app
     ${CMAKE_CURRENT_SOURCE_DIR}/indigo/api/c/indigo
     ${CMAKE_CURRENT_SOURCE_DIR}/indigo/api/c/indigo-inchi
 )
-target_link_libraries(iupac_namer_test PRIVATE Qt6::Core ${INDIGO_LIB} ${INDIGO_INCHI_LIB})
+target_link_libraries(iupac_naming_dev PUBLIC Qt6::Core ${INDIGO_LIB} ${INDIGO_INCHI_LIB})
+
+qt_add_executable(iupac_namer_test tests/iupac_namer_test.cpp)
+target_link_libraries(iupac_namer_test PRIVATE iupac_naming_dev)
 
 enable_testing()
 add_test(NAME iupac_namer_test COMMAND iupac_namer_test)
 
 # Golden-data regression test (Task A/B)
-qt_add_executable(iupac_golden_test tests/iupac_golden_test.cpp tools/iupac/AtomOrderRandomizer.h tools/iupac/AtomOrderRandomizer.cpp ${IUPAC_NAMING_SOURCES} src/app/BondStereoPerception.h src/app/BondStereoPerception.cpp)
+qt_add_executable(iupac_golden_test tests/iupac_golden_test.cpp tools/iupac/AtomOrderRandomizer.h tools/iupac/AtomOrderRandomizer.cpp)
 target_compile_definitions(iupac_golden_test PRIVATE SKETCH_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
-target_include_directories(iupac_golden_test PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/src
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/app
-    ${CMAKE_CURRENT_SOURCE_DIR}/tools/iupac
-    ${CMAKE_CURRENT_SOURCE_DIR}/indigo/api/c/indigo
-    ${CMAKE_CURRENT_SOURCE_DIR}/indigo/api/c/indigo-inchi
-)
-target_link_libraries(iupac_golden_test PRIVATE Qt6::Core ${INDIGO_LIB} ${INDIGO_INCHI_LIB})
+target_include_directories(iupac_golden_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tools/iupac)
+target_link_libraries(iupac_golden_test PRIVATE iupac_naming_dev)
 add_test(NAME iupac_golden_test COMMAND iupac_golden_test)
 
 # Atom order randomization tool (Task A/B)
-qt_add_executable(randomize_atom_order tools/iupac/randomize_atom_order.cpp tools/iupac/AtomOrderRandomizer.h tools/iupac/AtomOrderRandomizer.cpp ${IUPAC_NAMING_SOURCES} src/app/BondStereoPerception.h src/app/BondStereoPerception.cpp)
-target_include_directories(randomize_atom_order PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/src
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/app
-    ${CMAKE_CURRENT_SOURCE_DIR}/tools/iupac
-    ${CMAKE_CURRENT_SOURCE_DIR}/indigo/api/c/indigo
-    ${CMAKE_CURRENT_SOURCE_DIR}/indigo/api/c/indigo-inchi
-)
-target_link_libraries(randomize_atom_order PRIVATE Qt6::Core ${INDIGO_LIB} ${INDIGO_INCHI_LIB})
+qt_add_executable(randomize_atom_order tools/iupac/randomize_atom_order.cpp tools/iupac/AtomOrderRandomizer.h tools/iupac/AtomOrderRandomizer.cpp)
+target_include_directories(randomize_atom_order PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tools/iupac)
+target_link_libraries(randomize_atom_order PRIVATE iupac_naming_dev)
 
-qt_add_executable(smiles_driver_v72 tools/iupac/smiles_driver.cpp ${IUPAC_NAMING_SOURCES} src/app/BondStereoPerception.h src/app/BondStereoPerception.cpp)
-target_include_directories(smiles_driver_v72 PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/src
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/app
-    ${CMAKE_CURRENT_SOURCE_DIR}/indigo/api/c/indigo
-    ${CMAKE_CURRENT_SOURCE_DIR}/indigo/api/c/indigo-inchi
-)
-target_link_libraries(smiles_driver_v72 PRIVATE Qt6::Core ${INDIGO_LIB} ${INDIGO_INCHI_LIB})
+qt_add_executable(smiles_driver_v72 tools/iupac/smiles_driver.cpp)
+target_link_libraries(smiles_driver_v72 PRIVATE iupac_naming_dev)
 
 qt_add_executable(fused_ring_orientation_test tests/fused_ring_orientation_test.cpp src/app/FusedRingOrientation.h src/app/FusedRingOrientation.cpp src/app/FusedSystemTopology.h src/app/FusedSystemTopology.cpp)
 target_include_directories(fused_ring_orientation_test PRIVATE
@@ -496,34 +670,16 @@ target_include_directories(system_locant_test PRIVATE
 target_link_libraries(system_locant_test PRIVATE Qt6::Core)
 add_test(NAME system_locant_test COMMAND system_locant_test)
 
-qt_add_executable(fusion_construction_test tests/fusion_construction_test.cpp ${IUPAC_NAMING_SOURCES} src/app/BondStereoPerception.h src/app/BondStereoPerception.cpp)
-target_include_directories(fusion_construction_test PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/src
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/app
-    ${CMAKE_CURRENT_SOURCE_DIR}/indigo/api/c/indigo
-    ${CMAKE_CURRENT_SOURCE_DIR}/indigo/api/c/indigo-inchi
-)
-target_link_libraries(fusion_construction_test PRIVATE Qt6::Core ${INDIGO_LIB} ${INDIGO_INCHI_LIB})
+qt_add_executable(fusion_construction_test tests/fusion_construction_test.cpp)
+target_link_libraries(fusion_construction_test PRIVATE iupac_naming_dev)
 add_test(NAME fusion_construction_test COMMAND fusion_construction_test)
 
-qt_add_executable(retained_ring_registry_test tests/retained_ring_registry_test.cpp ${IUPAC_NAMING_SOURCES} src/app/BondStereoPerception.h src/app/BondStereoPerception.cpp)
-target_include_directories(retained_ring_registry_test PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/src
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/app
-    ${CMAKE_CURRENT_SOURCE_DIR}/indigo/api/c/indigo
-    ${CMAKE_CURRENT_SOURCE_DIR}/indigo/api/c/indigo-inchi
-)
-target_link_libraries(retained_ring_registry_test PRIVATE Qt6::Core ${INDIGO_LIB} ${INDIGO_INCHI_LIB})
+qt_add_executable(retained_ring_registry_test tests/retained_ring_registry_test.cpp)
+target_link_libraries(retained_ring_registry_test PRIVATE iupac_naming_dev)
 add_test(NAME retained_ring_registry_test COMMAND retained_ring_registry_test)
 
-qt_add_executable(retained_ring_matcher_test tests/retained_ring_matcher_test.cpp ${IUPAC_NAMING_SOURCES} src/app/BondStereoPerception.h src/app/BondStereoPerception.cpp)
-target_include_directories(retained_ring_matcher_test PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/src
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/app
-    ${CMAKE_CURRENT_SOURCE_DIR}/indigo/api/c/indigo
-    ${CMAKE_CURRENT_SOURCE_DIR}/indigo/api/c/indigo-inchi
-)
-target_link_libraries(retained_ring_matcher_test PRIVATE Qt6::Core ${INDIGO_LIB} ${INDIGO_INCHI_LIB})
+qt_add_executable(retained_ring_matcher_test tests/retained_ring_matcher_test.cpp)
+target_link_libraries(retained_ring_matcher_test PRIVATE iupac_naming_dev)
 add_test(NAME retained_ring_matcher_test COMMAND retained_ring_matcher_test)
 
 add_library(iupac_naming STATIC ${IUPAC_NAMING_SOURCES})
@@ -606,8 +762,12 @@ add_library(molecule_model STATIC
     src/app/molecule/RenderPrimitivesToVariant.cpp
     src/app/BondAngleSuggester.h
     src/app/BondAngleSuggester.cpp
+    src/app/BondStereoPerceptionInternal.h
     src/app/BondStereoPerception.h
     src/app/BondStereoPerception.cpp
+    src/app/BondStereoPerceptionGraph.cpp
+    src/app/BondStereoPerceptionCip.cpp
+    src/app/BondStereoPerceptionCost.cpp
     src/app/PlacementUtils.h
     src/app/PlacementUtils.cpp
     src/app/PlacementCleanup.h

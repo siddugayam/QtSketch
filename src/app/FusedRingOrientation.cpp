@@ -195,6 +195,29 @@ std::vector<FusedRingOrientationResult> computeAllPreferredOrientations(const Fu
     // reflection (flip y), times 2 more for a 180-degree rotation -- a small,
     // chemically-meaningful candidate set (not continuous/arbitrary rotation
     // search), generalizing the old code's 12 discrete hex symmetries.
+    bool hasSevenPlusRing = false;
+    for (int s : input.ringSizes) {
+        if (s >= 7) { hasSevenPlusRing = true; break; }
+    }
+    bool hasLinearFiveCenter3 = false;
+    if (num_rings == 3 && input.closingFusions.empty()) {
+        for (int k = 0; k < num_rings; ++k) {
+            if (input.ringSizes[k] != 5 || adj[k].size() != 2) continue;
+            int ni = adj[k][0].neighbor;
+            int nj = adj[k][1].neighbor;
+            if (ni == nj) continue;
+            double v1x = placed[ni].x - placed[k].x, v1y = placed[ni].y - placed[k].y;
+            double v2x = placed[nj].x - placed[k].x, v2y = placed[nj].y - placed[k].y;
+            double len1 = std::hypot(v1x, v1y), len2 = std::hypot(v2x, v2y);
+            if (len1 > 1e-6 && len2 > 1e-6 &&
+                (v1x * v2x + v1y * v2y) < -0.70710678 * len1 * len2) {
+                hasLinearFiveCenter3 = true;
+                break;
+            }
+        }
+    }
+    const double rowTol = ((hasSevenPlusRing && num_rings >= 4) || hasLinearFiveCenter3) ? 0.50 : 0.10;
+
     std::vector<double> candidateRotations;
     auto addRotations = [&](const std::vector<FusedRingEdge> &edges) {
         for (const auto &edge : edges) {
@@ -207,14 +230,36 @@ std::vector<FusedRingOrientationResult> computeAllPreferredOrientations(const Fu
     };
     addRotations(input.fusions);
     addRotations(input.closingFusions);
+    if ((hasSevenPlusRing && num_rings >= 4) || hasLinearFiveCenter3) {
+        for (int k = 0; k < num_rings; ++k) {
+            if ((input.ringSizes[k] < 7 && !(hasLinearFiveCenter3 && input.ringSizes[k] == 5)) ||
+                adj[k].size() < 2) continue;
+            for (size_t a = 0; a < adj[k].size(); ++a) {
+                for (size_t b = a + 1; b < adj[k].size(); ++b) {
+                    int ni = adj[k][a].neighbor;
+                    int nj = adj[k][b].neighbor;
+                    if (ni == nj) continue;
+                    double v1x = placed[ni].x - placed[k].x, v1y = placed[ni].y - placed[k].y;
+                    double v2x = placed[nj].x - placed[k].x, v2y = placed[nj].y - placed[k].y;
+                    double len1 = std::hypot(v1x, v1y), len2 = std::hypot(v2x, v2y);
+                    if (len1 > 1e-6 && len2 > 1e-6 &&
+                        (v1x * v2x + v1y * v2y) < -0.70710678 * len1 * len2) {
+                        double axis = std::atan2(placed[nj].y - placed[ni].y, placed[nj].x - placed[ni].x);
+                        candidateRotations.push_back(-axis);
+                        candidateRotations.push_back(-axis + PI);
+                    }
+                }
+            }
+        }
+    }
     if (candidateRotations.empty()) candidateRotations.push_back(0.0);
 
     struct CandidateResult {
         ScoreTuple score;
         std::vector<std::pair<double,double>> pos;
         std::vector<double> rotation;
-        double y_main;
         bool reflected;
+        std::vector<bool> inMainRow;
     };
     std::vector<CandidateResult> allCandidates;
 
@@ -230,40 +275,99 @@ std::vector<FusedRingOrientationResult> computeAllPreferredOrientations(const Fu
                 cur_rotation[i] = reflect ? (-placed[i].rotation - rot) : (placed[i].rotation + rot);
             }
 
-            // Group rings into horizontal rows (same y within tolerance) to
-            // find the largest contiguous row
-            std::vector<std::pair<double,double>> sortedByY = cur_pos;
-            std::sort(sortedByY.begin(), sortedByY.end(), [](auto &a, auto &b){ return a.second < b.second; });
+            // Slide a rowTol window over heights so both reflections find the largest row.
+            std::vector<int> idxByY(num_rings);
+            for (int i = 0; i < num_rings; ++i) idxByY[i] = i;
+            std::sort(idxByY.begin(), idxByY.end(), [&](int a, int b) {
+                if (cur_pos[a].second != cur_pos[b].second) return cur_pos[a].second < cur_pos[b].second;
+                return cur_pos[a].first < cur_pos[b].first;
+            });
 
             int max_block_size = 0;
-            double block_y = 0.0;
-            for (size_t i = 0; i < sortedByY.size(); ) {
-                size_t j = i;
-                while (j < sortedByY.size() && std::abs(sortedByY[j].second - sortedByY[i].second) < 0.1) j++;
-                int blockSize = static_cast<int>(j - i);
-                if (blockSize > max_block_size) {
-                    max_block_size = blockSize;
-                    block_y = sortedByY[i].second;
+            double best_spread = 1e18;
+            std::vector<bool> in_main_row(num_rings, false);
+            size_t rIdx = 0;
+            for (size_t lIdx = 0; lIdx < idxByY.size(); ++lIdx) {
+                if (rIdx < lIdx) rIdx = lIdx;
+                while (rIdx < idxByY.size() &&
+                       (cur_pos[idxByY[rIdx]].second - cur_pos[idxByY[lIdx]].second) < rowTol) {
+                    ++rIdx;
                 }
-                i = j;
+                std::vector<bool> inWin(num_rings, false);
+                for (size_t k = lIdx; k < rIdx; ++k) inWin[idxByY[k]] = true;
+                std::vector<bool> visWin(num_rings, false);
+                for (size_t k = lIdx; k < rIdx; ++k) {
+                    const int seed = idxByY[k];
+                    if (visWin[seed]) continue;
+                    std::vector<int> comp = {seed};
+                    visWin[seed] = true;
+                    double minY = cur_pos[seed].second, maxY = minY;
+                    for (size_t qi = 0; qi < comp.size(); ++qi) {
+                        for (const auto &nbr : adj[comp[qi]]) {
+                            if (inWin[nbr.neighbor] && !visWin[nbr.neighbor]) {
+                                visWin[nbr.neighbor] = true;
+                                comp.push_back(nbr.neighbor);
+                                minY = std::min(minY, cur_pos[nbr.neighbor].second);
+                                maxY = std::max(maxY, cur_pos[nbr.neighbor].second);
+                            }
+                        }
+                    }
+                    const int blockSize = static_cast<int>(comp.size());
+                    const double spread = maxY - minY;
+                    if (blockSize > max_block_size ||
+                        (blockSize == max_block_size && spread + 1e-12 < best_spread)) {
+                        max_block_size = blockSize;
+                        best_spread = spread;
+                        std::fill(in_main_row.begin(), in_main_row.end(), false);
+                        for (int ri : comp) in_main_row[ri] = true;
+                    }
+                }
             }
 
-            double y_main = block_y;
-            double x_mid = 0.0;
-            {
-                double sum = 0.0; int cnt = 0;
-                for (auto &p : cur_pos) {
-                    if (std::abs(p.second - y_main) < 0.1) { sum += p.first; cnt++; }
-                }
-                if (cnt > 0) x_mid = sum / cnt;
+            double y_sum = 0.0;
+            std::vector<std::pair<double, int>> rowRings;
+            rowRings.reserve(static_cast<size_t>(std::max(0, max_block_size)));
+            for (int ri = 0; ri < num_rings; ++ri) {
+                if (!in_main_row[ri]) continue;
+                y_sum += cur_pos[ri].second;
+                rowRings.push_back({cur_pos[ri].first, ri});
             }
+            const double y_main = (max_block_size > 0) ? (y_sum / max_block_size) : 0.0;
+            double x_mid = 0.0;
+            int midL = -1, midR = -1;
+            auto ringsAdj = [&](int rA, int rB) {
+                return std::any_of(adj[rA].begin(), adj[rA].end(),
+                                   [rB](const AdjEntry &e) { return e.neighbor == rB; });
+            };
+            if (!rowRings.empty()) {
+                std::sort(rowRings.begin(), rowRings.end());
+                const size_t mid = rowRings.size() / 2;
+                if (rowRings.size() % 2 == 1) {
+                    x_mid = rowRings[mid].first;
+                } else {
+                    midL = rowRings[mid - 1].second;
+                    midR = rowRings[mid].second;
+                    const double xL = rowRings[mid - 1].first, xR = rowRings[mid].first;
+                    const double aL = apothem(input.ringSizes[midL]);
+                    const double aR = apothem(input.ringSizes[midR]);
+                    x_mid = (aL + aR > 0.0) ? (xL + aL * (xR - xL) / (aL + aR)) : (0.5 * (xL + xR));
+                }
+            }
+            const bool midPairBonded = (midL >= 0 && midR >= 0 && ringsAdj(midL, midR));
 
             double ur = 0, ll = 0, above = 0;
             for (int i = 0; i < num_rings; i++) {
                 double y_rel = cur_pos[i].second - y_main;
                 double x_rel = cur_pos[i].first - x_mid;
-                bool above_axis = (y_rel > 0.1), below_axis = (y_rel < -0.1), bisect_h = (std::abs(y_rel) <= 0.1);
-                bool right_axis = (x_rel > 0.1), left_axis = (x_rel < -0.1), bisect_v = (std::abs(x_rel) <= 0.1);
+                bool bisect_h = (std::abs(y_rel) <= rowTol);
+                bool above_axis = !bisect_h && (y_rel > 0.0);
+                bool below_axis = !bisect_h && (y_rel < 0.0);
+                // Per IUPAC P-25.3.2.3.1 / P-25.3.2.3.3(b), a ring peri-fused to both
+                // middle rings across their central vertical bond is bisected by the vertical axis.
+                const bool periBisected = !bisect_h && midPairBonded && ringsAdj(i, midL) && ringsAdj(i, midR);
+                bool bisect_v = periBisected || (std::abs(x_rel) <= 0.1);
+                bool right_axis = !bisect_v && (x_rel > 0.1);
+                bool left_axis = !bisect_v && (x_rel < -0.1);
 
                 if (above_axis && right_axis) ur += 1.0;
                 else if (bisect_h && right_axis) ur += 0.5;
@@ -280,7 +384,7 @@ std::vector<FusedRingOrientationResult> computeAllPreferredOrientations(const Fu
             }
 
             ScoreTuple cand_score = {max_block_size, ur, -ll, above};
-            allCandidates.push_back({cand_score, cur_pos, cur_rotation, y_main, reflect != 0});
+            allCandidates.push_back({cand_score, cur_pos, cur_rotation, reflect != 0, std::move(in_main_row)});
         }
     }
 
@@ -309,7 +413,7 @@ std::vector<FusedRingOrientationResult> computeAllPreferredOrientations(const Fu
         std::vector<int> non_main_rings;
         std::vector<int> row_bucket(num_rings, 0);
         for (int i = 0; i < num_rings; ++i) {
-            if (std::abs(c.pos[i].second - c.y_main) > 0.1) {
+            if (!c.inMainRow[i]) {
                 non_main_rings.push_back(i);
             }
         }
@@ -324,7 +428,7 @@ std::vector<FusedRingOrientationResult> computeAllPreferredOrientations(const Fu
             double y = c.pos[ri].second;
             if (idx == 0) {
                 bucket_anchor_y = y;
-            } else if (std::abs(y - bucket_anchor_y) > 0.1) {
+            } else if (std::abs(y - bucket_anchor_y) > rowTol) {
                 ++current_bucket;
                 bucket_anchor_y = y;
             }

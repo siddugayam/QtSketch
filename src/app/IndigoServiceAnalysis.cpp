@@ -82,7 +82,6 @@ void IndigoService::calcProperties(const QString &molfile, int requestId) {
         emitOnGuiThread(self, [=](IndigoService *s) { emit s->propertiesReady(requestId, mw, mono, mf, atoms, bonds, tpsa, logp, hba, hbd, rotBonds, molarRefractivity, pka, heavyAtoms, isChiral, mostAbundantMass, fragmentCount, ringCount); });
     });
 }
-
 void IndigoService::calcStereoDescriptors(const QString &molfile, int requestId) {
     if (molfile.isEmpty() || isReactionFormat(molfile)) {
         emit stereoDescriptorsReady(requestId, "{\"atoms\":{},\"bonds\":{}}");
@@ -417,4 +416,3 @@ void IndigoService::substructureSearch(const QString &molfile, const QString &sm
         emitOnGuiThread(self, [result, requestId](IndigoService *s) { emit s->substructureSearchFinished(result, requestId); });
     });
 }
-

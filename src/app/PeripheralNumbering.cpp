@@ -83,7 +83,8 @@ struct PerimeterWalkResult {
 static PerimeterWalkResult walkPeripheryClockwise(
     const Graph &g,
     const FusedRingSystemInput &input,
-    const FusedRingOrientationResult &orientation) {
+    const FusedRingOrientationResult &orientation,
+    bool clockwisePerimeter = false) {
     int numRings = static_cast<int>(input.ringSizes.size());
     if (numRings == 0 || orientation.ringPos.size() != static_cast<size_t>(numRings)) {
         return {};
@@ -234,7 +235,7 @@ static PerimeterWalkResult walkPeripheryClockwise(
         const Pt2D &b = pos[cycle[(i + 1) % cycle.size()]];
         signedArea += a.x * b.y - b.x * a.y;
     }
-    if (signedArea < 0.0) std::reverse(cycle.begin(), cycle.end());
+    if (clockwisePerimeter ? (signedArea > 0.0) : (signedArea < 0.0)) std::reverse(cycle.begin(), cycle.end());
 
     return {cycle};
 }
@@ -262,7 +263,8 @@ std::map<int, QString> computePeripheralNumberingGeneral(
     const std::set<int> &hydroLocantBearingNodes,
     std::vector<std::map<int, QString>> *tiedMapsOut,
     bool restrictStartToPredecessorBridgehead,
-    const std::set<int> &principalGroupBearingNodes) {
+    const std::set<int> &principalGroupBearingNodes,
+    bool clockwisePerimeter) {
     std::map<int, QString> emptyMap;
     if (tiedMapsOut) tiedMapsOut->clear();
 
@@ -311,7 +313,7 @@ std::map<int, QString> computePeripheralNumberingGeneral(
         int lastNonBhLoc = 0;
         int numBhSince = 0;
         for (int atom : candRotated) {
-            if (atomRingCount[atom] == 1) {
+            if (atomRingCount[atom] == 1 || g.nodes[atom].atomicNumber != 6) {
                 numBhSince = 0;
                 locantMap[atom] = QString::number(loc);
                 lastNonBhLoc = loc;
@@ -382,9 +384,9 @@ std::map<int, QString> computePeripheralNumberingGeneral(
             }
         }
 
-        // Collect fusion carbon locants (atoms with ringCount >= 2)
+        // Collect fusion carbon locants (atoms with ringCount >= 2 and Z == 6)
         for (int atom : allAtomsInSystem) {
-            if (atomRingCount[atom] >= 2) {
+            if (atomRingCount[atom] >= 2 && g.nodes[atom].atomicNumber == 6) {
                 auto it = cand.locantMap.find(atom);
                 if (it != cand.locantMap.end()) {
                     bool hasLetter = false;
@@ -475,7 +477,7 @@ std::map<int, QString> computePeripheralNumberingGeneral(
     for (const auto &orientation : computeAllPreferredOrientations(input)) {
         if (!orientation.success) continue;
 
-        PerimeterWalkResult pw = walkPeripheryClockwise(g, input, orientation);
+        PerimeterWalkResult pw = walkPeripheryClockwise(g, input, orientation, clockwisePerimeter);
         const std::vector<int> &perimeter = pw.cycle;
         if (perimeter.empty()) continue;
 
@@ -484,13 +486,17 @@ std::map<int, QString> computePeripheralNumberingGeneral(
         // linear chain every ring can legitimately sit at y~0 with only
         // floating-point noise breaking an exact `==`/`>` comparison).
         int upperRing = 0;
-        for (int i = 1; i < numRings; ++i) {
-            double by = orientation.ringPos[upperRing].second, cy = orientation.ringPos[i].second;
-            double bx = orientation.ringPos[upperRing].first, cx = orientation.ringPos[i].first;
-            if (cy > by + kOrientEps) {
-                upperRing = i;
-            } else if (std::abs(cy - by) <= kOrientEps && cx > bx + kOrientEps) {
-                upperRing = i;
+        if (orientation.ringsInHorizontalRow == numRings && !orientation.ringOrder.empty()) {
+            upperRing = orientation.ringOrder.back();
+        } else {
+            for (int i = 1; i < numRings; ++i) {
+                double by = orientation.ringPos[upperRing].second, cy = orientation.ringPos[i].second;
+                double bx = orientation.ringPos[upperRing].first, cx = orientation.ringPos[i].first;
+                if (cy > by + kOrientEps) {
+                    upperRing = i;
+                } else if (std::abs(cy - by) <= kOrientEps && cx > bx + kOrientEps) {
+                    upperRing = i;
+                }
             }
         }
 
@@ -560,25 +566,22 @@ std::map<int, QString> computePeripheralNumberingGeneral(
         // it already depended on and passed its own regression tests
         // against -- unchanged behavior, confirmed by this task's own full
         // suite re-run after this fix (see this task's own report).
-        std::vector<int> upperRingNonFusedIndices;
-        for (size_t i = 0; i < perimeter.size(); ++i) {
-            int atom = perimeter[i];
-            if (input.ringAtoms[upperRing].count(atom) && atomRingCount[atom] == 1) {
-                int prevAtom = perimeter[(i - 1 + perimeter.size()) % perimeter.size()];
-                int nextAtom = perimeter[(i + 1) % perimeter.size()];
-                bool prevBH = atomRingCount[prevAtom] >= 2;
-                bool nextBH = atomRingCount[nextAtom] >= 2;
-                bool qualifies = restrictStartToPredecessorBridgehead ? prevBH : (prevBH || nextBH);
-                if (qualifies) {
-                    upperRingNonFusedIndices.push_back(static_cast<int>(i));
+        auto addPerimeterCandidates = [&](const std::vector<int> &perm) {
+            for (size_t i = 0; i < perm.size(); ++i) {
+                int atom = perm[i];
+                if (input.ringAtoms[upperRing].count(atom) && atomRingCount[atom] == 1) {
+                    int prevAtom = perm[(i - 1 + perm.size()) % perm.size()];
+                    int nextAtom = perm[(i + 1) % perm.size()];
+                    bool prevBH = atomRingCount[prevAtom] >= 2;
+                    bool nextBH = atomRingCount[nextAtom] >= 2;
+                    bool qualifies = restrictStartToPredecessorBridgehead ? prevBH : (prevBH || nextBH);
+                    if (qualifies) {
+                        scoredCandidates.push_back(buildCandidate(perm, static_cast<int>(i), candidateIndex++));
+                    }
                 }
             }
-        }
-        if (upperRingNonFusedIndices.empty()) continue;
-
-        for (int idx : upperRingNonFusedIndices) {
-            scoredCandidates.push_back(buildCandidate(perimeter, idx, candidateIndex++));
-        }
+        };
+        addPerimeterCandidates(perimeter);
     }
 
     if (scoredCandidates.empty()) return emptyMap;

@@ -60,6 +60,12 @@ struct RingSystemNameResult {
     std::map<int, QString> locantMap;
 };
 
+struct StereoResult {
+    bool ok;
+    QString prefix;
+    QString error;
+};
+
 #include <climits>
 #include <vector>
 
