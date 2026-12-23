@@ -110,7 +110,9 @@ IupacResult iupacTryNameSymmetricMultiplicativePair(const FusedRuntimeEnv &env, 
         const bool needHalfStereoCheck =
             molHasStereoOrCisTrans(mol) || !stereoByGraphId.empty() || !bondCIP.empty();
 
-        auto nameHalfSub = [&](const std::set<int> &halfSet, int targetGraphIdx, int &outAttachLoc) -> IupacResult {
+        auto nameHalfSub = [&](const std::set<int> &halfSet, int targetGraphIdx, int &outAttachLoc,
+                               AtomLocantStrMap &outOrigHalfLocs, bool primeLocants) -> IupacResult {
+            outOrigHalfLocs.clear();
             std::vector<std::pair<int, int>> indAndGraph;
             indAndGraph.reserve(halfSet.size());
             for (int gn : halfSet) {
@@ -132,6 +134,7 @@ IupacResult iupacTryNameSymmetricMultiplicativePair(const FusedRuntimeEnv &env, 
             if (clone < 0) return {false, "", ""};
             indigoAromatize(clone);
             std::map<int, int> graphToCloneInd;
+            std::map<int, int> cloneIndToOrigInd;
             for (size_t vi = 0; vi < indAndGraph.size(); ++vi) {
                 int ah = indigoGetAtom(clone, static_cast<int>(vi));
                 int cIdx = (ah >= 0) ? indigoIndex(ah) : -1;
@@ -141,6 +144,9 @@ IupacResult iupacTryNameSymmetricMultiplicativePair(const FusedRuntimeEnv &env, 
                     return {false, "", ""};
                 }
                 graphToCloneInd[indAndGraph[vi].second] = cIdx;
+                if (indAndGraph[vi].first >= 0) {
+                    cloneIndToOrigInd[cIdx] = indAndGraph[vi].first;
+                }
             }
             if (needHalfStereoCheck) {
                 indigoLayout(clone);
@@ -186,17 +192,32 @@ IupacResult iupacTryNameSymmetricMultiplicativePair(const FusedRuntimeEnv &env, 
             }
             int cloneTargetIdx = graphToCloneInd.at(targetGraphIdx);
             int locOut = -1;
-            iupacSetMultAttachCapture(cloneTargetIdx, &locOut);
-            IupacResult hRes = IupacNamer::generateName(clone);
-            iupacSetMultAttachCapture(-1, nullptr);
+            AtomLocantStrMap cloneLocs;
+            IupacResult hRes;
+            {
+                ScopedAtomLocantCapture cloneCapture(&cloneLocs, clone);
+                iupacSetMultAttachCapture(cloneTargetIdx, &locOut);
+                hRes = IupacNamer::generateName(clone);
+                iupacSetMultAttachCapture(-1, nullptr);
+            }
             indigoFree(clone);
             outAttachLoc = locOut;
+            if (hRes.success) {
+                for (const auto &kv : cloneLocs) {
+                    auto itOrig = cloneIndToOrigInd.find(kv.first);
+                    if (itOrig != cloneIndToOrigInd.end() && !kv.second.isEmpty()) {
+                        outOrigHalfLocs[itOrig->second] = primeLocants ? (kv.second + QLatin1Char('\'')) : kv.second;
+                    }
+                }
+            }
             return hRes;
         };
         int loc0 = -1, loc1 = -1;
-        IupacResult hRes0 = nameHalfSub(half0, rAtom0, loc0);
-        IupacResult hRes1 = (hRes0.success && loc0 > 0) ? nameHalfSub(half1, rAtom1, loc1) : IupacResult{false, "", ""};
-        if (!hRes0.success || !hRes1.success || loc0 <= 0 || loc0 != loc1 || hRes0.name != hRes1.name) {
+        AtomLocantStrMap halfLocs0, halfLocs1;
+        IupacResult hRes0 = nameHalfSub(half0, rAtom0, loc0, halfLocs0, false);
+        IupacResult hRes1 = (hRes0.success && loc0 > 0) ? nameHalfSub(half1, rAtom1, loc1, halfLocs1, true) : IupacResult{false, "", ""};
+        if (!hRes0.success || !hRes1.success || loc0 <= 0 || loc0 != loc1 || hRes0.name != hRes1.name ||
+            halfLocs0.empty() || halfLocs1.empty()) {
             return {false, "", ""};
         }
         std::set<int> outsideForbidden = half0;
@@ -206,6 +227,11 @@ IupacResult iupacTryNameSymmetricMultiplicativePair(const FusedRuntimeEnv &env, 
             allSSSRRings, carbonSulfonamide, carbonSulfinamide,
             stereoByGraphId, ensureStereo, bondCIP});
         if (linkerName.isEmpty()) return {false, "", ""};
+        AtomLocantStrMap combinedMultLocs = std::move(halfLocs0);
+        for (const auto &kv : halfLocs1) {
+            combinedMultLocs[kv.first] = kv.second;
+        }
+        iupacCommitCapturedAtomLocants(mol, combinedMultLocs);
 
         QString pName = hRes0.name;
         bool simplePlain = true;

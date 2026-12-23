@@ -335,7 +335,23 @@ bool handleThreeComponentSalt(int mol, IupacResult &outRes) {
         outRes = {false, QString(), QStringLiteral("Unrecognized metal in salt.")};
         return true;
     }
-    outRes = {true, metalName + (usedIonicAnion ? QStringLiteral(" ") : QStringLiteral(" di")) + anionName, QString()};
+    static const QRegularExpression reSimpleAnion(QStringLiteral(
+        "^((?:meth|eth|prop|but|pent|hex|hept|oct|non|dec)(?:ano|eno|yno)ate|"
+        "(?:meth|eth|prop|but|pent|hex)(?:oxide|anolate)|"
+        "formate|acetate|benzoate|benzenecarboxylate|phenolate|phenoxide)$"));
+    QString anionWord = anionName;
+    if (!usedIonicAnion) {
+        if (reSimpleAnion.match(anionName).hasMatch()) {
+            anionWord = QStringLiteral("di") + anionName;
+        } else if (anionName.contains(QLatin1Char('[')) && !anionName.contains(QLatin1Char('{'))) {
+            anionWord = QStringLiteral("bis{") + anionName + QLatin1Char('}');
+        } else if (anionName.contains(QLatin1Char('(')) || anionName.contains(QLatin1Char('['))) {
+            anionWord = QStringLiteral("bis[") + anionName + QLatin1Char(']');
+        } else {
+            anionWord = QStringLiteral("bis(") + anionName + QLatin1Char(')');
+        }
+    }
+    outRes = {true, metalName + QLatin1Char(' ') + anionWord, QString()};
     return true;
 }
 

@@ -54,18 +54,82 @@ RingSystemNameResult namePhase31BenzoFusionImpl(const BenzoFusionQuery &q) {
         return earlyOut;
     }
 
+    auto directPrincipalTier = [&](int ringNode, int exoIdx) -> int {
+        const int nei = g.nodes[ringNode].neighbors[exoIdx];
+        const int ord = g.nodes[ringNode].bondOrders[exoIdx];
+        const int z = g.nodes[nei].atomicNumber;
+        if (g.nodes[ringNode].atomicNumber == 6 && ord == 2 &&
+            (z == 8 || z == 16) && g.nodes[nei].neighbors.size() == 1) {
+            return 5; // ring ketone / thione
+        }
+        if (ord != 1) return 100;
+        if (z == 6) {
+            bool hasDoubleO = false, hasSingleOH = false, hasSingleOR = false;
+            bool hasHalide = false, hasAmideN = false, hasTripleN = false;
+            int otherHeavy = 0;
+            for (size_t m = 0; m < g.nodes[nei].neighbors.size(); ++m) {
+                const int c2 = g.nodes[nei].neighbors[m];
+                if (c2 == ringNode) continue;
+                const int bo = g.nodes[nei].bondOrders[m];
+                const int z2 = g.nodes[c2].atomicNumber;
+                if (z2 <= 1) continue;
+                ++otherHeavy;
+                if (bo == 2 && (z2 == 8 || z2 == 16) && g.nodes[c2].neighbors.size() == 1) hasDoubleO = true;
+                else if (bo == 1 && (z2 == 8 || z2 == 16) && g.nodes[c2].neighbors.size() == 1 && g.nodes[c2].totalH >= 1) hasSingleOH = true;
+                else if (bo == 1 && (z2 == 8 || z2 == 16) && g.nodes[c2].neighbors.size() == 2) hasSingleOR = true;
+                else if (bo == 1 && (z2 == 9 || z2 == 17 || z2 == 35 || z2 == 53) && g.nodes[c2].neighbors.size() == 1) hasHalide = true;
+                else if (bo == 1 && z2 == 7) hasAmideN = true;
+                else if (bo == 3 && z2 == 7 && g.nodes[c2].neighbors.size() == 1) hasTripleN = true;
+            }
+            if (hasDoubleO && otherHeavy == 2) {
+                if (hasSingleOH) return 1; // carboxylic / thiocarboxylic acid
+                if (hasSingleOR || hasHalide || hasAmideN) return 2; // ester / acyl halide / carboxamide
+            }
+            if (hasTripleN && otherHeavy == 1) return 3; // carbonitrile
+            if (hasDoubleO && otherHeavy == 1 && g.nodes[nei].totalH >= 1) return 4; // carbaldehyde
+        } else if (z == 16 || z == 15) {
+            int oxoCnt = 0, ohCnt = 0, nhCnt = 0;
+            for (size_t m = 0; m < g.nodes[nei].neighbors.size(); ++m) {
+                const int s2 = g.nodes[nei].neighbors[m];
+                if (s2 == ringNode) continue;
+                const int bo = g.nodes[nei].bondOrders[m];
+                const int z2 = g.nodes[s2].atomicNumber;
+                if (bo == 2 && z2 == 8 && g.nodes[s2].neighbors.size() == 1) ++oxoCnt;
+                else if (bo == 1 && z2 == 8 && g.nodes[s2].neighbors.size() == 1 && g.nodes[s2].totalH >= 1) ++ohCnt;
+                else if (bo == 1 && z2 == 7) ++nhCnt;
+            }
+            if (oxoCnt >= 1 && ohCnt >= 1) return 1; // sulfonic / sulfinic / phosphonic acid
+            if (oxoCnt >= 1 && nhCnt >= 1) return 2; // sulfonamide / sulfinamide
+        } else if (z == 8 && g.nodes[nei].neighbors.size() == 1 && g.nodes[nei].totalH >= 1) {
+            return 6; // hydroxy / thiol subordinate to ring ketone, senior when alone
+        } else if (z == 7 && g.nodes[nei].neighbors.size() + g.nodes[nei].totalH <= 3) {
+            return 7;
+        }
+        return 100;
+    };
+
     std::set<int> substituentBearingNodes;
-    std::set<int> p31PrincipalNodes;
+    std::map<int, int> nodeBestTier;
+    int bestSystemTier = 100;
+    bool hasRingKetone = false;
     for (int n : st.allSystemNodes) {
         for (size_t k = 0; k < g.nodes[n].neighbors.size(); ++k) {
             int nei = g.nodes[n].neighbors[k];
-            if (st.allSystemNodes.count(nei)) continue;
+            if (st.allSystemNodes.count(nei) || g.nodes[nei].atomicNumber <= 1) continue;
             substituentBearingNodes.insert(n);
-            if (g.nodes[n].atomicNumber == 6 && g.nodes[n].bondOrders[k] == 2 &&
-                (g.nodes[nei].atomicNumber == 8 || g.nodes[nei].atomicNumber == 16) &&
-                g.nodes[nei].neighbors.size() == 1) {
-                p31PrincipalNodes.insert(n);
+            const int tier = directPrincipalTier(n, static_cast<int>(k));
+            if (tier == 5) hasRingKetone = true;
+            if (tier <= 5) {
+                auto it = nodeBestTier.find(n);
+                if (it == nodeBestTier.end() || tier < it->second) nodeBestTier[n] = tier;
+                if (tier < bestSystemTier) bestSystemTier = tier;
             }
+        }
+    }
+    std::set<int> p31PrincipalNodes;
+    if (hasRingKetone && bestSystemTier <= 5) {
+        for (const auto &kv : nodeBestTier) {
+            if (kv.second == bestSystemTier) p31PrincipalNodes.insert(kv.first);
         }
     }
     PeripheralNumberingOptions basePnOpts;
