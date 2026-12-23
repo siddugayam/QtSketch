@@ -5721,6 +5721,42 @@ static void test_editsThatChangeNothingAddNoUndoStep() {
           [&](DocumentState& d) { twoAtoms(d); d.addAtom(QStringLiteral("N"), 3, 0); },
           [](DocumentState& d) { d.distributeAtoms(QStringLiteral("horizontal")); });
     check("flip a horizontal bond upside down", twoAtoms, [](DocumentState& d) { d.flipSelectionVertical(); });
+    check("rotate two coincident atoms by 90 degrees",
+          [](DocumentState& d) {
+              d.addAtom(QStringLiteral("C"), 2, 3);
+              d.addAtom(QStringLiteral("O"), 2, 3);
+          },
+          [](DocumentState& d) { d.rotateSelection90CW(); });
+    check("live-rotate two coincident atoms",
+          [](DocumentState& d) {
+              d.addAtom(QStringLiteral("C"), 2, 3);
+              d.addAtom(QStringLiteral("O"), 2, 3);
+          },
+          [&](DocumentState& d) {
+              d.rotateSelectionLive(kPi / 3);
+              d.commitRotate();
+          });
+    check("live-scale two coincident atoms about their shared point",
+          [](DocumentState& d) {
+              d.addAtom(QStringLiteral("C"), 2, 3);
+              d.addAtom(QStringLiteral("O"), 2, 3);
+          },
+          [](DocumentState& d) {
+              d.scaleSelectionLive(2.5, 2, 3);
+              d.commitScale();
+          });
+    check("live-rotate by a full turn adds no undo step", twoAtoms, [&](DocumentState& d) {
+        DocumentState tmp;
+        twoAtoms(tmp);
+        tmp.addRxnPlus(9, 9);
+        tmp.undo();
+        tmp.markClean();
+        tmp.selectAll();
+        tmp.rotateSelectionLive(2 * kPi);
+        tmp.commitRotate();
+        CHECK(!tmp.isDirty() && tmp.canRedo(), "full-turn live rotation keeps clean state and Redo");
+        Q_UNUSED(d);
+    });
     check("bond between atoms that are already bonded", twoAtoms, [](DocumentState& d) {
         const QList<AtomId> ids = d.molecule().atomIdsInIndigoOrder();
         CHECK(d.addBond(ids[0], ids[1], 2) == -1, "addBond reports that no bond was made");

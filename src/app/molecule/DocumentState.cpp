@@ -410,10 +410,15 @@ void DocumentState::applyDrawingStyleWithRescale(const DrawingStyle& style) {
     // undo divides by this
     if (!(style.bondLength > 0.0) || !(m_drawingStyle.bondLength > 0.0)) return;
 
+    DrawingStyle newStyle = style;
+    if (newStyle.modelToMmScale <= 0) {
+        newStyle.modelToMmScale = m_drawingStyle.modelToMmScale;
+    }
+
     // Check if bond length is changing
-    if (m_drawingStyle.bondLength != style.bondLength) {
+    if (m_drawingStyle.bondLength != newStyle.bondLength) {
         // Compute scale factor: new/old bond length ratio
-        double scaleFactor = style.bondLength / m_drawingStyle.bondLength;
+        double scaleFactor = newStyle.bondLength / m_drawingStyle.bondLength;
         
         // Compute centroid as the scaling center
         QPointF centroid = m_molecule.computeCentroid();
@@ -433,17 +438,17 @@ void DocumentState::applyDrawingStyleWithRescale(const DrawingStyle& style) {
         
         // Create the command
         EditCommand cmd;
-        cmd.execute = [this, style, scaleFactor, centroid]() {
+        cmd.execute = [this, newStyle, scaleFactor, centroid]() {
             // Rescale all coordinates
             m_molecule.scaleAllCoordinates(scaleFactor, centroid.x(), centroid.y());
 
-            // modelToMmScale is fixed for the document's lifetime (style already
+            // modelToMmScale is fixed for the document's lifetime (newStyle already
             // carries the document's true scale, seeded via SettingsService's
             // draft from the real DrawingStyle). The coordinate rescale above,
             // combined with the unchanged scale, is what makes a bond-length
             // change actually affect the final physical/export size -- do NOT
             // re-capture a legacy scale here, that would cancel the rescale out.
-            m_drawingStyle = style;
+            m_drawingStyle = newStyle;
         };
         cmd.invert = [this, oldStyle, oldPositions, scaleFactor, centroid]() {
             // Restore old positions
@@ -2172,10 +2177,17 @@ void DocumentState::rotateSelectionLive(double angleDelta) {
             ++pivotCount;
         }
         if (pivotCount < 2) return;   // matches QML's endpoint/atom pivot guard
+        const double centerX = cx / pivotCount;
+        const double centerY = cy / pivotCount;
+        bool hasRadius = false;
+        for (const TransformPoint& p : pts) {
+            if (isMove(p.x - centerX, p.y - centerY)) { hasRadius = true; break; }
+        }
+        if (!hasRadius) return;
         m_dirtyBeforeLiveDrag = m_dirty;
         m_rotateOrigPos = pts;
-        m_rotateCenterX = cx / pivotCount;
-        m_rotateCenterY = cy / pivotCount;
+        m_rotateCenterX = centerX;
+        m_rotateCenterY = centerY;
         m_rotateTotalAngle = 0.0;
     }
     const double cx = m_rotateCenterX, cy = m_rotateCenterY;
@@ -2204,9 +2216,28 @@ void DocumentState::rotateSelectionLive(double angleDelta) {
 
 void DocumentState::commitRotate() {
     if (!m_rotateOrigPos.isEmpty() && m_rotateTotalAngle != 0.0) {
+        const double cx = m_rotateCenterX, cy = m_rotateCenterY;
+        const double cosA = std::cos(m_rotateTotalAngle), sinA = std::sin(m_rotateTotalAngle);
+        bool anyMoved = false;
+        for (const TransformPoint& p : m_rotateOrigPos) {
+            const double dx = p.x - cx, dy = p.y - cy;
+            if (isMove(cx + dx * cosA - dy * sinA - p.x, cy + dx * sinA + dy * cosA - p.y)) {
+                anyMoved = true;
+                break;
+            }
+        }
+        if (!anyMoved) {
+            for (const TransformPoint& p : m_rotateOrigPos)
+                writeTransformPoint(m_molecule, p, p.x, p.y);
+            m_dirty = m_dirtyBeforeLiveDrag;
+            m_rotateOrigPos.clear();
+            m_rotateTotalAngle = 0.0;
+            m_rotateCenterX = 0.0;
+            m_rotateCenterY = 0.0;
+            return;
+        }
         QList<TransformPoint> origPos = m_rotateOrigPos;
         const double totalAngle = m_rotateTotalAngle;
-        const double cx = m_rotateCenterX, cy = m_rotateCenterY;
         EditableMolecule& mol = m_molecule;
         auto isFirst = std::make_shared<bool>(true);
 
@@ -2251,6 +2282,11 @@ void DocumentState::scaleSelectionLive(double factor, double anchorX, double anc
     if (m_scaleOrigPos.isEmpty()) {
         QList<TransformPoint> pts = snapshotSelectionPoints();
         if (pts.size() < 2) return;   // matches the real pts.length < 2 guard
+        bool hasDistance = false;
+        for (const TransformPoint& p : pts) {
+            if (isMove(p.x - anchorX, p.y - anchorY)) { hasDistance = true; break; }
+        }
+        if (!hasDistance) return;
         m_dirtyBeforeLiveDrag = m_dirty;
         m_scaleOrigPos = pts;
         m_scaleAnchorX = anchorX;
@@ -2280,9 +2316,26 @@ void DocumentState::scaleSelectionLive(double factor, double anchorX, double anc
 
 void DocumentState::commitScale() {
     if (!m_scaleOrigPos.isEmpty() && m_scaleTotalFactor != 1.0) {
-        QList<TransformPoint> origPos = m_scaleOrigPos;
-        const double totalFactor = m_scaleTotalFactor;
         const double ax = m_scaleAnchorX, ay = m_scaleAnchorY;
+        const double totalFactor = m_scaleTotalFactor;
+        bool anyMoved = false;
+        for (const TransformPoint& p : m_scaleOrigPos) {
+            if (isMove((p.x - ax) * (totalFactor - 1.0), (p.y - ay) * (totalFactor - 1.0))) {
+                anyMoved = true;
+                break;
+            }
+        }
+        if (!anyMoved) {
+            for (const TransformPoint& p : m_scaleOrigPos)
+                writeTransformPoint(m_molecule, p, p.x, p.y);
+            m_dirty = m_dirtyBeforeLiveDrag;
+            m_scaleOrigPos.clear();
+            m_scaleAnchorX = 0.0;
+            m_scaleAnchorY = 0.0;
+            m_scaleTotalFactor = 1.0;
+            return;
+        }
+        QList<TransformPoint> origPos = m_scaleOrigPos;
         EditableMolecule& mol = m_molecule;
         auto isFirst = std::make_shared<bool>(true);
 
