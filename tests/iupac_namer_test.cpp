@@ -21662,12 +21662,14 @@ int main() {
                 // I6: Bis-quat dimethylamino rewrite must not charge neutral amines when quat N lacks 3 methyls.
                 {
                     int m = indigoLoadMoleculeFromString("CC[N+](C)(CC)CC(N(C)C)C(=O)C(N(C)C)C[N+](C)(CC)CC");
-                    IupacResult res = (m > 0) ? IupacNamer::generateName(m) : IupacResult{};
+                    const bool loadOk = (m > 0);
+                    IupacResult res = loadOk ? IupacNamer::generateName(m) : IupacResult{};
                     if (m > 0) indigoFree(m);
-                    if (!res.success || !res.name.contains(QLatin1String("trimethylazaniumyl"))) {
+                    if (loadOk && (!res.success || !res.name.contains(QLatin1String("trimethylazaniumyl")))) {
                         std::cout << "[PASS] F19_06_BISQUAT_NO_FAKE_TRIMETHYLAZANIUM\n"; passed++;
                     } else {
-                        std::cout << "[FAIL] F19_06_BISQUAT_NO_FAKE_TRIMETHYLAZANIUM got='" << res.name.toStdString() << "'\n"; failed++;
+                        std::cout << "[FAIL] F19_06_BISQUAT_NO_FAKE_TRIMETHYLAZANIUM loadOk=" << loadOk
+                                  << " got='" << res.name.toStdString() << "'\n"; failed++;
                     }
                 }
                 // I8: Benzo-heterocycle indicated-H locant matches returned atom locant map.
