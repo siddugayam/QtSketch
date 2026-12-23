@@ -148,6 +148,7 @@ struct SpiroGenCand {
     QString sp0, sp1;
     std::vector<QString> pLocs;
     std::vector<QString> sortedSubLocs;
+    std::vector<QString> esterAlphaLocs;
     QString fullName;
 };
 std::optional<SpiroGenCand> bestSG;
@@ -302,15 +303,17 @@ auto tryPair = [&](const std::vector<RingSystemNameResult> &list1, const std::se
             }
             QString sep = (!subPfx.isEmpty() && !core.isEmpty() && core[0].isDigit()) ? "-" : "";
             QString fullName = stereoPfx + (subPfx.isEmpty() ? core : (subPfx + sep + core));
+            std::vector<QString> esterAlphaLocs;
             if (!prepSp.ctx.esterTerms.empty() || !prepSp.ctx.esterPrefix.isEmpty()) {
                 std::map<int, QString> spLocMap;
                 for (const auto &kv : ca.locantMap) if (n1.count(kv.first)) spLocMap[kv.first] = kv.second;
                 for (const auto &kv : cb.locantMap) if (n2.count(kv.first)) spLocMap[kv.first] = kv.second + "'";
                 const QString estPfx = iupacResolveFusedEsterPrefix(prepSp.ctx, spLocMap);
                 if (!estPfx.isEmpty()) fullName = estPfx + " " + fullName;
+                esterAlphaLocs = iupacBuildFusedEsterAlphaLocs(prepSp.ctx, spLocMap);
             }
 
-            SpiroGenCand ch{l1, l2, pLocs, allSubLocs, fullName};
+            SpiroGenCand ch{l1, l2, pLocs, allSubLocs, std::move(esterAlphaLocs), fullName};
             auto betterSG = [&](const SpiroGenCand &a, const SpiroGenCand &b) {
                 if (a.sp0 != b.sp0) return locantLess(a.sp0, b.sp0);
                 if (a.sp1 != b.sp1) return locantLess(a.sp1, b.sp1);
@@ -319,6 +322,7 @@ auto tryPair = [&](const std::vector<RingSystemNameResult> &list1, const std::se
                 };
                 if (a.pLocs != b.pLocs) return vecLess(a.pLocs, b.pLocs);
                 if (a.sortedSubLocs != b.sortedSubLocs) return vecLess(a.sortedSubLocs, b.sortedSubLocs);
+                if (a.esterAlphaLocs != b.esterAlphaLocs) return vecLess(a.esterAlphaLocs, b.esterAlphaLocs);
                 return a.fullName < b.fullName;
             };
             if (!bestSG || betterSG(ch, *bestSG)) bestSG = std::move(ch);

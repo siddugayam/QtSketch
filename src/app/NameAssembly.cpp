@@ -246,19 +246,13 @@ QString insertSubstituentSortedInSpan(const QString &baseName,
             static const QRegularExpression reLeadLoc(QStringLiteral(
                 "^((?:\\d+[a-z]?|N\\d*)(?:,(?:\\d+[a-z]?|N\\d*))*)\\-"));
             auto lm = reLeadLoc.match(s);
-            bool multiLoc = false;
-            if (lm.hasMatch()) {
-                multiLoc = lm.captured(1).contains(',');
-                s = s.mid(lm.capturedLength());
-            }
-            if (multiLoc) {
-                static const QRegularExpression reMult(QStringLiteral(
-                    "^(?:(?:heptadeca|hexadeca|pentadeca|tetradeca|trideca|dodeca|undeca|octadeca|nonadeca|icosa|"
-                    "hepta|hexa|penta|tetra|nona|octa|deca)kis|bis|tris|"
-                    "heptadeca|hexadeca|pentadeca|tetradeca|trideca|dodeca|undeca|octadeca|nonadeca|icosa|"
-                    "hepta|hexa|penta|tetra|nona|octa|deca|tri|di)"));
-                auto mm = reMult.match(s);
-                if (mm.hasMatch() && mm.capturedLength() < s.length()) s = s.mid(mm.capturedLength());
+            int locCount = 1;
+            if (lm.hasMatch()) { locCount = static_cast<int>(lm.captured(1).count(QLatin1Char(','))) + 1; s = s.mid(lm.capturedLength()); }
+            if (locCount >= 2) {
+                const QString simp = multiPrefix(locCount);
+                const QString comp = (locCount == 2) ? QStringLiteral("bis") : (locCount == 3) ? QStringLiteral("tris") : (simp.isEmpty() ? QString() : (simp + QStringLiteral("kis")));
+                if (!comp.isEmpty() && s.startsWith(comp) && comp.length() < s.length()) s = s.mid(comp.length());
+                else if (!simp.isEmpty() && s.startsWith(simp) && simp.length() < s.length()) s = s.mid(simp.length());
             }
             return alphabetizationKey(alphabetizationKey(s)).toLower();
         };
@@ -289,6 +283,9 @@ static bool isGroupingSquareBracket(const QString &str, int op, int cl) {
         before.endsWith(QLatin1String("spirobi")) || before.endsWith(QLatin1String("spiroter"))) {
         return false;
     }
+    static const QRegularExpression reRingAsmBracket(
+        QStringLiteral(R"(^\[[0-9']+,[0-9',:]+-(?:bi|ter|quater|quinque|sexi)[a-z]+\]$)"));
+    if (reRingAsmBracket.match(str.mid(op, cl - op + 1)).hasMatch()) return false;
     int lowerRun = 0;
     for (int k = op + 1; k < cl; ++k) {
         if (str[k] >= QLatin1Char('a') && str[k] <= QLatin1Char('z')) {
@@ -298,6 +295,38 @@ static bool isGroupingSquareBracket(const QString &str, int op, int cl) {
         }
     }
     return false;
+}
+
+QString wrapWithNextEnclosingMark(const QString &base) {
+    int topRank = 0, depth = 0;
+    std::vector<bool> skipStack;
+    for (int i = 0; i < base.size(); ++i) {
+        const QChar c = base[i];
+        if (c == QLatin1Char('{') && i > 0 && base[i - 1] == QLatin1Char('^')) {
+            while (i < base.size() && base[i] != QLatin1Char('}')) ++i;
+            continue;
+        }
+        if (c == QLatin1Char('(') || c == QLatin1Char('[') || c == QLatin1Char('{')) {
+            bool skip = false;
+            if (c == QLatin1Char('[')) {
+                int nd = 0, cl = -1;
+                for (int j = i; j < base.size(); ++j) {
+                    if (base[j] == QLatin1Char('[')) ++nd;
+                    else if (base[j] == QLatin1Char(']') && --nd == 0) { cl = j; break; }
+                }
+                skip = (cl > i && !isGroupingSquareBracket(base, i, cl));
+            }
+            if (!skip && depth == 0) topRank = std::max(topRank, c == QLatin1Char('{') ? 3 : (c == QLatin1Char('[') ? 2 : 1));
+            if (!skip) ++depth;
+            skipStack.push_back(skip);
+        } else if ((c == QLatin1Char(')') || c == QLatin1Char(']') || c == QLatin1Char('}')) && !skipStack.empty()) {
+            if (!skipStack.back()) depth = std::max(0, depth - 1);
+            skipStack.pop_back();
+        }
+    }
+    return (topRank == 2) ? (QLatin1Char('{') + base + QLatin1Char('}'))
+         : (topRank == 1) ? (QLatin1Char('[') + base + QLatin1Char(']'))
+                          : (QLatin1Char('(') + base + QLatin1Char(')'));
 }
 
 QString replaceAndUpgradeEnclosingBrackets(const QString &src,

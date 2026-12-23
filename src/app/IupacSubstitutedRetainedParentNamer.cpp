@@ -126,6 +126,7 @@ struct RetainedScore {
     std::map<int, QString> locMap;
     std::set<int> handledStereo;
     std::set<std::pair<int, int>> handledBonds;
+    AtomLocantStrMap capturedLocs;
 };
 std::optional<RetainedScore> bestScore;
 ensureStereo();
@@ -133,6 +134,8 @@ const std::map<std::pair<int, int>, QChar> subBondCIP = computeGraphBondCIP();
 for (const auto &cand : symCands) {
     if (!buildGraphLocantMap(cand, seedLocMap)) continue;
     QString fullName, errMsg;
+    AtomLocantStrMap candCapture;
+    ScopedAtomLocantCapture candScope(&candCapture, mol);
     std::vector<QString> pLocs, allSubLocs, alphaSubLocs;
     std::set<int> candHandledStereo = prep.handledStereoIds;
     std::set<std::pair<int, int>> candHandledBonds = prep.handledBonds;
@@ -157,7 +160,7 @@ for (const auto &cand : symCands) {
     }
     std::vector<QString> candEsterAlpha = iupacBuildFusedEsterAlphaLocs(prep.ctx, seedLocMap);
     RetainedScore s{std::move(pLocs), std::move(allSubLocs), std::move(alphaSubLocs), std::move(candEsterAlpha), std::move(candStereoKey),
-                    fullName, seedLocMap, std::move(candHandledStereo), std::move(candHandledBonds)};
+                    fullName, seedLocMap, std::move(candHandledStereo), std::move(candHandledBonds), std::move(candCapture)};
     auto vecLocLess = [&](const std::vector<QString> &a, const std::vector<QString> &b) {
         return std::lexicographical_compare(a.begin(), a.end(), b.begin(), b.end(), locantLess);
     };
@@ -224,7 +227,7 @@ if (!retStereoPairs.empty()) {
     }
     stereoPrefix = "(" + parts.join(",") + ")-";
 }
-AtomLocantStrMap indLocMap;
+AtomLocantStrMap indLocMap = bestScore->capturedLocs;
 for (const auto &kv : bestScore->locMap) {
     if (kv.first >= 0 && kv.first < static_cast<int>(g.nodes.size()) && g.nodes[kv.first].indigoIdx >= 0) {
         indLocMap[g.nodes[kv.first].indigoIdx] = kv.second;

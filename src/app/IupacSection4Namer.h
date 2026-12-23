@@ -124,6 +124,12 @@ bool iupacTryResolveRingAmineParent(const Section4RingAmineParentInput &in,
                                     QString &outParentName,
                                     QString &outRingStereoPfx,
                                     std::vector<Section4AmineSub> &outSubs);
+bool iupacResolveExoRingAmineBareParent(const Section4Env &env,
+                                        const std::vector<int> &atomsToRemove,
+                                        const std::set<int> &branchAtomSet,
+                                        QString &outBareParent,
+                                        QString &outStereoPfx,
+                                        bool &outStereoRejected);
 
 // Extracted early-ion, organometallic, and Section 4 functional-class handlers
 bool tryNameBareInorganicIonOrZeroCarbon(int mol, IupacResult &outRes);

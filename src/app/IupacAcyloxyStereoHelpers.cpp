@@ -4,6 +4,7 @@
 #include "indigo.h"
 #include <QRegularExpression>
 #include <algorithm>
+#include <set>
 
 namespace iupac_core {
 
@@ -283,11 +284,59 @@ bool molHasEffectiveCipStereo(int mol) {
 }
 
 
+static bool isSimpleUnsubstitutedSubstituentPrefix(const QString &name) {
+    if (name.isEmpty()) return false;
+    for (QChar ch : name) {
+        if (ch < QLatin1Char('a') || ch > QLatin1Char('z')) return false;
+    }
+    static const std::set<QString> kSimplePrefixes = []() {
+        std::set<QString> s{
+            QStringLiteral("fluoro"), QStringLiteral("chloro"), QStringLiteral("bromo"), QStringLiteral("iodo"),
+            QStringLiteral("hydroxy"), QStringLiteral("amino"), QStringLiteral("imino"), QStringLiteral("nitro"),
+            QStringLiteral("nitroso"), QStringLiteral("nitrooxy"), QStringLiteral("cyano"), QStringLiteral("isocyano"),
+            QStringLiteral("cyanato"), QStringLiteral("isocyanato"), QStringLiteral("thiocyanato"), QStringLiteral("isothiocyanato"),
+            QStringLiteral("selenocyanato"), QStringLiteral("isoselenocyanato"), QStringLiteral("tellurocyanato"), QStringLiteral("isotellurocyanato"),
+            QStringLiteral("azido"), QStringLiteral("oxo"), QStringLiteral("thioxo"), QStringLiteral("seleno"), QStringLiteral("telluro"),
+            QStringLiteral("sulfanyl"), QStringLiteral("sulfinyl"), QStringLiteral("sulfonyl"), QStringLiteral("sulfo"), QStringLiteral("sulfino"),
+            QStringLiteral("phosphono"), QStringLiteral("arsono"), QStringLiteral("borono"), QStringLiteral("carboxy"),
+            QStringLiteral("carbamoyl"), QStringLiteral("carbamothioyl"), QStringLiteral("carbamimidoyl"), QStringLiteral("sulfamoyl"),
+            QStringLiteral("formyl"), QStringLiteral("acetyl"), QStringLiteral("benzoyl"), QStringLiteral("hydrazinyl"),
+            QStringLiteral("hydrazono"), QStringLiteral("diazenyl"), QStringLiteral("hydroperoxy"), QStringLiteral("selenono"),
+            QStringLiteral("selenino"), QStringLiteral("tellurono"), QStringLiteral("tellurino"), QStringLiteral("silanyl"),
+            QStringLiteral("disilanyl"), QStringLiteral("germanyl"), QStringLiteral("stannanyl"), QStringLiteral("plumbanyl"),
+            QStringLiteral("phosphanyl"), QStringLiteral("arsanyl"), QStringLiteral("stibanyl"), QStringLiteral("bismuthanyl"),
+            QStringLiteral("boranyl"), QStringLiteral("mercapto"), QStringLiteral("ethenyl"), QStringLiteral("ethynyl"),
+            QStringLiteral("vinyl"), QStringLiteral("allyl"), QStringLiteral("methoxy"), QStringLiteral("ethoxy"),
+            QStringLiteral("propoxy"), QStringLiteral("butoxy"), QStringLiteral("phenyl"), QStringLiteral("phenoxy"),
+            QStringLiteral("benzyl"), QStringLiteral("benzyloxy"), QStringLiteral("naphthyl"), QStringLiteral("anthryl"),
+            QStringLiteral("phenanthryl"), QStringLiteral("furyl"), QStringLiteral("thienyl"), QStringLiteral("pyrrolyl"),
+            QStringLiteral("pyridyl"), QStringLiteral("piperidyl"), QStringLiteral("piperidinyl"), QStringLiteral("piperazinyl"),
+            QStringLiteral("morpholinyl"), QStringLiteral("indolyl"), QStringLiteral("quinolyl"), QStringLiteral("isoquinolyl"),
+            QStringLiteral("imidazolyl"), QStringLiteral("pyrazolyl"), QStringLiteral("oxazolyl"), QStringLiteral("thiazolyl")
+        };
+        for (int len = 1; len <= 100; ++len) {
+            const QString r = chainRoot(len);
+            if (r.isEmpty()) continue;
+            s.insert(r + QLatin1String("yl"));
+            s.insert(r + QLatin1String("ylidene"));
+            s.insert(r + QLatin1String("ylidyne"));
+            s.insert(r + QLatin1String("yloxy"));
+            s.insert(r + QLatin1String("anoyl"));
+            s.insert(r + QLatin1String("anoyloxy"));
+            if (len >= 3) {
+                s.insert(QLatin1String("cyclo") + r + QLatin1String("yl"));
+                s.insert(QLatin1String("cyclo") + r + QLatin1String("ylidene"));
+                s.insert(QLatin1String("cyclo") + r + QLatin1String("yloxy"));
+            }
+        }
+        return s;
+    }();
+    return kSimplePrefixes.count(name) > 0;
+}
+
 QString formatMultipliedComplexOrSimpleSubstituent(int count, const QString &name) {
     if (count <= 1) return name;
-    static const QRegularExpression reComplexChar(QStringLiteral(
-        R"([0-9\(\[\{\-]|^(?:di|tri|tetra|penta|hexa|hepta|octa|nona|deca|bis|tris)(?:methyl|ethyl|propyl|butyl|pentyl|hexyl|phenyl|benzyl|fluoro|chloro|bromo|iodo|hydroxy|amino|oxo|nitro|cyano|methoxy|ethoxy|sulfanyl|sulfonyl|carbamoyl|sulfamoyl))"));
-    if (!reComplexChar.match(name).hasMatch()) {
+    if (isSimpleUnsubstitutedSubstituentPrefix(name)) {
         return multiPrefix(count) + name;
     }
     const QString prefix = (count == 2) ? QStringLiteral("bis")

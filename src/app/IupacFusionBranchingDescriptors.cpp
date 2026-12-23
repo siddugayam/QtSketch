@@ -10,12 +10,9 @@ namespace iupac_fusion {
 
 static char sideLetterForPair(int loc1, int loc2, int ringSize = 6) {
     if (loc1 > loc2) std::swap(loc1, loc2);
-    if (ringSize >= 3 && ringSize <= 7) {
-        if (loc1 >= 1 && loc2 <= ringSize && loc2 - loc1 == 1) return static_cast<char>('a' + loc1 - 1);
-        if (loc1 == 1 && loc2 == ringSize) return static_cast<char>('a' + ringSize - 1);
-        return '?';
-    }
-    if (loc1 >= 1 && loc2 <= 6 && loc2 - loc1 == 1) return static_cast<char>('a' + loc1 - 1);
+    if (ringSize < 3 || ringSize > 26 || loc1 < 1 || loc2 > ringSize) return '?';
+    if (loc2 - loc1 == 1) return static_cast<char>('a' + loc1 - 1);
+    if (loc1 == 1 && loc2 == ringSize) return static_cast<char>('a' + ringSize - 1);
     return '?';
 }
 

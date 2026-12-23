@@ -355,6 +355,14 @@ bool needsSecondSubstituentEnclosure(const QString &s) {
     if (s.startsWith('(')) return !isEntirelyBracketEnclosed(s);
     return true;
 }
+
+QString encloseStereoLed(const QString &s) {
+    if (s.startsWith(QLatin1Char('(')) && !isEntirelyBracketEnclosed(s)) {
+        return s.contains(QLatin1Char('[')) ? (QLatin1Char('{') + s + QLatin1Char('}'))
+                                            : (QLatin1Char('[') + s + QLatin1Char(']'));
+    }
+    return s;
+}
 } // namespace
 
 std::optional<QString> tryNameAzoCompound(int cNode, int nNode, const Graph &g, const std::vector<std::set<int>> &allSSSRRings, int mol) {
@@ -434,9 +442,9 @@ std::optional<QString> tryNameAzoCompound(int cNode, int nNode, const Graph &g, 
         if (needsSecondSubstituentEnclosure(b)) {
             b = b.contains('(') ? ("[" + b + "]") : ("(" + b + ")");
         }
-        return ezPfx + a + "-" + b + "diazene";
+        return ezPfx + encloseStereoLed(a) + "-" + b + "diazene";
     }
-    return ezPfx + a + "(" + b + ")diazene";
+    return ezPfx + encloseStereoLed(a) + "(" + b + ")diazene";
 }
 
 std::optional<QString> tryNameNitrosamine(int cNode, int nNode, const Graph &g, const std::vector<std::set<int>> &allSSSRRings, int mol) {
@@ -484,7 +492,7 @@ std::optional<QString> tryNameNitrosamine(int cNode, int nNode, const Graph &g, 
         subs.push_back(stripAzoOuterBrackets(s));
     }
     if (handledAtoms.size() < st.atomCip.size() || handledBonds.size() < st.bondCip.size()) return "";
-    if (subs.size() == 1) return subs[0] + "nitrous amide";
+    if (subs.size() == 1) return encloseStereoLed(subs[0]) + "nitrous amide";
     if (subs[0] == subs[1]) {
         return formatMultipliedComplexOrSimpleSubstituent(2, subs[0]) + "nitrous amide";
     }
@@ -495,7 +503,7 @@ std::optional<QString> tryNameNitrosamine(int cNode, int nNode, const Graph &g, 
     if (needsSecondSubstituentEnclosure(second)) {
         second = second.contains('(') ? ("[" + second + "]") : ("(" + second + ")");
     }
-    return subs[0] + second + "nitrous amide";
+    return encloseStereoLed(subs[0]) + second + "nitrous amide";
 }
 
 } // namespace iupac_core

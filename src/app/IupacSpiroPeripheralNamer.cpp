@@ -118,6 +118,7 @@ std::map<int, QString> computePeripheralNumbering3Ring(
         std::vector<int> heteroatomLocants;
         std::vector<std::pair<int, int>> heteroatomSeniorityAtLocants;
         std::vector<std::pair<int, int>> fusionCarbonLocants;
+        std::vector<int> indicatedHLocants;
         std::vector<int> substituentLocants;
         // Hydro-prefix fused-ring plan, Task 3: P-31 hydro-prefix locants,
         // folded into this SAME candidate search/comparator (not a separate
@@ -204,26 +205,17 @@ std::map<int, QString> computePeripheralNumbering3Ring(
                 }
                 if (!candOk) continue;
 
-                for (int node : substituentBearingNodes) {
-                    int numLoc = 0;
-                    if (tryParseNumericLocant(node, numLoc)) {
-                        cand.substituentLocants.push_back(numLoc);
+                auto collectLocs3 = [&](const std::set<int> &nodes, std::vector<int> &out) {
+                    for (int node : nodes) {
+                        int numLoc = 0;
+                        if (tryParseNumericLocant(node, numLoc)) out.push_back(numLoc);
                     }
-                }
-
-                for (int node : hydroLocantBearingNodes) {
-                    int numLoc = 0;
-                    if (tryParseNumericLocant(node, numLoc)) {
-                        cand.hydroLocants.push_back(numLoc);
-                    }
-                }
-
-                for (int node : principalGroupBearingNodes) {
-                    int numLoc = 0;
-                    if (tryParseNumericLocant(node, numLoc)) {
-                        cand.principalGroupLocants.push_back(numLoc);
-                    }
-                }
+                    std::sort(out.begin(), out.end());
+                };
+                collectLocs3(opts.indicatedHBearingNodes, cand.indicatedHLocants);
+                collectLocs3(substituentBearingNodes, cand.substituentLocants);
+                collectLocs3(hydroLocantBearingNodes, cand.hydroLocants);
+                collectLocs3(principalGroupBearingNodes, cand.principalGroupLocants);
 
                 for (int bh : bridgeheads) {
                     if (g.nodes[bh].atomicNumber != 6) continue;
@@ -246,9 +238,6 @@ std::map<int, QString> computePeripheralNumbering3Ring(
                 std::sort(cand.heteroatomLocants.begin(), cand.heteroatomLocants.end());
                 std::sort(cand.heteroatomSeniorityAtLocants.begin(), cand.heteroatomSeniorityAtLocants.end());
                 std::sort(cand.fusionCarbonLocants.begin(), cand.fusionCarbonLocants.end());
-                std::sort(cand.substituentLocants.begin(), cand.substituentLocants.end());
-                std::sort(cand.hydroLocants.begin(), cand.hydroLocants.end());
-                std::sort(cand.principalGroupLocants.begin(), cand.principalGroupLocants.end());
 
                 candidates.push_back(cand);
             }
@@ -265,6 +254,8 @@ std::map<int, QString> computePeripheralNumbering3Ring(
                 return a.heteroatomSeniorityAtLocants < b.heteroatomSeniorityAtLocants;
             if (requireEndRingStart && a.fusionCarbonLocants != b.fusionCarbonLocants)
                 return a.fusionCarbonLocants < b.fusionCarbonLocants;
+            if (a.indicatedHLocants != b.indicatedHLocants)
+                return a.indicatedHLocants < b.indicatedHLocants;
             // Wave 3 Part 2: principal characteristic group locants (P-14.4(c))
             // rank above the hydro-prefix criterion below (P-14.4(d)).
             if (a.principalGroupLocants != b.principalGroupLocants)
@@ -376,6 +367,7 @@ std::map<int, QString> computePeripheralNumbering(
         std::vector<int> heteroatomLocants;
         std::vector<std::pair<int, int>> heteroatomSeniorityAtLocants;
         std::vector<int> fusionCarbonLocants;
+        std::vector<int> indicatedHLocants;
         std::vector<int> principalGroupLocants;
         std::vector<int> hydroLocants;
         std::vector<int> substituentLocants;
@@ -443,6 +435,7 @@ std::map<int, QString> computePeripheralNumbering(
             }
             std::sort(out.begin(), out.end());
         };
+        collectNumericLocants(opts.indicatedHBearingNodes, cand.indicatedHLocants);
         collectNumericLocants(principalGroupBearingNodes, cand.principalGroupLocants);
         collectNumericLocants(hydroLocantBearingNodes, cand.hydroLocants);
         collectNumericLocants(substituentBearingNodes, cand.substituentLocants);
@@ -505,6 +498,7 @@ std::map<int, QString> computePeripheralNumbering(
             if (a.heteroatomLocants == b.heteroatomLocants &&
                 a.heteroatomSeniorityAtLocants == b.heteroatomSeniorityAtLocants &&
                 a.fusionCarbonLocants == b.fusionCarbonLocants &&
+                a.indicatedHLocants == b.indicatedHLocants &&
                 a.principalGroupLocants == b.principalGroupLocants &&
                 a.hydroLocants == b.hydroLocants &&
                 a.substituentLocants == b.substituentLocants) {
@@ -552,6 +546,7 @@ std::map<int, QString> computePeripheralNumbering(
             if (a.heteroatomLocants != b.heteroatomLocants) return a.heteroatomLocants < b.heteroatomLocants;
             if (a.heteroatomSeniorityAtLocants != b.heteroatomSeniorityAtLocants) return a.heteroatomSeniorityAtLocants < b.heteroatomSeniorityAtLocants;
             if (a.fusionCarbonLocants != b.fusionCarbonLocants) return a.fusionCarbonLocants < b.fusionCarbonLocants;
+            if (a.indicatedHLocants != b.indicatedHLocants) return a.indicatedHLocants < b.indicatedHLocants;
             if (a.principalGroupLocants != b.principalGroupLocants) return a.principalGroupLocants < b.principalGroupLocants;
             if (a.hydroLocants != b.hydroLocants) return a.hydroLocants < b.hydroLocants;
             if (a.substituentLocants != b.substituentLocants) return a.substituentLocants < b.substituentLocants;

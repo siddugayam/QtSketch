@@ -335,7 +335,7 @@ std::map<int, QChar> computeAtomCIP(int mol, bool *outBoundedRefused) {
             int a = 0;
             while ((a = indigoNext(stIter)) > 0) {
                 int idx = indigoIndex(a);
-                if (!result.count(idx)) {
+                if (absIndices.count(idx) && !result.count(idx)) {
                     int cip = indigoStereocenterCIPDescriptor(a);
                     if (cip == 2) result[idx] = 's';
                     else if (cip == 3) result[idx] = 'r';

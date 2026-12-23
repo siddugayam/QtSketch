@@ -233,10 +233,13 @@ QString rewriteBisMethylName(int mol, const std::vector<int> &chargedNitrogens, 
         }
         return QString();
     }
-    if (bisName.startsWith(QLatin1String("bis(2-dimethylaminoethyl) "))) {
+    const bool twoTrimethylQuatN = (chargedNitrogens.size() == 2 &&
+                                    countTerminalMethylsOnChargedN(chargedNitrogens[0]) == 3 &&
+                                    countTerminalMethylsOnChargedN(chargedNitrogens[1]) == 3);
+    if (twoTrimethylQuatN && bisName.startsWith(QLatin1String("bis(2-dimethylaminoethyl) "))) {
         return QString(bisName).replace(QStringLiteral("bis(2-dimethylaminoethyl) "), QStringLiteral("bis[2-(trimethylazaniumyl)ethyl] "));
     }
-    if (bisName.count(QLatin1String("dimethylamino")) == 1) {
+    if (twoTrimethylQuatN && bisName.count(QLatin1String("dimethylamino")) == 1) {
         const int at = bisName.indexOf(QLatin1String("dimethylamino"));
         if (isInsideBisEnclosure(bisName, at)) {
             const QString cat = replaceAndUpgradeEnclosingBrackets(bisName, at, 13, QStringLiteral("(trimethylazaniumyl)"));

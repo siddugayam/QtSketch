@@ -334,6 +334,23 @@ static int compareSphereRootsStage(
         std::vector<NodeKey> childKeys;
     };
 
+    auto packCompare = [&](const ParentPack &a, const ParentPack &b) -> int {
+        if (stage != CipRuleStage::Rule1_Constitutional &&
+            a.node.parentRank == b.node.parentRank &&
+            a.node.zScaled == b.node.zScaled &&
+            (a.node.isReal || b.node.isReal)) {
+            SphereNode ra = a.node, rb = b.node;
+            ra.parentRank = 0;
+            rb.parentRank = 0;
+            bool subTrunc = false;
+            const int r1 = compareSphereRootsStage(
+                cg, std::move(ra), std::move(rb), opts, CipRuleStage::Rule1_Constitutional, subTrunc);
+            if (r1 != 0) return (r1 > 0) ? -1 : 1;
+        }
+        if (a.key != b.key) return (a.key < b.key) ? -1 : 1;
+        return childVecCompare(a.childKeys, b.childKeys);
+    };
+
     auto buildPacks = [&](std::vector<SphereNode> &cur, std::vector<ParentPack> &packs) -> bool {
         packs.clear();
         packs.reserve(cur.size());
@@ -355,21 +372,7 @@ static int compareSphereRootsStage(
             packs.push_back(std::move(pack));
         }
         std::sort(packs.begin(), packs.end(), [&](const ParentPack &a, const ParentPack &b) {
-            if (stage != CipRuleStage::Rule1_Constitutional &&
-                a.node.parentRank == b.node.parentRank &&
-                a.node.zScaled == b.node.zScaled &&
-                (a.node.isReal || b.node.isReal)) {
-                SphereNode ra = a.node;
-                SphereNode rb = b.node;
-                ra.parentRank = 0;
-                rb.parentRank = 0;
-                bool subTrunc = false;
-                const int r1 = compareSphereRootsStage(
-                    cg, std::move(ra), std::move(rb), opts, CipRuleStage::Rule1_Constitutional, subTrunc);
-                if (r1 != 0) return r1 > 0;
-            }
-            if (a.key != b.key) return a.key < b.key;
-            return childVecCompare(a.childKeys, b.childKeys) < 0;
+            return packCompare(a, b) < 0;
         });
         return true;
     };
@@ -396,12 +399,17 @@ static int compareSphereRootsStage(
                 return (c < 0) ? 1 : -1;
             }
         }
+        if (stage != CipRuleStage::Rule1_Constitutional) {
+            for (size_t i = 0; i < minN; ++i) {
+                const int c1 = packCompare(packsA[i], packsB[i]);
+                if (c1 != 0) return (c1 < 0) ? 1 : -1;
+            }
+        }
 
         int nextRank = 0;
         std::vector<SphereNode> nxtA, nxtB;
         for (size_t i = 0; i < packsA.size(); ++i) {
-            if (i > 0 && (packsA[i].key != packsA[i - 1].key ||
-                          packsA[i].childKeys != packsA[i - 1].childKeys)) {
+            if (i > 0 && packCompare(packsA[i - 1], packsA[i]) != 0) {
                 nextRank++;
             }
             for (auto &ch : packsA[i].children) {

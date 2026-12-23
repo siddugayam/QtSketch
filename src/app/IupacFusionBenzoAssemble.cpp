@@ -10,23 +10,15 @@
 
 namespace iupac_fusion {
 
-static QString buildChromeneName(const Graph &g, const BenzoFusionState &st, const QString &stemC, int mol) {
-    std::set<int> subNodesP31;
-    for (int n : st.allSystemNodes) {
-        for (int nei : g.nodes[n].neighbors) {
-            if (!st.allSystemNodes.count(nei)) subNodesP31.insert(n);
-        }
-    }
-    PeripheralNumberingOptions pnOpts;
-    pnOpts.substituentBearingNodes = subNodesP31;
-    pnOpts.mol = mol;
-    LocantMap localLocMap = computePeripheralNumbering(g, st.ring1Nodes, st.ring2Nodes, st.bhA, st.bhB, pnOpts);
+static QString buildChromeneName(const Graph &g, const BenzoFusionState &st, const QString &stemC, PeripheralNumberingOptions pnOpts, LocantMap &outLocMap) {
     int indH = findIndicatedHydrogenLocant(g, st.heteroCycle);
+    if (indH > 0) pnOpts.indicatedHBearingNodes = {st.heteroCycle[indH - 1]};
+    outLocMap = computePeripheralNumbering(g, st.ring1Nodes, st.ring2Nodes, st.bhA, st.bhB, pnOpts);
     QString ihPfx;
     if (indH > 0) {
         int ihNode = st.heteroCycle[indH - 1];
-        if (localLocMap.count(ihNode) && !localLocMap[ihNode].endsWith("a") && !localLocMap[ihNode].endsWith("b")) {
-            ihPfx = localLocMap[ihNode] + "H-";
+        if (outLocMap.count(ihNode) && !outLocMap[ihNode].endsWith("a") && !outLocMap[ihNode].endsWith("b")) {
+            ihPfx = outLocMap[ihNode] + "H-";
         }
     }
     return ihPfx + stemC;
@@ -61,6 +53,26 @@ RingSystemNameResult namePhase31BenzoFusionImpl(const BenzoFusionQuery &q) {
     if (!classifyPhase31BenzoPartner(q, st, earlyOut)) {
         return earlyOut;
     }
+
+    std::set<int> substituentBearingNodes;
+    std::set<int> p31PrincipalNodes;
+    for (int n : st.allSystemNodes) {
+        for (size_t k = 0; k < g.nodes[n].neighbors.size(); ++k) {
+            int nei = g.nodes[n].neighbors[k];
+            if (st.allSystemNodes.count(nei)) continue;
+            substituentBearingNodes.insert(n);
+            if (g.nodes[n].atomicNumber == 6 && g.nodes[n].bondOrders[k] == 2 &&
+                (g.nodes[nei].atomicNumber == 8 || g.nodes[nei].atomicNumber == 16) &&
+                g.nodes[nei].neighbors.size() == 1) {
+                p31PrincipalNodes.insert(n);
+            }
+        }
+    }
+    PeripheralNumberingOptions basePnOpts;
+    basePnOpts.substituentBearingNodes = substituentBearingNodes;
+    basePnOpts.principalGroupBearingNodes = p31PrincipalNodes;
+    basePnOpts.mol = q.mol;
+    LocantMap selectedLocantMap;
 
     auto getDistInCycle = [&](int uIdx, int vIdx) {
         int diff = std::abs(uIdx - vIdx);
@@ -137,7 +149,7 @@ RingSystemNameResult namePhase31BenzoFusionImpl(const BenzoFusionQuery &q) {
                                 ? QStringLiteral("1,4-dihydroquinoline")
                                 : QStringLiteral("quinoline");
                         } else if (hType == RingType::PYRAN || hType == RingType::THIOPYRAN) {
-                            st.resultName = buildChromeneName(g, st, (hType == RingType::PYRAN) ? "chromene" : "thiochromene", q.mol);
+                            st.resultName = buildChromeneName(g, st, (hType == RingType::PYRAN) ? "chromene" : "thiochromene", basePnOpts, selectedLocantMap);
                         }
                     } else if (minDist == 2) {
                         if (hType == RingType::FURAN) st.resultName = "isobenzofuran";
@@ -148,7 +160,7 @@ RingSystemNameResult namePhase31BenzoFusionImpl(const BenzoFusionQuery &q) {
                         else if (hType == RingType::PYRROLE) st.resultName = "isoindole";
                         else if (hType == RingType::PYRIDINE) st.resultName = "isoquinoline";
                         else if (hType == RingType::PYRAN || hType == RingType::THIOPYRAN) {
-                            st.resultName = buildChromeneName(g, st, (hType == RingType::PYRAN) ? "isochromene" : "isothiochromene", q.mol);
+                            st.resultName = buildChromeneName(g, st, (hType == RingType::PYRAN) ? "isochromene" : "isothiochromene", basePnOpts, selectedLocantMap);
                         }
                     }
                 }
@@ -201,24 +213,18 @@ RingSystemNameResult namePhase31BenzoFusionImpl(const BenzoFusionQuery &q) {
                         else stem = "tellurepine";
 
                         QString benzoPfx = isVowel(stem[0]) ? "benz" : "benzo";
-                        std::set<int> subNodesP31;
-                        for (int n : st.allSystemNodes) {
-                            for (int nei : g.nodes[n].neighbors) {
-                                if (!st.allSystemNodes.count(nei)) subNodesP31.insert(n);
-                            }
-                        }
-                        PeripheralNumberingOptions pnOpts;
-                        pnOpts.substituentBearingNodes = subNodesP31;
-                        pnOpts.mol = q.mol;
-                        LocantMap localLocMap = computePeripheralNumbering(g, st.ring1Nodes, st.ring2Nodes, st.bhA, st.bhB, pnOpts);
+                        PeripheralNumberingOptions pnOpts = basePnOpts;
                         if (st.matchedPartialDiazepinone) {
+                            if (st.p31IndicatedHNode != -1) pnOpts.indicatedHBearingNodes = {st.p31IndicatedHNode};
+                            pnOpts.hydroLocantBearingNodes.insert(st.p31HydroNodes.begin(), st.p31HydroNodes.end());
+                            selectedLocantMap = computePeripheralNumbering(g, st.ring1Nodes, st.ring2Nodes, st.bhA, st.bhB, pnOpts);
                             bool okPart = false;
-                            QString partialPfx = formatPartialP31Prefix(st, localLocMap, okPart);
+                            QString partialPfx = formatPartialP31Prefix(st, selectedLocantMap, okPart);
                             if (okPart) {
                                 st.resultName = partialPfx + QString::number(minDist) + "-" + benzoPfx + stem;
                             }
                         } else {
-                            QString ihPfx;
+                            int ihNode = -1;
                             for (int hn : st.heteroNodes) {
                                 if (hn == st.bhA || hn == st.bhB) continue;
                                 bool allSingleInSys = true;
@@ -228,12 +234,15 @@ RingSystemNameResult namePhase31BenzoFusionImpl(const BenzoFusionQuery &q) {
                                         break;
                                     }
                                 }
-                                if (allSingleInSys && g.nodes[hn].totalH >= 1 && localLocMap.count(hn)) {
-                                    const QString &ihLoc = localLocMap[hn];
-                                    if (!ihLoc.isEmpty() && !ihLoc.endsWith("a") && !ihLoc.endsWith("b")) {
-                                        ihPfx = ihLoc + "H-";
-                                    }
-                                    break;
+                                if (allSingleInSys && g.nodes[hn].totalH >= 1) { ihNode = hn; break; }
+                            }
+                            if (ihNode != -1) pnOpts.indicatedHBearingNodes = {ihNode};
+                            selectedLocantMap = computePeripheralNumbering(g, st.ring1Nodes, st.ring2Nodes, st.bhA, st.bhB, pnOpts);
+                            QString ihPfx;
+                            if (ihNode != -1 && selectedLocantMap.count(ihNode)) {
+                                const QString &ihLoc = selectedLocantMap[ihNode];
+                                if (!ihLoc.isEmpty() && !ihLoc.endsWith("a") && !ihLoc.endsWith("b")) {
+                                    ihPfx = ihLoc + "H-";
                                 }
                             }
                             st.resultName = ihPfx + QString::number(minDist) + "-" + benzoPfx + stem;
@@ -292,7 +301,17 @@ RingSystemNameResult namePhase31BenzoFusionImpl(const BenzoFusionQuery &q) {
                 return locs;
             };
             const std::vector<int> &chosenCand = (heteroLocants(candFromA) <= heteroLocants(candFromB)) ? candFromA : candFromB;
-            LocantMap localLocantMap = computePeripheralNumbering(g, st.ring1Nodes, st.ring2Nodes, st.bhA, st.bhB);
+            PeripheralNumberingOptions pnOpts = basePnOpts;
+            int indicatedH = -1;
+            if (st.matchedPartialDiazepinone) {
+                if (st.p31IndicatedHNode != -1) pnOpts.indicatedHBearingNodes = {st.p31IndicatedHNode};
+                pnOpts.hydroLocantBearingNodes.insert(st.p31HydroNodes.begin(), st.p31HydroNodes.end());
+            } else {
+                indicatedH = findIndicatedHydrogenLocant(g, chosenCand);
+                if (indicatedH > 0) pnOpts.indicatedHBearingNodes = {chosenCand[indicatedH - 1]};
+            }
+            selectedLocantMap = computePeripheralNumbering(g, st.ring1Nodes, st.ring2Nodes, st.bhA, st.bhB, pnOpts);
+            const LocantMap &localLocantMap = selectedLocantMap;
 
             if (st.ringHeteroNodes.size() == 2) {
                 int zA0 = g.nodes[st.ringHeteroNodes[0]].atomicNumber;
@@ -306,8 +325,8 @@ RingSystemNameResult namePhase31BenzoFusionImpl(const BenzoFusionQuery &q) {
                             for (QChar c : s) { if (c.isDigit()) digits += c; else break; }
                             return digits.isEmpty() ? -1 : digits.toInt();
                         };
-                        int nNum = numericLocantPart(localLocantMap.count(nNode) ? localLocantMap[nNode] : QString());
-                        int xNum = numericLocantPart(localLocantMap.count(xNode) ? localLocantMap[xNode] : QString());
+                        int nNum = numericLocantPart(localLocantMap.count(nNode) ? localLocantMap.at(nNode) : QString());
+                        int xNum = numericLocantPart(localLocantMap.count(xNode) ? localLocantMap.at(xNode) : QString());
                         if (nNum >= 0 && xNum >= 0 && nNum < xNum) {
                             return {false, "Heteroatom seniority between nitrogen and a more senior chalcogen (O/S/Se/Te) in this fused ring could not be verified as correctly numbered; rejecting rather than risk an incorrectly ordered locant.", "", {}};
                         }
@@ -324,7 +343,7 @@ RingSystemNameResult namePhase31BenzoFusionImpl(const BenzoFusionQuery &q) {
                 int node = chosenCand[i];
                 int zz = g.nodes[node].atomicNumber;
                 if (zz != 6) {
-                    QString locStr = localLocantMap.count(node) ? localLocantMap[node] : QString();
+                    QString locStr = localLocantMap.count(node) ? localLocantMap.at(node) : QString();
                     if (locStr.isEmpty() || locStr.endsWith("a") || locStr.endsWith("b")) allLocantsNumeric = false;
                     locStrsByZ[zz].push_back(locStr);
                     allZ.push_back(zz);
@@ -367,11 +386,10 @@ RingSystemNameResult namePhase31BenzoFusionImpl(const BenzoFusionQuery &q) {
                             st.resultName = partialPfx + locPfx + benzoPrefix + bareStem;
                         }
                     } else {
-                        int indicatedH = findIndicatedHydrogenLocant(g, chosenCand);
                         QString ihPfx;
                         if (indicatedH > 0) {
                             int ihNode = chosenCand[indicatedH - 1];
-                            QString ihLocStr = localLocantMap.count(ihNode) ? localLocantMap[ihNode] : QString();
+                            QString ihLocStr = localLocantMap.count(ihNode) ? localLocantMap.at(ihNode) : QString();
                             if (!ihLocStr.isEmpty() && !ihLocStr.endsWith("a") && !ihLocStr.endsWith("b")) {
                                 ihPfx = ihLocStr + "H-";
                             }
@@ -384,36 +402,13 @@ RingSystemNameResult namePhase31BenzoFusionImpl(const BenzoFusionQuery &q) {
     }
 
     if (!st.resultName.isEmpty()) {
-        std::set<int> substituentBearingNodes;
-        for (int n : st.allSystemNodes) {
-            for (int nei : g.nodes[n].neighbors) {
-                if (!st.allSystemNodes.count(nei)) {
-                    substituentBearingNodes.insert(n);
-                }
-            }
+        if (selectedLocantMap.empty()) {
+            selectedLocantMap = computePeripheralNumbering(g, st.ring1Nodes, st.ring2Nodes, st.bhA, st.bhB, basePnOpts);
         }
-        std::set<int> p31PrincipalNodes;
-        for (int n : st.allSystemNodes) {
-            if (g.nodes[n].atomicNumber != 6) continue;
-            for (size_t k = 0; k < g.nodes[n].neighbors.size(); ++k) {
-                int nei = g.nodes[n].neighbors[k];
-                if (!st.allSystemNodes.count(nei) && g.nodes[n].bondOrders[k] == 2 &&
-                    (g.nodes[nei].atomicNumber == 8 || g.nodes[nei].atomicNumber == 16) &&
-                    g.nodes[nei].neighbors.size() == 1) {
-                    p31PrincipalNodes.insert(n);
-                    break;
-                }
-            }
-        }
-        PeripheralNumberingOptions pnOpts;
-        pnOpts.substituentBearingNodes = substituentBearingNodes;
-        pnOpts.principalGroupBearingNodes = p31PrincipalNodes;
-        pnOpts.mol = q.mol;
-        LocantMap locantMap = computePeripheralNumbering(g, st.ring1Nodes, st.ring2Nodes, st.bhA, st.bhB, pnOpts);
-        if (locantMap.empty()) {
+        if (selectedLocantMap.empty()) {
             return {false, "Fused ring systems other than naphthalene are not supported in this phase.", "", {}};
         }
-        return {true, "", st.resultName, locantMap};
+        return {true, "", st.resultName, selectedLocantMap};
     }
 
     return {false, "Phase 31: no match", "", {}};

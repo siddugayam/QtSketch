@@ -143,4 +143,5 @@ buildAtomListStereoKey(const std::vector<int> &atoms, const std::map<int, QChar>
 // Pure string/delimiter helpers (moved verbatim in Phase 14 WS3)
 bool locantLess(const QString &a, const QString &b);
 bool isEntirelyBracketEnclosed(const QString &s);
+QString wrapWithNextEnclosingMark(const QString &base);
 QString joinLocantsAndSubstituent(const QStringList &locStrs, const QString &pName);

@@ -40,6 +40,9 @@ std::optional<IupacResult> iupacTryFinishPhase31AndPhase32Purine(const FusedRunt
             }
         }
 
+        AtomLocantStrMap p31Capture;
+        std::optional<ScopedAtomLocantCapture> p31Scope;
+        p31Scope.emplace(&p31Capture, mol);
         PreparedFusedContext prep = prepareFusedParentContext(allSystemNodes, fgc);
         if (!prep.supported) {
             return {false, "", prep.unsupportedError};
@@ -92,6 +95,13 @@ std::optional<IupacResult> iupacTryFinishPhase31AndPhase32Purine(const FusedRunt
                 fullName += QString("(%1H)-one").arg(addedHLoc);
             }
         }
+        p31Scope.reset();
+        for (const auto &kv : p31LocantMap) {
+            if (kv.first >= 0 && kv.first < static_cast<int>(g.nodes.size()) && g.nodes[kv.first].indigoIdx >= 0) {
+                p31Capture[g.nodes[kv.first].indigoIdx] = kv.second;
+            }
+        }
+        iupacCommitCapturedAtomLocants(mol, p31Capture);
         return {true, prependFusedRingStereo(p31Stereo.prefix, iupacResolveFusedEsterPrefix(prep.ctx, p31.locantMap), fullName), ""};
     }
 

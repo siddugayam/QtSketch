@@ -312,61 +312,14 @@ bool tryNameSection4ExocyclicRingAmine(const Section4Env &env, IupacResult &outR
         }
     }
 
-    const int bareMol = indigoClone(env.mol);
-    bool removeOk = (bareMol >= 0);
-    std::vector<int> remIndigoIdx;
-    if (removeOk) {
-        for (int graphIdx : atomsToRemove) {
-            int indIdx = -1;
-            for (const auto &kv : env.indigoToGraphIdx) {
-                if (kv.second == graphIdx) { indIdx = kv.first; break; }
-            }
-            if (indIdx != -1) {
-                remIndigoIdx.push_back(indIdx);
-                const int aHandle = indigoGetAtom(bareMol, indIdx);
-                if (aHandle > 0) {
-                    const int nIt = indigoIterateNeighbors(aHandle);
-                    if (nIt >= 0) {
-                        int nb = 0;
-                        while ((nb = indigoNext(nIt)) > 0) {
-                            if (indigoAtomicNumber(nb) == 1) remIndigoIdx.push_back(indigoIndex(nb));
-                            indigoFree(nb);
-                        }
-                        if (nb < 0) removeOk = false;
-                        indigoFree(nIt);
-                    }
-                    indigoFree(aHandle);
-                } else {
-                    removeOk = false;
-                }
-            } else {
-                removeOk = false;
-            }
+    QString bareParent, parentStereoPfx;
+    bool stereoRejected = false;
+    if (!iupacResolveExoRingAmineBareParent(env, atomsToRemove, branchAtomSet, bareParent, parentStereoPfx, stereoRejected)) {
+        if (stereoRejected) {
+            outRes = {false, QString(), QStringLiteral("Stereochemistry in this structure is not supported for naming yet.")};
+            return true;
         }
-    }
-    if (!removeOk) {
-        if (bareMol >= 0) indigoFree(bareMol);
         return false;
-    }
-
-    std::sort(remIndigoIdx.begin(), remIndigoIdx.end());
-    remIndigoIdx.erase(std::unique(remIndigoIdx.begin(), remIndigoIdx.end()), remIndigoIdx.end());
-    if (!remIndigoIdx.empty()) {
-        indigoRemoveAtoms(bareMol, static_cast<int>(remIndigoIdx.size()), remIndigoIdx.data());
-    }
-    const IupacResult bareRes = IupacNamer::generateName(bareMol);
-    indigoFree(bareMol);
-    if (!bareRes.success || !bareRes.name.endsWith(QLatin1String("amine"))) return false;
-
-    QString bareParent = bareRes.name;
-    const QString parentStereoPfx = peelLeadingAmineStereo(bareParent);
-    if (parentStereoPfx.isEmpty()) {
-        for (const auto &kv : env.stereoByGraphId) {
-            if (!branchAtomSet.count(kv.first)) {
-                outRes = {false, QString(), QStringLiteral("Stereochemistry in this structure is not supported for naming yet.")};
-                return true;
-            }
-        }
     }
     std::vector<Section4AmineSub> substituents;
     const int dashPos = bareParent.indexOf('-');

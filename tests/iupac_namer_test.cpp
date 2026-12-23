@@ -4690,7 +4690,7 @@ int main() {
             // orientation ambiguity to worry about -- the output is deterministic. Verified by
             // direct build + run, not guessed: the produced name's shape (1 parent + 3 attached
             // components, each heteroatom accounted for) matches the real molecule's structure.
-            {"o1ccc2nc3ccsc3cc4cc[se]c4c12", "furo[b]selenolo[d]thieno[b]1-azocine", false, ""}
+            {"o1ccc2nc3ccsc3cc4cc[se]c4c12", "furo[b]selenolo[d]thieno[g]1-azocine", false, ""}
         };
 
         for (const auto &t : p48Tests) {
@@ -20658,10 +20658,10 @@ int main() {
             {"F3_07 DIESTER_4CLPH", "Clc1ccc(OC(=O)CC(=O)Oc2ccc(Cl)cc2)cc1", "bis(4-chlorophenyl) propanedioate"},
             {"F3_07 DIESTER_CHIRAL", "C[C@H](CC)OC(=O)CC(=O)O[C@H](C)CC", "bis[(1R)-1-methylpropyl] propanedioate"},
             {"F3_08 ISOCYANO_STEREO_OK", "[C-]#[N+]CC[C@H](F)Cl", "(1R)-1-chloro-1-fluoro-3-isocyanopropane"},
-            {"F4_01 AZO_RS_ORDER_A", "CC[C@H](C)/N=N/[C@H](C)CC", "(E)-(1R)-1-methylpropyl-[(1S)-1-methylpropyl]diazene"},
-            {"F4_01 AZO_RS_ORDER_B", "CC[C@@H](C)/N=N/[C@@H](C)CC", "(E)-(1R)-1-methylpropyl-[(1S)-1-methylpropyl]diazene"},
-            {"F4_01 NITROSO_RS_ORDER_A", "O=NN([C@H](C)CC)[C@@H](C)CC", "(1R)-1-methylpropyl[(1S)-1-methylpropyl]nitrous amide"},
-            {"F4_01 NITROSO_RS_ORDER_B", "O=NN([C@@H](C)CC)[C@H](C)CC", "(1R)-1-methylpropyl[(1S)-1-methylpropyl]nitrous amide"},
+            {"F4_01 AZO_RS_ORDER_A", "CC[C@H](C)/N=N/[C@H](C)CC", "(E)-[(1R)-1-methylpropyl]-[(1S)-1-methylpropyl]diazene"},
+            {"F4_01 AZO_RS_ORDER_B", "CC[C@@H](C)/N=N/[C@@H](C)CC", "(E)-[(1R)-1-methylpropyl]-[(1S)-1-methylpropyl]diazene"},
+            {"F4_01 NITROSO_RS_ORDER_A", "O=NN([C@H](C)CC)[C@@H](C)CC", "[(1R)-1-methylpropyl][(1S)-1-methylpropyl]nitrous amide"},
+            {"F4_01 NITROSO_RS_ORDER_B", "O=NN([C@@H](C)CC)[C@H](C)CC", "[(1R)-1-methylpropyl][(1S)-1-methylpropyl]nitrous amide"},
             {"F5_02 EXPLICIT_H_KEPT_SULFIN", "C([H])([H])(C)S(=O)SC", "S-methyl ethanesulfinothioate"},
             {"F6_02 DIV_RING_INT_LOC", "O=C(O)C[C@H]1[C@@H](CCCl)C[C@@H](CC(=O)O)C[C@@H]1C(C)Cl",
              "2,2'-[(1S,2S,4R,6R)-2-(1-chloroethyl)-6-(2-chloroethyl)cyclohexane-1,4-diyl]bis(ethanoic acid)"},
@@ -21407,22 +21407,24 @@ int main() {
                             failed++;
                         }
                     }
-                    struct F17StereoCheck { const char *label; const char *smiles; const char *mustContain; };
+                    struct F17StereoCheck { const char *label; const char *smiles; const char *mustContain; const char *bhLoc1; const char *bhLoc2; };
                     const F17StereoCheck f17BrStereo[] = {
-                        {"F17_05_BRIDGED_EPOXYNAPH_STEREO", "O1[C@@H]2C=C[C@H]1c3ccccc23", "1,4-dihydro-1,4-epoxynaphthalene"},
-                        {"F17_05_BRIDGED_SUB_AND_BH_STEREO", "C[C@H](Cl)c1cccc2c1[C@@H]1C=C[C@H]2O1", "(1S)-1-chloroethyl"},
-                        {"F17_05_BRIDGED_ANTH_SUB_AND_BH_STEREO", "C[C@H](Cl)c1ccc2c(c1)[C@@H]1c3ccccc3[C@H]2O1", "(1S)-1-chloroethyl"},
+                        {"F17_05_BRIDGED_EPOXYNAPH_STEREO", "O1[C@@H]2C=C[C@H]1c3ccccc23", "1,4-dihydro-1,4-epoxynaphthalene", "1", "4"},
+                        {"F17_05_BRIDGED_SUB_AND_BH_STEREO", "C[C@H](Cl)c1cccc2c1[C@@H]1C=C[C@H]2O1", "(1S)-1-chloroethyl", "1", "4"},
+                        {"F17_05_BRIDGED_ANTH_SUB_AND_BH_STEREO", "C[C@H](Cl)c1ccc2c(c1)[C@@H]1c3ccccc3[C@H]2O1", "(1S)-1-chloroethyl", "9", "10"},
                     };
                     for (const auto &sc : f17BrStereo) {
                         int m = indigoLoadMoleculeFromString(sc.smiles);
                         if (m <= 0) { std::cout << "[FAIL] " << sc.label << " load failed\n"; failed++; continue; }
                         IupacResult res = IupacNamer::generateName(m);
                         indigoFree(m);
-                        const bool hasBh = res.success &&
-                                           (res.name.contains(QLatin1String("1R")) || res.name.contains(QLatin1String("1S")) ||
-                                            res.name.contains(QLatin1String("9R")) || res.name.contains(QLatin1String("9S"))) &&
-                                           (res.name.contains(QLatin1String("4R")) || res.name.contains(QLatin1String("4S")) ||
-                                            res.name.contains(QLatin1String("10R")) || res.name.contains(QLatin1String("10S")));
+                        const int closeIdx = res.name.startsWith('(') ? res.name.indexOf(QLatin1String(")-")) : -1;
+                        const QString leadPfx = (closeIdx > 0) ? res.name.left(closeIdx + 1) : QString();
+                        const QString b1 = QString::fromUtf8(sc.bhLoc1);
+                        const QString b2 = QString::fromUtf8(sc.bhLoc2);
+                        const bool hasBh = res.success && !leadPfx.isEmpty() &&
+                                           (leadPfx.contains(b1 + QLatin1Char('R')) || leadPfx.contains(b1 + QLatin1Char('S'))) &&
+                                           (leadPfx.contains(b2 + QLatin1Char('R')) || leadPfx.contains(b2 + QLatin1Char('S')));
                         if (res.success && res.name.contains(QString::fromUtf8(sc.mustContain)) && hasBh) {
                             std::cout << "[PASS] " << sc.label << ": " << res.name.toStdString() << "\n";
                             passed++;
@@ -21565,6 +21567,183 @@ int main() {
                     } else {
                         std::cout << "[FAIL] F18_16_MIDPOINT_AMINE_C99_AND_C301 r99='" << r99.name.toStdString()
                                   << "' r301Success=" << r301.success << "\n";
+                        failed++;
+                    }
+                }
+            }
+            // F19 PR #25 review 6471902849 regressions (I1-I13)
+            {
+                // I1: Indigo fallback must not assign R/S to non-INDIGO_ABS stereocenters.
+                {
+                    int m = indigoLoadMoleculeFromString("C[C@H](F)[C@H](Cl)C |&1:1,3|");
+                    bool ok = false;
+                    if (m > 0) {
+                        bool ref = false;
+                        const auto cip = computeAtomCIP(m, &ref);
+                        ok = !ref && cip.empty();
+                        indigoFree(m);
+                    }
+                    if (ok) { std::cout << "[PASS] F19_01_CIP_NON_ABS_FALLBACK\n"; passed++; }
+                    else { std::cout << "[FAIL] F19_01_CIP_NON_ABS_FALLBACK\n"; failed++; }
+                }
+                // I2: Rule 1a rank boundary separates constitutionally distinct branches before Rule 2 isotope comparison.
+                {
+                    int m = indigoLoadMoleculeFromString("[H][C@](O)(C(C(CF)C[13CH3])C(C)CC)C(C(CF)CC)C(C)C[13CH3]");
+                    bool ok = false;
+                    std::map<int, QChar> cip;
+                    if (m > 0) {
+                        bool ref = false;
+                        cip = computeAtomCIP(m, &ref);
+                        int centerIdx = -1;
+                        int aIt = indigoIterateAtoms(m);
+                        for (int a = indigoNext(aIt); a > 0; a = indigoNext(aIt)) {
+                            if (indigoAtomicNumber(a) == 6 && indigoDegree(a) == 4) {
+                                int oCnt = 0;
+                                int nIt = indigoIterateNeighbors(a);
+                                for (int nb = indigoNext(nIt); nb > 0; nb = indigoNext(nIt)) {
+                                    if (indigoAtomicNumber(nb) == 8) ++oCnt;
+                                    indigoFree(nb);
+                                }
+                                if (nIt >= 0) indigoFree(nIt);
+                                if (oCnt == 1) centerIdx = indigoIndex(a);
+                            }
+                            indigoFree(a);
+                        }
+                        if (aIt >= 0) indigoFree(aIt);
+                        ok = !ref && centerIdx >= 0 && cip.count(centerIdx) && cip.at(centerIdx) == QLatin1Char('R');
+                        indigoFree(m);
+                    }
+                    if (ok) { std::cout << "[PASS] F19_02_CIP_RULE1A_RANK_BOUNDARY\n"; passed++; }
+                    else { std::cout << "[FAIL] F19_02_CIP_RULE1A_RANK_BOUNDARY\n"; failed++; }
+                }
+                struct F19Case { const char *label; const char *smiles; const char *expected; };
+                const std::vector<F19Case> f19Cases = {
+                    {"F19_03_PRINC_N_BEFORE_STEREO_A", "CCNC(=O)C[C@H](F)C[C@H](F)CC(=O)NC",
+                     "(3S,5R)-N^{1}-ethyl-N^{7}-methyl-3,5-difluoroheptanediamide"},
+                    {"F19_03_PRINC_N_BEFORE_STEREO_B", "CCNC(=O)C[C@@H](F)C[C@@H](F)CC(=O)NC",
+                     "(3R,5S)-N^{1}-ethyl-N^{7}-methyl-3,5-difluoroheptanediamide"},
+                    {"F19_04_AZO_COMPOUND_BIS", "C1CC1CN=NCC1CC1",
+                     "bis(cyclopropylmethyl)diazene"},
+                    {"F19_04_AZO_SIMPLE_DI", "CN=NC",
+                     "dimethyldiazene"},
+                    {"F19_05_AZO_STEREO_LED_FIRST", "CC[C@@H](C)N=NCCC",
+                     "[(1R)-1-methylpropyl](propyl)diazene"},
+                    {"F19_05_NITROSO_STEREO_LED_FIRST", "CC[C@@H](C)NN=O",
+                     "[(1R)-1-methylpropyl]nitrous amide"},
+                    {"F19_07_SPIROBI_MIXED_ESTER_LOCANT", "CCOC(=O)C1=CC2=CC=CC=C2C12C1=CC=CC=C1C=C2C(=O)OC",
+                     "2-ethyl 2'-methyl 1,1'-spirobi[indene]-2,2'-dicarboxylate"},
+                    {"F19_09_EIGHT_RING_FUSION_SIDE_LETTERS", "o1ccc2nc3ccsc3cc4cc[se]c4c12",
+                     "furo[b]selenolo[d]thieno[g]1-azocine"},
+                    {"F19_10_EXO_RING_AMINE_2S", "CN(C)[C@H]1CCCN1",
+                     "(2S)-N,N-dimethylpyrrolidin-2-amine"},
+                    {"F19_10_EXO_RING_AMINE_2R", "CN(C)[C@@H]1CCCN1",
+                     "(2R)-N,N-dimethylpyrrolidin-2-amine"},
+                    {"F19_10_EXO_RING_AMINE_PHENETHYL", "C[C@H](N[C@H]1CNCCC1)c1ccccc1",
+                     "(3R)-N-[(1S)-1-phenylethyl]piperidin-3-amine"},
+                    {"F19_11_MULTIPLIED_ESTER_VON_BAEYER", "FP(=O)(OC1CC2CCC1C2)OC1CC2CCC1C2",
+                     "bis(bicyclo[2.2.1]heptan-2-yl) phosphorofluoridate"},
+                    {"F19_11_MULTIPLIED_ESTER_GROUPING_PRESERVED", "O=C(OCc1ccc(Cl)cc1)CC(=O)OCc1ccc(Cl)cc1",
+                     "bis[(4-chlorophenyl)methyl] propanedioate"},
+                };
+                for (const auto &fc : f19Cases) {
+                    int m = indigoLoadMoleculeFromString(fc.smiles);
+                    if (m <= 0) { std::cout << "[FAIL] " << fc.label << " load failed\n"; failed++; continue; }
+                    IupacResult res = IupacNamer::generateName(m);
+                    indigoFree(m);
+                    if (res.success && res.name == QString::fromUtf8(fc.expected)) {
+                        std::cout << "[PASS] " << fc.label << "\n"; passed++;
+                    } else {
+                        std::cout << "[FAIL] " << fc.label << " expected='" << fc.expected
+                                  << "' got success=" << res.success << " name='" << res.name.toStdString()
+                                  << "' err='" << res.error.toStdString() << "'\n";
+                        failed++;
+                    }
+                }
+                // I6: Bis-quat dimethylamino rewrite must not charge neutral amines when quat N lacks 3 methyls.
+                {
+                    int m = indigoLoadMoleculeFromString("CC[N+](C)(CC)CC(N(C)C)C(=O)C(N(C)C)C[N+](C)(CC)CC");
+                    IupacResult res = (m > 0) ? IupacNamer::generateName(m) : IupacResult{};
+                    if (m > 0) indigoFree(m);
+                    if (!res.success || !res.name.contains(QLatin1String("trimethylazaniumyl"))) {
+                        std::cout << "[PASS] F19_06_BISQUAT_NO_FAKE_TRIMETHYLAZANIUM\n"; passed++;
+                    } else {
+                        std::cout << "[FAIL] F19_06_BISQUAT_NO_FAKE_TRIMETHYLAZANIUM got='" << res.name.toStdString() << "'\n"; failed++;
+                    }
+                }
+                // I8: Benzo-heterocycle indicated-H locant matches returned atom locant map.
+                {
+                    auto checkBenzoIH = [](const char *smiles, const char *expectedName, const char *expectedCh2Loc) -> bool {
+                        int m = indigoLoadMoleculeFromString(smiles);
+                        std::map<int, QString> locs;
+                        IupacResult res = (m > 0) ? IupacNamer::generateNameWithAtomLocants(m, locs) : IupacResult{};
+                        int ch2Idx = -1;
+                        if (m > 0) {
+                            int aIt = indigoIterateAtoms(m);
+                            for (int a = indigoNext(aIt); a > 0; a = indigoNext(aIt)) {
+                                if (indigoAtomicNumber(a) == 6 && indigoCountImplicitHydrogens(a) == 2) ch2Idx = indigoIndex(a);
+                                indigoFree(a);
+                            }
+                            if (aIt >= 0) indigoFree(aIt);
+                            indigoFree(m);
+                        }
+                        const bool ok = res.success && res.name == QString::fromUtf8(expectedName) &&
+                                        ch2Idx >= 0 && locs.count(ch2Idx) &&
+                                        locs.at(ch2Idx) == QString::fromUtf8(expectedCh2Loc);
+                        if (!ok) {
+                            std::cout << "[FAIL] F19_08 detail smiles=" << smiles
+                                      << " name='" << res.name.toStdString()
+                                      << "' ch2Loc='" << ((ch2Idx >= 0 && locs.count(ch2Idx)) ? locs.at(ch2Idx).toStdString() : "") << "'\n";
+                        }
+                        return ok;
+                    };
+                    if (checkBenzoIH("Cc1ccc2c(c1)N=CC=NC2", "8-methyl-5H-1,4-benzodiazepine", "5") &&
+                        checkBenzoIH("Cc1ccc2c(c1)C=NC=NC2", "7-methyl-1H-2,4-benzodiazepine", "1")) {
+                        std::cout << "[PASS] F19_08_BENZO_FUSION_IH_ORIENTATION_SYNC\n"; passed++;
+                    } else {
+                        std::cout << "[FAIL] F19_08_BENZO_FUSION_IH_ORIENTATION_SYNC\n";
+                        failed++;
+                    }
+                }
+                // I12: Substituted retained-parent commit keeps substituent ring atom locants.
+                {
+                    int m = indigoLoadMoleculeFromString("Fc1ccc(-c2ccc3ccccc3c2)cc1");
+                    std::map<int, QString> locs;
+                    IupacResult res = (m > 0) ? IupacNamer::generateNameWithAtomLocants(m, locs) : IupacResult{};
+                    int fCarbonIdx = -1;
+                    if (m > 0) {
+                        int aIt = indigoIterateAtoms(m);
+                        for (int a = indigoNext(aIt); a > 0; a = indigoNext(aIt)) {
+                            if (indigoAtomicNumber(a) == 9) {
+                                int nIt = indigoIterateNeighbors(a);
+                                int nb = (nIt >= 0) ? indigoNext(nIt) : 0;
+                                if (nb > 0) { fCarbonIdx = indigoIndex(nb); indigoFree(nb); }
+                                if (nIt >= 0) indigoFree(nIt);
+                            }
+                            indigoFree(a);
+                        }
+                        if (aIt >= 0) indigoFree(aIt);
+                        indigoFree(m);
+                    }
+                    if (res.success && res.name == QStringLiteral("2-(4-fluorophenyl)naphthalene") &&
+                        locs.size() == 16 && fCarbonIdx >= 0 && locs.count(fCarbonIdx) &&
+                        locs.at(fCarbonIdx) == QStringLiteral("4")) {
+                        std::cout << "[PASS] F19_12_RETAINED_PARENT_SUB_LOCANTS\n"; passed++;
+                    } else {
+                        std::cout << "[FAIL] F19_12_RETAINED_PARENT_SUB_LOCANTS size=" << locs.size()
+                                  << " name='" << res.name.toStdString() << "'\n";
+                        failed++;
+                    }
+                }
+                // I13: insertSubstituentSortedInSpan uses locant count so tri+decanoyl sorts under decanoyl before methyl.
+                {
+                    const QString s3 = insertSubstituentSortedInSpan(QStringLiteral("4-methylbenzene"), 0, 8, QStringLiteral("1,3,5-tridecanoyl"));
+                    const QString s4 = insertSubstituentSortedInSpan(QStringLiteral("5-methylbenzene"), 0, 8, QStringLiteral("1,2,3,4-tetradecanoyl"));
+                    if (s3 == QStringLiteral("1,3,5-tridecanoyl-4-methylbenzene") &&
+                        s4 == QStringLiteral("1,2,3,4-tetradecanoyl-5-methylbenzene")) {
+                        std::cout << "[PASS] F19_13_SUB_SORT_TRIDECANOYL_VS_METHYL\n"; passed++;
+                    } else {
+                        std::cout << "[FAIL] F19_13_SUB_SORT_TRIDECANOYL_VS_METHYL s3='" << s3.toStdString()
+                                  << "' s4='" << s4.toStdString() << "'\n";
                         failed++;
                     }
                 }

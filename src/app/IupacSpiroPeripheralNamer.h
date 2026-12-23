@@ -19,6 +19,7 @@ struct SpiroNumberingResult {
 
 struct PeripheralNumberingOptions {
     std::set<int> substituentBearingNodes;
+    std::set<int> indicatedHBearingNodes;
     bool preferIndicatedHydrogenLocant = false;
     std::set<int> hydroLocantBearingNodes;
     std::set<int> principalGroupBearingNodes;
