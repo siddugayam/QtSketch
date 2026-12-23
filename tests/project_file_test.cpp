@@ -617,6 +617,20 @@ static void test_ezIntentWarningOnlyForCisTransMarks() {
     EditableMolecule loaded;
     CHECK(ProjectFile::fromJson(mixed, loaded, s2, p2), "an old file with a wedge and a cis mark loads");
     CHECK(loaded.ezIntentByBondOrder().value(ord) == INDIGO_CIS, "its cis mark is placed on the only double bond");
+
+    // Unrecognized integer stereo codes in legacy ezIntent emit the migration warning, while wedges stay silent.
+    QJsonObject unknownCode = ProjectFile::toJson(one, style, page);
+    unknownCode.remove("ezIntentByOrd");
+    unknownCode["ezIntent"] = QJsonObject{{QStringLiteral("2"), 999}};
+    CHECK(warningsFor(unknownCode) == 1, "unrecognized integer stereo code 999 emits legacy ezIntent warning");
+    QJsonObject validWedges = ProjectFile::toJson(one, style, page);
+    validWedges.remove("ezIntentByOrd");
+    validWedges["ezIntent"] = QJsonObject{
+        {QStringLiteral("1"), INDIGO_UP},
+        {QStringLiteral("2"), INDIGO_DOWN},
+        {QStringLiteral("3"), INDIGO_EITHER}
+    };
+    CHECK(warningsFor(validWedges) == 0, "valid single-bond wedge codes remain silent");
 }
 
 static void test_sdfFieldsInProjectFile() {

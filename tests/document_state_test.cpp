@@ -5797,6 +5797,28 @@ static void test_editsThatChangeNothingAddNoUndoStep() {
                 for (int i = 0; i < 6; ++i) next << ring[i * 2] + 2.25 << ring[i * 2 + 1] + 1.5 * std::sin(kPi / 3);
                 d.addRing(next, true);
             });
+    changes("live-scale of sub-threshold separation with large factor moves atom significantly",
+            [](DocumentState& d) {
+                d.addAtom(QStringLiteral("C"), 0.0, 0.0);
+                d.addAtom(QStringLiteral("O"), 0.00005, 0.0);
+            },
+            [](DocumentState& d) {
+                d.scaleSelectionLive(30000.0, 0.0, 0.0);
+                d.commitScale();
+                const AtomId second = d.molecule().atomIdsInIndigoOrder().at(1);
+                double sx = 0.0, sy = 0.0;
+                CHECK(d.molecule().atomPos(second, sx, sy) && std::abs(sx - 1.5) < 1e-3,
+                      "scaled second atom reaches ~1.5");
+            });
+    changes("live-rotate of sub-threshold radius by half-turn moves atoms above threshold",
+            [](DocumentState& d) {
+                d.addAtom(QStringLiteral("C"), -0.00009, 0.0);
+                d.addAtom(QStringLiteral("O"),  0.00009, 0.0);
+            },
+            [&](DocumentState& d) {
+                d.rotateSelectionLive(kPi);
+                d.commitRotate();
+            });
 }
 
 // Indigo clears the radical of an atom when it sets the charge.

@@ -4,6 +4,7 @@
 
 #include <QObject>
 #include <QString>
+#include <QThreadPool>
 #include <QUrl>
 #include <QVariantMap>
 #include <QtQml/qqml.h>
@@ -64,6 +65,8 @@ private:
                                       const QVariantMap& options = QVariantMap());
     static bool buildSceneFromProjectJson(const QString& projectJson, RenderScene& scene,
                                           const QVariantMap& options = QVariantMap());
+
+    QThreadPool m_threadPool;
 };
 
 #endif // EXPORTMANAGER_H

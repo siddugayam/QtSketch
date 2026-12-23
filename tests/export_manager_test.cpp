@@ -40,6 +40,7 @@ static const QString benzeneMolfile =
 
 // Helper to wait for export to complete with timeout
 bool waitForExport(ExportManager& manager, QSignalSpy& spy, int timeoutMs = 10000) {
+    if (spy.count() > 0) return true;
     QEventLoop loop;
     QTimer timeoutTimer;
     timeoutTimer.setSingleShot(true);
@@ -48,15 +49,17 @@ bool waitForExport(ExportManager& manager, QSignalSpy& spy, int timeoutMs = 1000
     QObject::connect(&manager, &ExportManager::exportFinished, &loop, &QEventLoop::quit);
     QObject::connect(&timeoutTimer, &QTimer::timeout, &loop, &QEventLoop::quit);
     
+    if (spy.count() > 0) return true;
     timeoutTimer.start();
     loop.exec();
     
     return spy.count() > 0;
 }
 
-int main() {
-    int argc = 0;
-    char** argv = nullptr;
+int main(int argc, char** argv) {
+    if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM")) {
+        qputenv("QT_QPA_PLATFORM", "offscreen");
+    }
     QGuiApplication app(argc, argv);
 
     std::printf("--- ExportManager Tests ---\n\n");

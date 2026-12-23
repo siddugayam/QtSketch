@@ -2181,7 +2181,7 @@ void DocumentState::rotateSelectionLive(double angleDelta) {
         const double centerY = cy / pivotCount;
         bool hasRadius = false;
         for (const TransformPoint& p : pts) {
-            if (isMove(p.x - centerX, p.y - centerY)) { hasRadius = true; break; }
+            if (p.x != centerX || p.y != centerY) { hasRadius = true; break; }
         }
         if (!hasRadius) return;
         m_dirtyBeforeLiveDrag = m_dirty;
@@ -2284,7 +2284,7 @@ void DocumentState::scaleSelectionLive(double factor, double anchorX, double anc
         if (pts.size() < 2) return;   // matches the real pts.length < 2 guard
         bool hasDistance = false;
         for (const TransformPoint& p : pts) {
-            if (isMove(p.x - anchorX, p.y - anchorY)) { hasDistance = true; break; }
+            if (p.x != anchorX || p.y != anchorY) { hasDistance = true; break; }
         }
         if (!hasDistance) return;
         m_dirtyBeforeLiveDrag = m_dirty;

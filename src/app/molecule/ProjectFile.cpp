@@ -1022,6 +1022,7 @@ bool ProjectFile::fromJson(const QJsonObject& json,
         }
         const QJsonObject ezIntentV1 = json[kEzIntent].toObject();
         bool badEntry = false;
+        bool hasUnrecognizedStereo = false;
         QList<int> cisTransValues;
         for (auto it = ezIntentV1.constBegin(); it != ezIntentV1.constEnd(); ++it) {
             bool ok = false;
@@ -1030,11 +1031,18 @@ bool ProjectFile::fromJson(const QJsonObject& json,
             const double rawVal = it.value().toDouble();
             const int stereo = it.value().toInt(0);
             if (rawVal != static_cast<double>(stereo)) { badEntry = true; continue; }
-            if (stereo == INDIGO_CIS || stereo == INDIGO_TRANS) cisTransValues.append(stereo);
+            if (stereo == INDIGO_CIS || stereo == INDIGO_TRANS) {
+                cisTransValues.append(stereo);
+            } else if (stereo != INDIGO_EITHER && stereo != INDIGO_UP && stereo != INDIGO_DOWN) {
+                hasUnrecognizedStereo = true;
+            }
         }
         if (!badEntry && doubleBondOrds.size() == 1 && cisTransValues.size() == 1) {
             molecule.setEzIntentByBondOrder({{doubleBondOrds[0], cisTransValues[0]}});
-        } else if (badEntry || !cisTransValues.isEmpty()) {
+            if (hasUnrecognizedStereo) {
+                qWarning() << "ProjectFile::fromJson: legacy ezIntent could not be unambiguously matched to a double bond and was ignored";
+            }
+        } else if (badEntry || !cisTransValues.isEmpty() || hasUnrecognizedStereo) {
             qWarning() << "ProjectFile::fromJson: legacy ezIntent could not be unambiguously matched to a double bond and was ignored";
         }
     }

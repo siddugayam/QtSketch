@@ -70,7 +70,7 @@ Item {
         }
 
         // Atom-map number: white digits on a small orange disc.
-        function drawMapBadge(ctx, number, cx, cy, radius) {
+        function drawMapBadge(ctx, number, cx, cy, radius, obstacles) {
             ctx.fillStyle = Theme.badgeAam
             ctx.beginPath()
             ctx.arc(cx, cy, radius, 0, Math.PI * 2)
@@ -80,6 +80,7 @@ Item {
             ctx.textAlign = "center"
             ctx.textBaseline = "middle"
             ctx.fillText(number.toString(), cx, cy)
+            if (obstacles) obstacles.push({ x: cx, y: cy, r: radius })
         }
 
         function drawCheckBadge(ctx, cx, cy, halfW, halfH, atomIdx, warningCode, hotspots, pickCenter) {
@@ -120,29 +121,6 @@ Item {
             const superSize = Math.max(7, 10 * root.scale)
             const subSize   = Math.max(7, 10 * root.scale)
 
-            // Cheap pre-pass: approximate canvas position + "occupied radius" for
-            // every atom, used only to steer check-warning badges away from
-            // overlapping ANY atom's own label pill (including the flagged atom's
-            // own pill, and any neighbour's). A generous constant multiple of
-            // pillH stands in for the real per-atom pill width -- exact text
-            // measurement isn't needed for a collision-avoidance estimate, and
-            // redoing it here for every atom would double the paint-time cost.
-            const approxPillH = fontSize * 1.1 + 8 * root.scale
-            const atomOccupancy = []
-            for (let ai = 0; ai < canvas.sketch.primitives.atoms.length; ai++) {
-                const aa = canvas.sketch.primitives.atoms[ai]
-                if (aa.isSgroup) { atomOccupancy.push(null); continue }
-                const hasVisibleLabel = aa.isSgroup || aa.element !== "C" || aa.charge !== 0 ||
-                        (aa.cipLabel && aa.cipLabel !== "") || canvas.showExplicitH ||
-                        (aa.isotope && aa.isotope > 0) || (aa.radical && aa.radical > 0) ||
-                        (aa.explicitValence !== undefined && aa.explicitValence >= 0) ||
-                        (aa.attachmentPoints && aa.attachmentPoints > 0) ||
-                        (aa.implicitHCount || 0) > 0
-                if (!hasVisibleLabel) { atomOccupancy.push(null); continue }
-                const ap = canvas.chemToCanvas(aa.x, aa.y)
-                atomOccupancy.push({ x: ap.x, y: ap.y, r: approxPillH * 0.9 })
-            }
-
             // Chiral-center CIP labels (R/S) are drawn beside their own wedge/hash
             // bond rather than centered on the atom -- map atomId -> unit direction
             // of that bond (the stereocenter is always the narrow/begin end).
@@ -164,30 +142,111 @@ Item {
                 }
             }
 
+            // Cheap pre-pass: approximate canvas position + "occupied radius" for
+            // every atom, plus decorative badges (floating CIP labels and atom-map
+            // discs), used to steer check-warning badges away from overlapping
+            // labels, map numbers, CIP letters, or previously placed warning hotspots.
+            const approxPillH = fontSize * 1.1 + 8 * root.scale
+            const atomOccupancy = []
+            const decorObstacles = []
+            const preMapR = Math.max(6, 8 * root.scale)
+            for (let ai = 0; ai < canvas.sketch.primitives.atoms.length; ai++) {
+                const aa = canvas.sketch.primitives.atoms[ai]
+                if (aa.isSgroup) {
+                    const sp = canvas.chemToCanvas(aa.x, aa.y)
+                    atomOccupancy.push({ x: sp.x, y: sp.y, r: approxPillH * 0.9 })
+                    continue
+                }
+                const ap = canvas.chemToCanvas(aa.x, aa.y)
+                const aaHasIso = aa.isotope && aa.isotope > 0
+                const aaHasRad = aa.radical && aa.radical > 0
+                const aaHasVal = aa.explicitValence !== undefined && aa.explicitValence >= 0
+                const aaHasAtt = aa.attachmentPoints && aa.attachmentPoints > 0
+                const aaImpH   = aa.implicitHCount || 0
+                const aaCip    = aa.cipLabel || ""
+                const aaBareChiral = aa.element === "C" && (aa.charge || 0) === 0 && !aaHasIso &&
+                        !aaHasRad && !aaHasVal && !aaHasAtt && aaCip !== "" &&
+                        aaImpH === 0 && !canvas.showExplicitH && chiralBondDir[aa.id]
+                if (aaBareChiral) {
+                    const cDir = chiralBondDir[aa.id]
+                    const cipFs = Math.max(9, 11 * root.scale)
+                    const cipOff = 10 * root.scale
+                    decorObstacles.push({
+                        x: ap.x - cDir.y * cipOff,
+                        y: ap.y + cDir.x * cipOff,
+                        r: cipFs * 0.55
+                    })
+                    if (aa.aam > 0) {
+                        decorObstacles.push({ x: ap.x + preMapR, y: ap.y - preMapR - 2 * root.scale, r: preMapR })
+                    }
+                    atomOccupancy.push(null)
+                    continue
+                }
+                const hasVisibleLabel = aa.element !== "C" || (aa.charge || 0) !== 0 ||
+                        aaCip !== "" || canvas.showExplicitH ||
+                        aaHasIso || aaHasRad || aaHasVal || aaHasAtt ||
+                        (aaImpH > 0 && aa.label !== "C")
+                if (!hasVisibleLabel) {
+                    if (aa.aam > 0) {
+                        decorObstacles.push({ x: ap.x + preMapR, y: ap.y - preMapR - 2 * root.scale, r: preMapR })
+                    }
+                    atomOccupancy.push(null)
+                    continue
+                }
+                if (aa.aam > 0) {
+                    decorObstacles.push({
+                        x: ap.x + approxPillH * 0.45 + preMapR,
+                        y: ap.y - approxPillH * 0.45 - preMapR,
+                        r: preMapR
+                    })
+                }
+                atomOccupancy.push({ x: ap.x, y: ap.y, r: approxPillH * 0.9 })
+            }
+
             // Given a flagged atom's own canvas position and pill half-extents,
             // pick the closest-to-original badge center (searching 8 compass
-            // directions, preferring the original upper-left placement) that
-            // does not overlap any atom's own label pill. Falls back to the
-            // original upper-left placement if every direction collides.
+            // directions across two radial rings, preferring upper-left) that
+            // avoids atom pills, atom-map discs, floating CIP letters, and
+            // previously placed warning hotspots.
             function pickBadgeCenter(px, py, pillHalfW, pillHalfH, warnR, selfIdx) {
                 const baseDist = Math.max(pillHalfW, pillHalfH) + warnR + 2 * root.scale
+                const radii = [baseDist, baseDist + warnR * 1.8]
                 const angles = [225, 180, 270, 135, 315, 90, 0, 45] // degrees; 225 = up-left (original)
                 let fallback = null
-                for (let k = 0; k < angles.length; k++) {
-                    const rad = angles[k] * Math.PI / 180
-                    const cx = px + baseDist * Math.cos(rad)
-                    const cy = py + baseDist * Math.sin(rad)
-                    if (k === 0) fallback = { x: cx, y: cy }
-                    let collides = false
-                    for (let oi = 0; oi < atomOccupancy.length; oi++) {
-                        if (oi === selfIdx) continue
-                        const occ = atomOccupancy[oi]
-                        if (!occ) continue
-                        const ddx = cx - occ.x, ddy = cy - occ.y
-                        const minDist = occ.r + warnR
-                        if (ddx * ddx + ddy * ddy < minDist * minDist) { collides = true; break }
+                for (let ri = 0; ri < radii.length; ri++) {
+                    const dist = radii[ri]
+                    for (let k = 0; k < angles.length; k++) {
+                        const rad = angles[k] * Math.PI / 180
+                        const cx = px + dist * Math.cos(rad)
+                        const cy = py + dist * Math.sin(rad)
+                        if (ri === 0 && k === 0) fallback = { x: cx, y: cy }
+                        let collides = false
+                        for (let oi = 0; oi < atomOccupancy.length; oi++) {
+                            if (oi === selfIdx) continue
+                            const occ = atomOccupancy[oi]
+                            if (!occ) continue
+                            const ddx = cx - occ.x, ddy = cy - occ.y
+                            const minDist = occ.r + warnR
+                            if (ddx * ddx + ddy * ddy < minDist * minDist) { collides = true; break }
+                        }
+                        if (!collides) {
+                            for (let di = 0; di < decorObstacles.length; di++) {
+                                const dec = decorObstacles[di]
+                                const ddx = cx - dec.x, ddy = cy - dec.y
+                                const minDist = dec.r + warnR
+                                if (ddx * ddx + ddy * ddy < minDist * minDist) { collides = true; break }
+                            }
+                        }
+                        if (!collides) {
+                            for (let hi = 0; hi < newHotspots.length; hi++) {
+                                const hs = newHotspots[hi]
+                                const ddx = cx - hs.x, ddy = cy - hs.y
+                                const minDist = hs.r + warnR
+                                if (ddx * ddx + ddy * ddy < minDist * minDist) { collides = true; break }
+                            }
+                        }
+                        if (!collides) return { x: cx, y: cy }
                     }
-                    if (!collides) return { x: cx, y: cy }
                 }
                 return fallback
             }
@@ -480,7 +539,7 @@ Item {
                 if (aam > 0) {
                     const badgeR = Math.max(6, 8 * root.scale)
                     const badgeY = p.y - pillH / 2 - badgeR - 1 * root.scale
-                    drawMapBadge(ctx, aam, p.x + pillW / 2 + badgeR, badgeY, badgeR)
+                    drawMapBadge(ctx, aam, p.x + pillW / 2 + badgeR, badgeY, badgeR, decorObstacles)
                 }
 
                 // Check warning badge — small red circle with "!", steered away from

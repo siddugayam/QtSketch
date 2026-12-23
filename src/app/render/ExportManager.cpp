@@ -15,6 +15,7 @@
 #include <QtConcurrent>
 #include <QPointer>
 #include <QCoreApplication>
+#include <QFontDatabase>
 #include <QJsonObject>
 #include <cmath>
 
@@ -22,9 +23,14 @@
 static void emitOnGuiThread(QPointer<ExportManager> self, std::function<void(ExportManager*)> fn);
 
 ExportManager::ExportManager(QObject* parent) : QObject(parent) {
+    m_threadPool.setMaxThreadCount(1);
+    // Warm the platform font database on the GUI thread before any worker
+    // thread measures or renders text (avoids DirectWrite/GDI lazy-init races on Windows).
+    (void)QFontDatabase::families();
 }
 
 ExportManager::~ExportManager() {
+    m_threadPool.waitForDone();
 }
 
 QStringList ExportManager::availableFormats() const {
@@ -224,7 +230,7 @@ void ExportManager::exportProjectToFile(const QString& projectJson, const QUrl& 
     }
 
     QPointer<ExportManager> self = this;
-    (void)QtConcurrent::run([self, projectJson, path, format, options]() {
+    (void)QtConcurrent::run(&m_threadPool, [self, projectJson, path, format, options]() {
         bool success = false;
         QString error;
 
@@ -281,7 +287,7 @@ void ExportManager::exportToFile(const QString& molfile, const QUrl& fileUrl,
     }
 
     QPointer<ExportManager> self = this;
-    (void)QtConcurrent::run([self, molfile, path, format, options]() {
+    (void)QtConcurrent::run(&m_threadPool, [self, molfile, path, format, options]() {
         bool success = false;
         QString error;
 
@@ -346,7 +352,7 @@ void ExportManager::exportReactionGridToFile(const QString& molfile, const QUrl&
     }
 
     QPointer<ExportManager> self = this;
-    (void)QtConcurrent::run([self, molfile, path, format, options]() {
+    (void)QtConcurrent::run(&m_threadPool, [self, molfile, path, format, options]() {
         bool success = false;
         QString error;
 
@@ -405,7 +411,7 @@ void ExportManager::exportBatchGridToFile(const QStringList& molfiles, const QUr
     }
 
     QPointer<ExportManager> self = this;
-    (void)QtConcurrent::run([self, molfiles, path, format, options]() {
+    (void)QtConcurrent::run(&m_threadPool, [self, molfiles, path, format, options]() {
         bool success = false;
         QString error;
 
