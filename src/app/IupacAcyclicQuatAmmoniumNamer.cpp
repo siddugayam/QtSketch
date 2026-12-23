@@ -88,13 +88,37 @@ std::vector<int> collectSimpleBranchIndigoIndices(int rCarbon, int chargedNitrog
     return out;
 }
 
+std::map<int, int> mapSourceToCloneIndices(int srcMol, int clonedMol) {
+    std::map<int, int> out;
+    const int itS = indigoIterateAtoms(srcMol), itC = indigoIterateAtoms(clonedMol);
+    if (itS >= 0 && itC >= 0) {
+        while (true) {
+            const int aS = indigoNext(itS), aC = indigoNext(itC);
+            if (aS <= 0 || aC <= 0) {
+                if (aS > 0) indigoFree(aS);
+                if (aC > 0) indigoFree(aC);
+                if (aS != 0 || aC != 0) out.clear();
+                break;
+            }
+            out[indigoIndex(aS)] = indigoIndex(aC);
+            indigoFree(aS);
+            indigoFree(aC);
+        }
+    }
+    if (itS >= 0) indigoFree(itS);
+    if (itC >= 0) indigoFree(itC);
+    return out;
+}
+
 IupacResult nameTertiaryCloneRemovingBranch(int mol, int rCarbon, int chargedNitrogenIdx, int len) {
     const std::vector<int> remOrig = collectSimpleBranchIndigoIndices(rCarbon, chargedNitrogenIdx, len);
     const int clonedMol = indigoClone(mol);
     if (clonedMol < 0) return {};
+    const std::map<int, int> srcToCl = mapSourceToCloneIndices(mol, clonedMol);
     std::vector<int> remInClone;
     for (int origIdx : remOrig) {
-        const int h = indigoGetAtom(clonedMol, origIdx);
+        const auto mIt = srcToCl.find(origIdx);
+        const int h = (mIt != srcToCl.end()) ? indigoGetAtom(clonedMol, mIt->second) : -1;
         if (h >= 0) { remInClone.push_back(indigoIndex(h)); indigoFree(h); }
     }
     if (remInClone.size() != remOrig.size() || remInClone.empty()) { indigoFree(clonedMol); return {}; }
@@ -329,7 +353,9 @@ bool tryNameProtonatedAmineCation(int mol, IupacResult &outRes) {
         outRes = {false, QString(), QStringLiteral("Failed to clone molecule for ammonium cation naming.")};
         return true;
     }
-    const int targetNitrogen = indigoGetAtom(cloned, nOrigIdxAm);
+    const std::map<int, int> srcToClAm = mapSourceToCloneIndices(mol, cloned);
+    const auto nMapIt = srcToClAm.find(nOrigIdxAm);
+    const int targetNitrogen = (nMapIt != srcToClAm.end()) ? indigoGetAtom(cloned, nMapIt->second) : -1;
     if (targetNitrogen < 0) {
         indigoFree(cloned);
         outRes = {false, QString(), QStringLiteral("Failed to find charged nitrogen in cloned molecule for ammonium cation.")};

@@ -2,6 +2,7 @@
 #include "IupacCoreInternal.h"
 #include "IupacFusionNamer.h"
 #include "RetainedRingMatcher.h"
+#include "indigo.h"
 
 namespace iupac_core {
 
@@ -74,12 +75,61 @@ QString iupacNameFusedRingSubstituent(const FusedRingSubArgs &q) {
         q.branchBondStereo, q.handledBranchBonds});
 }
 
+namespace {
+
+bool molHasSparseAtomIndices(int mol) {
+    if (mol < 0) return false;
+    const int it = indigoIterateAtoms(mol);
+    if (it < 0) return false;
+    int expected = 0;
+    bool sparse = false;
+    int ah = 0;
+    while ((ah = indigoNext(it)) > 0) {
+        if (indigoIndex(ah) != expected) sparse = true;
+        ++expected;
+        indigoFree(ah);
+        if (sparse) break;
+    }
+    indigoFree(it);
+    return sparse;
+}
+
+bool mapCompactToOriginalIndices(int origMol, int compactMol, std::map<int, int> &outCompactToOrig) {
+    outCompactToOrig.clear();
+    const int itO = indigoIterateAtoms(origMol), itC = indigoIterateAtoms(compactMol);
+    bool ok = (itO >= 0 && itC >= 0);
+    while (ok) {
+        const int aO = indigoNext(itO), aC = indigoNext(itC);
+        if (aO <= 0 || aC <= 0) {
+            if (aO > 0) indigoFree(aO);
+            if (aC > 0) indigoFree(aC);
+            if (aO != 0 || aC != 0) ok = false;
+            break;
+        }
+        outCompactToOrig[indigoIndex(aC)] = indigoIndex(aO);
+        indigoFree(aO);
+        indigoFree(aC);
+    }
+    if (itO >= 0) indigoFree(itO);
+    if (itC >= 0) indigoFree(itC);
+    return ok;
+}
+
+} // namespace
+
 IupacResult IupacNamer::generateName(int mol) {
     static thread_local int s_depth = 0;
     struct DepthGuard {
         DepthGuard() { ++s_depth; }
         ~DepthGuard() { --s_depth; }
     };
+    if (s_depth == 0 && molHasSparseAtomIndices(mol)) {
+        const int compact = indigoClone(mol);
+        if (compact < 0) return {false, "", "Invalid molecule handle."};
+        IupacResult res = generateName(compact);
+        indigoFree(compact);
+        return res;
+    }
     const bool hadStereo = (s_depth == 0) && molHasStereoOrCisTrans(mol);
     IupacResult result;
     {
@@ -98,6 +148,26 @@ IupacResult IupacNamer::generateName(int mol) {
 
 IupacResult IupacNamer::generateNameWithAtomLocants(int mol, std::map<int, QString> &outAtomLocants) {
     outAtomLocants.clear();
+    if (molHasSparseAtomIndices(mol)) {
+        const int compact = indigoClone(mol);
+        if (compact < 0) return {false, "", "Invalid molecule handle."};
+        std::map<int, int> compactToOrig;
+        if (!mapCompactToOriginalIndices(mol, compact, compactToOrig)) {
+            indigoFree(compact);
+            return {false, "", "Invalid molecule handle."};
+        }
+        std::map<int, QString> compactLocs;
+        ScopedAtomLocantCapture guard(&compactLocs, compact);
+        IupacResult res = generateName(compact);
+        indigoFree(compact);
+        if (res.success) {
+            for (const auto &kv : compactLocs) {
+                const auto mIt = compactToOrig.find(kv.first);
+                if (mIt != compactToOrig.end()) outAtomLocants[mIt->second] = kv.second;
+            }
+        }
+        return res;
+    }
     ScopedAtomLocantCapture guard(&outAtomLocants, mol);
     IupacResult res = generateName(mol);
     if (!res.success) outAtomLocants.clear();

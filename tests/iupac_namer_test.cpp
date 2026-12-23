@@ -21891,6 +21891,72 @@ int main() {
                         failed++;
                     }
                 }
+                // Sparse atom-index holes (from prior indigoRemove edits in the sketcher) across quat onium,
+                // protonated amine, isotope, N-oxide, zwitterion, and generateNameWithAtomLocants paths.
+                {
+                    bool sparseAllOk = true;
+                    for (const char *baseSmi : {
+                             "C[N+](C)(C)[C@H](C)CC",
+                             "CC[NH3+]",
+                             "CC[15NH2]",
+                             "[O-][n+]1ccccc1",
+                             "C[N+](C)(C)CC(=O)[O-]"}) {
+                        int mClean = indigoLoadMoleculeFromString(baseSmi);
+                        const QByteArray pref = QByteArray("Cl.") + QByteArray(baseSmi);
+                        int mSparse = indigoLoadMoleculeFromString(pref.constData());
+                        if (mSparse > 0) {
+                            int a0 = indigoGetAtom(mSparse, 0);
+                            if (a0 > 0) { indigoRemove(a0); indigoFree(a0); }
+                        }
+                        const IupacResult rClean = (mClean > 0) ? IupacNamer::generateName(mClean) : IupacResult{};
+                        const IupacResult rSparse = (mSparse > 0) ? IupacNamer::generateName(mSparse) : IupacResult{};
+                        if (mClean > 0) indigoFree(mClean);
+                        if (mSparse > 0) indigoFree(mSparse);
+                        if (!rClean.success || !rSparse.success || rClean.name != rSparse.name || rClean.name.isEmpty()) {
+                            std::cout << "[FAIL] SPARSE_INDEX_ENTRY_COMPACTION smi=" << baseSmi
+                                      << " clean='" << rClean.name.toStdString()
+                                      << "' sparse='" << rSparse.name.toStdString()
+                                      << "' err='" << rSparse.error.toStdString() << "'\n";
+                            sparseAllOk = false;
+                        }
+                    }
+                    int mLocSparse = indigoLoadMoleculeFromString("Cl.Fc1ccc(-c2ccc3ccccc3c2)cc1");
+                    int fCarbonSparseIdx = -1;
+                    if (mLocSparse > 0) {
+                        int a0 = indigoGetAtom(mLocSparse, 0);
+                        if (a0 > 0) { indigoRemove(a0); indigoFree(a0); }
+                        int aIt = indigoIterateAtoms(mLocSparse);
+                        for (int a = indigoNext(aIt); a > 0; a = indigoNext(aIt)) {
+                            if (indigoAtomicNumber(a) == 9) {
+                                int nIt = indigoIterateNeighbors(a);
+                                int nb = (nIt >= 0) ? indigoNext(nIt) : 0;
+                                if (nb > 0) { fCarbonSparseIdx = indigoIndex(nb); indigoFree(nb); }
+                                if (nIt >= 0) indigoFree(nIt);
+                            }
+                            indigoFree(a);
+                        }
+                        if (aIt >= 0) indigoFree(aIt);
+                    }
+                    std::map<int, QString> sparseLocs;
+                    const IupacResult rLoc = (mLocSparse > 0)
+                                                 ? IupacNamer::generateNameWithAtomLocants(mLocSparse, sparseLocs)
+                                                 : IupacResult{};
+                    if (mLocSparse > 0) indigoFree(mLocSparse);
+                    if (!rLoc.success || rLoc.name != QStringLiteral("2-(4-fluorophenyl)naphthalene") ||
+                        sparseLocs.size() != 16 || sparseLocs.count(0) != 0 ||
+                        fCarbonSparseIdx < 1 || !sparseLocs.count(fCarbonSparseIdx) ||
+                        sparseLocs.at(fCarbonSparseIdx) != QStringLiteral("4")) {
+                        std::cout << "[FAIL] SPARSE_INDEX_LOCANT_REMAP size=" << sparseLocs.size()
+                                  << " has0=" << sparseLocs.count(0)
+                                  << " fIdx=" << fCarbonSparseIdx << "\n";
+                        sparseAllOk = false;
+                    }
+                    if (sparseAllOk) {
+                        std::cout << "[PASS] SPARSE_INDEX_ENTRY_AND_LOCANT_REMAP\n"; passed++;
+                    } else {
+                        failed++;
+                    }
+                }
             }
             // Warm up once, then measure delta
             const size_t leakCount = sizeof(leakSmiles) / sizeof(leakSmiles[0]);
