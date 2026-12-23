@@ -220,6 +220,7 @@ std::vector<RingSystemNameResult> iupacResolveSpiroComponentCandidatesImpl(const
             pnOpts.substituentBearingNodes = subNodes;
             pnOpts.preferIndicatedHydrogenLocant = t2.needsIndicatedH;
             pnOpts.hydroLocantBearingNodes = hydroSet;
+            pnOpts.mol = mol;
             std::map<int, QString> periphMap = computePeripheralNumbering(
                 g, t2.ring1Nodes, t2.ring2Nodes, t2.bhA, t2.bhB, pnOpts);
             QString baseNm;

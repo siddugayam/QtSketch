@@ -142,6 +142,15 @@ TwoRingHeteroResult detectTwoRingHeteroFusionImpl(const TwoRingHeteroQuery &q) {
                     IntPair fusionLoc2 = computeTwoRingFusionLocants(g, st.type2, st.rHetero2, st.cycle2, {st.bhA, st.bhB});
                     if (fusionLoc1 < fusionLoc2) baseChoice = 1;
                     else if (fusionLoc2 < fusionLoc1) baseChoice = 2;
+                    else if (st.type1 == st.type2) {
+                        IntVecVec c1 = buildTwoRingCandidates(g, st.type1, st.rHetero1, size1, st.cycle1);
+                        IntVecVec c2 = buildTwoRingCandidates(g, st.type2, st.rHetero2, size2, st.cycle2);
+                        if (!c1.empty() && !c2.empty()) {
+                            QString n1 = (st.type1 == RingType::GENERAL_HETEROCYCLE) ? buildGeneralHeterocycleName(g, c1[0], size1) : st.dummyRoot1;
+                            QString n2 = (st.type2 == RingType::GENERAL_HETEROCYCLE) ? buildGeneralHeterocycleName(g, c2[0], size2) : st.dummyRoot2;
+                            baseChoice = (n2 < n1) ? 2 : 1;
+                        }
+                    }
                 }
             }
         }

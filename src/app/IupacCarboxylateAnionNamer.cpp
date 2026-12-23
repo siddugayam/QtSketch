@@ -121,13 +121,15 @@ void upgradeFullyDeprotonatedAcidPrefixes(int mol, QString &anionName) {
         indigoFree(aIt);
     }
     if (cDeprot > 0 && cNeutralOH == 0) {
-        static const QRegularExpression reSubCarboxyAll(QStringLiteral("(?<![a-z])carboxy(?!l|lat)"));
-        anionName.replace(reSubCarboxyAll, QStringLiteral("carboxylato"));
+        static const QRegularExpression reSubCarboxyAll(
+            QStringLiteral("(?<![a-z])(di|tri|tetra|penta|hexa)?carboxy(?!l|lat)"));
+        anionName.replace(reSubCarboxyAll, QStringLiteral("\\1carboxylato"));
         anionName = replaceDeprotonatedAcidHydroxyOxo(anionName);
     }
     if (sDeprot > 0 && sNeutralOH == 0) {
-        static const QRegularExpression reSubSulfoAll(QStringLiteral("(?<![a-z])sulfo(?!n|l)"));
-        anionName.replace(reSubSulfoAll, QStringLiteral("sulfonato"));
+        static const QRegularExpression reSubSulfoAll(
+            QStringLiteral("(?<![a-z])(di|tri|tetra|penta|hexa)?sulfo(?!n|l)"));
+        anionName.replace(reSubSulfoAll, QStringLiteral("\\1sulfonato"));
     }
     if (pDeprot > 0 && pNeutralOH == 0) {
         anionName.replace(QStringLiteral("(hydroxy)phosphoryl"), QStringLiteral("(oxido)phosphoryl"));

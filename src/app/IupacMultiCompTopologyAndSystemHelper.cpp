@@ -223,6 +223,10 @@ void iupacTryFusedOrChainForMultiCompSystem(const FusedRuntimeEnv &env, const Mu
                         pnOpts.preferIndicatedHydrogenLocant = t2Opt->needsIndicatedH;
                         pnOpts.principalGroupBearingNodes = principalBearingNodes;
                         pnOpts.hydroLocantBearingNodes = hydroSet;
+                        pnOpts.mol = mol;
+                        pnOpts.allSSSRRings = &allSSSRRings;
+                        pnOpts.ignoredExocyclicNeighbors = prep.ctx.handledExocyclicNeighbors;
+                        for (const auto &es : prep.extraSubs) pnOpts.substituentCitationKeys[es.first].push_back(alphabetizationKey(es.second).toLower());
                         std::map<int, QString> periphMap = computePeripheralNumbering(
                             g, t2Opt->ring1Nodes, t2Opt->ring2Nodes, t2Opt->bhA, t2Opt->bhB, pnOpts);
                         QString effBase;

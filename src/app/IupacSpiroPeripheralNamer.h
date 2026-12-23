@@ -4,6 +4,7 @@
 #include <QString>
 #include <map>
 #include <set>
+#include <vector>
 
 // Fused-ring peripheral numbering and spiro[a.b]alkane numbering helpers
 // extracted verbatim from IupacNamer.cpp (Phase 13 WS2).
@@ -22,6 +23,11 @@ struct PeripheralNumberingOptions {
     std::set<int> hydroLocantBearingNodes;
     std::set<int> principalGroupBearingNodes;
     bool requireEndRingStart = false;
+    bool autoNameUnhandledNeighbors = true;
+    int mol = -1;
+    const std::vector<std::set<int>> *allSSSRRings = nullptr;
+    std::set<int> ignoredExocyclicNeighbors;
+    std::map<int, std::vector<QString>> substituentCitationKeys;
 };
 
 std::map<int, QString> computePeripheralNumbering(

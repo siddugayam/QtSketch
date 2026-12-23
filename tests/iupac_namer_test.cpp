@@ -11729,6 +11729,9 @@ int main() {
                             ok = false;
                             failInfo = "can='" + resCan.name.toStdString() + "'";
                         }
+                    } else {
+                        ok = false;
+                        failInfo = "can key mismatch";
                     }
                     indigoFree(mCan);
                 } else {
@@ -15969,14 +15972,15 @@ int main() {
         };
         for (const auto &nc : ws2NegCases) {
             int mol = indigoLoadMoleculeFromString(nc.smiles);
-            IupacResult r = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            const bool loaded = (mol >= 0);
+            IupacResult r = loaded ? IupacNamer::generateName(mol) : IupacResult{};
             if (mol >= 0) indigoFree(mol);
             const bool errMatch = nc.errSubstr[0] == '\0' || r.error.contains(QString::fromUtf8(nc.errSubstr));
-            if (!r.success && errMatch) {
+            if (loaded && !r.success && errMatch) {
                 std::cout << "[PASS] " << nc.label << "\n";
                 passed++;
             } else {
-                std::cout << "[FAIL] " << nc.label << ": success=" << r.success
+                std::cout << "[FAIL] " << nc.label << ": loaded=" << loaded << " success=" << r.success
                           << " name='" << r.name.toStdString()
                           << "' err='" << r.error.toStdString() << "'\n";
                 failed++;
@@ -16244,8 +16248,12 @@ int main() {
         for (const auto &ng : ws1Neg) {
             int mol = indigoLoadMoleculeFromString(ng.second);
             IupacResult res = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            const bool loaded = (mol >= 0);
             if (mol >= 0) indigoFree(mol);
-            if (!res.success) {
+            if (!loaded) {
+                std::cout << "[FAIL] " << ng.first << " load failed\n";
+                failed++;
+            } else if (!res.success) {
                 std::cout << "[PASS] " << ng.first << " refused\n";
                 passed++;
             } else {
@@ -16392,8 +16400,12 @@ int main() {
         for (const auto &ng : ws2Neg) {
             int mol = indigoLoadMoleculeFromString(ng.second);
             IupacResult res = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            const bool loaded = (mol >= 0);
             if (mol >= 0) indigoFree(mol);
-            if (!res.success) {
+            if (!loaded) {
+                std::cout << "[FAIL] " << ng.first << " load failed\n";
+                failed++;
+            } else if (!res.success) {
                 std::cout << "[PASS] " << ng.first << " refused\n";
                 passed++;
             } else {
@@ -16529,8 +16541,12 @@ int main() {
         for (const auto &ng : ws3Neg) {
             int mol = indigoLoadMoleculeFromString(ng.second);
             IupacResult res = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            const bool loaded = (mol >= 0);
             if (mol >= 0) indigoFree(mol);
-            if (!res.success) {
+            if (!loaded) {
+                std::cout << "[FAIL] " << ng.first << " load failed\n";
+                failed++;
+            } else if (!res.success) {
                 std::cout << "[PASS] " << ng.first << " refused\n";
                 passed++;
             } else {
@@ -16668,8 +16684,12 @@ int main() {
         for (const auto &ng : ws1Neg) {
             int mol = indigoLoadMoleculeFromString(ng.second);
             IupacResult res = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            const bool loaded = (mol >= 0);
             if (mol >= 0) indigoFree(mol);
-            if (!res.success) {
+            if (!loaded) {
+                std::cout << "[FAIL] " << ng.first << " load failed\n";
+                failed++;
+            } else if (!res.success) {
                 std::cout << "[PASS] " << ng.first << " refused\n";
                 passed++;
             } else {
@@ -16811,8 +16831,12 @@ int main() {
         for (const auto &ng : ws2P17Neg) {
             int mol = indigoLoadMoleculeFromString(ng.second);
             IupacResult res = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            const bool loaded = (mol >= 0);
             if (mol >= 0) indigoFree(mol);
-            if (!res.success) {
+            if (!loaded) {
+                std::cout << "[FAIL] " << ng.first << " load failed\n";
+                failed++;
+            } else if (!res.success) {
                 std::cout << "[PASS] " << ng.first << " refused\n";
                 passed++;
             } else {
@@ -16937,8 +16961,12 @@ int main() {
         for (const auto &ng : ws3P17Neg) {
             int mol = indigoLoadMoleculeFromString(ng.second);
             IupacResult res = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            const bool loaded = (mol >= 0);
             if (mol >= 0) indigoFree(mol);
-            if (!res.success) {
+            if (!loaded) {
+                std::cout << "[FAIL] " << ng.first << " load failed\n";
+                failed++;
+            } else if (!res.success) {
                 std::cout << "[PASS] " << ng.first << " refused\n";
                 passed++;
             } else {
@@ -17080,8 +17108,12 @@ int main() {
         for (const auto &ng : ws1P18Neg) {
             int mol = indigoLoadMoleculeFromString(ng.second);
             IupacResult res = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            const bool loaded = (mol >= 0);
             if (mol >= 0) indigoFree(mol);
-            if (!res.success) {
+            if (!loaded) {
+                std::cout << "[FAIL] " << ng.first << " load failed\n";
+                failed++;
+            } else if (!res.success) {
                 std::cout << "[PASS] " << ng.first << " refused\n";
                 passed++;
             } else {
@@ -17227,8 +17259,12 @@ int main() {
         for (const auto &ng : ws2P18Neg) {
             int mol = indigoLoadMoleculeFromString(ng.second);
             IupacResult res = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            const bool loaded = (mol >= 0);
             if (mol >= 0) indigoFree(mol);
-            if (!res.success) {
+            if (!loaded) {
+                std::cout << "[FAIL] " << ng.first << " load failed\n";
+                failed++;
+            } else if (!res.success) {
                 std::cout << "[PASS] " << ng.first << " refused\n";
                 passed++;
             } else {
@@ -17355,8 +17391,12 @@ int main() {
         for (const auto &ng : ws3P18Neg) {
             int mol = indigoLoadMoleculeFromString(ng.second);
             IupacResult res = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            const bool loaded = (mol >= 0);
             if (mol >= 0) indigoFree(mol);
-            if (!res.success) {
+            if (!loaded) {
+                std::cout << "[FAIL] " << ng.first << " load failed\n";
+                failed++;
+            } else if (!res.success) {
                 std::cout << "[PASS] " << ng.first << " refused\n";
                 passed++;
             } else {
@@ -17539,8 +17579,12 @@ int main() {
         for (const auto &ng : ws1P19Neg) {
             int mol = indigoLoadMoleculeFromString(ng.second);
             IupacResult res = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            const bool loaded = (mol >= 0);
             if (mol >= 0) indigoFree(mol);
-            if (!res.success) {
+            if (!loaded) {
+                std::cout << "[FAIL] " << ng.first << " load failed\n";
+                failed++;
+            } else if (!res.success) {
                 std::cout << "[PASS] " << ng.first << " refused\n";
                 passed++;
             } else {
@@ -17722,8 +17766,12 @@ int main() {
         for (const auto &ng : ws2P19Neg) {
             int mol = indigoLoadMoleculeFromString(ng.second);
             IupacResult res = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            const bool loaded = (mol >= 0);
             if (mol >= 0) indigoFree(mol);
-            if (!res.success) {
+            if (!loaded) {
+                std::cout << "[FAIL] " << ng.first << " load failed\n";
+                failed++;
+            } else if (!res.success) {
                 std::cout << "[PASS] " << ng.first << " refused\n";
                 passed++;
             } else {
@@ -17851,8 +17899,12 @@ int main() {
         for (const auto &ng : ws3P19Neg) {
             int mol = indigoLoadMoleculeFromString(ng.second);
             IupacResult res = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            const bool loaded = (mol >= 0);
             if (mol >= 0) indigoFree(mol);
-            if (!res.success) {
+            if (!loaded) {
+                std::cout << "[FAIL] " << ng.first << " load failed\n";
+                failed++;
+            } else if (!res.success) {
                 std::cout << "[PASS] " << ng.first << " refused\n";
                 passed++;
             } else {
@@ -18030,8 +18082,12 @@ int main() {
         for (const auto &ng : ws1P20Neg) {
             int mol = indigoLoadMoleculeFromString(ng.second);
             IupacResult res = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            const bool loaded = (mol >= 0);
             if (mol >= 0) indigoFree(mol);
-            if (!res.success) {
+            if (!loaded) {
+                std::cout << "[FAIL] " << ng.first << " load failed\n";
+                failed++;
+            } else if (!res.success) {
                 std::cout << "[PASS] " << ng.first << " refused\n";
                 passed++;
             } else {
@@ -18205,8 +18261,12 @@ int main() {
         for (const auto &ng : ws2P20Neg) {
             int mol = indigoLoadMoleculeFromString(ng.second);
             IupacResult res = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            const bool loaded = (mol >= 0);
             if (mol >= 0) indigoFree(mol);
-            if (!res.success) {
+            if (!loaded) {
+                std::cout << "[FAIL] " << ng.first << " load failed\n";
+                failed++;
+            } else if (!res.success) {
                 std::cout << "[PASS] " << ng.first << " refused\n";
                 passed++;
             } else {
@@ -18334,8 +18394,12 @@ int main() {
         for (const auto &ng : ws3P20Neg) {
             int mol = indigoLoadMoleculeFromString(ng.second);
             IupacResult res = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            const bool loaded = (mol >= 0);
             if (mol >= 0) indigoFree(mol);
-            if (!res.success) {
+            if (!loaded) {
+                std::cout << "[FAIL] " << ng.first << " load failed\n";
+                failed++;
+            } else if (!res.success) {
                 std::cout << "[PASS] " << ng.first << " refused\n";
                 passed++;
             } else {
@@ -18516,8 +18580,12 @@ int main() {
         for (const auto &ng : ws1P21Neg) {
             int mol = indigoLoadMoleculeFromString(ng.second);
             IupacResult res = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            const bool loaded = (mol >= 0);
             if (mol >= 0) indigoFree(mol);
-            if (!res.success) {
+            if (!loaded) {
+                std::cout << "[FAIL] " << ng.first << " load failed\n";
+                failed++;
+            } else if (!res.success) {
                 std::cout << "[PASS] " << ng.first << " refused\n";
                 passed++;
             } else {
@@ -18701,8 +18769,12 @@ int main() {
         for (const auto &ng : ws2P21Neg) {
             int mol = indigoLoadMoleculeFromString(ng.second);
             IupacResult res = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            const bool loaded = (mol >= 0);
             if (mol >= 0) indigoFree(mol);
-            if (!res.success) {
+            if (!loaded) {
+                std::cout << "[FAIL] " << ng.first << " load failed\n";
+                failed++;
+            } else if (!res.success) {
                 std::cout << "[PASS] " << ng.first << " refused\n";
                 passed++;
             } else {
@@ -18830,8 +18902,12 @@ int main() {
         for (const auto &ng : ws3P21Neg) {
             int mol = indigoLoadMoleculeFromString(ng.second);
             IupacResult res = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            const bool loaded = (mol >= 0);
             if (mol >= 0) indigoFree(mol);
-            if (!res.success) {
+            if (!loaded) {
+                std::cout << "[FAIL] " << ng.first << " load failed\n";
+                failed++;
+            } else if (!res.success) {
                 std::cout << "[PASS] " << ng.first << " refused\n";
                 passed++;
             } else {
@@ -19013,8 +19089,12 @@ int main() {
         for (const auto &ng : ws1P22Neg) {
             int mol = indigoLoadMoleculeFromString(ng.second);
             IupacResult res = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            const bool loaded = (mol >= 0);
             if (mol >= 0) indigoFree(mol);
-            if (!res.success) {
+            if (!loaded) {
+                std::cout << "[FAIL] " << ng.first << " load failed\n";
+                failed++;
+            } else if (!res.success) {
                 std::cout << "[PASS] " << ng.first << " refused\n";
                 passed++;
             } else {
@@ -19196,8 +19276,12 @@ int main() {
         for (const auto &ng : ws2P22Neg) {
             int mol = indigoLoadMoleculeFromString(ng.second);
             IupacResult res = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            const bool loaded = (mol >= 0);
             if (mol >= 0) indigoFree(mol);
-            if (!res.success) {
+            if (!loaded) {
+                std::cout << "[FAIL] " << ng.first << " load failed\n";
+                failed++;
+            } else if (!res.success) {
                 std::cout << "[PASS] " << ng.first << " refused\n";
                 passed++;
             } else {
@@ -19329,8 +19413,12 @@ int main() {
         for (const auto &ng : ws3P22Neg) {
             int mol = indigoLoadMoleculeFromString(ng.second);
             IupacResult res = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            const bool loaded = (mol >= 0);
             if (mol >= 0) indigoFree(mol);
-            if (!res.success) {
+            if (!loaded) {
+                std::cout << "[FAIL] " << ng.first << " load failed\n";
+                failed++;
+            } else if (!res.success) {
                 std::cout << "[PASS] " << ng.first << " refused\n";
                 passed++;
             } else {
@@ -19520,8 +19608,12 @@ int main() {
         for (const auto &ng : ws1P23Neg) {
             int mol = indigoLoadMoleculeFromString(ng.second);
             IupacResult res = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            const bool loaded = (mol >= 0);
             if (mol >= 0) indigoFree(mol);
-            if (!res.success) {
+            if (!loaded) {
+                std::cout << "[FAIL] " << ng.first << " load failed\n";
+                failed++;
+            } else if (!res.success) {
                 std::cout << "[PASS] " << ng.first << " refused\n";
                 passed++;
             } else {
@@ -19704,8 +19796,12 @@ int main() {
         for (const auto &ng : ws2P23Neg) {
             int mol = indigoLoadMoleculeFromString(ng.second);
             IupacResult res = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            const bool loaded = (mol >= 0);
             if (mol >= 0) indigoFree(mol);
-            if (!res.success) {
+            if (!loaded) {
+                std::cout << "[FAIL] " << ng.first << " load failed\n";
+                failed++;
+            } else if (!res.success) {
                 std::cout << "[PASS] " << ng.first << " refused\n";
                 passed++;
             } else {
@@ -19844,8 +19940,12 @@ int main() {
         for (const auto &ng : ws3P23Neg) {
             int mol = indigoLoadMoleculeFromString(ng.second);
             IupacResult res = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            const bool loaded = (mol >= 0);
             if (mol >= 0) indigoFree(mol);
-            if (!res.success) {
+            if (!loaded) {
+                std::cout << "[FAIL] " << ng.first << " load failed\n";
+                failed++;
+            } else if (!res.success) {
                 std::cout << "[PASS] " << ng.first << " refused\n";
                 passed++;
             } else {
@@ -20023,8 +20123,12 @@ int main() {
         for (const auto &ng : ws1P24Neg) {
             int mol = indigoLoadMoleculeFromString(ng.second);
             IupacResult res = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            const bool loaded = (mol >= 0);
             if (mol >= 0) indigoFree(mol);
-            if (!res.success) {
+            if (!loaded) {
+                std::cout << "[FAIL] " << ng.first << " load failed\n";
+                failed++;
+            } else if (!res.success) {
                 std::cout << "[PASS] " << ng.first << " refused\n";
                 passed++;
             } else {
@@ -20202,8 +20306,12 @@ int main() {
         for (const auto &ng : ws2P24Neg) {
             int mol = indigoLoadMoleculeFromString(ng.second);
             IupacResult res = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            const bool loaded = (mol >= 0);
             if (mol >= 0) indigoFree(mol);
-            if (!res.success) {
+            if (!loaded) {
+                std::cout << "[FAIL] " << ng.first << " load failed\n";
+                failed++;
+            } else if (!res.success) {
                 std::cout << "[PASS] " << ng.first << " refused\n";
                 passed++;
             } else {
@@ -20338,8 +20446,12 @@ int main() {
         for (const auto &ng : ws3P24Neg) {
             int mol = indigoLoadMoleculeFromString(ng.second);
             IupacResult res = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
+            const bool loaded = (mol >= 0);
             if (mol >= 0) indigoFree(mol);
-            if (!res.success) {
+            if (!loaded) {
+                std::cout << "[FAIL] " << ng.first << " load failed\n";
+                failed++;
+            } else if (!res.success) {
                 std::cout << "[PASS] " << ng.first << " refused\n";
                 passed++;
             } else {
@@ -20430,10 +20542,12 @@ int main() {
         };
         for (const auto &ng : pr25Neg) {
             int mol = indigoLoadMoleculeFromString(ng.second);
+            const bool loaded = (mol >= 0);
             if (mol >= 0) indigoAromatize(mol);
             IupacResult res = (mol >= 0) ? IupacNamer::generateName(mol) : IupacResult{};
             if (mol >= 0) indigoFree(mol);
-            if (!res.success) { std::cout << "[PASS] " << ng.first << " refused\n"; passed++; }
+            if (!loaded) { std::cout << "[FAIL] " << ng.first << " load failed\n"; failed++; }
+            else if (!res.success) { std::cout << "[PASS] " << ng.first << " refused\n"; passed++; }
             else { std::cout << "[FAIL] " << ng.first << " unexpectedly named: " << res.name.toStdString() << "\n"; failed++; }
         }
 
@@ -20458,7 +20572,8 @@ int main() {
             }
             int rejMol = indigoLoadMoleculeFromString("CC(=O)OC#N");
             std::map<int, QString> rejLocs = {{0, QStringLiteral("stale")}};
-            IupacResult rejRes = (rejMol >= 0) ? IupacNamer::generateNameWithAtomLocants(rejMol, rejLocs) : IupacResult{};
+            const bool rejLoaded = (rejMol >= 0);
+            IupacResult rejRes = rejLoaded ? IupacNamer::generateNameWithAtomLocants(rejMol, rejLocs) : IupacResult{};
             if (rejMol >= 0) indigoFree(rejMol);
             const bool isoOk = res.success &&
                                res.name == QStringLiteral("1-(4-chlorophenoxy)-4-fluorobenzene") &&
@@ -20466,6 +20581,7 @@ int main() {
                                clCarbonIdx >= 0 &&
                                locants.count(clCarbonIdx) &&
                                locants.at(clCarbonIdx) == QStringLiteral("4") &&
+                               rejLoaded &&
                                !rejRes.success &&
                                rejLocs.empty();
             if (isoOk) {
@@ -21104,10 +21220,10 @@ int main() {
                      "cyclohex-2-en-1-amine"},
                     {"F15_m4_CIP_PSEUDOASYM_S_ARM",
                      R"(F[C@H]([C@H]([C@H](C)Br)[C@@H](C)Br)[C@@H]([C@H](C)Br)[C@@H](C)Br)",
-                     "(2R,3r,4s,5s,6R)-2,6-dibromo-3,5-di[(1S)-1-bromoethyl]-4-fluoroheptane"},
+                     "(2R,3r,4S,5s,6R)-2,6-dibromo-3,5-di[(1S)-1-bromoethyl]-4-fluoroheptane"},
                     {"F15_m4_CIP_PSEUDOASYM_R_ARM",
-                     R"(Br[C@H]([C@H](O)([C@H](C)Cl)[C@@H](C)Cl)[C@@H](O)([C@H](C)Cl)[C@@H](C)Cl)",
-                     "(2R,3r,4r,5s,6R)-4-bromo-2,6-dichloro-3,5-di[(1S)-1-chloroethyl]heptane-3,5-diol"},
+                     R"(Br[C@H]([C@](O)([C@H](C)Cl)[C@@H](C)Cl)[C@@](O)([C@H](C)Cl)[C@@H](C)Cl)",
+                     "(2R,3r,4R,5s,6R)-4-bromo-2,6-dichloro-3,5-di[(1S)-1-chloroethyl]heptane-3,5-diol"},
                     {"F15_m5_CARBONATE_ISOBUTYL",
                      R"(CC(C)COC(=O)OCC(C)C)",
                      "bis(2-methylpropyl) carbonate"},
@@ -21315,6 +21431,141 @@ int main() {
                                       << " name='" << res.name.toStdString() << "' err='" << res.error.toStdString() << "'\n";
                             failed++;
                         }
+                    }
+                }
+            }
+            // F18 CLI review regressions (#1-#16)
+            {
+                struct F18Case { const char *label; const char *smiles; const char *expected; };
+                const std::vector<F18Case> f18Cases = {
+                    {"F18_01_BIS_DIMETHYLAMINO_BIPHENYL", "CN(C)c1ccc(-c2ccc(N(C)C)cc2)cc1",
+                     "4,4'-bis(dimethylamino)biphenyl"},
+                    {"F18_04_SYM_GENERAL_HETERO_FUSION", "c12nncnc1nncn2",
+                     "[1,2,4]triazino[6,5-e]1,2,4-triazine"},
+                    {"F18_05_KEKULE_LINEAR_FUSION", "CC1=CC=CC2=CC3=C(C=CC=N3)C=C12",
+                     "6-methylbenzo[1',2':4,5]benzo[1,2-b]pyridine"},
+                    {"F18_06_CIP_PSEUDOASYM_MIRROR_FLIP",
+                     "F[C@@H]([C@@H]([C@@H](C)Br)[C@H](C)Br)[C@H]([C@@H](C)Br)[C@H](C)Br",
+                     "(2R,3r,4R,5s,6R)-2,6-dibromo-3,5-di[(1S)-1-bromoethyl]-4-fluoroheptane"},
+                    {"F18_07_HEPTAKIS_SPIRO",
+                     "ClCCC1(CCCl)CC2(CCC(CCCl)(CCCl)CC2(CCCl)CCCl)CC1CCCl",
+                     "2,2,3,6,6,8,8-heptakis(2-chloroethyl)spiro[4.5]decane"},
+                    {"F18_07_HEPTAKIS_CAGE",
+                     "ClCCC12CC3(CCCl)CC(CCCl)(CC1(CCCl)CCCl)C(CCCl)(CCCl)C2C3",
+                     "1,3,4,4,6,7,7-heptakis(2-chloroethyl)tricyclo[4.3.1.0^{3,8}]decane"},
+                    {"F18_08_DISULFONATO_ANION",
+                     "O=C([O-])C(S(=O)(=O)[O-])CS(=O)(=O)[O-]",
+                     "2,3-disulfonatopropanoate(3-)"},
+                    {"F18_09_FURAZAN_PYRIDINE_SENIORITY",
+                     "c1cnc2nonc2c1",
+                     "[1,2,5]oxadiazolo[3,4-b]pyridine"},
+                    {"F18_10_MONOSPIRO_ALPHA_TIE_A",
+                     "CC1CC(Br)CC2(C1)CC(Br)CC(Cl)C2",
+                     "2,8-dibromo-4-chloro-10-methylspiro[5.5]undecane"},
+                    {"F18_10_MONOSPIRO_ALPHA_TIE_B",
+                     "ClC1CC(Br)CC2(C1)CC(Br)CC(C)C2",
+                     "2,8-dibromo-4-chloro-10-methylspiro[5.5]undecane"},
+                    {"F18_12_SELENONIC_ESTER_EXPLICIT_H",
+                     "C([H])([H])([H])O[Se](=O)(=O)c1ccccc1",
+                     "methyl benzeneselenonate"},
+                    {"F18_13_THIENOTHIOPHENE_ALPHA_A",
+                     "CCc1cc2sc(C)cc2s1",
+                     "2-ethyl-5-methylthieno[3,2-b]thiophene"},
+                    {"F18_13_THIENOTHIOPHENE_ALPHA_B",
+                     "Cc1cc2sc(CC)cc2s1",
+                     "2-ethyl-5-methylthieno[3,2-b]thiophene"},
+                };
+                for (const auto &fc : f18Cases) {
+                    int m = indigoLoadMoleculeFromString(fc.smiles);
+                    if (m <= 0) {
+                        std::cout << "[FAIL] " << fc.label << " load failed\n";
+                        failed++;
+                        continue;
+                    }
+                    IupacResult res = IupacNamer::generateName(m);
+                    indigoFree(m);
+                    if (res.success && res.name == QString::fromUtf8(fc.expected)) {
+                        std::cout << "[PASS] " << fc.label << "\n";
+                        passed++;
+                    } else {
+                        std::cout << "[FAIL] " << fc.label << " expected='" << fc.expected
+                                  << "' got success=" << res.success << " name='" << res.name.toStdString()
+                                  << "' err='" << res.error.toStdString() << "'\n";
+                        failed++;
+                    }
+                }
+                {
+                    int m = indigoLoadMoleculeFromString("Brc1ccc(c2ccc(c3ccccc3)cc2)cc1");
+                    std::map<int, QString> locs;
+                    IupacResult res = (m > 0) ? IupacNamer::generateNameWithAtomLocants(m, locs) : IupacResult{};
+                    int brC = -1;
+                    if (m > 0) {
+                        int aIt = indigoIterateAtoms(m);
+                        for (int a = indigoNext(aIt); a > 0; a = indigoNext(aIt)) {
+                            if (indigoAtomicNumber(a) == 35) {
+                                int nIt = indigoIterateNeighbors(a);
+                                int nb = (nIt >= 0) ? indigoNext(nIt) : 0;
+                                if (nb > 0) { brC = indigoIndex(nb); indigoFree(nb); }
+                                if (nIt >= 0) indigoFree(nIt);
+                            }
+                            indigoFree(a);
+                        }
+                        if (aIt >= 0) indigoFree(aIt);
+                        indigoFree(m);
+                    }
+                    bool hasP1 = false, hasP2 = false;
+                    for (const auto &kv : locs) {
+                        if (kv.second == QStringLiteral("1'")) hasP1 = true;
+                        if (kv.second == QStringLiteral("1''")) hasP2 = true;
+                    }
+                    if (res.success && res.name == QStringLiteral("4-bromo-1,1':4',1''-terphenyl") &&
+                        locs.size() == 18 && brC >= 0 && locs.count(brC) &&
+                        locs.at(brC) == QStringLiteral("4") && hasP1 && hasP2) {
+                        std::cout << "[PASS] F18_11_TERPHENYL_ATOM_LOCANTS\n";
+                        passed++;
+                    } else {
+                        std::cout << "[FAIL] F18_11_TERPHENYL_ATOM_LOCANTS size=" << locs.size()
+                                  << " name='" << res.name.toStdString() << "'\n";
+                        failed++;
+                    }
+                }
+                {
+                    int mLink = indigoLoadMoleculeFromString("Cc1cc2sc(-c3cc4sc(C)cc4s3)cc2s1");
+                    const bool loadL = (mLink > 0);
+                    IupacResult rLink = loadL ? IupacNamer::generateName(mLink) : IupacResult{};
+                    if (mLink > 0) indigoFree(mLink);
+                    int mRis = indigoLoadMoleculeFromString("Cc1nc2[n](nc(cc2C)-c2nc3[n](cc(cc3)N3CC4(CC4)NCC3)c(=O)c2)c1");
+                    const bool loadR = (mRis > 0);
+                    IupacResult rRis = loadR ? IupacNamer::generateName(mRis) : IupacResult{};
+                    if (mRis > 0) indigoFree(mRis);
+                    if (loadL && loadR && rRis.success) {
+                        std::cout << "[PASS] F18_13_LINKED_TWORING_NO_OVERFLOW: risdiplam='" << rRis.name.toStdString()
+                                  << "' linkSuccess=" << rLink.success << "\n";
+                        passed++;
+                    } else {
+                        std::cout << "[FAIL] F18_13_LINKED_TWORING_NO_OVERFLOW loadL=" << loadL
+                                  << " loadR=" << loadR << " risSuccess=" << rRis.success << "\n";
+                        failed++;
+                    }
+                }
+                {
+                    const std::string smi99 = std::string(49, 'C') + "C(NC)" + std::string(49, 'C');
+                    int m99 = indigoLoadMoleculeFromString(smi99.c_str());
+                    IupacResult r99 = (m99 > 0) ? IupacNamer::generateName(m99) : IupacResult{};
+                    if (m99 > 0) indigoFree(m99);
+                    const std::string smi301 = std::string(150, 'C') + "C(NC)" + std::string(150, 'C');
+                    int m301 = indigoLoadMoleculeFromString(smi301.c_str());
+                    const bool load301 = (m301 > 0);
+                    IupacResult r301 = load301 ? IupacNamer::generateName(m301) : IupacResult{};
+                    if (m301 > 0) indigoFree(m301);
+                    if (r99.success && r99.name == QStringLiteral("N-methylnonanonacontan-50-amine") &&
+                        load301 && !r301.success) {
+                        std::cout << "[PASS] F18_16_MIDPOINT_AMINE_C99_AND_C301\n";
+                        passed++;
+                    } else {
+                        std::cout << "[FAIL] F18_16_MIDPOINT_AMINE_C99_AND_C301 r99='" << r99.name.toStdString()
+                                  << "' r301Success=" << r301.success << "\n";
+                        failed++;
                     }
                 }
             }

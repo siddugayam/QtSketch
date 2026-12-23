@@ -89,8 +89,6 @@ static NodeKey nodePriorityKey(
 static QChar invertCipAtomDesc(QChar d) {
     if (d == QLatin1Char('R')) return QLatin1Char('S');
     if (d == QLatin1Char('S')) return QLatin1Char('R');
-    if (d == QLatin1Char('r')) return QLatin1Char('s');
-    if (d == QLatin1Char('s')) return QLatin1Char('r');
     return d;
 }
 

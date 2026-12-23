@@ -21,16 +21,20 @@ struct ChainDfsState {
 };
 
 void collectAcyclicChainPaths(ChainDfsState &st, int curr) {
-    st.pathsFromNei.push_back(st.currentPath);
+    bool extended = false;
     for (int nei : st.g.nodes[curr].neighbors) {
         if (st.g.nodes[nei].atomicNumber == 6 && nei != st.nNode &&
             !st.allRingAtoms.count(nei) && !st.visited[nei]) {
+            extended = true;
             st.visited[nei] = true;
             st.currentPath.push_back(nei);
             collectAcyclicChainPaths(st, nei);
             st.currentPath.pop_back();
             st.visited[nei] = false;
         }
+    }
+    if (!extended) {
+        st.pathsFromNei.push_back(st.currentPath);
     }
 }
 
@@ -57,21 +61,9 @@ int selectBestAcyclicAmineCarbon(const Section4Env &env,
         collectAcyclicChainPaths(st, cNei);
         const auto &pathsFromNei = st.pathsFromNei;
 
-        std::vector<std::vector<int>> fullChains = pathsFromNei;
-        for (size_t i = 0; i < pathsFromNei.size(); ++i) {
-            for (size_t j = i + 1; j < pathsFromNei.size(); ++j) {
-                if (pathsFromNei[i].size() >= 2 && pathsFromNei[j].size() >= 2 &&
-                    pathsFromNei[i][1] != pathsFromNei[j][1]) {
-                    std::vector<int> combined;
-                    combined.insert(combined.end(), pathsFromNei[j].rbegin(), pathsFromNei[j].rend() - 1);
-                    combined.insert(combined.end(), pathsFromNei[i].begin(), pathsFromNei[i].end());
-                    fullChains.push_back(combined);
-                }
-            }
-        }
-
-        for (const auto &ch : fullChains) {
+        auto evalChain = [&](const std::vector<int> &ch) {
             const int len = static_cast<int>(ch.size());
+            if (best.bestC != -1 && len < best.bestLen) return;
             int unsat = 0;
             for (size_t i = 0; i + 1 < ch.size(); ++i) {
                 const int u = ch[i], v = ch[i + 1];
@@ -119,6 +111,22 @@ int selectBestAcyclicAmineCarbon(const Section4Env &env,
                 std::sort(alphaSubs.begin(), alphaSubs.end());
                 if (best.bestC == -1 || candKey < bestKey || alphaSubs < best.bestAlphaSubs) {
                     best = {cNei, len, unsat, amineLoc, subCount, std::move(subLocs), std::move(alphaSubs)};
+                }
+            }
+        };
+
+        for (const auto &p : pathsFromNei) evalChain(p);
+        for (size_t i = 0; i < pathsFromNei.size(); ++i) {
+            for (size_t j = i + 1; j < pathsFromNei.size(); ++j) {
+                if (pathsFromNei[i].size() >= 2 && pathsFromNei[j].size() >= 2 &&
+                    pathsFromNei[i][1] != pathsFromNei[j][1]) {
+                    const int combLen = static_cast<int>(pathsFromNei[i].size() + pathsFromNei[j].size()) - 1;
+                    if (best.bestC != -1 && combLen < best.bestLen) continue;
+                    std::vector<int> combined;
+                    combined.reserve(static_cast<size_t>(combLen));
+                    combined.insert(combined.end(), pathsFromNei[j].rbegin(), pathsFromNei[j].rend() - 1);
+                    combined.insert(combined.end(), pathsFromNei[i].begin(), pathsFromNei[i].end());
+                    evalChain(combined);
                 }
             }
         }
@@ -289,13 +297,10 @@ QString iupacFormatMultipliedAmineSubstituent(int count, const QString &name) {
     if (!isComplex) return multiPrefix(count) + name;
 
     const QString prefix = (count == 2) ? QStringLiteral("bis")
-                         : (count == 3) ? QStringLiteral("tris")
-                         : (count == 4) ? QStringLiteral("tetrakis")
-                         : (count == 5) ? QStringLiteral("pentakis")
-                         : (count == 6) ? QStringLiteral("hexakis")
-                                        : multiPrefix(count);
+                         : ((count == 3) ? QStringLiteral("tris")
+                                         : (multiPrefix(count) + QStringLiteral("kis")));
     QString wrapped = name;
-    if (!((name.startsWith('(') && name.endsWith(')')) || (name.startsWith('[') && name.endsWith(']')))) {
+    if (!isEntirelyBracketEnclosed(name)) {
         wrapped = (name.contains('(') || name.contains(')'))
             ? (QLatin1Char('[') + name + QLatin1Char(']'))
             : (QLatin1Char('(') + name + QLatin1Char(')'));

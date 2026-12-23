@@ -149,10 +149,9 @@ QString buildSulfurAcidProxyFromSe(int mol,
     }
     const int probe = indigoClone(mol);
     if (probe < 0) return QString();
+    if (!remIndigo.empty() && !specRemoveAtomsWithExplicitH(probe, remIndigo)) { indigoFree(probe); return QString(); }
     const int seHandle = indigoGetAtom(probe, g.nodes[seNode].indigoIdx);
     if (seHandle < 0) { indigoFree(probe); return QString(); }
-    std::sort(remIndigo.begin(), remIndigo.end());
-    if (!remIndigo.empty()) indigoRemoveAtoms(probe, static_cast<int>(remIndigo.size()), remIndigo.data());
     indigoResetAtom(seHandle, "S");
     const int newO = indigoAddAtom(probe, "O");
     const int bO = (newO >= 0) ? indigoAddBond(seHandle, newO, 1) : -1;

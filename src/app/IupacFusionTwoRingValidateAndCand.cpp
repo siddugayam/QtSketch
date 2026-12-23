@@ -255,7 +255,7 @@ IntVecVec buildTwoRingCandidates(const Graph &g, RingType t, const std::vector<i
                 if (bwd[reqNIdx] == hN) cands.push_back(bwd);
             }
         }
-    } else if (t == RingType::BENZENE) {
+    } else if (t == RingType::BENZENE || t == RingType::CYCLOPENTADIENE || t == RingType::CYCLOHEPTATRIENE) {
         for (int startIdx = 0; startIdx < rSize; ++startIdx) {
             std::vector<int> fwd(rSize), bwd(rSize);
             for (int i = 0; i < rSize; ++i) {
@@ -281,10 +281,18 @@ IntVecVec buildTwoRingCandidates(const Graph &g, RingType t, const std::vector<i
             for (const auto &p : seniorLocs) orderedSenior.push_back(p.second);
             return std::make_pair(sortedLocs, orderedSenior);
         };
+        int minHetRank = 99;
+        for (int u : rCycle) {
+            if (g.nodes[u].atomicNumber != 6) {
+                minHetRank = std::min(minHetRank, hwSeniorityRank(g.nodes[u].atomicNumber));
+            }
+        }
         using KeyT = std::pair<std::vector<int>, std::vector<int>>;
         KeyT bestKey;
         bool hasKey = false;
         for (int startIdx = 0; startIdx < rSize; ++startIdx) {
+            const int startZ = g.nodes[rCycle[startIdx]].atomicNumber;
+            if (minHetRank < 99 && (startZ == 6 || hwSeniorityRank(startZ) != minHetRank)) continue;
             std::vector<int> fwd(rSize), bwd(rSize);
             for (int i = 0; i < rSize; ++i) {
                 fwd[i] = rCycle[(startIdx + i) % rSize];

@@ -1,4 +1,5 @@
 #include "IupacSpiroPeripheralNamer.h"
+#include "IupacCoreInternal.h"
 #include "IupacVonBaeyerNamer.h"
 #include "NameAssembly.h"
 #include <QStringList>
@@ -378,8 +379,22 @@ std::map<int, QString> computePeripheralNumbering(
         std::vector<int> principalGroupLocants;
         std::vector<int> hydroLocants;
         std::vector<int> substituentLocants;
+        std::vector<int> subAlphaLocants;
         std::vector<std::tuple<int, int, int, std::vector<std::tuple<int, int, int, int>>>> subTopoKey;
         int candidateIndex;
+    };
+
+    std::set<int> allNodes = ring1Nodes;
+    allNodes.insert(ring2Nodes.begin(), ring2Nodes.end());
+    auto parseNum = [](const QString &ls) {
+        int v = 0;
+        for (QChar ch : ls) { if (ch.isDigit()) v = v * 10 + ch.digitValue(); else break; }
+        return v;
+    };
+    auto parseEncLoc = [](const QString &ls) {
+        int v = 0; QChar tail;
+        for (QChar ch : ls) { if (ch.isDigit()) v = v * 10 + ch.digitValue(); else { tail = ch; break; } }
+        return tail.isNull() ? v : (1000 + v * 10 + (tail.toLatin1() - 'a'));
     };
 
     std::vector<Candidate> candidates;
@@ -406,34 +421,14 @@ std::map<int, QString> computePeripheralNumbering(
             cand.locantMap[endBh] = QString::number(loc - 1) + "a";
         }
         for (int bh : {midBh, endBh}) {
-            if (g.nodes[bh].atomicNumber == 6) {
-                const QString &ls = cand.locantMap[bh];
-                int nLoc = 0;
-                for (QChar ch : ls) {
-                    if (ch.isDigit()) nLoc = nLoc * 10 + ch.digitValue();
-                    else break;
-                }
-                cand.fusionCarbonLocants.push_back(nLoc);
-            }
+            if (g.nodes[bh].atomicNumber == 6) cand.fusionCarbonLocants.push_back(parseNum(cand.locantMap[bh]));
         }
         std::sort(cand.fusionCarbonLocants.begin(), cand.fusionCarbonLocants.end());
-
-        std::set<int> allNodes = ring1Nodes;
-        allNodes.insert(ring2Nodes.begin(), ring2Nodes.end());
 
         for (int node : allNodes) {
             int z = g.nodes[node].atomicNumber;
             if (z != 6) {
-                QString locStr = cand.locantMap[node];
-                int numLoc = 0;
-                std::string s = locStr.toStdString();
-                for (char c : s) {
-                    if (std::isdigit(static_cast<unsigned char>(c))) {
-                        numLoc = numLoc * 10 + (c - '0');
-                    } else {
-                        break;
-                    }
-                }
+                const int numLoc = parseNum(cand.locantMap[node]);
                 const int rank = spiroHeteroRank(g, node, preferIndicatedHydrogenLocant);
 
                 cand.heteroatomLocants.push_back(numLoc);
@@ -444,19 +439,7 @@ std::map<int, QString> computePeripheralNumbering(
         auto collectNumericLocants = [&](const std::set<int> &nodes, std::vector<int> &out) {
             for (int node : nodes) {
                 auto it = cand.locantMap.find(node);
-                if (it != cand.locantMap.end()) {
-                    QString locStr = it->second;
-                    int numLoc = 0;
-                    std::string s = locStr.toStdString();
-                    for (char c : s) {
-                        if (std::isdigit(static_cast<unsigned char>(c))) {
-                            numLoc = numLoc * 10 + (c - '0');
-                        } else {
-                            break;
-                        }
-                    }
-                    out.push_back(numLoc);
-                }
+                if (it != cand.locantMap.end()) out.push_back(parseNum(it->second));
             }
             std::sort(out.begin(), out.end());
         };
@@ -465,29 +448,20 @@ std::map<int, QString> computePeripheralNumbering(
         collectNumericLocants(substituentBearingNodes, cand.substituentLocants);
 
         if (!substituentBearingNodes.empty()) {
-            std::set<int> sysNodesCand = ring1Nodes;
-            sysNodesCand.insert(ring2Nodes.begin(), ring2Nodes.end());
             for (const auto &kv : cand.locantMap) {
                 int u = kv.first;
                 if (!substituentBearingNodes.count(u)) continue;
-                const QString &ls = kv.second;
-                int locNum = 0;
-                QChar tailCh;
-                for (QChar ch : ls) {
-                    if (ch.isDigit()) locNum = locNum * 10 + ch.digitValue();
-                    else { tailCh = ch; break; }
-                }
-                if (!tailCh.isNull()) locNum = 1000 + locNum * 10 + (tailCh.toLatin1() - 'a');
+                const int locNum = parseEncLoc(kv.second);
                 for (size_t k = 0; k < g.nodes[u].neighbors.size(); ++k) {
                     int nei = g.nodes[u].neighbors[k];
-                    if (sysNodesCand.count(nei) || g.nodes[nei].atomicNumber <= 1) continue;
+                    if (allNodes.count(nei) || g.nodes[nei].atomicNumber <= 1) continue;
                     int neiHeavyDeg = 0;
                     for (int nb : g.nodes[nei].neighbors) {
                         if (g.nodes[nb].atomicNumber > 1) ++neiHeavyDeg;
                     }
                     using SubTopo = std::tuple<int, int, int, int>;
                     std::vector<SubTopo> sig;
-                    std::set<int> vis = sysNodesCand;
+                    std::set<int> vis = allNodes;
                     vis.insert(nei);
                     std::vector<std::tuple<int, int, int>> q{{nei, 0, g.nodes[u].bondOrders[k]}};
                     for (size_t qi = 0; qi < q.size(); ++qi) {
@@ -524,23 +498,65 @@ std::map<int, QString> computePeripheralNumbering(
     buildCandidate(4, P2_rev, bhA, P1, bhB);
 
     if (candidates.empty()) return emptyMap;
+    bool hasPreAlphaTie = false;
+    for (size_t i = 0; i < candidates.size() && !hasPreAlphaTie; ++i) {
+        for (size_t j = i + 1; j < candidates.size(); ++j) {
+            const auto &a = candidates[i], &b = candidates[j];
+            if (a.heteroatomLocants == b.heteroatomLocants &&
+                a.heteroatomSeniorityAtLocants == b.heteroatomSeniorityAtLocants &&
+                a.fusionCarbonLocants == b.fusionCarbonLocants &&
+                a.principalGroupLocants == b.principalGroupLocants &&
+                a.hydroLocants == b.hydroLocants &&
+                a.substituentLocants == b.substituentLocants) {
+                hasPreAlphaTie = true;
+                break;
+            }
+        }
+    }
+    static thread_local int s_periphCitDepth = 0;
+    if (hasPreAlphaTie && substituentBearingNodes.size() >= 2 && s_periphCitDepth < 2) {
+        struct CitDepthGuard { int &d; ~CitDepthGuard() { --d; } } dg{++s_periphCitDepth};
+        std::map<int, std::vector<QString>> nodeCitKeys = opts.substituentCitationKeys;
+        bool allCitResolved = true;
+        if (opts.autoNameUnhandledNeighbors) {
+            static const std::vector<std::set<int>> kEmptyRings;
+            const auto &sssrRef = opts.allSSSRRings ? *opts.allSSSRRings : kEmptyRings;
+            for (int u : substituentBearingNodes) {
+                for (int nei : g.nodes[u].neighbors) {
+                    if (allNodes.count(nei) || g.nodes[nei].atomicNumber <= 1 || opts.ignoredExocyclicNeighbors.count(nei)) continue;
+                    QString sn = iupac_core::iupacNameFusedRingSubstituentImpl({g, u, nei, allNodes, sssrRef, opts.mol, false});
+                    if (sn.isEmpty()) sn = iupac_core::nameBranchGraph({g, nei, u, sssrRef, allNodes, {}, nullptr, opts.mol});
+                    if (sn.isEmpty()) { allCitResolved = false; break; }
+                    nodeCitKeys[u].push_back(alphabetizationKey(sn).toLower());
+                }
+                if (!allCitResolved) break;
+            }
+        }
+        if (allCitResolved && !nodeCitKeys.empty()) {
+            for (auto &cand : candidates) {
+                std::vector<std::pair<QString, int>> citPairs;
+                for (const auto &kv : cand.locantMap) {
+                    auto itC = nodeCitKeys.find(kv.first);
+                    if (itC == nodeCitKeys.end()) continue;
+                    const int locNum = parseEncLoc(kv.second);
+                    for (const QString &ck : itC->second) citPairs.push_back({ck, locNum});
+                }
+                std::sort(citPairs.begin(), citPairs.end());
+                for (const auto &cp : citPairs) cand.subAlphaLocants.push_back(cp.second);
+            }
+        }
+    }
 
     auto bestIt = std::min_element(candidates.begin(), candidates.end(),
         [](const Candidate &a, const Candidate &b) {
-            if (a.heteroatomLocants != b.heteroatomLocants)
-                return a.heteroatomLocants < b.heteroatomLocants;
-            if (a.heteroatomSeniorityAtLocants != b.heteroatomSeniorityAtLocants)
-                return a.heteroatomSeniorityAtLocants < b.heteroatomSeniorityAtLocants;
-            if (a.fusionCarbonLocants != b.fusionCarbonLocants)
-                return a.fusionCarbonLocants < b.fusionCarbonLocants;
-            if (a.principalGroupLocants != b.principalGroupLocants)
-                return a.principalGroupLocants < b.principalGroupLocants;
-            if (a.hydroLocants != b.hydroLocants)
-                return a.hydroLocants < b.hydroLocants;
-            if (a.substituentLocants != b.substituentLocants)
-                return a.substituentLocants < b.substituentLocants;
-            if (a.subTopoKey != b.subTopoKey)
-                return a.subTopoKey < b.subTopoKey;
+            if (a.heteroatomLocants != b.heteroatomLocants) return a.heteroatomLocants < b.heteroatomLocants;
+            if (a.heteroatomSeniorityAtLocants != b.heteroatomSeniorityAtLocants) return a.heteroatomSeniorityAtLocants < b.heteroatomSeniorityAtLocants;
+            if (a.fusionCarbonLocants != b.fusionCarbonLocants) return a.fusionCarbonLocants < b.fusionCarbonLocants;
+            if (a.principalGroupLocants != b.principalGroupLocants) return a.principalGroupLocants < b.principalGroupLocants;
+            if (a.hydroLocants != b.hydroLocants) return a.hydroLocants < b.hydroLocants;
+            if (a.substituentLocants != b.substituentLocants) return a.substituentLocants < b.substituentLocants;
+            if (a.subAlphaLocants != b.subAlphaLocants) return a.subAlphaLocants < b.subAlphaLocants;
+            if (a.subTopoKey != b.subTopoKey) return a.subTopoKey < b.subTopoKey;
             return a.candidateIndex < b.candidateIndex;
         });
 

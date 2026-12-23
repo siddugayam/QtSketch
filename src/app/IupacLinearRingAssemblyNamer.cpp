@@ -72,6 +72,7 @@ std::optional<IupacResult> iupacTryNamePhase28_3LinearRingAssembly(const FusedRu
                         std::vector<int> junctionLocs;
                         std::vector<std::pair<int, int>> subLocs;
                         QString name;
+                        AtomLocantStrMap indLocMap;
                     };
                     auto betterSC = [](const ChainScore &a, const ChainScore &b) {
                         if (a.junctionLocs != b.junctionLocs) return a.junctionLocs < b.junctionLocs;
@@ -162,7 +163,15 @@ std::optional<IupacResult> iupacTryNamePhase28_3LinearRingAssembly(const FusedRu
                                 QString baseAsm = jPairs.join(":") + "-" + QString::fromLatin1(asmMults[N_rings]) + stemWord;
                                 QString fullName = subPfx.isEmpty() ? baseAsm : (subPfx + "-" + baseAsm);
 
-                                ChainScore sc{std::move(jLocs), std::move(sLocs), fullName};
+                                AtomLocantStrMap indLocMap;
+                                for (int idx = 0; idx < N_rings; ++idx) {
+                                    for (const auto &kv : chosen[idx]->locantOf) {
+                                        if (kv.first >= 0 && kv.first < static_cast<int>(g.nodes.size()) && g.nodes[kv.first].indigoIdx >= 0) {
+                                            indLocMap[g.nodes[kv.first].indigoIdx] = QString::number(kv.second) + primesStr(idx);
+                                        }
+                                    }
+                                }
+                                ChainScore sc{std::move(jLocs), std::move(sLocs), fullName, std::move(indLocMap)};
                                 if (!bestChain || betterSC(sc, *bestChain)) bestChain = std::move(sc);
                                 return;
                             }
@@ -180,13 +189,17 @@ std::optional<IupacResult> iupacTryNamePhase28_3LinearRingAssembly(const FusedRu
                     std::reverse(revOrder.begin(), revOrder.end());
                     auto fwdRes = analyzeInDir(chainOrder);
                     auto revRes = analyzeInDir(revOrder);
+                    const ChainScore *win = nullptr;
                     if (fwdRes && revRes) {
-                        QString win = betterSC(*fwdRes, *revRes) ? fwdRes->name : revRes->name;
-                        return {true, win, "", NamingStatus::SystematicIupacName};
+                        win = betterSC(*fwdRes, *revRes) ? &(*fwdRes) : &(*revRes);
                     } else if (fwdRes) {
-                        return {true, fwdRes->name, "", NamingStatus::SystematicIupacName};
+                        win = &(*fwdRes);
                     } else if (revRes) {
-                        return {true, revRes->name, "", NamingStatus::SystematicIupacName};
+                        win = &(*revRes);
+                    }
+                    if (win) {
+                        iupacCommitCapturedAtomLocants(mol, win->indLocMap);
+                        return {true, win->name, "", NamingStatus::SystematicIupacName};
                     }
                 }
             }

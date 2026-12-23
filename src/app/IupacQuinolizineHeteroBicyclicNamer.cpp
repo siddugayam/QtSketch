@@ -198,6 +198,10 @@ std::optional<IupacResult> iupacTryNamePhase34_5QuinolizineAnd35TwoHetero(const 
                 pnOpts.preferIndicatedHydrogenLocant = t2.needsIndicatedH;
                 pnOpts.principalGroupBearingNodes = principalBearingNodes;
                 pnOpts.hydroLocantBearingNodes = hydroSet;
+                pnOpts.mol = mol;
+                pnOpts.allSSSRRings = &allSSSRRings;
+                pnOpts.ignoredExocyclicNeighbors = prep.ctx.handledExocyclicNeighbors;
+                for (const auto &es : prep.extraSubs) pnOpts.substituentCitationKeys[es.first].push_back(alphabetizationKey(es.second).toLower());
                 std::map<int, QString> periphMap = computePeripheralNumbering(
                     g, t2.ring1Nodes, t2.ring2Nodes, t2.bhA, t2.bhB, pnOpts);
                 if (!formatTwoRingHeteroBaseName(t2, periphMap, resultName)) {

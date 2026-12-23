@@ -137,22 +137,16 @@ bool setupLinearChainAndCarbocycles(const FusionChainQuery &q, LinearFusionState
                     st.classOkN[i] = true;
 
                     std::vector<int> ringSingleNodes;
-                    for (size_t bi = 0; bi < st.cyclesN[i].size(); ++bi) {
-                        int node = st.cyclesN[i][bi];
-                        int prevNode = st.cyclesN[i][(bi - 1 + st.cyclesN[i].size()) % st.cyclesN[i].size()];
-                        int nextNode = st.cyclesN[i][(bi + 1) % st.cyclesN[i].size()];
-                        bool bothSingle = true;
-                        for (int neigh : {prevNode, nextNode}) {
-                            int order = -1;
-                            for (size_t ni = 0; ni < g.nodes[node].neighbors.size(); ++ni) {
-                                if (g.nodes[node].neighbors[ni] == neigh) {
-                                    order = g.nodes[node].bondOrders[ni];
-                                    break;
-                                }
+                    for (int node : st.cyclesN[i]) {
+                        bool allSysSingle = true;
+                        for (size_t ni = 0; ni < g.nodes[node].neighbors.size(); ++ni) {
+                            int neigh = g.nodes[node].neighbors[ni];
+                            if (st.allSystemNodesUnion.count(neigh) && g.nodes[node].bondOrders[ni] != 1) {
+                                allSysSingle = false;
+                                break;
                             }
-                            if (order != 1) bothSingle = false;
                         }
-                        if (bothSingle) ringSingleNodes.push_back(node);
+                        if (allSysSingle) ringSingleNodes.push_back(node);
                     }
                     if (rSzC == 6 || ringSingleNodes.size() % 2 == 0) {
                         for (int hn : ringSingleNodes) st.hydroPositionNodes.insert(hn);
@@ -178,23 +172,17 @@ bool setupLinearChainAndCarbocycles(const FusionChainQuery &q, LinearFusionState
                     g, st.rHeteroN[i], static_cast<int>(st.nodesN[i].size()),
                     st.cyclesN[i], st.typesN[i], d1, d2, mhOpts);
                 if (st.classOkN[i]) {
-                    for (size_t bi = 0; bi < st.cyclesN[i].size(); ++bi) {
-                        int node = st.cyclesN[i][bi];
+                    for (int node : st.cyclesN[i]) {
                         if (g.nodes[node].atomicNumber != 6) continue;
-                        int prevNode = st.cyclesN[i][(bi - 1 + st.cyclesN[i].size()) % st.cyclesN[i].size()];
-                        int nextNode = st.cyclesN[i][(bi + 1) % st.cyclesN[i].size()];
-                        bool bothSingle = true;
-                        for (int neigh : {prevNode, nextNode}) {
-                            int order = -1;
-                            for (size_t ni = 0; ni < g.nodes[node].neighbors.size(); ++ni) {
-                                if (g.nodes[node].neighbors[ni] == neigh) {
-                                    order = g.nodes[node].bondOrders[ni];
-                                    break;
-                                }
+                        bool allSysSingle = true;
+                        for (size_t ni = 0; ni < g.nodes[node].neighbors.size(); ++ni) {
+                            int neigh = g.nodes[node].neighbors[ni];
+                            if (st.allSystemNodesUnion.count(neigh) && g.nodes[node].bondOrders[ni] != 1) {
+                                allSysSingle = false;
+                                break;
                             }
-                            if (order != 1) bothSingle = false;
                         }
-                        if (bothSingle) { st.heteroRingHasSaturatedAtom[i] = true; break; }
+                        if (allSysSingle) { st.heteroRingHasSaturatedAtom[i] = true; break; }
                     }
                 }
             }

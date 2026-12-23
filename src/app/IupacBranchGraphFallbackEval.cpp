@@ -167,7 +167,7 @@ QString iupacBranchGraphUnsatFallback(const BranchGraphQuery &q,
             if (attachmentLocant == 1) {
                 baseStem = chainRoot(bLen) + "yl";
             } else {
-                baseStem = QString("%1-%2-yl").arg(chainRoot(bLen)).arg(attachmentLocant);
+                baseStem = QString("%1an-%2-yl").arg(chainRoot(bLen)).arg(attachmentLocant);
             }
         } else if (!dbLocs.empty() && tbLocs.empty()) {
             if (bLen == 2) {

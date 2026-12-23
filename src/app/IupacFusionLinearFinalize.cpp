@@ -175,6 +175,9 @@ std::vector<RingSystemNameResult> nameLinearChainFusionImpl(const FusionChainQue
                 pnOpts.substituentBearingNodes = substituentBearingNodes;
                 pnOpts.preferIndicatedHydrogenLocant = true;
                 pnOpts.principalGroupBearingNodes = st.principalRingAtomsSet;
+                pnOpts.autoNameUnhandledNeighbors = false;
+                pnOpts.mol = q.mol;
+                for (const auto &sub : st.collectedSubstituents) pnOpts.substituentCitationKeys[sub.first].push_back(alphabetizationKey(sub.second).toLower());
                 periphMap = computePeripheralNumbering(g, st.nodesN[0], st.nodesN[1], sharedBH2[0], sharedBH2[1], pnOpts);
             }
         }

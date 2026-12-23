@@ -168,6 +168,9 @@ bool iupacPopulateFusedAndRetainedSubCands(const RingSystemAsSubQuery &q, RingSy
                 pnOpts.substituentBearingNodes = subNodes;
                 pnOpts.preferIndicatedHydrogenLocant = t2.needsIndicatedH;
                 pnOpts.hydroLocantBearingNodes = hydroSet;
+                pnOpts.mol = mol;
+                pnOpts.allSSSRRings = &allIndependentRings;
+                if (parentIdx >= 0) pnOpts.ignoredExocyclicNeighbors.insert(parentIdx);
                 std::map<int, QString> periphMap = computePeripheralNumbering(
                     g, t2.ring1Nodes, t2.ring2Nodes, t2.bhA, t2.bhB, pnOpts);
                 QString baseNm;

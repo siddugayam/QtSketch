@@ -285,17 +285,22 @@ bool molHasEffectiveCipStereo(int mol) {
 
 QString formatMultipliedComplexOrSimpleSubstituent(int count, const QString &name) {
     if (count <= 1) return name;
-    static const QRegularExpression reComplexChar(QStringLiteral(R"([0-9\(\[\{])"));
+    static const QRegularExpression reComplexChar(QStringLiteral(
+        R"([0-9\(\[\{\-]|^(?:di|tri|tetra|penta|hexa|hepta|octa|nona|deca|bis|tris)(?:methyl|ethyl|propyl|butyl|pentyl|hexyl|phenyl|benzyl|fluoro|chloro|bromo|iodo|hydroxy|amino|oxo|nitro|cyano|methoxy|ethoxy|sulfanyl|sulfonyl|carbamoyl|sulfamoyl))"));
     if (!reComplexChar.match(name).hasMatch()) {
         return multiPrefix(count) + name;
     }
-    static const char *const kComplexMulti[] = {"", "", "bis", "tris", "tetrakis", "pentakis", "hexakis"};
-    const QString prefix = (count <= 6) ? QString::fromLatin1(kComplexMulti[count]) : multiPrefix(count);
+    const QString prefix = (count == 2) ? QStringLiteral("bis")
+                         : ((count == 3) ? QStringLiteral("tris")
+                                         : (multiPrefix(count) + QStringLiteral("kis")));
     if (isEntirelyBracketEnclosed(name)) {
         return prefix + name;
     }
+    const bool hasBrackets = name.contains(QLatin1Char('[')) || name.contains(QLatin1Char(']'));
     const bool hasParens = name.contains(QLatin1Char('(')) || name.contains(QLatin1Char(')'));
-    return prefix + (hasParens ? QLatin1Char('[') : QLatin1Char('(')) + name + (hasParens ? QLatin1Char(']') : QLatin1Char(')'));
+    const QChar open = hasBrackets ? QLatin1Char('{') : (hasParens ? QLatin1Char('[') : QLatin1Char('('));
+    const QChar close = hasBrackets ? QLatin1Char('}') : (hasParens ? QLatin1Char(']') : QLatin1Char(')'));
+    return prefix + open + name + close;
 }
 
 } // namespace iupac_core

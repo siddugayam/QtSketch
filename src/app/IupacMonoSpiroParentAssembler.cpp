@@ -67,21 +67,13 @@ auto bestIt = std::min_element(cands.begin(), cands.end(),
         if (a.doubleBondLocants != b.doubleBondLocants) return compareBondLocs(a.doubleBondLocants, b.doubleBondLocants);
         if (a.tripleBondLocants != b.tripleBondLocants) return compareBondLocs(a.tripleBondLocants, b.tripleBondLocants);
         if (a.subLocants != b.subLocants) return a.subLocants < b.subLocants;
-        if (!a.namedSubs.empty()) {
-            auto firstAlpha = [](const std::vector<std::pair<QString, int>> &nm) {
-                return std::min_element(nm.begin(), nm.end(),
-                    [](const auto &x, const auto &y) {
-                        return alphabetizationKey(x.first).toLower() < alphabetizationKey(y.first).toLower();
-                    });
-            };
-            QString alphaName = firstAlpha(a.namedSubs)->first;
-            auto findLoc = [&](const std::vector<std::pair<QString, int>> &nm) {
-                int best = INT_MAX;
-                for (const auto &ns : nm) if (ns.first == alphaName) best = std::min(best, ns.second);
-                return best;
-            };
-            int aLoc = findLoc(a.namedSubs), bLoc = findLoc(b.namedSubs);
-            if (aLoc != bLoc) return aLoc < bLoc;
+        if (!a.namedSubs.empty() || !b.namedSubs.empty()) {
+            auto aConstKey = buildConstitutionalAlphabeticalLocantKey(a.namedSubs);
+            auto bConstKey = buildConstitutionalAlphabeticalLocantKey(b.namedSubs);
+            if (aConstKey != bConstKey) return aConstKey < bConstKey;
+            auto aFullKey = buildAlphabeticalLocantKey(a.namedSubs);
+            auto bFullKey = buildAlphabeticalLocantKey(b.namedSubs);
+            if (aFullKey != bFullKey) return aFullKey < bFullKey;
         }
         return false;
     });

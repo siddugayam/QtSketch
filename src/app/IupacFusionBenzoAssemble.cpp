@@ -10,7 +10,7 @@
 
 namespace iupac_fusion {
 
-static QString buildChromeneName(const Graph &g, const BenzoFusionState &st, const QString &stemC) {
+static QString buildChromeneName(const Graph &g, const BenzoFusionState &st, const QString &stemC, int mol) {
     std::set<int> subNodesP31;
     for (int n : st.allSystemNodes) {
         for (int nei : g.nodes[n].neighbors) {
@@ -19,6 +19,7 @@ static QString buildChromeneName(const Graph &g, const BenzoFusionState &st, con
     }
     PeripheralNumberingOptions pnOpts;
     pnOpts.substituentBearingNodes = subNodesP31;
+    pnOpts.mol = mol;
     LocantMap localLocMap = computePeripheralNumbering(g, st.ring1Nodes, st.ring2Nodes, st.bhA, st.bhB, pnOpts);
     int indH = findIndicatedHydrogenLocant(g, st.heteroCycle);
     QString ihPfx;
@@ -136,7 +137,7 @@ RingSystemNameResult namePhase31BenzoFusionImpl(const BenzoFusionQuery &q) {
                                 ? QStringLiteral("1,4-dihydroquinoline")
                                 : QStringLiteral("quinoline");
                         } else if (hType == RingType::PYRAN || hType == RingType::THIOPYRAN) {
-                            st.resultName = buildChromeneName(g, st, (hType == RingType::PYRAN) ? "chromene" : "thiochromene");
+                            st.resultName = buildChromeneName(g, st, (hType == RingType::PYRAN) ? "chromene" : "thiochromene", q.mol);
                         }
                     } else if (minDist == 2) {
                         if (hType == RingType::FURAN) st.resultName = "isobenzofuran";
@@ -147,7 +148,7 @@ RingSystemNameResult namePhase31BenzoFusionImpl(const BenzoFusionQuery &q) {
                         else if (hType == RingType::PYRROLE) st.resultName = "isoindole";
                         else if (hType == RingType::PYRIDINE) st.resultName = "isoquinoline";
                         else if (hType == RingType::PYRAN || hType == RingType::THIOPYRAN) {
-                            st.resultName = buildChromeneName(g, st, (hType == RingType::PYRAN) ? "isochromene" : "isothiochromene");
+                            st.resultName = buildChromeneName(g, st, (hType == RingType::PYRAN) ? "isochromene" : "isothiochromene", q.mol);
                         }
                     }
                 }
@@ -208,6 +209,7 @@ RingSystemNameResult namePhase31BenzoFusionImpl(const BenzoFusionQuery &q) {
                         }
                         PeripheralNumberingOptions pnOpts;
                         pnOpts.substituentBearingNodes = subNodesP31;
+                        pnOpts.mol = q.mol;
                         LocantMap localLocMap = computePeripheralNumbering(g, st.ring1Nodes, st.ring2Nodes, st.bhA, st.bhB, pnOpts);
                         if (st.matchedPartialDiazepinone) {
                             bool okPart = false;
@@ -406,6 +408,7 @@ RingSystemNameResult namePhase31BenzoFusionImpl(const BenzoFusionQuery &q) {
         PeripheralNumberingOptions pnOpts;
         pnOpts.substituentBearingNodes = substituentBearingNodes;
         pnOpts.principalGroupBearingNodes = p31PrincipalNodes;
+        pnOpts.mol = q.mol;
         LocantMap locantMap = computePeripheralNumbering(g, st.ring1Nodes, st.ring2Nodes, st.bhA, st.bhB, pnOpts);
         if (locantMap.empty()) {
             return {false, "Fused ring systems other than naphthalene are not supported in this phase.", "", {}};
