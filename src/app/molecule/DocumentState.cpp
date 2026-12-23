@@ -41,10 +41,10 @@ private:
 // own convention for its pure helpers (isCorrectStereoCenter, stereoLabelFor). Nothing
 // outside this file needs them.
 
-// Direct port of chem-core.js:9059-9065's isPointOnSegment. Only ever called from
-// segmentsIntersect's own degenerate (all-four-points-collinear) branch below -- despite
-// the name, this is a bounding-box containment check, not a true collinearity test (the
-// real implementation's own behavior, kept exactly, not "fixed").
+// Direct port of chem-core.js:9059-9065's isPointOnSegment. Only called from
+// segmentsIntersect below, always after a zero orientation test has established
+// collinearity -- on its own it is a bounding-box containment check, not a true
+// collinearity test.
 static bool isPointOnSegment(QPointF segA, QPointF segB, QPointF point) {
     double minX = std::min(segA.x(), segB.x()), maxX = std::max(segA.x(), segB.x());
     double minY = std::min(segA.y(), segB.y()), maxY = std::max(segA.y(), segB.y());
@@ -63,7 +63,12 @@ static bool segmentsIntersect(QPointF a, QPointF b, QPointF c, QPointF d) {
         return isPointOnSegment(a, b, c) || isPointOnSegment(a, b, d)
             || isPointOnSegment(c, d, a) || isPointOnSegment(c, d, b);
     }
-    return dc * dd < 0 && da * db < 0;
+    if (dc * dd < 0 && da * db < 0) return true;
+    // Touching case: an endpoint of one segment lies on the other (zero orientation plus
+    // bounding-box containment). Without it a bond passing exactly through two corners of
+    // the selection rectangle, with neither endpoint inside, was never selected.
+    return (dc == 0.0 && isPointOnSegment(a, b, c)) || (dd == 0.0 && isPointOnSegment(a, b, d))
+        || (da == 0.0 && isPointOnSegment(c, d, a)) || (db == 0.0 && isPointOnSegment(c, d, b));
 }
 
 // Direct port of selectByRect's own lineIntersectsRect (10-state.js:690-697): true if
@@ -326,6 +331,11 @@ void DocumentState::clearHistory() {
     ++m_editRevision;
 }
 
+void DocumentState::markContentReplaced() {
+    ++m_editRevision;
+    ++m_chemistryRevision;
+}
+
 void DocumentState::setDrawingStyle(const DrawingStyle& style) {
     DrawingStyle newStyle = style;
     if (newStyle.modelToMmScale <= 0) {
@@ -394,11 +404,13 @@ void DocumentState::applyDrawingStyleWithRescale(const DrawingStyle& style) {
             // re-capture a legacy scale here, that would cancel the rescale out.
             m_drawingStyle = style;
         };
-        cmd.invert = [this, oldStyle, oldPositions]() {
+        cmd.invert = [this, oldStyle, oldPositions, scaleFactor, centroid]() {
             // Restore old positions
             for (auto it = oldPositions.constBegin(); it != oldPositions.constEnd(); ++it) {
                 m_molecule.setAtomPos(it.key(), it.value().x(), it.value().y());
             }
+            // Arrows, pluses, texts, images and brackets were scaled with the atoms.
+            m_molecule.scaleExtensionGeometry(1.0 / scaleFactor, centroid.x(), centroid.y());
             
             // Restore old style
             m_drawingStyle = oldStyle;
@@ -2525,11 +2537,30 @@ void DocumentState::applyRingAlternation(const QList<AtomId>& ringAtoms, const Q
     // keep whichever pre-existing bonds they already had.
     if (n % 2 != 0) return;
 
+    // Walk the new edges from the seam and make an edge double only when neither endpoint
+    // already carries a multiple bond. A fixed 1,2,1,2,1 pattern is right only when the
+    // seam atoms are already double-bonded (a double seam, or a single seam inside an
+    // alternating ring such as naphthalene's); fusing onto a plain single bond (a
+    // cyclohexane edge) needs 2,1,2,1,2, otherwise the new ring gets only two double bonds.
+    // Aromatic (order 4) bonds count as multiple, so aromatic seams keep 1,2,1,2,1.
+    auto hasMultipleBond = [&mol](AtomId atom) {
+        for (AtomId nb : mol.neighborAtomIds(atom)) {
+            if (mol.bondOrder(mol.findBond(atom, nb)) >= 2) return true;
+        }
+        return false;
+    };
     for (int step = 1; step < n; ++step) {
         int k = (anchorIdx + step) % n;
         if (edgeAnchorType[k] != -1) continue;   // another pre-existing edge: leave untouched
+        if (edgeBondIds[k] >= 0) mol.setBondOrderValue(edgeBondIds[k], 1);
+    }
+    for (int step = 1; step < n; ++step) {
+        int k = (anchorIdx + step) % n;
+        if (edgeAnchorType[k] != -1) continue;
         if (edgeBondIds[k] < 0) continue;
-        mol.setBondOrderValue(edgeBondIds[k], (step % 2 == 1) ? 1 : 2);
+        AtomId a1 = ringAtoms[k], a2 = ringAtoms[(k + 1) % n];
+        if (!hasMultipleBond(a1) && !hasMultipleBond(a2))
+            mol.setBondOrderValue(edgeBondIds[k], 2);
     }
 }
 
