@@ -467,6 +467,7 @@ void ExportManager::exportBatchGridToFile(const QStringList& molfiles, const QUr
         try {
             int arr = indigoCreateArray();
             QList<int> loadedMols;
+            int loadedCount = 0;
             int totalStructures = 0;
             int renderedStructures = 0;
 
@@ -476,9 +477,10 @@ void ExportManager::exportBatchGridToFile(const QStringList& molfiles, const QUr
                 if (isReactionPayload(molfile)) {
                     int rx = loadReactionTolerant(molfile.toUtf8().constData());
                     if (rx >= 0) {
-                        const int before = loadedMols.size();
-                        appendReactionComponentsToArray(rx, arr, loadedMols);
-                        if (loadedMols.size() > before) ++renderedStructures;
+                        int added = 0;
+                        appendReactionComponentsToArray(rx, arr, loadedMols, &added);
+                        loadedCount += added;
+                        if (added > 0) ++renderedStructures;
                         indigoFree(rx);
                     }
                 } else {
@@ -487,13 +489,14 @@ void ExportManager::exportBatchGridToFile(const QStringList& molfiles, const QUr
                         if (needs2dLayout(mol)) indigoLayout(mol);
                         indigoArrayAdd(arr, mol);
                         loadedMols.append(mol);
+                        ++loadedCount;
                         ++renderedStructures;
                     }
                 }
             }
 
-            if (!loadedMols.isEmpty()) {
-                const int nColumns = std::max(1, static_cast<int>(std::ceil(std::sqrt(static_cast<double>(loadedMols.size())))));
+            if (loadedCount > 0) {
+                const int nColumns = std::max(1, static_cast<int>(std::ceil(std::sqrt(static_cast<double>(loadedCount)))));
                 QString actualFormat = format.trimmed().toLower();
                 if (actualFormat.isEmpty()) actualFormat = ExportManager::detectFormatFromPath(path);
                 indigoSetOption("render-output-format", actualFormat.toUtf8().constData());
