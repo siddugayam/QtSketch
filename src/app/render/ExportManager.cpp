@@ -36,6 +36,15 @@ static bool writeExportBytes(const QString& path, const QByteArray& data, QStrin
     }
     return true;
 }
+static bool finishExportWrite(bool rendered, const QString& path, const QByteArray& data, QString& error) {
+    if (!rendered) return false;
+    QString writeErr;
+    if (!writeExportBytes(path, data, writeErr)) {
+        error = writeErr;
+        return false;
+    }
+    return true;
+}
 static bool renderIndigoGridBytes(int arr, int cols, QByteArray& out, QString& err) {
     int buf = indigoWriteBuffer(); char* raw = nullptr; int sz = 0;
     const bool ok = buf >= 0 && indigoRenderGrid(arr, nullptr, cols, buf) >= 0 && indigoToBuffer(buf, &raw, &sz) >= 0 && sz > 0;
@@ -301,7 +310,7 @@ void ExportManager::exportProjectToFile(const QString& projectJson, const QUrl& 
         delete exporter;
         renderLock.unlock();
         if (cancel->load(std::memory_order_acquire) != ep) return;
-        if (rendered) success = writeExportBytes(path, bytes, error);
+        success = finishExportWrite(rendered, path, bytes, error);
 
         emitOnGuiThread(self, [success, error](ExportManager* m) {
             emit m->exportFinished(success, error);
@@ -369,7 +378,7 @@ void ExportManager::exportToFile(const QString& molfile, const QUrl& fileUrl,
         delete exporter;
         renderLock.unlock();
         if (cancel->load(std::memory_order_acquire) != ep) return;
-        if (rendered) success = writeExportBytes(path, bytes, error);
+        success = finishExportWrite(rendered, path, bytes, error);
 
         emitOnGuiThread(self, [success, error](ExportManager* m) {
             emit m->exportFinished(success, error);
@@ -434,7 +443,7 @@ void ExportManager::exportReactionGridToFile(const QString& molfile, const QUrl&
         indigoReleaseSessionId(sid);
         renderLock.unlock();
         if (cancel->load(std::memory_order_acquire) != ep) return;
-        if (success) success = writeExportBytes(path, bytes, error);
+        success = finishExportWrite(success, path, bytes, error);
 
         emitOnGuiThread(self, [success, error](ExportManager* m) {
             emit m->exportFinished(success, error);
@@ -512,19 +521,18 @@ void ExportManager::exportBatchGridToFile(const QStringList& molfiles, const QUr
     QString actualFormat = format.trimmed().toLower();
     if (actualFormat.isEmpty()) actualFormat = ExportManager::detectFormatFromPath(path);
     QPointer<ExportManager> self = this;
+    const auto batch = std::make_shared<QStringList>(molfiles);
     const auto cancel = m_cancelEpoch;
     const quint64 ep = cancel->load(std::memory_order_acquire);
-    (void)QtConcurrent::run([self, cancel, ep, molfiles, path, actualFormat]() {
+    (void)QtConcurrent::run([self, cancel, ep, batch, path, actualFormat]() {
         if (cancel->load(std::memory_order_acquire) != ep) return;
         QMutexLocker renderLock(&exportRenderMutex());
         QString error;
         QByteArray bytes;
-        const bool rendered = renderBatchGridToBuffer(molfiles, actualFormat, bytes, error);
+        const bool rendered = renderBatchGridToBuffer(*batch, actualFormat, bytes, error);
         renderLock.unlock();
         if (cancel->load(std::memory_order_acquire) != ep) return;
-        QString writeErr;
-        bool success = rendered;
-        if (rendered && !writeExportBytes(path, bytes, writeErr)) { success = false; error = writeErr; }
+        const bool success = finishExportWrite(rendered, path, bytes, error);
 
         emitOnGuiThread(self, [success, error](ExportManager* m) {
             emit m->exportFinished(success, error);
