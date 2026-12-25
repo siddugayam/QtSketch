@@ -5745,18 +5745,48 @@ static void test_editsThatChangeNothingAddNoUndoStep() {
               d.scaleSelectionLive(2.5, 2, 3);
               d.commitScale();
           });
-    check("live-rotate by a full turn adds no undo step", twoAtoms, [&](DocumentState& d) {
-        DocumentState tmp;
-        twoAtoms(tmp);
-        tmp.addRxnPlus(9, 9);
-        tmp.undo();
-        tmp.markClean();
-        tmp.selectAll();
-        tmp.rotateSelectionLive(2 * kPi);
-        tmp.commitRotate();
-        CHECK(!tmp.isDirty() && tmp.canRedo(), "full-turn live rotation keeps clean state and Redo");
-        Q_UNUSED(d);
-    });
+    {
+        DocumentState d;
+        twoAtoms(d);
+        d.addRxnPlus(9, 9);
+        d.undo();
+        d.markClean();
+        const QString before = d.molecule().toMolfile().value;
+        const QList<AtomId> ids = d.molecule().atomIdsInIndigoOrder();
+        double x0 = 0, y0 = 0;
+        d.molecule().atomPos(ids[0], x0, y0);
+        d.selectAll();
+        d.rotateSelectionLive(2 * kPi);
+        d.commitRotate();
+        double x1 = 0, y1 = 0;
+        d.molecule().atomPos(ids[0], x1, y1);
+        CHECK(!d.isDirty() && d.canRedo(), "full-turn live rotation keeps clean state and Redo");
+        CHECK(std::abs(x1 - x0) < 1e-4 && std::abs(y1 - y0) < 1e-4, "full-turn live rotation leaves atom positions unchanged");
+        CHECK(d.molecule().toMolfile().value == before, "full-turn live rotation leaves the molfile unchanged");
+    }
+    {
+        DocumentState d;
+        const AtomId a = d.addAtom(QStringLiteral("C"), 0, 0);
+        const AtomId b = d.addAtom(QStringLiteral("O"), 1, 0);
+        d.addBond(a, b, 1);
+        d.markClean();
+        d.selectAll();
+        d.scaleSelectionLive(1.00005, 0, 0);
+        const quint64 previewEditRev = d.editRevision();
+        const quint64 previewChemRev = d.chemistryRevision();
+        d.commitScale();
+        double bx = 0, by = 0;
+        d.molecule().atomPos(b, bx, by);
+        CHECK(bx == 1.0 && by == 0.0 && !d.isDirty(), "sub-threshold commitScale restores original coordinates and clean state");
+        CHECK(d.editRevision() > previewEditRev && d.chemistryRevision() > previewChemRev,
+              "sub-threshold commitScale advances both revisions when restoring preview coordinates");
+
+        d.scaleSelectionLive(1.00005, 0, 0);
+        CHECK(d.addBond(a, b, 2) == -1, "refused addBond after sub-threshold live scale returns -1");
+        d.molecule().atomPos(b, bx, by);
+        CHECK(bx == 1.0 && by == 0.0 && !d.isDirty(),
+              "refused addBond commits pending sub-threshold live scale before capturing rollback snapshot");
+    }
     check("bond between atoms that are already bonded", twoAtoms, [](DocumentState& d) {
         const QList<AtomId> ids = d.molecule().atomIdsInIndigoOrder();
         CHECK(d.addBond(ids[0], ids[1], 2) == -1, "addBond reports that no bond was made");

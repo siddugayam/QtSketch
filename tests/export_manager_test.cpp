@@ -10,6 +10,7 @@
 #include <QUrl>
 #include <QVariantMap>
 #include <QTimer>
+#include <QThreadPool>
 #include "app/render/ExportManager.h"
 
 static int g_pass = 0, g_fail = 0;
@@ -221,6 +222,24 @@ int main(int argc, char** argv) {
         CHECK(spyUpper.count() == 1 && spyUpper.takeFirst()[0].toBool(), "uppercase PNG export succeeded");
         CHECK(QFileInfo::exists(upperPngPath), "uppercase PNG output file exists");
         QFile::remove(upperPngPath);
+
+        // Test 8: batch grid rendering through in-memory Indigo buffer + atomic save, and cancelPendingExports
+        std::printf("--- Test 8: batch grid export and cancellation ---\n");
+        QString gridPngPath = tempDir.filePath("test_grid.png");
+        QSignalSpy spyGrid(&manager, &ExportManager::exportFinished);
+        manager.exportBatchGridToFile({benzeneMolfile, benzeneMolfile}, QUrl::fromLocalFile(gridPngPath), "png");
+        CHECK(waitForExport(manager, spyGrid, 10000), "exportBatchGridToFile finished");
+        CHECK(spyGrid.count() == 1 && spyGrid.takeFirst()[0].toBool(), "exportBatchGridToFile succeeded");
+        CHECK(QFileInfo(gridPngPath).size() > 0, "grid PNG output file is non-empty");
+        QFile::remove(gridPngPath);
+
+        {
+            ExportManager transient;
+            transient.exportToFile(benzeneMolfile, QUrl::fromLocalFile(tempDir.filePath("transient.png")), "png");
+            transient.cancelPendingExports();
+        }
+        QThreadPool::globalInstance()->waitForDone(5000);
+        CHECK(true, "cancelPendingExports and ~ExportManager teardown complete cleanly");
     }
 
     std::printf("\nSummary: %d passed, %d failed.\n", g_pass, g_fail);

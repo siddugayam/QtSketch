@@ -4,10 +4,11 @@
 
 #include <QObject>
 #include <QString>
-#include <QThreadPool>
 #include <QUrl>
 #include <QVariantMap>
 #include <QtQml/qqml.h>
+#include <atomic>
+#include <memory>
 #include "render/Exporter.h"
 
 // QML-accessible export manager singleton
@@ -54,6 +55,9 @@ public:
     // Get default options for a format
     Q_INVOKABLE QVariantMap defaultOptions(const QString& format) const;
 
+    // Cancel any queued or in-flight export tasks before they write or overwrite output files
+    Q_INVOKABLE void cancelPendingExports();
+
 Q_SIGNALS:
     void exportFinished(bool success, const QString& error);
     void exportProgress(int percent);
@@ -66,7 +70,7 @@ private:
     static bool buildSceneFromProjectJson(const QString& projectJson, RenderScene& scene,
                                           const QVariantMap& options = QVariantMap());
 
-    QThreadPool m_threadPool;
+    std::shared_ptr<std::atomic<quint64>> m_cancelEpoch;
 };
 
 #endif // EXPORTMANAGER_H

@@ -142,11 +142,36 @@ Item {
                 }
             }
 
-            // Cheap pre-pass: approximate canvas position + "occupied radius" for
-            // every atom, plus decorative badges (floating CIP labels and atom-map
-            // discs), used to steer check-warning badges away from overlapping
-            // labels, map numbers, CIP letters, or previously placed warning hotspots.
-            const approxPillH = fontSize * 1.1 + 8 * root.scale
+            // Pre-pass: measured canvas position + pill half-extents for every
+            // drawn atom or contracted group pill, plus decorative badges
+            // (floating CIP labels and atom-map discs), used to steer
+            // check-warning badges away from overlapping labels, map numbers,
+            // CIP letters, or previously placed warning hotspots.
+            const atomPillH = fontSize * 1.1 + 8 * root.scale
+            function measureAtomLabelWidth(aa, isChiralC) {
+                const impH = aa.implicitHCount || 0
+                const chg = aa.charge || 0
+                const cip = aa.cipLabel || ""
+                ctx.font = "bold " + fontSize + "px " + Theme.fontFamilyCss
+                let w = isChiralC ? 0 : root.measureCached(ctx, aa.element)
+                if (impH > 0) w += root.measureCached(ctx, "H")
+                ctx.font = "bold " + subSize + "px " + Theme.fontFamilyCss
+                if (impH > 1) w += root.measureCached(ctx, impH.toString())
+                if (aa.explicitValence !== undefined && aa.explicitValence >= 0) {
+                    w += root.measureCached(ctx, "(" + aa.explicitValence + ")")
+                }
+                if (cip) w += root.measureCached(ctx, isChiralC ? cip : " " + cip)
+                ctx.font = "bold " + superSize + "px " + Theme.fontFamilyCss
+                if (aa.isotope && aa.isotope > 0) w += root.measureCached(ctx, aa.isotope.toString())
+                if (chg !== 0) {
+                    const chgTxt = chg === 1 ? "+" : (chg === -1 ? "–" : (chg > 1 ? chg + "+" : Math.abs(chg) + "–"))
+                    w += root.measureCached(ctx, chgTxt)
+                }
+                if (aa.attachmentPoints && aa.attachmentPoints > 0) {
+                    w += root.measureCached(ctx, "*" + aa.attachmentPoints)
+                }
+                return w
+            }
             const atomOccupancy = []
             const decorObstacles = []
             const preMapR = Math.max(6, 8 * root.scale)
@@ -154,7 +179,14 @@ Item {
                 const aa = canvas.sketch.primitives.atoms[ai]
                 if (aa.isSgroup) {
                     const sp = canvas.chemToCanvas(aa.x, aa.y)
-                    atomOccupancy.push({ x: sp.x, y: sp.y, r: approxPillH * 0.9 })
+                    ctx.font = "bold " + fontSize + "px " + Theme.fontFamilyCss
+                    const sTw = root.measureCached(ctx, aa.label)
+                    atomOccupancy.push({
+                        x: sp.x,
+                        y: sp.y,
+                        halfW: sTw / 2 + 5 * root.scale,
+                        halfH: fontSize / 2 + 3 * root.scale
+                    })
                     continue
                 }
                 const ap = canvas.chemToCanvas(aa.x, aa.y)
@@ -164,8 +196,9 @@ Item {
                 const aaHasAtt = aa.attachmentPoints && aa.attachmentPoints > 0
                 const aaImpH   = aa.implicitHCount || 0
                 const aaCip    = aa.cipLabel || ""
-                const aaBareChiral = aa.element === "C" && (aa.charge || 0) === 0 && !aaHasIso &&
-                        !aaHasRad && !aaHasVal && !aaHasAtt && aaCip !== "" &&
+                const aaChiralCarbon = aa.element === "C" && (aa.charge || 0) === 0 && !aaHasIso &&
+                        !aaHasRad && !aaHasVal && !aaHasAtt && aaCip !== ""
+                const aaBareChiral = aaChiralCarbon &&
                         aaImpH === 0 && !canvas.showExplicitH && chiralBondDir[aa.id]
                 if (aaBareChiral) {
                     const cDir = chiralBondDir[aa.id]
@@ -193,14 +226,16 @@ Item {
                     atomOccupancy.push(null)
                     continue
                 }
+                const prePillHalfW = measureAtomLabelWidth(aa, aaChiralCarbon) / 2 + 4 * root.scale
+                const prePillHalfH = atomPillH / 2
                 if (aa.aam > 0) {
                     decorObstacles.push({
-                        x: ap.x + approxPillH * 0.45 + preMapR,
-                        y: ap.y - approxPillH * 0.45 - preMapR,
+                        x: ap.x + prePillHalfW + preMapR,
+                        y: ap.y - prePillHalfH - preMapR - 1 * root.scale,
                         r: preMapR
                     })
                 }
-                atomOccupancy.push({ x: ap.x, y: ap.y, r: approxPillH * 0.9 })
+                atomOccupancy.push({ x: ap.x, y: ap.y, halfW: prePillHalfW, halfH: prePillHalfH })
             }
 
             // Given a flagged atom's own canvas position and pill half-extents,
@@ -225,9 +260,11 @@ Item {
                             if (oi === selfIdx) continue
                             const occ = atomOccupancy[oi]
                             if (!occ) continue
-                            const ddx = cx - occ.x, ddy = cy - occ.y
-                            const minDist = occ.r + warnR
-                            if (ddx * ddx + ddy * ddy < minDist * minDist) { collides = true; break }
+                            const cr = Math.min(occ.halfW, occ.halfH)
+                            const qx = Math.max(0, Math.abs(cx - occ.x) - (occ.halfW - cr))
+                            const qy = Math.max(0, Math.abs(cy - occ.y) - (occ.halfH - cr))
+                            const minDist = cr + warnR + 2 * root.scale
+                            if (qx * qx + qy * qy < minDist * minDist) { collides = true; break }
                         }
                         if (!collides) {
                             for (let di = 0; di < decorObstacles.length; di++) {

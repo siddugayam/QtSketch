@@ -573,8 +573,12 @@ static void test_ezIntentLegacyAndCurrent() {
 }
 
 static int s_ezIntentWarnings = 0;
+static QString s_lastEzIntentWarning;
 static void countEzIntentWarnings(QtMsgType, const QMessageLogContext&, const QString& message) {
-    if (message.contains(QStringLiteral("ezIntent"))) ++s_ezIntentWarnings;
+    if (message.contains(QStringLiteral("ezIntent"))) {
+        ++s_ezIntentWarnings;
+        s_lastEzIntentWarning = message;
+    }
 }
 
 // A saved file lists its wedges in the same object as the old cis/trans marks. They are in the
@@ -623,6 +627,24 @@ static void test_ezIntentWarningOnlyForCisTransMarks() {
     unknownCode.remove("ezIntentByOrd");
     unknownCode["ezIntent"] = QJsonObject{{QStringLiteral("2"), 999}};
     CHECK(warningsFor(unknownCode) == 1, "unrecognized integer stereo code 999 emits legacy ezIntent warning");
+
+    // Mixed valid cis mark + unrecognized stereo code preserves the migrated cis mark and warns specifically about the ignored entry.
+    QJsonObject mixedUnknown = ProjectFile::toJson(one, style, page);
+    mixedUnknown.remove("ezIntentByOrd");
+    mixedUnknown["ezIntent"] = QJsonObject{{QStringLiteral("1"), INDIGO_CIS}, {QStringLiteral("2"), 999}};
+    s_ezIntentWarnings = 0;
+    s_lastEzIntentWarning.clear();
+    const QtMessageHandler prevHandler = qInstallMessageHandler(countEzIntentWarnings);
+    EditableMolecule mixedUnknownLoaded;
+    const bool mixedUnknownOk = ProjectFile::fromJson(mixedUnknown, mixedUnknownLoaded, s2, p2);
+    qInstallMessageHandler(prevHandler);
+    CHECK(mixedUnknownOk && s_ezIntentWarnings == 1, "mixed valid cis + unrecognized code loads with one warning");
+    CHECK(mixedUnknownLoaded.ezIntentByBondOrder().value(ord) == INDIGO_CIS,
+          "mixed valid cis + unrecognized code retains the migrated cis mark");
+    CHECK(s_lastEzIntentWarning.contains(QStringLiteral("unrecognized")) &&
+              !s_lastEzIntentWarning.contains(QStringLiteral("unambiguously matched")),
+          "mixed valid cis + unrecognized code diagnostic identifies the ignored unrecognized entry");
+
     QJsonObject validWedges = ProjectFile::toJson(one, style, page);
     validWedges.remove("ezIntentByOrd");
     validWedges["ezIntent"] = QJsonObject{

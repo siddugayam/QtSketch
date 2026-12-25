@@ -3,6 +3,7 @@
 #define EXPORTER_H
 
 #include <QObject>
+#include <QByteArray>
 #include <QString>
 #include <QSizeF>
 #include <QColor>
@@ -18,9 +19,10 @@ public:
     explicit Exporter(QObject* parent = nullptr) : QObject(parent) {}
     virtual ~Exporter() {}
 
-    // Export the scene to a file
+    // Export the scene to a file or in-memory byte buffer
     // Returns true on success, false on failure
     virtual bool exportToFile(const RenderScene& scene, const QString& filePath) = 0;
+    virtual bool exportToBuffer(const RenderScene& scene, QByteArray& outBytes) = 0;
 
     // Get export options as a JSON-serializable structure
     // Subclasses can override to provide custom options
@@ -53,6 +55,7 @@ public:
     ~PdfExporter();
 
     bool exportToFile(const RenderScene& scene, const QString& filePath) override;
+    bool exportToBuffer(const RenderScene& scene, QByteArray& outBytes) override;
     QImage exportToImage(const RenderScene& scene);
 
     // Options
@@ -82,6 +85,7 @@ public:
     ~SvgExporter();
 
     bool exportToFile(const RenderScene& scene, const QString& filePath) override;
+    bool exportToBuffer(const RenderScene& scene, QByteArray& outBytes) override;
     QImage exportToImage(const RenderScene& scene);
 
     // Options
@@ -108,6 +112,7 @@ public:
     bool exportToFile(const RenderScene& scene, const QString& filePath) override;
     // The picture that exportToFile writes, also used by Copy as Image.
     // Null on failure; lastError() then says why.
+    bool exportToBuffer(const RenderScene& scene, QByteArray& outBytes) override;
     QImage exportToImage(const RenderScene& scene);
 
     // Options

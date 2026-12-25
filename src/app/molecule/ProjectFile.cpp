@@ -1040,7 +1040,7 @@ bool ProjectFile::fromJson(const QJsonObject& json,
         if (!badEntry && doubleBondOrds.size() == 1 && cisTransValues.size() == 1) {
             molecule.setEzIntentByBondOrder({{doubleBondOrds[0], cisTransValues[0]}});
             if (hasUnrecognizedStereo) {
-                qWarning() << "ProjectFile::fromJson: legacy ezIntent could not be unambiguously matched to a double bond and was ignored";
+                qWarning() << "ProjectFile::fromJson: unrecognized stereo entry in legacy ezIntent was ignored";
             }
         } else if (badEntry || !cisTransValues.isEmpty() || hasUnrecognizedStereo) {
             qWarning() << "ProjectFile::fromJson: legacy ezIntent could not be unambiguously matched to a double bond and was ignored";

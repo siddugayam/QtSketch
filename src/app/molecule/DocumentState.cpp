@@ -918,6 +918,7 @@ AtomId DocumentState::addAtom(const QString& symbol, double x, double y) {
 }
 
 BondId DocumentState::addBond(AtomId a, AtomId b, int order, int stereo) {
+    commitPendingLiveTransform();
     auto idBox = std::make_shared<BondId>(-1);
     EditableMolecule& mol = m_molecule;
     EditableMolecule::Direction dir;
@@ -2214,6 +2215,22 @@ void DocumentState::rotateSelectionLive(double angleDelta) {
     ++m_chemistryRevision;
 }
 
+namespace {
+template <typename Pt>
+bool readStoredTransformPoint(const EditableMolecule& mol, const Pt& pt, double& x, double& y) {
+    double o1 = 0, o2 = 0;
+    using Kind = decltype(pt.kind);
+    switch (pt.kind) {
+        case Kind::Atom: return mol.atomPos(pt.id, x, y);
+        case Kind::RxnArrowP1: return mol.rxnArrowEndpoints(pt.id, x, y, o1, o2);
+        case Kind::RxnArrowP2: return mol.rxnArrowEndpoints(pt.id, o1, o2, x, y);
+        case Kind::RxnArrowCurvature: return mol.rxnArrowCurvature(pt.id, x, y);
+        case Kind::RxnPlus: return mol.rxnPlusPos(pt.id, x, y);
+    }
+    return false;
+}
+} // namespace
+
 void DocumentState::commitRotate() {
     if (!m_rotateOrigPos.isEmpty() && m_rotateTotalAngle != 0.0) {
         const double cx = m_rotateCenterX, cy = m_rotateCenterY;
@@ -2227,8 +2244,18 @@ void DocumentState::commitRotate() {
             }
         }
         if (!anyMoved) {
-            for (const TransformPoint& p : m_rotateOrigPos)
+            bool restoredAny = false;
+            for (const TransformPoint& p : m_rotateOrigPos) {
+                double bx = p.x, by = p.y, ax = p.x, ay = p.y;
+                const bool hadBefore = readStoredTransformPoint(m_molecule, p, bx, by);
                 writeTransformPoint(m_molecule, p, p.x, p.y);
+                if (hadBefore && readStoredTransformPoint(m_molecule, p, ax, ay) && (bx != ax || by != ay))
+                    restoredAny = true;
+            }
+            if (restoredAny) {
+                ++m_editRevision;
+                ++m_chemistryRevision;
+            }
             m_dirty = m_dirtyBeforeLiveDrag;
             m_rotateOrigPos.clear();
             m_rotateTotalAngle = 0.0;
@@ -2326,8 +2353,18 @@ void DocumentState::commitScale() {
             }
         }
         if (!anyMoved) {
-            for (const TransformPoint& p : m_scaleOrigPos)
+            bool restoredAny = false;
+            for (const TransformPoint& p : m_scaleOrigPos) {
+                double bx = p.x, by = p.y, ax = p.x, ay = p.y;
+                const bool hadBefore = readStoredTransformPoint(m_molecule, p, bx, by);
                 writeTransformPoint(m_molecule, p, p.x, p.y);
+                if (hadBefore && readStoredTransformPoint(m_molecule, p, ax, ay) && (bx != ax || by != ay))
+                    restoredAny = true;
+            }
+            if (restoredAny) {
+                ++m_editRevision;
+                ++m_chemistryRevision;
+            }
             m_dirty = m_dirtyBeforeLiveDrag;
             m_scaleOrigPos.clear();
             m_scaleAnchorX = 0.0;
@@ -2681,6 +2718,7 @@ void DocumentState::applyRingAlternation(const QList<AtomId>& ringAtoms, const Q
 
 void DocumentState::addRing(const QList<double>& coords, bool aromatic) {
     if (coords.size() < 6 || coords.size() % 2 != 0) return;   // need >= 3 points, even length
+    commitPendingLiveTransform();
 
     EditableMolecule& mol = m_molecule;
     auto createdAtoms = std::make_shared<QList<AtomId>>();
@@ -2749,6 +2787,7 @@ void DocumentState::addRing(const QList<double>& coords, bool aromatic) {
 
 void DocumentState::addChain(double x1, double y1, double x2, double y2) {
     if (!std::isfinite(x1) || !std::isfinite(y1) || !std::isfinite(x2) || !std::isfinite(y2)) return;
+    commitPendingLiveTransform();
     // Page-boundary clamp of the two INPUT endpoints, before any geometry is
     // derived -- matches the real addChain's _clampToPage(x1,y1)/_clampToPage(x2,y2).
     x1 = std::max(kPlaceMinX, std::min(kPlaceMaxX, x1));

@@ -5,10 +5,23 @@
 #include <QSvgGenerator>
 #include <QImage>
 #include <QPainter>
+#include <QBuffer>
 #include <QFile>
 #include <QFileInfo>
 #include <QSaveFile>
 #include <QDebug>
+#include <memory>
+
+static bool saveBufferAtomically(const QByteArray& data, const QString& filePath, const QString& fmt, QString& err) {
+    QSaveFile out(filePath);
+    if (!out.open(QIODevice::WriteOnly) || out.write(data) != data.size()
+        || out.error() != QFileDevice::NoError || !out.flush() || !out.commit() || QFileInfo(filePath).size() <= 0) {
+        err = QStringLiteral("Failed to write %1 file: %2").arg(fmt, out.errorString());
+        out.cancelWriting();
+        return false;
+    }
+    return true;
+}
 
 // ============================================================================
 // PdfExporter
@@ -24,8 +37,9 @@ PdfExporter::PdfExporter(QObject* parent)
 PdfExporter::~PdfExporter() {
 }
 
-bool PdfExporter::exportToFile(const RenderScene& scene, const QString& filePath) {
+bool PdfExporter::exportToBuffer(const RenderScene& scene, QByteArray& outBytes) {
     clearError();
+    outBytes.clear();
     
     // Get scene bounds in millimeters
     QRectF sceneBoundsMm = scene.mmBounds();
@@ -91,15 +105,10 @@ bool PdfExporter::exportToFile(const RenderScene& scene, const QString& filePath
     const double clampedMarginW = effMargins.left() + effMargins.right();
     const double clampedMarginH = effMargins.top() + effMargins.bottom();
 
-    // QPdfWriter/QSvgGenerator do not reliably surface write failures; write through QSaveFile.
-    QSaveFile outFile(filePath);
-    if (!outFile.open(QIODevice::WriteOnly)) {
-        setError(QStringLiteral("Cannot write PDF file: %1").arg(outFile.errorString()));
-        return false;
-    }
-
-    // Create PDF writer only after bounds and page size are validated
-    QPdfWriter writer(&outFile);
+    QBuffer outBuf(&outBytes);
+    if (!outBuf.open(QIODevice::WriteOnly)) return false;
+    auto writerOwner = std::make_unique<QPdfWriter>(&outBuf);
+    QPdfWriter& writer = *writerOwner;
 
     // The fit and centring maths below assume the painter origin is the page corner and
     // writer.width()/height() are the full page, so drop Qt's default page margins.
@@ -164,17 +173,16 @@ bool PdfExporter::exportToFile(const RenderScene& scene, const QString& filePath
 
     painter.restore();
     painter.end();
+    writerOwner.reset();
+    if (outBytes.isEmpty()) { setError(QStringLiteral("Failed to render PDF buffer")); return false; }
+    return true;
+}
 
-    if (outFile.error() != QFileDevice::NoError || !outFile.flush() || !outFile.commit()) {
-        outFile.cancelWriting();
-        setError(QStringLiteral("Failed to write PDF file: %1").arg(outFile.errorString()));
-        return false;
-    }
-    if (QFileInfo(filePath).size() <= 0) {
-        setError(QStringLiteral("Failed to write PDF file"));
-        return false;
-    }
-
+bool PdfExporter::exportToFile(const RenderScene& scene, const QString& filePath) {
+    QByteArray bytes;
+    QString err;
+    if (!exportToBuffer(scene, bytes)) return false;
+    if (!saveBufferAtomically(bytes, filePath, QStringLiteral("PDF"), err)) { setError(err); return false; }
     return true;
 }
 
@@ -230,14 +238,15 @@ SvgExporter::SvgExporter(QObject* parent)
 SvgExporter::~SvgExporter() {
 }
 
-bool SvgExporter::exportToFile(const RenderScene& scene, const QString& filePath) {
+bool SvgExporter::exportToBuffer(const RenderScene& scene, QByteArray& outBytes) {
     clearError();
+    outBytes.clear();
     
     // Get scene bounds in millimeters
     QRectF sceneBoundsMm = scene.mmBounds();
     
     // Create SVG generator
-    QSaveFile outFile(filePath);
+    QBuffer outFile(&outBytes);
     QSvgGenerator generator;
     generator.setOutputDevice(&outFile);
 
@@ -319,17 +328,15 @@ bool SvgExporter::exportToFile(const RenderScene& scene, const QString& filePath
     
     painter.restore();
     painter.end();
+    if (outBytes.isEmpty()) { setError(QStringLiteral("Failed to render SVG buffer")); return false; }
+    return true;
+}
 
-    if (outFile.error() != QFileDevice::NoError || !outFile.flush() || !outFile.commit()) {
-        outFile.cancelWriting();
-        setError(QStringLiteral("Failed to write SVG file: %1").arg(outFile.errorString()));
-        return false;
-    }
-    if (QFileInfo(filePath).size() <= 0) {
-        setError(QStringLiteral("Failed to write SVG file"));
-        return false;
-    }
-    
+bool SvgExporter::exportToFile(const RenderScene& scene, const QString& filePath) {
+    QByteArray bytes;
+    QString err;
+    if (!exportToBuffer(scene, bytes)) return false;
+    if (!saveBufferAtomically(bytes, filePath, QStringLiteral("SVG"), err)) { setError(err); return false; }
     return true;
 }
 
@@ -438,13 +445,23 @@ QImage PngExporter::exportToImage(const RenderScene& scene) {
     return image;
 }
 
-bool PngExporter::exportToFile(const RenderScene& scene, const QString& filePath) {
+bool PngExporter::exportToBuffer(const RenderScene& scene, QByteArray& outBytes) {
+    outBytes.clear();
     const QImage image = exportToImage(scene);
     if (image.isNull()) return false;
-    if (!image.save(filePath, "PNG")) {
-        setError(QStringLiteral("Failed to save PNG file"));
+    QBuffer buf(&outBytes);
+    if (!buf.open(QIODevice::WriteOnly) || !image.save(&buf, "PNG") || outBytes.isEmpty()) {
+        setError(QStringLiteral("Failed to save PNG buffer"));
         return false;
     }
+    return true;
+}
+
+bool PngExporter::exportToFile(const RenderScene& scene, const QString& filePath) {
+    QByteArray bytes;
+    QString err;
+    if (!exportToBuffer(scene, bytes)) return false;
+    if (!saveBufferAtomically(bytes, filePath, QStringLiteral("PNG"), err)) { setError(err); return false; }
     return true;
 }
 
